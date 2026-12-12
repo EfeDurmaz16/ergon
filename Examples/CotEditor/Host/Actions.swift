@@ -12,16 +12,16 @@ enum EditorActions {
         func read(
             _ name: String, _ description: String, _ analyze: @Sendable @escaping (String) -> String
         ) -> DynamicTool {
-            let input = SchemaProperty(
-                name: "text", description: "UTF-8 text up to 64 KiB.", schema: .string(oneOf: []))
-            return DynamicTool(
-                name: name, description: description, arguments: selection == nil ? [input] : [], effect: .read,
-                run: { args in
-                    guard let text = selection ?? args.string("text"), text.utf8.count <= limit else {
-                        throw ErgonError.generation("Expected up to 64 KiB of UTF-8 text.")
-                    }
-                    return analyze(text)
-                })
+            if let selection {
+                return .read(name, description: description) { analyze(selection) }
+            }
+            return .read(name, description: description + " Accepts up to 64 KiB of UTF-8.", argument: "text") {
+                (text: String) in
+                guard text.utf8.count <= limit else {
+                    throw ErgonError.generation("Expected up to 64 KiB of UTF-8 text.")
+                }
+                return analyze(text)
+            }
         }
 
         let words = read("countWords", "Count words using CotEditor’s localized word boundaries.") {

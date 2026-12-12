@@ -223,3 +223,37 @@ extension MCPServerTests {
         #expect(result.contains("Saved draft") && host.executions == ["draft"])
     }
 }
+
+extension MCPServerTests {
+    @Test func typedReadsReturnTheirAdvertisedValuesWithoutExposingWrites() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let reads: [DynamicTool] = [
+            .read("title", description: "Text") { "true" },
+            .read("counts", description: "Counts") { [2, 4] },
+            .read("large", description: "Too large for lossless JSON") { Int.max },
+            .read("ready", description: "Ready") { true },
+        ]
+        let server = try MCPServer(
+            toolsets: [Toolset(name: "reads", description: "Test", dynamicTools: reads)],
+            exposing: Set(reads.map(\.name)), receiptsURL: directory.appending(path: "test.jsonl"))
+        let list = try #require(
+            await server.handle(#"{"jsonrpc":"2.0","id":0,"method":"tools/list","params":{\#(metadata)}}"#))
+        #expect(list.contains(#""outputSchema""#) && list.contains(#""required":["value"]"#))
+
+        func call(_ name: String) async throws -> [String: JSONValue] {
+            let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(metadata),"name":"\#(name)"}}"#
+            let reply = try #require(await server.handle(line))
+            let body = try JSONDecoder().decode([String: JSONValue].self, from: Data(reply.utf8))
+            guard case .object(let result) = body["result"] else { throw MCPServer.ConfigurationError.invalidSelection }
+            return result
+        }
+        let title = try await call("title")
+        #expect(title["structuredContent"] == .object(["value": .string("true")]))
+        let counts = try await call("counts")
+        #expect(counts["structuredContent"] == .object(["value": .array([.number(2), .number(4)])]))
+        let ready = try await call("ready")
+        #expect(ready["structuredContent"] == .object(["value": .bool(true)]))
+        let large = try await call("large")
+        #expect(large["isError"] == .bool(true) && large["structuredContent"] == nil)
+    }
+}
