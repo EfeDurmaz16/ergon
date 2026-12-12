@@ -193,6 +193,33 @@ public let URLSessionTransport: HTTPTransport = { request in
     try await URLSession.shared.data(for: request)
 }
 
+private extension ErgonSchema {
+    // Direct JSON callers do not go through the model's constrained decoding.
+    func accepts(_ value: JSONValue) -> Bool {
+        switch (self, value) {
+        case (.string(let choices), .string(let text)):
+            return choices.isEmpty || choices.contains(text)
+        case (.boolean, .bool):
+            return true
+        case (.integer(let lower, let upper), .number(let number)):
+            guard let integer = Int(exactly: number) else { return false }
+            return integer >= (lower ?? .min) && integer <= (upper ?? .max)
+        case (.number(let lower, let upper), .number(let number)):
+            return number.isFinite && number >= (lower ?? -.infinity) && number <= (upper ?? .infinity)
+        case (.array(let item), .array(let values)):
+            return values.allSatisfy(item.accepts)
+        case (.object(_, let properties), .object(let fields)):
+            guard Set(properties.map(\.name)).isSuperset(of: fields.keys) else { return false }
+            return properties.allSatisfy { property in
+                guard let field = fields[property.name] else { return property.isOptional }
+                return property.schema.accepts(field)
+            }
+        default:
+            return false
+        }
+    }
+}
+
 /// Builds and sends one operation's request, then projects the response.
 struct HTTPExecutor: Sendable {
     /// Everything a path segment may contain literally. Notably not "/".
@@ -230,13 +257,17 @@ struct HTTPExecutor: Sendable {
     }
 
     func buildRequest(_ arguments: ToolArguments) async throws -> URLRequest {
+        let schema = ErgonSchema.object(name: operation.name, properties: operation.parameters.map(\.property))
+        guard schema.accepts(.object(arguments.fields)) else {
+            throw ErgonError.generation("Arguments do not match the parameters of \(operation.name).")
+        }
         var path = operation.path
         var queryItems: [URLQueryItem] = []
         var body: [String: JSONValue] = [:]
         var headers = service.headers
 
         for parameter in operation.parameters {
-            guard let value = arguments[parameter.property.name], value != .null else { continue }
+            guard let value = arguments[parameter.property.name] else { continue }
             let text = wireText(value)
             switch parameter.location {
             case .path:
@@ -308,8 +339,8 @@ struct HTTPExecutor: Sendable {
         switch value {
         case .string(let text): text
         case .number(let number):
-            // Integers on the wire, not "3.0": half the APIs reject the float.
-            number == number.rounded() ? String(Int(number)) : String(number)
+            // Preserve integer formatting without trapping on values outside Int's range.
+            Int(exactly: number).map(String.init) ?? String(number)
         case .bool(let flag): flag ? "true" : "false"
         default: value.jsonString
         }
