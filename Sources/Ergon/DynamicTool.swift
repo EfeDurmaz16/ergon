@@ -27,8 +27,16 @@ public struct DynamicTool: Sendable {
     public let arguments: [SchemaProperty]
     public let effect: Effect
 
-    let previewFor: @Sendable (ToolArguments) -> ActionPreview
-    let run: @Sendable (ToolArguments) async throws -> String
+    /// The schema of a typed Swift action's result, if known.
+    public let outputSchema: JSONValue?
+
+    struct Call: Sendable {
+        let preview: @Sendable () -> ActionPreview
+        let execute: @Sendable () async throws -> String
+    }
+
+    // Freeze validated arguments once, before either preview or execution.
+    let prepare: @Sendable (ToolArguments) throws -> Call
     let undoRun: (@Sendable (ToolArguments) async throws -> String)?
 
     /// - Parameters:
@@ -38,24 +46,42 @@ public struct DynamicTool: Sendable {
     ///   - undo: required for `.reversible` and ignored otherwise. A tool that
     ///     claims reversibility without one is rejected at construction, since
     ///     the whole point of running unasked is that the undo exists.
-    public init(name: String,
-                description: String,
-                arguments: [SchemaProperty],
-                effect: Effect,
-                preview: (@Sendable (ToolArguments) -> ActionPreview)? = nil,
-                run: @escaping @Sendable (ToolArguments) async throws -> String,
-                undo: (@Sendable (ToolArguments) async throws -> String)? = nil) {
-        precondition(effect != .reversible || undo != nil,
-                     "\(name) declares itself reversible but implements no undo")
+    public init(
+        name: String,
+        description: String,
+        arguments: [SchemaProperty],
+        effect: Effect,
+        preview: (@Sendable (ToolArguments) -> ActionPreview)? = nil,
+        run: @escaping @Sendable (ToolArguments) async throws -> String,
+        undo: (@Sendable (ToolArguments) async throws -> String)? = nil
+    ) {
+        precondition(
+            effect != .reversible || undo != nil,
+            "\(name) declares itself reversible but implements no undo")
         self.name = name
         self.description = description
         self.arguments = arguments
         self.effect = effect
-        self.previewFor = preview ?? { arguments in
-            ActionPreview(title: name, detail: arguments.jsonString)
+        self.outputSchema = nil
+        self.prepare = { args in
+            Call(
+                preview: { preview?(args) ?? ActionPreview(title: name, detail: args.jsonString) },
+                execute: { try await run(args) })
         }
-        self.run = run
         self.undoRun = undo
+    }
+
+    init(
+        name: String, description: String, arguments: [SchemaProperty], effect: Effect,
+        outputSchema: JSONValue, prepare: @escaping @Sendable (ToolArguments) throws -> Call
+    ) {
+        self.name = name
+        self.description = description
+        self.arguments = arguments
+        self.effect = effect
+        self.outputSchema = outputSchema
+        self.prepare = prepare
+        self.undoRun = nil
     }
 
     /// The argument shape as one object schema, which is what a model backend
@@ -92,12 +118,15 @@ private func dynamicSchema(for schema: ErgonSchema, named name: String) -> Dynam
     case .array(let element):
         return DynamicGenerationSchema(arrayOf: dynamicSchema(for: element, named: name + "Item"))
     case .object(let objectName, let properties):
-        return DynamicGenerationSchema(name: objectName, properties: properties.map {
-            DynamicGenerationSchema.Property(name: $0.name,
-                                             description: $0.description,
-                                             schema: dynamicSchema(for: $0.schema, named: $0.name),
-                                             isOptional: $0.isOptional)
-        })
+        return DynamicGenerationSchema(
+            name: objectName,
+            properties: properties.map {
+                DynamicGenerationSchema.Property(
+                    name: $0.name,
+                    description: $0.description,
+                    schema: dynamicSchema(for: $0.schema, named: $0.name),
+                    isOptional: $0.isOptional)
+            })
     }
 }
 
@@ -114,10 +143,15 @@ final class DynamicGate: FoundationModels.Tool {
     private let record: ReadRecordCallback
     private let autoRun: AutoRunCallback
 
-    init(_ tool: DynamicTool,
-         stage: @escaping StageCallback,
-         record: @escaping ReadRecordCallback,
-         autoRun: @escaping AutoRunCallback) throws {
+    init(
+        _ tool: DynamicTool,
+        stage: @escaping StageCallback,
+        record: @escaping ReadRecordCallback,
+        autoRun: @escaping AutoRunCallback
+    ) throws {
+        if tool.outputSchema != nil, !CapabilityCatalog.valid(tool.schema) {
+            throw CapabilityCatalog.CatalogError.invalidSchema(tool.name)
+        }
         self.tool = tool
         self.schema = try generationSchema(for: tool.schema)
         self.stage = stage
@@ -132,14 +166,21 @@ final class DynamicGate: FoundationModels.Tool {
 
     func call(arguments content: GeneratedContent) async throws -> String {
         let json = content.jsonString
-        let decoded = ToolArguments(jsonString: json)
-        let tool = self.tool
+        let decoded: ToolArguments
+        if case .object(let fields) = JSONValue(jsonString: json) {
+            decoded = ToolArguments(fields)
+        } else if tool.outputSchema == nil {
+            decoded = ToolArguments([:])
+        } else {
+            throw ErgonError.generation("Expected an arguments object.")
+        }
+        let call = try tool.prepare(decoded)
 
         switch tool.effect {
         case .read:
             let start = ContinuousClock.now
             do {
-                let output = try await tool.run(decoded)
+                let output = try await call.execute()
                 await record(tool.name, json, .success(output), latencyMS(since: start))
                 return output
             } catch {
@@ -148,24 +189,27 @@ final class DynamicGate: FoundationModels.Tool {
             }
 
         case .irreversible:
-            _ = await stage(StagedAction(
-                toolName: tool.name,
-                preview: tool.previewFor(decoded),
-                isReversible: false,
-                argumentsJSON: json,
-                execute: { try await tool.run(decoded) }))
-            return "NOT DONE. Nothing happened yet. This only asked the user to approve. Reply with one short sentence saying it is waiting for their approval."
+            _ = await stage(
+                StagedAction(
+                    toolName: tool.name,
+                    preview: call.preview(),
+                    isReversible: false,
+                    argumentsJSON: json,
+                    execute: call.execute))
+            return
+                "NOT DONE. Nothing happened yet. This only asked the user to approve. Reply with one short sentence saying it is waiting for their approval."
 
         case .reversible:
             guard let undo = tool.undoRun else {
                 throw ErgonError.generation("\(tool.name) is reversible but has no undo")
             }
-            return try await autoRun(AutoAction(
-                toolName: tool.name,
-                preview: tool.previewFor(decoded),
-                argumentsJSON: json,
-                execute: { try await tool.run(decoded) },
-                undo: { try await undo(decoded) }))
+            return try await autoRun(
+                AutoAction(
+                    toolName: tool.name,
+                    preview: call.preview(),
+                    argumentsJSON: json,
+                    execute: call.execute,
+                    undo: { try await undo(decoded) }))
         }
     }
 }
