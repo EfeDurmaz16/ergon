@@ -1,16 +1,16 @@
 import SwiftUI
 
-/// Renders an ``ErgonScreen`` as it streams. Each part appears as the model
-/// fills it, fading in rather than popping. Neutral surface, a single accent
-/// reserved for tappable suggestions, and the fact value set as the hero in
-/// tabular figures.
+/// A model-authored answer. Suggestions are untrusted draft text. Let the
+/// user review the full prompt before passing it to a model or tool.
 public struct ErgonScreenView: View {
     let screen: ErgonScreen.PartiallyGenerated
-    /// Called when the user taps a suggestion chip.
     let onSuggestion: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(_ screen: ErgonScreen.PartiallyGenerated,
-                onSuggestion: @escaping (String) -> Void = { _ in }) {
+    public init(
+        _ screen: ErgonScreen.PartiallyGenerated,
+        onSuggestion: @escaping (String) -> Void = { _ in }
+    ) {
         self.screen = screen
         self.onSuggestion = onSuggestion
     }
@@ -20,126 +20,88 @@ public struct ErgonScreenView: View {
             if let title = screen.title, !title.isEmpty {
                 Text(title)
                     .font(.title2.weight(.semibold))
-                    .transition(.opacity)
+                    .accessibilityAddTraits(.isHeader)
             }
             if let summary = screen.summary, !summary.isEmpty {
                 Text(summary)
                     .font(.body)
-                    .foregroundStyle(.secondary)
-                    .transition(.opacity)
+                    .textSelection(.enabled)
             }
             if let facts = screen.facts, !facts.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
+                        if index > 0 { Divider() }
                         FactRow(fact: fact)
                     }
                 }
-                .transition(.opacity)
             }
-            if let suggestions = screen.suggestions, !suggestions.isEmpty {
-                FlowChips(suggestions: suggestions.filter { !$0.isEmpty },
-                          onTap: onSuggestion)
-                    .transition(.opacity)
+            let suggestions = followUpPrompts(screen.suggestions ?? [])
+            if !suggestions.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Follow up")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(suggestions, id: \.self) { prompt in
+                        Button {
+                            onSuggestion(prompt)
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(prompt)
+                                    .font(.callout)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.up.left")
+                                    .font(.footnote)
+                                    .accessibilityHidden(true)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
         }
-        .animation(.easeOut(duration: 0.25), value: screen)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: screen)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+// Model output can repeat a prompt, which would also duplicate the SwiftUI identity.
+func followUpPrompts(_ suggestions: [String]) -> [String] {
+    var seen = Set<String>()
+    return suggestions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { !$0.isEmpty && seen.insert($0).inserted }
 }
 
 private struct FactRow: View {
     let fact: ErgonFact.PartiallyGenerated
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            if let label = fact.label {
-                Text(label)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                label.fixedSize()
+                Spacer(minLength: 0)
+                value.fixedSize()
             }
-            Spacer(minLength: 12)
-            if let value = fact.value {
-                Text(value)
-                    .font(.title3.weight(.medium))
-                    .monospacedDigit()
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                value
             }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 10)
-        .overlay(alignment: .bottom) {
-            Divider().opacity(0.5)
-        }
-    }
-}
-
-private struct FlowChips: View {
-    let suggestions: [String]
-    let onTap: (String) -> Void
-
-    var body: some View {
-        // A simple wrapping layout: chips flow and wrap by line.
-        FlexibleStack(spacing: 8) {
-            ForEach(suggestions, id: \.self) { text in
-                Button {
-                    onTap(text)
-                } label: {
-                    Text(text)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Color.accentColor.opacity(0.12), in: Capsule())
-                        .foregroundStyle(Color.accentColor)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-    }
-}
-
-/// Minimal wrapping HStack using Layout, so chips flow onto new lines.
-///
-/// Every measurement is taken against the container width, never
-/// `.unspecified`. Measured unconstrained, a chip reports the width its text
-/// wants on one line, and a long one is then placed wider than the screen and
-/// runs off the right edge: wrapping between chips does not help if a single
-/// chip cannot fit. Constrained, its text wraps inside the capsule instead.
-struct FlexibleStack: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var rows: [[CGSize]] = [[]]
-        var lineWidth: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: maxWidth, height: nil))
-            if lineWidth + size.width > maxWidth, !rows[rows.count - 1].isEmpty {
-                rows.append([])
-                lineWidth = 0
-            }
-            rows[rows.count - 1].append(size)
-            lineWidth += size.width + spacing
-        }
-        let height = rows.reduce(0) { partial, row in
-            partial + (row.map(\.height).max() ?? 0) + spacing
-        } - spacing
-        return CGSize(width: maxWidth == .infinity ? lineWidth : maxWidth, height: max(0, height))
+        .accessibilityElement(children: .combine)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        var y = bounds.minY
-        var rowHeight: CGFloat = 0
-        for view in subviews {
-            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-            if x + size.width > bounds.maxX, x > bounds.minX {
-                x = bounds.minX
-                y += rowHeight + spacing
-                rowHeight = 0
-            }
-            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
+    private var label: some View {
+        Text(fact.label ?? "").font(.subheadline)
+    }
+
+    private var value: some View {
+        Text(fact.value ?? "")
+            .font(.title3.weight(.medium))
+            .monospacedDigit()
     }
 }

@@ -1,6 +1,6 @@
-import SwiftUI
 import Ergon
 import ErgonUI
+import SwiftUI
 
 /// The single Ask screen: transcript above, one input field below. The primary
 /// action and the live streaming indicator are the only things that carry the
@@ -8,10 +8,9 @@ import ErgonUI
 struct AskView: View {
     let model: AppModel
 
-    @State private var input = ""
+    @State private var suggestion: String?
     @State private var showReceipts = false
     @State private var showConnect = false
-    @FocusState private var focused: Bool
 
     private let turkishSupported = Ergon.supports(Locale(identifier: "tr"))
 
@@ -47,7 +46,6 @@ struct AskView: View {
             .task {
                 model.prewarm()
                 await model.loadConnection()
-                focused = true
             }
         }
     }
@@ -66,13 +64,12 @@ struct AskView: View {
                     ForEach(model.transcript) { turn in
                         turnView(turn)
                     }
-                    if let screen = model.presenter.screen {
-                        ErgonScreenView(screen) { suggestion in
-                            model.submit(suggestion)
-                        }
-                        .padding(16)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-                        .accessibilityIdentifier("generativeScreen")
+                    if let screen = model.presenter.screen, model.presenter.errorText == nil {
+                        ErgonScreenView(screen) { suggestion = $0 }
+                            .disabled(model.isRunning)
+                            .padding(16)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+                            .accessibilityIdentifier("generativeScreen")
                     }
                 }
             }
@@ -84,13 +81,15 @@ struct AskView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Ask in plain language. Ergon routes to calendar, reminders, maps, weather, contacts, notes, alarms, or the device, and stages any real change for your approval.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            Text(
+                "Pick a question to edit or write your own. Some changes run immediately and offer Undo. Others ask for approval first."
+            )
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(examples, id: \.self) { example in
                     Button {
-                        model.submit(example)
+                        suggestion = example
                     } label: {
                         Text(example)
                             .font(.callout)
@@ -134,35 +133,10 @@ struct AskView: View {
             if let banner = model.banner {
                 bannerView(banner)
             }
-            HStack(spacing: 12) {
-                TextField("Ask Ergon", text: $input)
-                    .focused($focused)
-                    .submitLabel(.send)
-                    .onSubmit(send)
-                sendControl
-            }
-            .padding(12)
-            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+            PromptComposer(suggestion: $suggestion, busy: model.isRunning, send: model.submit)
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-    }
-
-    @ViewBuilder
-    private var sendControl: some View {
-        if model.isRunning {
-            ProgressView()
-                .tint(.accentColor)
-                .frame(width: 28)
-        } else {
-            Button(action: send) {
-                Image(systemName: "arrow.up.circle.fill")
-                    .font(.title2)
-            }
-            .tint(.accentColor)
-            .disabled(trimmedInput.isEmpty)
-            .frame(width: 28)
-        }
     }
 
     private func bannerView(_ text: String) -> some View {
@@ -182,23 +156,73 @@ struct AskView: View {
         .padding(12)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
     }
+}
 
-    private var trimmedInput: String {
-        input.trimmingCharacters(in: .whitespacesAndNewlines)
+/// Model suggestions and examples are text until the user explicitly sends them.
+/// Previews deliberately supply no send callback.
+struct PromptComposer: View {
+    @Binding var suggestion: String?
+    let busy: Bool
+    let send: ((String) -> Void)?
+
+    @State private var input = ""
+    @State private var confirmReplacement = false
+    @FocusState private var focused: Bool
+
+    private var trimmed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Ask Ergon", text: $input, axis: .vertical)
+                .lineLimit(1...5)
+                .focused($focused)
+                .accessibilityIdentifier("promptDraft")
+            if busy {
+                ProgressView().accessibilityLabel("Working")
+            } else if let send {
+                Button {
+                    guard !busy, !trimmed.isEmpty else { return }
+                    send(trimmed)
+                    input = ""
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Send")
+                .disabled(trimmed.isEmpty)
+            }
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
+        .onChange(of: suggestion) {
+            guard let suggestion else { return }
+            if trimmed.isEmpty || input == suggestion {
+                useSuggestion()
+            } else {
+                confirmReplacement = true
+            }
+        }
+        .alert("Replace your draft?", isPresented: $confirmReplacement) {
+            Button("Keep draft", role: .cancel) { suggestion = nil }
+            Button("Replace", role: .destructive) { useSuggestion() }
+        } message: {
+            Text(suggestion ?? "")
+        }
     }
 
-    private func send() {
-        let text = trimmedInput
-        guard !text.isEmpty else { return }
-        input = ""
-        model.submit(text)
+    private func useSuggestion() {
+        guard let suggestion else { return }
+        input = suggestion
+        self.suggestion = nil
+        focused = true
     }
 }
 
-/// Where the user's own API key goes in. Everything single-step keeps running
-/// on device for free whether or not this is filled in: connecting only buys
-/// the requests that span domains, which is what the copy has to say, because
-/// a screen asking for an API key with no reason attached reads as a paywall.
+/// Distinguish model routing from the network access of individual tools.
 struct ConnectView: View {
     let model: AppModel
 
@@ -212,9 +236,11 @@ struct ConnectView: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Ergon answers single requests on device, free and offline. A request that spans several apps needs a bigger model: connect your own Anthropic key and only those requests go out.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        "The default model runs on device. Weather, maps and GitHub can use the network. Connecting lets Ergon send requests that span tool groups and their tool results to Anthropic. Usage may incur charges."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 }
                 if model.isConnected {
                     Section {
@@ -224,7 +250,9 @@ struct ConnectView: View {
                             Task { await model.disconnect() }
                         }
                     } footer: {
-                        Text("The key is kept in this device's keychain and never leaves it except in requests to Anthropic.")
+                        Text(
+                            "The key is kept in this device's keychain and never leaves it except in requests to Anthropic."
+                        )
                     }
                 } else {
                     Section {
@@ -240,7 +268,9 @@ struct ConnectView: View {
                         if let problem {
                             Text(problem).foregroundStyle(.red)
                         } else {
-                            Text("Get a key at console.anthropic.com. It is checked once before it is stored, so a mistyped key fails here rather than halfway through a request.")
+                            Text(
+                                "Get a key at console.anthropic.com. It is checked once before it is stored, so a mistyped key fails here rather than halfway through a request."
+                            )
                         }
                     }
                 }
