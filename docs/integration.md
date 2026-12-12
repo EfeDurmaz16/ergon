@@ -45,9 +45,10 @@ Use `engine.backendTools` to inspect the names, descriptions and argument schema
 | Show what the host registered, including effects and access requirements | [CapabilityCatalog](catalog.md) |
 | Let the local model chain a few selected tools | [Ergon.localWorkflow](local.md) |
 | Route a large menu to one tool group by default | [Router](../Sources/Ergon/Router.swift) |
-| Offer a small set of reads to another local process | [MCPServer](mcp.md) |
+| Offer selected reads and host-approved writes to a local process | [MCPServer](mcp.md) |
 | Import reviewed HTTPS operations | [ServiceDescriptor](openapi.md) |
-| Publish a discovery action to Shortcuts | [ListErgonActionsIntent](app-intents.md) |
+| List actions and count words in Shortcuts | [App Intents](app-intents.md) |
+| Share editor operations between Codex and Apple Intelligence | [CotEditor host](../Examples/CotEditor/README.md) |
 | Show model-generated answers and editable follow-ups | [ErgonScreenView](ui.md) |
 
 ## Add a write deliberately

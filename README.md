@@ -21,6 +21,8 @@ swift run ErgonPlayground ask "Find my next meeting, save it in a note and remin
 
 The playground verifies the resulting state. A missing or incorrect action fails the check. See the [sample commands and limits](docs/playground.md) and [register your first action](docs/integration.md).
 
+Try the [CotEditor example](Examples/CotEditor/README.md) to expose two real editor operations through the local model and Codex.
+
 ## What it explores
 
 - Typed commands for calendars, reminders, contacts, maps, weather, and notes stored inside Ergon.
@@ -31,8 +33,9 @@ The playground verifies the resulting state. A missing or incorrect action fails
 - JSON service descriptors, with GitHub as a reference integration.
 - [Discovery and access metadata](docs/catalog.md) for explicitly registered tools.
 - [Local workflows](docs/local.md) across a small, host-selected set of tools.
-- [OpenAPI import](docs/openapi.md) for selected public GET operations and a [read-only MCP server](docs/mcp.md) over stdio.
-- A [Shortcuts action](docs/app-intents.md) for listing registered tools and [editable follow-ups](docs/ui.md) in the iOS demo.
+- [OpenAPI import](docs/openapi.md) for selected public GET operations and a [local MCP server](docs/mcp.md) with optional host-approved writes.
+- [Shortcuts actions](docs/app-intents.md) for listing registered tools and counting words.
+- [Editable follow-ups](docs/ui.md) in the iOS demo.
 
 The default model runs on device through Apple's FoundationModels. An optional Anthropic backend uses your own API key. When connected, the router can send requests spanning tool groups to that remote model. Remote models and network tools send data outside the device; this is not an offline-only system.
 
@@ -43,7 +46,7 @@ The default model runs on device through Apple's FoundationModels. An optional A
 | `Ergon` | Tool execution, routing, approvals, receipts, and model backends |
 | `ErgonTools` | Reference device tools and service descriptors |
 | `ErgonUI` | Generated SwiftUI answer screens |
-| `ErgonMCP` | Read-only MCP request handler for a host-selected set of tools |
+| `ErgonMCP` | MCP handler for selected reads and explicitly approved writes |
 | `ErgonPlayground` | Mac command-line example with a synthetic workspace |
 | `ErgonMCPServer` | Local stdio example exposing only a sample meeting lookup |
 
@@ -91,6 +94,8 @@ swift test
 ```
 
 Tests cover approval gating, reversible actions, receipts, routing, descriptors, discovery, local workflows and MCP. The location deadline test uses a simulated update stream. Passing unit tests does not verify live provider responses, device permissions, or the complete iOS demo flow.
+
+Run the optional [live GitHub read](docs/live-services.md) to check the public repository search path.
 
 ### Local routing benchmark
 
