@@ -4,7 +4,40 @@ Ergon is a Swift SDK for giving an agent access to actions your app defines. Des
 
 **Early alpha.** This is a Swift library and demo app, not an App Store release or a production-ready assistant. APIs and behavior can change. It does not control arbitrary apps or bypass the iOS sandbox.
 
+## Start with the code you have
+
+| Your starting point | What to try |
+| --- | --- |
+| An ordinary Swift function | [Register a typed closure](docs/swift-actions.md) and inspect its input and output schemas |
+| An existing App Intent | [Bind it to an Ergon tool](docs/intent-adapter.md) or [check two intents from Actions](Examples/ExistingIntent/README.md) |
+| A tool you want to offer in Shortcuts | [Generate Swift source](docs/intent-generation.md) for a reviewed read and include it in your app |
+| A large catalog | [Suggest up to five allowed names locally](docs/local.md) before creating a workflow |
+
+```swift
+import Ergon
+
+func countWords(text: String) -> Int {
+    text.split(whereSeparator: \.isWhitespace).count
+}
+
+let tool = DynamicTool.read("countWords", description: "Count words.", argument: "text", run: countWords)
+let group = Toolset(name: "editor", description: "Text analysis", dynamicTools: [tool])
+let catalog = try CapabilityCatalog(toolsets: [group])
+```
+
+The function signature supplies the field and result types. You choose the name, argument labels, effect and access policy. Use `approvalRequired` for writes that must wait for consent. The optional [macro experiment](docs/macro-feasibility.md) explores generating a read wrapper at compile time.
+
 ## Try it on a Mac
+
+Start with [Shelf](docs/shelf.md), a small app that has no original App Intents. The first command verifies a search, a denial and an approved bookmark in memory. The second prints the Swift code used by the iOS demo. The last runs the search with the on-device model.
+
+```sh
+swift run ErgonShelf --demo
+swift run ErgonShelf --generate
+swift run ErgonShelf --ask
+```
+
+### Try a multi-step workflow
 
 From the package root, inspect the registered tools and run the scripted example.
 
@@ -34,7 +67,7 @@ Try the [CotEditor example](Examples/CotEditor/README.md) to expose two real edi
 - [Discovery and access metadata](docs/catalog.md) for explicitly registered tools.
 - [Local workflows](docs/local.md) across a small, host-selected set of tools.
 - [OpenAPI import](docs/openapi.md) for selected public GET operations and a [local MCP server](docs/mcp.md) with optional host-approved writes.
-- [Shortcuts actions](docs/app-intents.md) for listing registered tools and counting words.
+- [Shortcuts actions](docs/app-intents.md) for listing registered tools, counting words and searching books.
 - [Editable follow-ups](docs/ui.md) in the iOS demo.
 
 The default model runs on device through Apple's FoundationModels. An optional Anthropic backend uses your own API key. When connected, the router can send requests spanning tool groups to that remote model. Remote models and network tools send data outside the device; this is not an offline-only system.
@@ -47,6 +80,7 @@ The default model runs on device through Apple's FoundationModels. An optional A
 | `ErgonTools` | Reference device tools and service descriptors |
 | `ErgonUI` | Generated SwiftUI answer screens |
 | `ErgonMCP` | MCP handler for selected reads and explicitly approved writes |
+| `ErgonShelf` | Swift function registration, generated Shortcuts action and read-only MCP example |
 | `ErgonPlayground` | Mac command-line example with a synthetic workspace |
 | `ErgonMCPServer` | Local stdio example exposing only a sample meeting lookup |
 
@@ -104,14 +138,13 @@ swift test --filter RoutingBenchmarkTests
 ERGON_ROUTING_BENCHMARK=1 swift test --filter localRoutingBaseline
 ```
 
-The first command checks fixtures and scoring offline. The opt-in run alternates Turkish and English across 50 paired scenarios (35 single-domain, 15 multi-domain per language). Each prompt calls `Router.classify` once. A stub enables both local model questions and fails the test if invoked. No tools run. This measures routing decisions only, without testing execution or counting network requests.
+The first command checks fixtures and scoring offline. The opt-in run classifies 100 paired Turkish and English requests (200 commands). It reports the original 100, the 20 replay requests and 80 additional requests separately. See [scoring and subset flags](docs/benchmark.md). Each command calls `Router.classify` once with a stub backend. No tools execute. These metrics measure routing decisions only.
 
-The log identifies each pair by its one-based position in `RoutingScenarios.swift`. Unavailable model, unsupported locale or missing required domain counts as skipped. Thrown errors are separate. Only returned decisions count toward nearest-rank p95 (no warmup), single-domain accuracy and unnecessary multi-domain decisions (actual singles), or missed multi-domain decisions (actual multis). Domain and scope are scored independently. Internal fallbacks to `general` or single-domain are indistinguishable from predictions. Compare runs on the same OS, model and printed menu.
-
-The optional scope checks keep seven additional requests outside the benchmark score. They require the local model and exercise both supplied text and implicit lookups.
+Two more local checks exercise scope and tool selection separately. Both require a ready on-device model.
 
 ```sh
 ERGON_ROUTING_SCOPE_TESTS=1 swift test --filter RoutingScopeTests
+ERGON_LOCAL_SELECTION=1 swift test --filter realLocalSelection
 ```
 
 ## Execution boundaries
