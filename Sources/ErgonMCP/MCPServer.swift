@@ -1,7 +1,7 @@
 import Ergon
 import Foundation
 
-/// A single stdio peer. The host chooses which reads it trusts before accepting requests.
+/// A single stdio peer. The host chooses the tools and owns all write confirmations.
 @MainActor
 public final class MCPServer {
     public enum ConfigurationError: Error, Equatable {
@@ -13,17 +13,31 @@ public final class MCPServer {
     private var handshake = Handshake.new
     private let engine: Ergon
     private let tools: [Capability]
+    private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
+    private var writing = false
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
     private let info: JSONValue = .object(["name": .string("ergon"), "version": .string("0.1.0")])
     private let features: JSONValue = .object(["tools": .object([:])])
 
-    public init(toolsets: [Toolset], exposing names: Set<String>, receiptsURL: URL) throws {
+    public convenience init(toolsets: [Toolset], exposing names: Set<String>, receiptsURL: URL) throws {
+        try self.init(toolsets: toolsets, exposing: names, allowingWrites: [], receiptsURL: receiptsURL) { _ in false }
+    }
+
+    /// Confirm each staged write out of band. Never take the decision from the MCP peer.
+    public init(
+        toolsets: [Toolset], exposing reads: Set<String>, allowingWrites writes: Set<String>, receiptsURL: URL,
+        confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
+    ) throws {
+        self.confirmWrite = confirmWrite
+        guard reads.isDisjoint(with: writes) else { throw ConfigurationError.invalidSelection }
+        let names = reads.union(writes)
         let catalog = try CapabilityCatalog(toolsets: toolsets)
         tools = catalog.capabilities.filter { names.contains($0.name) }.sorted { $0.name < $1.name }
         guard !names.isEmpty, tools.count == names.count else { throw ConfigurationError.invalidSelection }
         for tool in tools {
-            guard tool.effect == .read, tool.name.wholeMatch(of: /[A-Za-z0-9_.-]{1,128}/) != nil,
+            guard tool.effect == (writes.contains(tool.name) ? .approval : .read),
+                tool.name.wholeMatch(of: /[A-Za-z0-9_.-]{1,128}/) != nil,
                 Self.supports(tool.inputSchema)
             else { throw ConfigurationError.unsupportedTool(tool.name) }
         }
@@ -98,7 +112,14 @@ public final class MCPServer {
                 tools.map {
                     .object([
                         "name": .string($0.name), "description": .string($0.description),
-                        "inputSchema": $0.inputSchema, "annotations": .object(["readOnlyHint": .bool(true)]),
+                        "inputSchema": $0.inputSchema,
+                        "annotations": .object(
+                            $0.effect == .read
+                                ? ["readOnlyHint": .bool(true)]
+                                : [
+                                    "readOnlyHint": .bool(false), "destructiveHint": .bool(true),
+                                    "idempotentHint": .bool(false),
+                                ]),
                     ])
                 })
         case "tools/call":
@@ -112,6 +133,13 @@ public final class MCPServer {
             if !Self.accepts(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
                 text = "Arguments do not match the tool schema."
+            } else if tool.effect == .approval {
+                guard params.keys.allSatisfy({ ["name", "arguments", "_meta"].contains($0) }) else {
+                    return failure(id, -32602, "Unexpected write parameters")
+                }
+                let outcome = await write(name, arguments: .object(arguments))
+                text = outcome.text
+                if outcome.isError { result["isError"] = .bool(true) }
             } else {
                 do {
                     text = try await engine.invokeTool(
@@ -125,6 +153,44 @@ public final class MCPServer {
         default: return failure(id, -32601, "Method not found")
         }
         return success(id, result)
+    }
+
+    private func write(_ name: String, arguments: JSONValue) async -> (text: String, isError: Bool) {
+        // MainActor can be reentered while the host is presenting its confirmation UI.
+        guard !writing else { return ("Another write is pending.", true) }
+        writing = true
+        defer { writing = false }
+        do {
+            _ = try await engine.invokeTool(named: name, argumentsJSON: arguments.jsonString)
+            guard engine.pendingApprovals.count == 1, let action = engine.pendingApprovals.first,
+                action.toolName == name
+            else { throw ConfigurationError.unsupportedTool(name) }
+
+            // The engine reuses a prior success. Do not prompt again or leak the old result.
+            let prior = await engine.receipts().last {
+                ($0.decision == .approved || $0.decision == .autoRun) && $0.idempotencyKey == action.idempotencyKey
+            }
+            switch prior?.outcome {
+            case .success:
+                try await engine.deny(action.id)
+                return ("Duplicate write. Already completed, no new execution.", true)
+            case .pending:
+                try await engine.deny(action.id)
+                return ("Previous write unresolved. No new execution.", true)
+            default: break
+            }
+
+            guard !Task.isCancelled, await confirmWrite(action), !Task.isCancelled else {
+                try await engine.deny(action.id)
+                return ("Write denied by host.", true)
+            }
+            let receipt = try await engine.approve(action.id)
+            guard case .success(let text) = receipt.outcome else { return ("Write failed.", true) }
+            return (text, false)
+        } catch {
+            for action in engine.pendingApprovals { _ = try? await engine.deny(action.id) }
+            return ("Write outcome could not be verified.", true)
+        }
     }
 
     private func success(_ id: JSONValue, _ result: [String: JSONValue]) -> String {
