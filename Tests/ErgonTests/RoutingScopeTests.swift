@@ -31,6 +31,9 @@ struct RoutingScopeTests {
             ("Bu sabahki toplantılarımı bul ve bir nota kaydet.", true),
             ("Not al: toplantı iptal edildi.", false),
             ("Yarın hava tahminine bakmamı hatırlat.", false),
+            ("Konumumu bul ama not alma.", false),
+            ("Etkinlik oluşturma. Yalnızca bana yarının hava tahminini göster.", false),
+            ("Not alma, adresimi bul ve onu yarın paylaşmamı hatırlat.", true),
         ]
         for (prompt, expected) in cases {
             let result = try await router.classify(prompt)
