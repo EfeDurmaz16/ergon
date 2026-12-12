@@ -16,8 +16,9 @@ argument in the Run scheme or run the two UI tests with Product > Test.
 
 Both paths work without model inference, credentials or user permissions.
 The normal app launch uses real services. The [Shortcuts example](../../docs/app-intents.md)
-lists registered tool names. To exercise local model calls with in-memory data,
-use the [Mac playground](../../docs/playground.md).
+lists registered tools and runs the demo's local `text.countWords` read.
+Run [check-intents.sh](check-intents.sh) on a Mac to test both intents directly.
+To exercise local model calls with in-memory data, use the [Mac playground](../../docs/playground.md).
 
 ## Golden flow
 
