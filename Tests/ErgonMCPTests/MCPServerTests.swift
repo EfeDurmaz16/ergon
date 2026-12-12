@@ -186,7 +186,18 @@ extension MCPServerTests {
         #expect(duplicate.contains(#""isError":true"#) && duplicate.contains("Duplicate"))
         #expect(!duplicate.contains("Saved draft"))
         #expect(host.executions == ["draft"] && host.prompts.count == 2)
+    }
 
+    @Test func completedWriteIsNotReplayedAfterReopeningTheLog() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let args = #"{"text":"draft"}"#
+        do {
+            let first = Host()
+            first.confirmed = true
+            let server = try writer(first)
+            let result = try #require(await server.handle(save(args)))
+            #expect(result.contains("Saved draft") && first.executions == ["draft"])
+        }
         let newHost = Host()
         newHost.confirmed = true
         let restarted = try writer(newHost)
