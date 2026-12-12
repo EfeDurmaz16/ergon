@@ -32,9 +32,9 @@ public final class Router {
     /// intents, after which every route fails with a context overflow and the
     /// whole assistant appears dead.
     @ObservationIgnored private static let classifierInstructions = """
-    You route user requests to exactly one toolset. Reply with only the toolset name.
-    Choose by what the user wants done, not by nouns they happen to mention. A request to be reminded to call someone is a reminder, not a contact lookup.
-    """
+        You route user requests to exactly one toolset. Reply with only the toolset name.
+        Choose by what the user wants done, not by nouns they happen to mention. A request to be reminded to call someone is a reminder, not a contact lookup.
+        """
 
     /// Asked only when a capable model is connected, and asked on its own.
     ///
@@ -53,25 +53,25 @@ public final class Router {
         GenerationOptions(sampling: .greedy)
 
     @ObservationIgnored private static let scopeInstructions = """
-    List only actions the assistant must perform now. Name one toolset per action.
-    Always separate a lookup from saving its result. For example:
-    "Put my shopping list in a note" -> get the shopping list (reminders), write a note (notes).
-    "Block time for the tasks in my project note" -> read the note (notes), book time (calendar).
-    If the user supplies text to save, never look it up. Save it as is.
-    "Note that Pat lives at 42 Pine St" -> write a note (notes), no contact or map search.
-    A reminder about a future task only creates a reminder. Leave the task to the user.
-    "Remind me to phone a friend" or "Bankayı aramamı hatırlat" -> create a reminder (reminders).
-    Most requests need only one action.
-    """
+        List only actions the assistant must perform now. Name one toolset per action.
+        Always separate a lookup from saving its result. For example:
+        "Put my shopping list in a note" -> get the shopping list (reminders), write a note (notes).
+        "Block time for the tasks in my project note" -> read the note (notes), book time (calendar).
+        If the user supplies text to save, never look it up. Save it as is.
+        "Note that Pat lives at 42 Pine St" -> write a note (notes), no contact or map search.
+        A reminder about a future task only creates a reminder. Leave the task to the user.
+        "Remind me to phone a friend" or "Bankayı aramamı hatırlat" -> create a reminder (reminders).
+        Most requests need only one action.
+        """
 
     /// Guidance for the capable tier. It carries every tool, so the one thing
     /// it must be told is that a tool changing something may not have run yet.
     @ObservationIgnored public static let orchestrationInstructions = """
-    You carry out multi-step requests using the tools available. Reply in the language of the request.
-    Some tools finish immediately and some only ask the user for permission first. Do not guess which: read what the tool returned and say exactly that. Never announce a result the tool did not report.
-    Work through the steps yourself rather than asking the user what to do next, and stop to ask only when a choice genuinely changes the outcome.
-    Pass times as ISO 8601 with offset like 2026-07-25T09:00:00+03:00.
-    """
+        You carry out multi-step requests using the tools available. Reply in the language of the request.
+        Some tools finish immediately and some only ask the user for permission first. Do not guess which: read what the tool returned and say exactly that. Never announce a result the tool did not report.
+        Work through the steps yourself rather than asking the user what to do next, and stop to ask only when a choice genuinely changes the outcome.
+        Pass times as ISO 8601 with offset like 2026-07-25T09:00:00+03:00.
+        """
 
     /// Which model resolves an intent.
     public enum Tier: Sendable, Equatable {
@@ -110,8 +110,10 @@ public final class Router {
     ///   Without it every intent stays on device: an assistant that silently
     ///   stops working when a key is missing is worse than one that never had
     ///   the tier.
-    public init(toolsets: [Toolset], receiptsDirectory: URL? = nil,
-                backend: (any ModelBackend)? = nil) throws {
+    public init(
+        toolsets: [Toolset], receiptsDirectory: URL? = nil,
+        backend: (any ModelBackend)? = nil
+    ) throws {
         precondition(!toolsets.isEmpty, "Router needs at least one toolset")
         let directory = receiptsDirectory ?? URL.applicationSupportDirectory.appending(path: "Ergon")
         // Build locals first: every @Observable stored property must be
@@ -243,12 +245,14 @@ public final class Router {
 
     private func domain(for intent: String) async throws -> String {
         let names = toolsets.map(\.name) + ["general"]
-        let schema = GenerationSchema(type: String.self,
-                                      description: "The single best toolset name for the request.",
-                                      anyOf: names)
+        let schema = GenerationSchema(
+            type: String.self,
+            description: "The single best toolset name for the request.",
+            anyOf: names)
         let classifier = LanguageModelSession(instructions: Self.classifierInstructions)
-        let response = try await classifier.respond(to: menuPrompt(intent), schema: schema,
-                                                    options: Self.classifierOptions)
+        let response = try await classifier.respond(
+            to: menuPrompt(intent), schema: schema,
+            options: Self.classifierOptions)
         let choice = (try? response.content.value(String.self)) ?? "general"
         return names.contains(choice) ? choice : "general"
     }
@@ -258,20 +262,26 @@ public final class Router {
     /// user's money on a request the phone could answer.
     private func spansDomains(_ intent: String) async -> Bool {
         let names = toolsets.map(\.name) + ["general"]
-        guard let schema = try? generationSchema(for: .object(name: "scope", properties: [
-            SchemaProperty(name: "steps",
-                           description: "One step per tool call, including any lookup needed before a write.",
-                           schema: .array(of: .object(name: "step", properties: [
-                               SchemaProperty(name: "action", description: "What to do, in a few words.",
-                                              schema: .string(oneOf: [])),
-                               SchemaProperty(name: "toolset", description: "The toolset that action uses.",
-                                              schema: .string(oneOf: names)),
-                           ]))),
-        ])) else { return false }
+        let step = ErgonSchema.object(
+            name: "step",
+            properties: [
+                SchemaProperty(name: "action", description: "What to do, in a few words.", schema: .string(oneOf: [])),
+                SchemaProperty(
+                    name: "toolset", description: "The toolset that action uses.", schema: .string(oneOf: names)),
+            ])
+        let stepsProperty = SchemaProperty(
+            name: "steps", description: "One step per tool call, including any lookup needed before a write.",
+            schema: .array(of: step))
+        guard let schema = try? generationSchema(for: .object(name: "scope", properties: [stepsProperty])) else {
+            return false
+        }
         let classifier = LanguageModelSession(instructions: Self.scopeInstructions)
-        guard let response = try? await classifier.respond(to: menuPrompt(intent), schema: schema,
-                                                           options: Self.classifierOptions),
-              let steps = try? response.content.value([GeneratedContent].self, forProperty: "steps") else {
+        guard
+            let response = try? await classifier.respond(
+                to: menuPrompt(intent), schema: schema,
+                options: Self.classifierOptions),
+            let steps = try? response.content.value([GeneratedContent].self, forProperty: "steps")
+        else {
             return false
         }
         // A step in "general" is the model answering or narrating rather than
@@ -282,7 +292,8 @@ public final class Router {
     }
 
     private func menuPrompt(_ intent: String) -> String {
-        let menu = toolsets.map { "\($0.name): \($0.description)" }
+        let menu =
+            toolsets.map { "\($0.name): \($0.description)" }
             .joined(separator: "\n") + "\ngeneral: anything else, questions, small talk"
         return "Toolsets:\n\(menu)\n\nRequest: \(intent)\n\nRouting:"
     }
