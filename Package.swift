@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "Ergon", targets: ["Ergon"]),
         .library(name: "ErgonTools", targets: ["ErgonTools"]),
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
+        .executable(name: "ErgonPlayground", targets: ["ErgonPlayground"]),
     ],
     targets: [
         .target(name: "Ergon"),
@@ -17,6 +18,9 @@ let package = Package(
         .target(name: "ErgonTools", dependencies: ["Ergon"],
                 resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
+        .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
+        .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
+        .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]
 )
