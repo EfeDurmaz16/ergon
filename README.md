@@ -68,6 +68,17 @@ swift test
 
 Tests cover approval gating, reversible actions, receipts, routing, descriptors, and model backends. Passing unit tests does not verify live provider responses, device permissions, or the complete iOS demo flow.
 
+### Local routing benchmark
+
+```sh
+swift test --filter RoutingBenchmarkTests
+ERGON_ROUTING_BENCHMARK=1 swift test --filter localRoutingBaseline
+```
+
+The first command checks fixtures and scoring offline. The opt-in run alternates Turkish and English across 50 paired scenarios (35 single-domain, 15 multi-domain per language). Each prompt calls `Router.classify` once. A stub enables both local model questions and fails the test if invoked. No tools run. This measures routing decisions only, without testing execution or counting network requests.
+
+The log identifies each pair by its one-based position in `RoutingScenarios.swift`. Unavailable model, unsupported locale or missing required domain counts as skipped. Thrown errors are separate. Only returned decisions count toward nearest-rank p95 (no warmup), single-domain accuracy and unnecessary multi-domain decisions (actual singles), or missed multi-domain decisions (actual multis). Domain and scope are scored independently. Internal fallbacks to `general` or single-domain are indistinguishable from predictions. Compare runs on the same OS, model and printed menu.
+
 ## Execution boundaries
 
 Read tools run without an action approval. Consequential tools are staged for approval; tools declared reversible can run immediately with undo support. The tool author's classification is part of the trust boundary, so an approval prompt is not guaranteed for every write.
