@@ -108,6 +108,12 @@ The first command checks fixtures and scoring offline. The opt-in run alternates
 
 The log identifies each pair by its one-based position in `RoutingScenarios.swift`. Unavailable model, unsupported locale or missing required domain counts as skipped. Thrown errors are separate. Only returned decisions count toward nearest-rank p95 (no warmup), single-domain accuracy and unnecessary multi-domain decisions (actual singles), or missed multi-domain decisions (actual multis). Domain and scope are scored independently. Internal fallbacks to `general` or single-domain are indistinguishable from predictions. Compare runs on the same OS, model and printed menu.
 
+The optional scope checks keep seven additional requests outside the benchmark score. They require the local model and exercise both supplied text and implicit lookups.
+
+```sh
+ERGON_ROUTING_SCOPE_TESTS=1 swift test --filter RoutingScopeTests
+```
+
 ## Execution boundaries
 
 Read tools run without an action approval. Consequential tools are staged for approval; tools declared reversible can run immediately with undo support. The tool author's classification is part of the trust boundary, so an approval prompt is not guaranteed for every write.

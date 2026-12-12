@@ -44,9 +44,8 @@ public final class Router {
     /// a small model spends its effort on whichever field is primary. Asked for
     /// a bare list of toolsets it names the topic rather than counting the work
     /// ("find the swift repo and write a note about it" is one name, github).
-    /// Making it write down each action first is what makes it count them:
-    /// that scores 13 of 14, and its one miss escalates a single Turkish
-    /// request it split in two, which costs money rather than correctness.
+    /// Listing actions first lets it count an implicit lookup and an explicit
+    /// write separately, even if the request uses just one verb.
     /// Classification is a decision, not prose. Left to sample, the same
     /// request routes two ways on two runs: the whole suite caught a
     /// single-step intent escalating that had stayed on device moments before.
@@ -54,9 +53,15 @@ public final class Router {
         GenerationOptions(sampling: .greedy)
 
     @ObservationIgnored private static let scopeInstructions = """
-    You list the separate actions a request asks for, in order, and name the toolset each action uses.
-    An action is something the assistant has to do. "check the weather and tell me" is one action; "check the weather and write it down" is two.
-    Most requests are a single action.
+    List only actions the assistant must perform now. Name one toolset per action.
+    Always separate a lookup from saving its result. For example:
+    "Put my shopping list in a note" -> get the shopping list (reminders), write a note (notes).
+    "Block time for the tasks in my project note" -> read the note (notes), book time (calendar).
+    If the user supplies text to save, never look it up. Save it as is.
+    "Note that Pat lives at 42 Pine St" -> write a note (notes), no contact or map search.
+    A reminder about a future task only creates a reminder. Leave the task to the user.
+    "Remind me to phone a friend" or "Bankayı aramamı hatırlat" -> create a reminder (reminders).
+    Most requests need only one action.
     """
 
     /// Guidance for the capable tier. It carries every tool, so the one thing
@@ -254,7 +259,8 @@ public final class Router {
     private func spansDomains(_ intent: String) async -> Bool {
         let names = toolsets.map(\.name) + ["general"]
         guard let schema = try? generationSchema(for: .object(name: "scope", properties: [
-            SchemaProperty(name: "steps", description: "The actions the request asks for, in order.",
+            SchemaProperty(name: "steps",
+                           description: "One step per tool call, including any lookup needed before a write.",
                            schema: .array(of: .object(name: "step", properties: [
                                SchemaProperty(name: "action", description: "What to do, in a few words.",
                                               schema: .string(oneOf: [])),
