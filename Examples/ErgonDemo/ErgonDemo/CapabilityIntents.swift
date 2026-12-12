@@ -15,7 +15,8 @@ private func textTools(for text: String) -> Toolset {
 
 /// Discovery describes the same tool without binding any user input.
 private func shortcutCatalog() throws -> CapabilityCatalog {
-    try CapabilityCatalog(toolsets: ErgonToolkit.allToolsets() + [textTools(for: "")])
+    let books = Shelf.toolsets().compactMap { $0.selecting(["searchBooks"]) }
+    return try CapabilityCatalog(toolsets: ErgonToolkit.allToolsets() + [textTools(for: "")] + books)
 }
 
 struct ErgonDomainOptions: DynamicOptionsProvider {

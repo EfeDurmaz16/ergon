@@ -1,4 +1,5 @@
 """Exercise a trusted local Ergon stdio server via Codex 0.172.0, without a turn."""
+import argparse
 import asyncio
 import json
 from pathlib import Path
@@ -6,10 +7,11 @@ import shutil
 import tempfile
 
 
-async def probe(home):
-    binary = Path(__file__).parent.resolve() / ".build/Scripts/.CotEditorTools"
+async def probe(home, shelf):
+    folder = Path(__file__).parent.resolve()
+    binary = folder.parent.parent / ".build/debug/ErgonShelf" if shelf else folder / ".build/Scripts/.CotEditorTools"
     if not binary.is_file():
-        raise RuntimeError("Run build.sh first")
+        raise RuntimeError("Build the selected example first")
     codex = shutil.which("codex")
     if not codex:
         raise RuntimeError("codex must be on PATH")
@@ -69,6 +71,11 @@ async def probe(home):
             raise RuntimeError("Ergon MCP server did not connect")
         tools = servers[0]["tools"]
         expected = {"countWords": "Words: 4", "inspectLineEndings": "LF: 1, CRLF: 1"}
+        arguments = {"text": "Bir iki\r\nüç\ndört"}
+        malformed = {"text": "ş" * 32769}
+        if shelf:
+            expected = {"searchBooks": "Swift by Example"}
+            arguments, malformed = {"query": "Swift"}, {"query": 7}
         if set(tools) != set(expected):
             raise RuntimeError("Unexpected tool list")
         for i, (name, want) in enumerate(expected.items(), 4):
@@ -76,13 +83,15 @@ async def probe(home):
                 raise RuntimeError("Expected a read-only tool")
             result = await rpc(i, "mcpServer/tool/call", {
                 "threadId": tid, "server": "ergon", "tool": name,
-                "arguments": {"text": "Bir iki\r\nüç\ndört"}})
+                "arguments": arguments})
             if result.get("isError") or result["content"][0]["text"] != want:
                 raise RuntimeError("Incorrect result from " + name)
+            if result.get("structuredContent") != {"value": want}:
+                raise RuntimeError("Missing structured result from " + name)
             print(name, want)
-        for i, invalid in enumerate(({}, {"text": "ş" * 32769}), 6):
+        for i, invalid in enumerate(({}, malformed), 6):
             result = await rpc(i, "mcpServer/tool/call", {
-                "threadId": tid, "server": "ergon", "tool": "countWords", "arguments": invalid})
+                "threadId": tid, "server": "ergon", "tool": next(iter(expected)), "arguments": invalid})
             if not result.get("isError"):
                 raise RuntimeError("Invalid text accepted")
     finally:
@@ -95,9 +104,12 @@ async def probe(home):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--shelf", action="store_true", help="Check the SwiftPM ErgonShelf debug build")
+    options = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as home:
-            asyncio.run(asyncio.wait_for(probe(home), 30))
+            asyncio.run(asyncio.wait_for(probe(home, options.shelf), 30))
     except asyncio.TimeoutError:
         raise SystemExit("Codex probe timed out") from None
     except (RuntimeError, OSError) as error:
