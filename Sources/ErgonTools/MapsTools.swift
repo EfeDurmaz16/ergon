@@ -51,9 +51,10 @@ enum CurrentLocation {
     /// The sequence yields diagnostic updates while the user decides on the
     /// prompt and can stall indefinitely if they never answer, so the fix is
     /// raced against a deadline: a tool call must not hang a generation.
-    static func fix(timeout: Duration = .seconds(10)) async -> LocationFix {
+    static func fix(timeout: Duration = .seconds(10),
+                    updates: @escaping @Sendable () async -> LocationFix = firstFix) async -> LocationFix {
         await withTaskGroup(of: LocationFix.self) { group in
-            group.addTask { await firstFix() }
+            group.addTask { await updates() }
             group.addTask {
                 try? await Task.sleep(for: timeout)
                 return .unavailable("Timed out waiting for a location fix.")
