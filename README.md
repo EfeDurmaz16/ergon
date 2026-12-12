@@ -1,8 +1,25 @@
 # Ergon
 
-An experimental command line for your phone. Ask for something in plain language; Ergon turns it into defined actions across supported tools and services.
+Ergon is a Swift SDK for giving an agent access to actions your app defines. Describe the actions once, inspect their schemas and run a selected set with the on-device model. A Mac playground and an iOS demo show how the SDK works.
 
 **Early alpha.** This is a Swift library and demo app, not an App Store release or a production-ready assistant. APIs and behavior can change. It does not control arbitrary apps or bypass the iOS sandbox.
+
+## Try it on a Mac
+
+From the package root, inspect the registered tools and run the scripted example.
+
+```sh
+swift run ErgonPlayground capabilities
+swift run ErgonPlayground demo
+```
+
+The example reads a 10:00 meeting, saves a note, sets a 09:30 reminder and undoes both changes. All three tools use synthetic data in memory. With the local model available, let it choose the calls.
+
+```sh
+swift run ErgonPlayground ask "Find my next meeting, save it in a note and remind me 30 minutes before."
+```
+
+The playground verifies the resulting state. A missing or incorrect action fails the check. See the [sample commands and limits](docs/playground.md) and [register your first action](docs/integration.md).
 
 ## What it explores
 
@@ -12,6 +29,10 @@ An experimental command line for your phone. Ask for something in plain language
 - Local execution receipts and duplicate-execution checks.
 - Native SwiftUI answers and action previews.
 - JSON service descriptors, with GitHub as a reference integration.
+- [Discovery and access metadata](docs/catalog.md) for explicitly registered tools.
+- [Local workflows](docs/local.md) across a small, host-selected set of tools.
+- [OpenAPI import](docs/openapi.md) for selected public GET operations and a [read-only MCP server](docs/mcp.md) over stdio.
+- A [Shortcuts action](docs/app-intents.md) for listing registered tools and [editable follow-ups](docs/ui.md) in the iOS demo.
 
 The default model runs on device through Apple's FoundationModels. An optional Anthropic backend uses your own API key. When connected, the router can send requests spanning tool groups to that remote model. Remote models and network tools send data outside the device; this is not an offline-only system.
 
@@ -22,6 +43,9 @@ The default model runs on device through Apple's FoundationModels. An optional A
 | `Ergon` | Tool execution, routing, approvals, receipts, and model backends |
 | `ErgonTools` | Reference device tools and service descriptors |
 | `ErgonUI` | Generated SwiftUI answer screens |
+| `ErgonMCP` | Read-only MCP request handler for a host-selected set of tools |
+| `ErgonPlayground` | Mac command-line example with a synthetic workspace |
+| `ErgonMCPServer` | Local stdio example exposing only a sample meeting lookup |
 
 ## Requirements
 
@@ -66,7 +90,7 @@ swift build
 swift test
 ```
 
-Tests cover approval gating, reversible actions, receipts, routing, descriptors, and model backends. Passing unit tests does not verify live provider responses, device permissions, or the complete iOS demo flow.
+Tests cover approval gating, reversible actions, receipts, routing, descriptors, discovery, local workflows and MCP. The location deadline test uses a simulated update stream. Passing unit tests does not verify live provider responses, device permissions, or the complete iOS demo flow.
 
 ### Local routing benchmark
 
