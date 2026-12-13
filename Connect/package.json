@@ -1,0 +1,13 @@
+{
+  "name": "ergon-connect",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test tests/*.test.ts examples/web/*.test.ts",
+    "check": "tsc --noEmit",
+    "start": "node --experimental-strip-types src/main.ts",
+    "demo": "node --experimental-strip-types src/demo.ts"
+  },
+  "devDependencies": { "@types/node": "22.20.8", "typescript": "5.9.3" }
+}
