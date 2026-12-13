@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Client guide · Ergon Connect</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a href="/" class="brand" aria-label="Ergon Connect home"><span class="mark" aria-hidden="true"></span>ergon <span>Connect</span></a>
+      <nav aria-label="Developer resources">
+        <a href="/">Explorer</a>
+        <a href="/#quickstart">Quickstart</a>
+        <a href="/guide" aria-current="page">Client guide</a>
+        <a href="/chatgpt">ChatGPT</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap docs">
+    <h1>Client guide</h1>
+    <p class="intro">Install the local alpha, try a scripted call and connect an MCP client to your own Books process.</p>
+    <section>
+      <h2>Install and run the demo</h2>
+      <p>Save the <a href="/sdk.tgz" download="ergon-connect-0.1.0-alpha.1.tgz">SDK archive</a> in a Node 22.23 or 24.19 project. Compare its digest with the <a href="/sdk.sha256">SHA-256 checksum</a>.</p>
+      <div class="snippet">
+        <div class="row"><h3>Project terminal</h3>
+          <button data-copy="demo" aria-label="Copy demo commands">Copy</button></div>
+        <pre id="demo">npm install --offline --ignore-scripts ./ergon-connect-0.1.0-alpha.1.tgz
+npx --offline --no ergon-connect demo
+npx --offline --no ergon-connect doctor</pre>
+      </div>
+      <p>The demo runs an isolated gateway, searches for Swift and checks a denied and an approved bookmark. Both decisions are scripted. Without gateway settings, doctor checks the Node runtime only.</p>
+    </section>
+    <section>
+      <h2>Start a separate Books host</h2>
+      <p>The explorer keeps its credentials private. Follow <a href="https://github.com/EfeDurmaz16/ergon/blob/feat/ergon-developer-kit/Connect/README.md#run-separate-processes">Run separate processes</a> in the source checkout to start your own gateway and Books provider. Leave both running.</p>
+      <p>In the same shell, change back to your project. Supply only the reader key to the client. Check that doctor finds one app and one tool.</p>
+      <div class="snippet">
+        <div class="row"><h3>Client environment</h3>
+          <button data-copy="doctor" aria-label="Copy discovery commands">Copy</button></div>
+        <pre id="doctor">export ERGON_URL=http://127.0.0.1:4783
+export ERGON_CLIENT_TOKEN="$reader_key"
+npx --offline --no ergon-connect doctor</pre>
+      </div>
+      <p>Use the <a href="/#quickstart">TypeScript example</a> to call the read directly. Never put a token in browser code or model prompts.</p>
+    </section>
+    <section>
+      <h2>Connect a local MCP client</h2>
+      <p>Have your MCP client launch this command from your project with the reader environment above. The bridge waits for messages on standard input.</p>
+      <div class="snippet">
+        <div class="row"><h3>Stdio launch command</h3>
+          <button data-copy="mcp" aria-label="Copy MCP command">Copy</button></div>
+        <pre id="mcp">npx --offline --no ergon-connect mcp</pre>
+      </div>
+      <p>Use <code>tools/list</code> to find <code>books-searchBooks</code>. A <code>tools/call</code> request with <code>{"query":"Swift"}</code> should return <code>Swift by Example</code>. End the client session, stop both processes and unset the temporary variables when finished.</p>
+      <p><a href="https://github.com/EfeDurmaz16/ergon/blob/feat/ergon-developer-kit/Connect/clients.md">See Codex and Claude Code examples</a></p>
+    </section>
+    <span id="copied" class="sr" role="status"></span>
+  </main>
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tool explorer · Ergon Connect</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a href="/" class="brand" aria-label="Ergon Connect home"><span class="mark" aria-hidden="true"></span>ergon <span>Connect</span></a>
+      <nav aria-label="Developer resources">
+        <a href="/" aria-current="page">Explorer</a>
+        <a href="/#quickstart">Quickstart</a>
+        <a href="/guide">Client guide</a>
+        <a href="/chatgpt">ChatGPT</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="headline">
+      <h1>Tool explorer</h1>
+      <div class="status">
+        <span role="status" id="catalog">Checking Books…</span>
+        <button type="button" id="retry" hidden>Retry</button>
+      </div>
+    </div>
+    <p class="intro">Search a local sample library and inspect the request and response.</p>
+
+    <section class="bench columns" aria-label="Search the Books catalog">
+      <form id="search" novalidate>
+        <div class="flag">Read only</div>
+        <h2><code><span>books.</span>searchBooks</code></h2>
+        <p>Find a book by a keyword in its title.</p>
+        <label for="query">Title keyword <span>query · string</span></label>
+        <input id="query" type="text" required maxlength="80" value="Swift" autocomplete="off"
+          spellcheck="false" enterkeyhint="search" aria-describedby="hint error">
+        <p id="hint">Try “Swift” or “Trees”.</p>
+        <p id="error" role="alert"></p>
+        <button id="run" disabled>Run search</button>
+        <noscript>Enable JavaScript to try the search.</noscript>
+      </form>
+
+      <div class="inspector">
+        <div class="row"><h3><span>POST</span> /api/search</h3>
+          <button data-copy="request" aria-label="Copy request JSON">Copy</button></div>
+        <pre id="request"></pre>
+        <div class="row divider"><h3>Response</h3><span id="timing"></span>
+          <button data-copy="response" aria-label="Copy response JSON" hidden>Copy</button></div>
+        <pre id="response" role="status">Run a search to see the response.</pre>
+      </div>
+    </section>
+
+    <p id="stats">Checking local activity…</p>
+
+    <section id="quickstart" aria-labelledby="quick-title">
+      <h2 id="quick-title">TypeScript quickstart</h2>
+      <div class="columns">
+        <div>
+          <h3><span>01</span>Install the SDK</h3>
+          <p>Download the archive into your project directory. Use Node 22.23 or 24.19.</p>
+          <div class="downloads">
+            <a href="/sdk.tgz" download="ergon-connect-0.1.0-alpha.1.tgz">Download .tgz</a>
+            <a href="/sdk.sha256">SHA-256</a>
+          </div>
+          <div class="snippet">
+            <div class="row"><h4>Terminal</h4>
+              <button data-copy="install" aria-label="Copy install command">Copy</button></div>
+            <pre id="install">npm install ./ergon-connect-0.1.0-alpha.1.tgz</pre>
+          </div>
+        </div>
+        <div>
+          <h3><span>02</span>Call from your server</h3>
+          <p>Follow the <a href="/guide">client guide</a> to start a gateway with Books. Supply a reader token through the server environment.</p>
+          <div class="snippet">
+            <div class="row"><h4>client.ts</h4>
+              <button data-copy="client" aria-label="Copy TypeScript client">Copy</button></div>
+            <pre id="client"><code>import { ErgonClient } from "ergon-connect"
+
+const client = new ErgonClient({
+  url: process.env.ERGON_URL ?? "http://127.0.0.1:4783",
+  token: process.env.ERGON_CLIENT_TOKEN ?? "",
+})
+const title = await client.call(
+  "books.searchBooks", { query: "Swift" }, true
+)
+console.log(title)</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+    <span id="copied" class="sr" role="status"></span>
+  </main>
+</body>
+</html>

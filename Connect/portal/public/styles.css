@@ -1,0 +1,137 @@
+:root {
+  --paper: #f4f5ec;
+  --ink: #12261e;
+  --label: #4c6156;
+  --rule: #c5cdbf;
+  --edge: #6f8073;
+  --type: #f1f6e9;
+  --comment: #aec3b9;
+  --terminal: #102b24;
+  --signal: #c5fc75;
+  --trace: #146548;
+  --fault: #9a3216;
+  --mono: Menlo, Consolas, "Liberation Mono", monospace;
+  font: 100%/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, h4, pre, p { margin: 0 }
+h1, h2, .brand { font-size: 1.9rem; line-height: 1.05; letter-spacing: -.05em }
+h1 { font-size: clamp(2.6rem, 5vw, 4.25rem); letter-spacing: -.065em }
+h3 { font-size: 1.18rem; letter-spacing: -.025em }
+p { margin-top: .6rem; color: var(--label) }
+code, pre { font-family: var(--mono); overflow-wrap: anywhere }
+pre { white-space: pre-wrap; font-size: .855rem; line-height: 1.65 }
+a { color: var(--trace); text-underline-offset: .22em }
+a:hover { text-decoration-thickness: 2px }
+button, input { font: inherit; color: inherit }
+button, nav a, .downloads a { min-height: 2.8rem; font-size: .94rem; font-weight: 500 }
+button { cursor: pointer; padding: 0; border: none; background: none }
+button:disabled { cursor: default }
+:focus-visible { outline: 3px solid var(--trace); outline-offset: 3px }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.wrap { width: min(69rem, 100% - 2.25rem); margin: auto }
+header { border-bottom: 1px solid var(--rule) }
+header .wrap, nav, .brand, .headline, .downloads, .row, label, .status {
+  display: flex; align-items: center; gap: 1.15rem; flex-wrap: wrap;
+}
+header .wrap, .headline, label { justify-content: space-between }
+header .wrap { padding-block: 1rem .2rem; gap: .3rem }
+.brand { font-weight: 700; gap: .45rem; padding-bottom: .15rem; letter-spacing: -.07em }
+.brand span:last-child {
+  margin: .35rem 0 0 .5rem; border-left: 1px solid var(--edge); padding-left: .85rem;
+  color: var(--label); font: .88rem var(--mono); letter-spacing: -.05em;
+}
+.mark {
+  width: 1.55rem; height: 1.55rem; margin-top: .4rem; background: currentColor;
+  clip-path: polygon(22% 0,100% 0,78% 23%,0 23%,22% 0,0 23%,0 39%,85% 39%,63% 61%,0 61%,0 77%,100% 77%,78% 100%,0 100%,0 23%);
+}
+nav a, .downloads a { display: inline-flex; align-items: center }
+nav a { color: inherit; text-decoration: none }
+nav a:hover { text-decoration: underline }
+main { padding-block: clamp(2rem, 4.6vw, 3.8rem) 5rem }
+.headline { gap: .7rem }
+.intro { margin-top: 1rem; max-width: 60ch; font-size: 1.05rem }
+.status { font: .84rem var(--mono); color: var(--label); min-height: 1.8rem }
+#catalog::before {
+  content: ""; display: inline-block; width: .57rem; height: .57rem; margin-right: .6rem;
+  border-radius: 100%; background: currentColor;
+}
+#catalog[data-ready]::before { background: var(--trace); box-shadow: 0 0 0 4px #deead0 }
+#retry { text-decoration: underline; text-underline-offset: .2em }
+.columns { display: grid; gap: 2rem; margin-top: 2rem }
+.columns > * { min-width: 0 }
+.bench {
+  --inset: clamp(1.2rem, 3.2vw, 2.6rem);
+  background: #fff; border: 1px solid var(--rule); gap: 0; border-radius: 1rem;
+}
+form { padding: var(--inset) }
+.flag { font: bold .75rem var(--mono); color: var(--trace); text-transform: uppercase; letter-spacing: .08em }
+form h2 { font-size: clamp(1.07rem, 4.9vw, 1.47rem); margin-top: .9rem }
+form h2 span, label span { color: var(--label); font-weight: 400 }
+label { gap: .4rem; margin-block: 1.8rem .5rem; font-size: .94rem; font-weight: 600 }
+label span, #hint, #error { font-size: .85rem }
+label span { font-family: var(--mono) }
+input, #run { width: 100%; border-radius: .4rem; padding: .78rem 1rem }
+input { border: 1px solid var(--edge); background: white; font-family: var(--mono) }
+input[aria-invalid="true"] { border-color: var(--fault) }
+#error { color: var(--fault) }
+#error:empty { margin: 0 }
+#run {
+  display: flex; align-items: center; justify-content: space-between; font-weight: 600;
+  margin-top: 1.25rem; background: var(--signal); border: 1px solid var(--ink);
+}
+#run::after { content: "→"; font-size: 1.4rem; line-height: 1 }
+#run:hover:not(:disabled) { background: var(--ink); color: var(--signal) }
+#run:disabled { background: var(--paper); color: var(--label); border-color: var(--edge) }
+.inspector {
+  display: grid; grid-template-rows: auto 1fr auto 1fr; margin: -1px; padding: .7rem var(--inset);
+  background: var(--terminal); color: var(--type); border-radius: 0 0 1rem 1rem;
+}
+.row { min-height: 2.8rem; gap: .65rem }
+.row button { margin-left: auto; min-width: 2.8rem; text-align: right }
+.row button:hover { text-decoration: underline; text-underline-offset: .22em }
+.row h3, .row h4, #timing, .row button { font: .88rem var(--mono); letter-spacing: -.025em; overflow-wrap: anywhere }
+.inspector .row { color: var(--comment) }
+.inspector h3 { color: var(--type) }
+.inspector button:hover, .inspector h3 span { color: var(--signal) }
+.inspector button:focus-visible { outline-color: var(--signal) }
+.inspector pre { padding-block: 1rem; font-size: .94rem; align-self: start }
+.divider { border-top: 1px solid #46625a; padding-top: .7rem }
+#response:not([data-result]) { color: var(--comment) }
+#timing { font-size: .8125rem; color: var(--type) }
+#quickstart { margin-top: 1.5rem; padding-top: 2rem }
+#quickstart .columns { margin-top: 1.6rem }
+#quickstart h3 span { margin-right: .9rem; color: var(--trace); font: .92rem var(--mono) }
+.downloads { margin-block: .5rem }
+.snippet { padding: .2rem 1rem 1rem; border-radius: .6rem; margin-top: 1rem; background: #e5eadf }
+.snippet .row { color: var(--ink) }
+.snippet pre { padding-top: .5rem }
+@media (min-width: 36rem) {
+  header .wrap { padding-block: 1rem }
+  nav { gap: 1.8rem }
+  .wrap { width: min(69rem, 100% - 4rem) }
+  .inspector { padding-block: 1.15rem }
+}
+@media (min-width: 48rem) {
+  .columns { grid-template-columns: 46fr 54fr }
+  .inspector { border-radius: 0 1rem 1rem 0 }
+  #quickstart { margin-top: 2rem; padding-top: 2rem }
+}
+.brand { color: var(--ink); text-decoration: none }
+nav a[aria-current] { font-weight: 600; text-decoration: underline; text-underline-offset: .45rem }
+#stats { margin-top: 1rem; font: .82rem/1.75 var(--mono) }
+.docs { max-width: 47rem; overflow-wrap: anywhere }
+.docs .intro { max-width: none }
+.docs section { margin-top: 2rem; padding-top: 1.6rem; border-top: 1px solid var(--rule) }
+.docs h2 { font-size: 1.45rem; letter-spacing: -.03em }
+.docs p { line-height: 1.65 }
+.docs .snippet { padding: .65rem 1.25rem 1.5rem; background: var(--terminal); color: var(--type) }
+.docs .row { color: var(--comment) }
+.docs button:focus-visible { outline-color: var(--signal) }
+.docs p code { font-size: .88em; color: var(--ink) }
+@media (max-width: 36rem) {
+  nav { width: 100%; gap: 0 .65rem; justify-content: space-between }
+  nav a { font-size: .85rem }
+}
