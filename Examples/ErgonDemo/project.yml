@@ -25,6 +25,7 @@ targets:
     platform: iOS
     sources:
       - path: ErgonDemo
+      - path: ../../Sources/ErgonShelf/Shelf.swift
     dependencies:
       - package: Ergon
         product: Ergon

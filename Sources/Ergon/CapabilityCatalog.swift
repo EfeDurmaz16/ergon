@@ -26,6 +26,8 @@ public struct Capability: Codable, Equatable, Sendable {
     public let name: String
     public let description: String
     public let inputSchema: JSONValue
+    /// Schema of a typed action’s result. Legacy registrations omit it.
+    public let outputSchema: JSONValue?
     public let effect: Effect
     public let availability: Availability
     public let permissions: [String]
@@ -55,7 +57,7 @@ public struct CapabilityCatalog: Sendable {
 
         func register(
             _ domain: String, _ name: String, _ description: String,
-            _ effect: Capability.Effect, schema: () throws -> GenerationSchema
+            _ effect: Capability.Effect, output: JSONValue? = nil, schema: () throws -> GenerationSchema
         ) throws {
             guard Self.validName(name) else { throw CatalogError.invalidName(name) }
             guard names.insert(name).inserted else { throw CatalogError.duplicateTool(name) }
@@ -70,7 +72,7 @@ public struct CapabilityCatalog: Sendable {
             entries.append(
                 Capability(
                     domain: domain, name: name, description: description,
-                    inputSchema: input, effect: effect,
+                    inputSchema: input, outputSchema: output, effect: effect,
                     availability: info.availability, permissions: info.permissions))
         }
 
@@ -95,7 +97,7 @@ public struct CapabilityCatalog: Sendable {
                     case .reversible: .reversible
                     case .irreversible: .approval
                     }
-                try register(set.name, tool.name, tool.description, effect) {
+                try register(set.name, tool.name, tool.description, effect, output: tool.outputSchema) {
                     guard Self.valid(tool.schema) else { throw CatalogError.invalidSchema(tool.name) }
                     return try generationSchema(for: tool.schema)
                 }
@@ -112,7 +114,7 @@ public struct CapabilityCatalog: Sendable {
     }
 
     // Check ranges before FoundationModels constructs a ClosedRange, which can trap.
-    private static func valid(_ schema: ErgonSchema) -> Bool {
+    static func valid(_ schema: ErgonSchema) -> Bool {
         switch schema {
         case .object(let name, let properties):
             return validName(name) && Set(properties.map(\.name)).count == properties.count

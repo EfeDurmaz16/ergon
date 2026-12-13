@@ -108,20 +108,7 @@ public final class MCPServer {
             result["capabilities"] = features
         case "tools/list":
             guard params["cursor"] == nil else { return failure(id, -32602, "Invalid cursor") }
-            result["tools"] = .array(
-                tools.map {
-                    .object([
-                        "name": .string($0.name), "description": .string($0.description),
-                        "inputSchema": $0.inputSchema,
-                        "annotations": .object(
-                            $0.effect == .read
-                                ? ["readOnlyHint": .bool(true)]
-                                : [
-                                    "readOnlyHint": .bool(false), "destructiveHint": .bool(true),
-                                    "idempotentHint": .bool(false),
-                                ]),
-                    ])
-                })
+            result["tools"] = .array(tools.map(Self.describe))
         case "tools/call":
             guard let name = params["name"]?.stringValue, let tool = tools.first(where: { $0.name == name }) else {
                 return failure(id, -32602, "Unknown tool")
@@ -142,8 +129,15 @@ public final class MCPServer {
                 if outcome.isError { result["isError"] = .bool(true) }
             } else {
                 do {
-                    text = try await engine.invokeTool(
+                    let output = try await engine.invokeTool(
                         named: name, argumentsJSON: JSONValue.object(arguments).jsonString)
+                    if let schema = tool.outputSchema, Self.supportsOutput(schema) {
+                        guard let value = Self.structuredValue(output, schema: schema) else {
+                            throw ConfigurationError.unsupportedTool(name)
+                        }
+                        result["structuredContent"] = .object(["value": value])
+                    }
+                    text = output
                 } catch {
                     result["isError"] = .bool(true)
                     text = "Tool call failed."
@@ -153,6 +147,52 @@ public final class MCPServer {
         default: return failure(id, -32601, "Method not found")
         }
         return success(id, result)
+    }
+
+    // A root object works with both revisions. Keep text for older clients and all writes.
+    private static func describe(_ tool: Capability) -> JSONValue {
+        var description: [String: JSONValue] = [
+            "name": .string(tool.name), "description": .string(tool.description),
+            "inputSchema": tool.inputSchema,
+            "annotations": .object(
+                tool.effect == .read
+                    ? ["readOnlyHint": .bool(true)]
+                    : [
+                        "readOnlyHint": .bool(false), "destructiveHint": .bool(true), "idempotentHint": .bool(false),
+                    ]),
+        ]
+        if tool.effect == .read, let schema = tool.outputSchema, supportsOutput(schema) {
+            description["outputSchema"] = .object([
+                "type": .string("object"), "additionalProperties": .bool(false),
+                "required": .array([.string("value")]), "properties": .object(["value": schema]),
+            ])
+        }
+        return .object(description)
+    }
+
+    private static func supportsOutput(_ schema: JSONValue) -> Bool {
+        guard case .object(let fields) = schema, let type = fields["type"]?.stringValue else { return false }
+        if type == "array", fields.count == 2, let item = fields["items"] { return supportsOutput(item) }
+        return fields.count == 1 && ["string", "boolean", "integer", "number"].contains(type)
+    }
+
+    private static func structuredValue(_ text: String, schema: JSONValue) -> JSONValue? {
+        guard case .object(let fields) = schema else { return nil }
+        if fields["type"] == .string("string") { return .string(text) }
+        func matches(_ value: JSONValue, _ schema: JSONValue) -> Bool {
+            guard case .object(let fields) = schema else { return false }
+            switch (fields["type"]?.stringValue, value) {
+            case ("integer", .number(let n)): return Int.decodeActionInput(.number(n)) != nil
+            case ("number", .number(let n)): return n.isFinite
+            case ("boolean", .bool), ("string", .string): return true
+            case ("array", .array(let values)):
+                guard let item = fields["items"] else { return false }
+                return values.allSatisfy { matches($0, item) }
+            default: return false
+            }
+        }
+        guard let value = JSONValue(jsonString: text), matches(value, schema) else { return nil }
+        return value
     }
 
     private func write(_ name: String, arguments: JSONValue) async -> (text: String, isError: Bool) {

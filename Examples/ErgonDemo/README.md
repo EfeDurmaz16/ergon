@@ -17,6 +17,8 @@ argument in the Run scheme or run the two UI tests with Product > Test.
 Both paths work without model inference, credentials or user permissions.
 The normal app launch uses real services. The [Shortcuts example](../../docs/app-intents.md)
 lists registered tools and runs the demo's local `text.countWords` read.
+The app also includes [Search Books](ErgonDemo/ShelfIntents.swift), generated from the [Shelf example](../../docs/shelf.md).
+In Shortcuts, pass `Swift` as the query and expect `Swift by Example`.
 Run [check-intents.sh](check-intents.sh) on a Mac to test both intents directly.
 To exercise local model calls with in-memory data, use the [Mac playground](../../docs/playground.md).
 

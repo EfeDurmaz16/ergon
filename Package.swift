@@ -9,6 +9,7 @@ let package = Package(
         .library(name: "ErgonTools", targets: ["ErgonTools"]),
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
         .library(name: "ErgonMCP", targets: ["ErgonMCP"]),
+        .executable(name: "ErgonShelf", targets: ["ErgonShelf"]),
         .executable(name: "ErgonPlayground", targets: ["ErgonPlayground"]),
         .executable(name: "ErgonMCPServer", targets: ["ErgonMCPServer"]),
     ],
@@ -17,11 +18,13 @@ let package = Package(
         // Service descriptors ship as JSON, not as Swift: a remote service is
         // data, and bundling it as a resource is the first step toward one
         // arriving at runtime.
-        .target(name: "ErgonTools", dependencies: ["Ergon"],
-                resources: [.process("Services")]),
+        .target(
+            name: "ErgonTools", dependencies: ["Ergon"],
+            resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
         .target(name: "ErgonMCP", dependencies: ["Ergon"]),
         .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
+        .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
         .executableTarget(name: "ErgonMCPServer", dependencies: ["Ergon", "ErgonMCP", "ErgonPlaygroundKit"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),

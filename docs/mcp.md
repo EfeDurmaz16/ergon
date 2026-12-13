@@ -79,6 +79,10 @@ allow a fresh request. A third call with the same arguments must report a duplic
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"saveDraft","arguments":{"text":"demo"}}}
 ```
 
+## Typed read results
+
+For [typed Swift reads](swift-actions.md) returning a scalar or an array of supported scalars, both protocol revisions advertise an object output schema. A successful call returns the original text plus `structuredContent` with a `value` field. String results remain strings, including text like `true`. Integers outside the exact JSON range fail this check. Writes, legacy tools and custom output shapes outside this subset retain text results only.
+
 ## Protocol scope
 
 - One newline-delimited JSON-RPC message at a time. No subscriptions, concurrent

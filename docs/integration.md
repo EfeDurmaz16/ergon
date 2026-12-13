@@ -42,6 +42,9 @@ Use `engine.backendTools` to inspect the names, descriptions and argument schema
 
 | Host need | API or example |
 | --- | --- |
+| Register existing Swift functions | [Typed actions](swift-actions.md) |
+| Reuse a self-contained App Intent | [AppIntentAdapter](intent-adapter.md) |
+| Generate an App Intent from a read | [Code generation](intent-generation.md) |
 | Show what the host registered, including effects and access requirements | [CapabilityCatalog](catalog.md) |
 | Let the local model chain a few selected tools | [Ergon.localWorkflow](local.md) |
 | Route a large menu to one tool group by default | [Router](../Sources/Ergon/Router.swift) |

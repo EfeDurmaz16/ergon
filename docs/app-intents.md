@@ -1,6 +1,8 @@
 # Discover and run Ergon actions in Shortcuts
 
-The [demo App Intents](../Examples/ErgonDemo/ErgonDemo/CapabilityIntents.swift) expose two actions. **List Ergon Actions** lists the built-in tools and one app-defined read, `text.countWords`. **Count Words** runs that read and returns an integer. Both work without model inference, account credentials or device permissions.
+The demo exposes three actions. **List Ergon Actions** lists the built-in tools and two app-defined reads. **Count Words** runs `text.countWords` and returns an integer. **Search Books** runs `books.searchBooks` on an in-memory shelf. All three work without model inference, account credentials or device permissions.
+
+The [handwritten intents](../Examples/ErgonDemo/ErgonDemo/CapabilityIntents.swift) reference the [Shelf host](../Sources/ErgonShelf/Shelf.swift). The [generated intent](../Examples/ErgonDemo/ErgonDemo/ShelfIntents.swift) comes from the same tool definition as MCP. Run `swift run ErgonShelf --generate` to inspect the source. See [generation](intent-generation.md) for supported types and the [adapter](intent-adapter.md) for exposing existing intents to Ergon.
 
 ## Try discovery
 
@@ -39,4 +41,4 @@ Run the [Mac check](../Examples/ErgonDemo/check-intents.sh) from the repository 
 Examples/ErgonDemo/check-intents.sh
 ```
 
-The script builds in a temporary directory and calls both `perform()` methods directly. It checks discovery, Unicode, whitespace and the byte limit. Siri and Shortcuts discovery still need a separate system test.
+The script builds in a temporary directory and checks the generated source and calls all three `perform()` methods directly. It checks discovery, Unicode, whitespace and the byte limit. Siri and Shortcuts discovery still need a separate system test.

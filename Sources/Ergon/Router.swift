@@ -52,7 +52,7 @@ public final class Router {
     @ObservationIgnored private static let classifierOptions =
         GenerationOptions(sampling: .greedy)
 
-    @ObservationIgnored private static let scopeInstructions = """
+    @ObservationIgnored private static let scopeExamples = """
         List only actions the assistant must perform now. Name one toolset per action.
         Always separate a lookup from saving its result. For example:
         "Put my shopping list in a note" -> get the shopping list (reminders), write a note (notes).
@@ -61,7 +61,6 @@ public final class Router {
         "Note that Pat lives at 42 Pine St" -> write a note (notes), no contact or map search.
         A reminder about a future task only creates a reminder. Leave the task to the user.
         "Remind me to phone a friend" or "Bankayı aramamı hatırlat" -> create a reminder (reminders).
-        Most requests need only one action.
         """
 
     /// Guidance for the capable tier. It carries every tool, so the one thing
@@ -257,6 +256,21 @@ public final class Router {
         return names.contains(choice) ? choice : "general"
     }
 
+    // Common Turkish negative imperatives can mention an action only to forbid it.
+    // Add examples without removing any user text or deciding which tools are allowed.
+    private static func scopePrompt(for intent: String) -> String {
+        let suffix = "Most requests need only one action."
+        let negative = /\b(?:alma|yazma|kaydetme|ekleme|oluşturma|kurma|gönderme|silme|arama|açma|yapma)\s*(?:[,.!?]|$)/
+        guard intent.lowercased().contains(negative) else { return scopeExamples + "\n" + suffix }
+        return """
+            \(scopeExamples)
+            Do not count forbidden actions. Türkçe olumsuz eylemleri adım olarak listeleme.
+            "Randevu oluşturma, sadece hava durumunu göster." -> check weather (weather).
+            "Kafeleri bul. Alarm kurma." -> search nearby places (maps).
+            \(suffix)
+            """
+    }
+
     /// Never throws: a failed scope call means the intent stays on device,
     /// which is the safe direction. Escalating on a guess would spend the
     /// user's money on a request the phone could answer.
@@ -275,7 +289,7 @@ public final class Router {
         guard let schema = try? generationSchema(for: .object(name: "scope", properties: [stepsProperty])) else {
             return false
         }
-        let classifier = LanguageModelSession(instructions: Self.scopeInstructions)
+        let classifier = LanguageModelSession(instructions: Self.scopePrompt(for: intent))
         guard
             let response = try? await classifier.respond(
                 to: menuPrompt(intent), schema: schema,
