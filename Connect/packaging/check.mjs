@@ -12,7 +12,7 @@ const temp = mkdtempSync(join(tmpdir(), "ergon-pack-"))
 const stage = join(temp, "stage")
 const consumer = join(temp, "consumer")
 const modules = ["sdk", "books", "gateway", "mcp", "oauth"]
-const files = [...modules, "broker", "cli", "demo", "stdio"].flatMap(name => [name + ".js", name + ".d.ts"])
+const files = [...modules, "project", "inspect", "verify", "framing", "broker", "cli", "demo", "stdio"].flatMap(name => [name + ".js", name + ".d.ts"])
 const manifest = {
   name: "ergon-connect", version: "0.1.0-alpha.1", private: true, license: "MIT",
   engines: { node: ">=22.18" }, type: "module", types: "./sdk.d.ts", files,
@@ -60,9 +60,19 @@ try {
     { cwd: consumer, stdio: "inherit" })
 
   const cli = (command, input = "", env = {}) => execFileSync("npx", [
-    "--offline", "--no", "--ignore-scripts", "--cache", join(temp, "cache"), manifest.name, command,
+    "--offline", "--no", "--ignore-scripts", "--cache", join(temp, "cache"), manifest.name, ...[command].flat(),
   ], { cwd: consumer, input, env: { PATH: process.env.PATH, HOME: temp, ...env }, encoding: "utf8", timeout: 15000 }).trim()
   assert.equal(cli("--version"), manifest.version)
+  assert.equal(JSON.parse(cli(["init", "sample"])).created, true)
+  assert.equal(JSON.parse(cli(["inspect", "sample"]))[0].name, "countWords")
+  const messages = [
+    { id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {},
+      clientInfo: { name: "smoke", version: "1" } } },
+    { method: "notifications/initialized" },
+    { id: 2, method: "tools/call", params: { name: "countWords", arguments: { text: "Hello Ergon" } } },
+  ].map(m => JSON.stringify({ jsonrpc: "2.0", ...m })).join("\n") + "\n"
+  const reply = cli(["serve", "sample"], messages).split("\n").at(-1)
+  assert.equal(JSON.parse(reply).result.structuredContent.value, 2)
   assert.match(cli("doctor"), /Gateway check skipped/)
   assert.match(cli("demo"), /Revoked access verified/)
   const ping = cli("mcp", '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', { ERGON_CLIENT_TOKEN: "x".repeat(32) })
