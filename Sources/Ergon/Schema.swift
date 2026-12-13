@@ -26,7 +26,7 @@ public indirect enum JSONValue: Sendable, Equatable {
     }
 
     public var intValue: Int? {
-        doubleValue.map(Int.init)
+        doubleValue.flatMap { Int(exactly: $0.rounded(.towardZero)) }
     }
 
     public var boolValue: Bool? {

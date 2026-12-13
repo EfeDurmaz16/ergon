@@ -1,6 +1,6 @@
-import SwiftUI
 import Ergon
 import ErgonUI
+import SwiftUI
 
 @main
 struct ErgonDemoApp: App {
@@ -11,6 +11,12 @@ struct ErgonDemoApp: App {
             // deterministically without waiting on on-device generation.
             if ProcessInfo.processInfo.arguments.contains("-previewScreen") {
                 PreviewScreen()
+            } else if ProcessInfo.processInfo.arguments.contains("-previewCalendar") {
+                #if DEBUG
+                    CalendarDemo()
+                #else
+                    Text("Calendar preview requires a debug build.")
+                #endif
             } else {
                 RootView()
             }
@@ -19,29 +25,34 @@ struct ErgonDemoApp: App {
 }
 
 struct PreviewScreen: View {
+    @State private var suggestion: String?
     private let sample = ErgonScreen(
         title: "Weather",
-        summary: "Istanbul is currently 24 C and partly cloudy, with moderate humidity.",
+        summary: "Partly cloudy in Istanbul. Expect a warmer afternoon tomorrow.",
         facts: [
             ErgonFact(label: "Now", value: "24 C"),
             ErgonFact(label: "Sky", value: "Partly cloudy"),
             ErgonFact(label: "Humidity", value: "60%"),
             ErgonFact(label: "Tomorrow", value: "26 C / 18 C"),
         ],
-        // The last one is deliberately longer than the screen: the model does
-        // write suggestions like this, and a chip that cannot fit used to be
-        // placed past the right edge instead of wrapping inside itself.
-        suggestions: ["See the weekend",
-                      "Weather in Ankara",
-                      "Tap the screen to see the forecast for the next 24 hours"])
+        suggestions: [
+            "See the weekend",
+            "Weather in Ankara",
+            "Compare the forecast for Istanbul and Ankara over the next 24 hours",
+        ])
 
     var body: some View {
-        ScrollView {
-            ErgonScreenView(sample.asPartiallyGenerated())
-                .padding(16)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-                .accessibilityIdentifier("generativeScreen")
-                .padding(20)
+        VStack(spacing: 12) {
+            ScrollView {
+                ErgonScreenView(sample.asPartiallyGenerated()) { suggestion = $0 }
+                    .padding(20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            Text("Preview only. Edit a suggestion without sending it.")
+                .font(.footnote)
+            PromptComposer(suggestion: $suggestion, busy: false, send: nil)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
         }
     }
 }
@@ -54,9 +65,10 @@ struct RootView: View {
         case .ready:
             ReadyView()
         case .unavailable(let reason):
-            MessageScreen(title: unavailableTitle(reason),
-                          message: ErgonError.modelUnavailable(reason).errorDescription
-                            ?? "The on-device model is unavailable.")
+            MessageScreen(
+                title: unavailableTitle(reason),
+                message: ErgonError.modelUnavailable(reason).errorDescription
+                    ?? "The on-device model is unavailable.")
         }
     }
 
@@ -79,8 +91,9 @@ struct ReadyView: View {
                 .approvalSheet(router)
                 .undoBar(router)
         } else {
-            MessageScreen(title: "Ergon could not start",
-                          message: model.initErrorMessage ?? "Unknown error.")
+            MessageScreen(
+                title: "Ergon could not start",
+                message: model.initErrorMessage ?? "Unknown error.")
         }
     }
 }

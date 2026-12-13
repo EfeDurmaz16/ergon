@@ -8,6 +8,9 @@ let package = Package(
         .library(name: "Ergon", targets: ["Ergon"]),
         .library(name: "ErgonTools", targets: ["ErgonTools"]),
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
+        .library(name: "ErgonMCP", targets: ["ErgonMCP"]),
+        .executable(name: "ErgonPlayground", targets: ["ErgonPlayground"]),
+        .executable(name: "ErgonMCPServer", targets: ["ErgonMCPServer"]),
     ],
     targets: [
         .target(name: "Ergon"),
@@ -17,6 +20,12 @@ let package = Package(
         .target(name: "ErgonTools", dependencies: ["Ergon"],
                 resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
+        .target(name: "ErgonMCP", dependencies: ["Ergon"]),
+        .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
+        .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
+        .executableTarget(name: "ErgonMCPServer", dependencies: ["Ergon", "ErgonMCP", "ErgonPlaygroundKit"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
+        .testTarget(name: "ErgonMCPTests", dependencies: ["Ergon", "ErgonMCP"]),
+        .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]
 )

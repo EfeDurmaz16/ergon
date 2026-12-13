@@ -17,13 +17,26 @@ public struct Toolset {
     /// Domain instructions for the engine (Ergon appends date and time).
     public let instructions: String?
 
-    public init(name: String, description: String, tools: [any Tool] = [],
-                dynamicTools: [DynamicTool] = [], instructions: String? = nil) {
+    public init(
+        name: String, description: String, tools: [any Tool] = [],
+        dynamicTools: [DynamicTool] = [], instructions: String? = nil
+    ) {
         precondition(!tools.isEmpty || !dynamicTools.isEmpty, "\(name) has no tools")
         self.name = name
         self.description = description
         self.tools = tools
         self.dynamicTools = dynamicTools
         self.instructions = instructions
+    }
+
+    /// Limit this domain to explicitly selected tool names. Validate the full
+    /// catalog before selection so duplicate names cannot widen the selection.
+    public func selecting(_ names: Set<String>) -> Toolset? {
+        let selected = tools.filter { names.contains($0.name) }
+        let dynamic = dynamicTools.filter { names.contains($0.name) }
+        guard !selected.isEmpty || !dynamic.isEmpty else { return nil }
+        return Toolset(
+            name: name, description: description, tools: selected,
+            dynamicTools: dynamic, instructions: instructions)
     }
 }

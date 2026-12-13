@@ -1,10 +1,10 @@
-import Foundation
-import Observation
-import NaturalLanguage
-import os
 import Ergon
 import ErgonTools
 import ErgonUI
+import Foundation
+import NaturalLanguage
+import Observation
+import os
 
 /// The demo's single source of truth. Owns the Router (many tool domains
 /// behind an on-device classifier), a ScreenPresenter for generative UI, the
@@ -35,7 +35,8 @@ final class AppModel {
     /// Rebuilt when the user connects or disconnects a model, because a Router
     /// carries its backend for the life of its engines.
     private(set) var router: Router?
-    let presenter = ScreenPresenter()
+    private(set) var presenter = ScreenPresenter()
+    private var resolving = false
     private(set) var initErrorMessage: String?
     private(set) var isConnected = false
 
@@ -58,7 +59,8 @@ final class AppModel {
     /// after launch stays on device, which is the harmless direction.
     func loadConnection() async {
         guard !isConnected,
-              await credentials.credential(named: Self.keyName) != nil else { return }
+            await credentials.credential(named: Self.keyName) != nil
+        else { return }
         rebuildRouter(connected: true)
     }
 
@@ -66,10 +68,12 @@ final class AppModel {
     /// wrong or out of credit otherwise fails in the middle of a multi-step
     /// request, where the user reads it as the assistant being broken.
     func connect(_ key: String) async throws {
-        let probe = AnthropicBackend(credentials: InMemoryCredentials([Self.keyName: key]),
-                                     maximumTokens: 16)
-        _ = try await probe.respond(to: "Reply with OK.", instructions: "", tools: [],
-                                    invoke: { _, _ in "" })
+        let probe = AnthropicBackend(
+            credentials: InMemoryCredentials([Self.keyName: key]),
+            maximumTokens: 16)
+        _ = try await probe.respond(
+            to: "Reply with OK.", instructions: "", tools: [],
+            invoke: { _, _ in "" })
         try credentials.save(key, named: Self.keyName)
         rebuildRouter(connected: true)
     }
@@ -81,8 +85,9 @@ final class AppModel {
 
     private func rebuildRouter(connected: Bool) {
         do {
-            router = try Router(toolsets: ErgonToolkit.allToolsets(),
-                                backend: connected ? AnthropicBackend(credentials: credentials) : nil)
+            router = try Router(
+                toolsets: ErgonToolkit.allToolsets(),
+                backend: connected ? AnthropicBackend(credentials: credentials) : nil)
             initErrorMessage = nil
             isConnected = connected
         } catch let error as ErgonError {
@@ -94,7 +99,7 @@ final class AppModel {
         }
     }
 
-    var isRunning: Bool { (router?.isRunning ?? false) || presenter.isPresenting }
+    var isRunning: Bool { resolving || (router?.isRunning ?? false) || presenter.isPresenting }
 
     func prewarm() {
         router?.prewarm()
@@ -107,7 +112,12 @@ final class AppModel {
     /// grounded in the reply. Approval, when needed, is handled by the
     /// drop-in sheet attached at the root.
     func submit(_ intent: String) {
-        guard let router, !intent.isEmpty else { return }
+        guard let router, !intent.isEmpty, !isRunning else { return }
+        resolving = true
+        // Never carry an old answer or its follow-ups into the next turn.
+        if presenter.screen != nil || presenter.errorText != nil {
+            presenter = ScreenPresenter()
+        }
         banner = nil
         transcript.append(Turn(role: .user, text: intent))
         let assistant = Turn(role: .assistant, text: "")
@@ -115,6 +125,7 @@ final class AppModel {
         let assistantID = assistant.id
 
         Task {
+            defer { resolving = false }
             var sawApproval = false
             var sawExecuted = false
             var finalReply = ""
@@ -154,12 +165,13 @@ final class AppModel {
 
             // Informational answer: render it as a native screen, grounded in
             // the reply plus every tool output behind it.
-            if !sawApproval, !finalReply.isEmpty {
+            if banner == nil, !sawApproval, !finalReply.isEmpty {
                 let grounding = ([finalReply] + toolOutput).joined(separator: "\n")
                 await presenter.present(intent, grounding: grounding)
             }
-            logResolutionIfNeeded(intent: intent, reply: finalReply, domain: domain,
-                                  sawApproval: sawApproval, sawExecuted: sawExecuted)
+            logResolutionIfNeeded(
+                intent: intent, reply: finalReply, domain: domain,
+                sawApproval: sawApproval, sawExecuted: sawExecuted)
         }
     }
 
@@ -175,13 +187,19 @@ final class AppModel {
 
     /// If the run staged nothing, executed nothing, and did not warn about a
     /// conflict, it did not resolve to an action. Log it per detected language.
-    private func logResolutionIfNeeded(intent: String, reply: String, domain: String?,
-                                       sawApproval: Bool, sawExecuted: Bool) {
+    private func logResolutionIfNeeded(
+        intent: String, reply: String, domain: String?,
+        sawApproval: Bool, sawExecuted: Bool
+    ) {
         guard !sawApproval, !sawExecuted, !looksLikeConflictWarning(reply) else { return }
         let language = detectedLanguage(intent)
-        Self.logger.log("resolution: no action, language=\(language, privacy: .public), domain=\(domain ?? "none", privacy: .public)")
-        diagnostics.insert(Diagnostic(timestamp: Date(), language: language,
-                                      intent: intent, reply: reply), at: 0)
+        Self.logger.log(
+            "resolution: no action, language=\(language, privacy: .public), domain=\(domain ?? "none", privacy: .public)"
+        )
+        diagnostics.insert(
+            Diagnostic(
+                timestamp: Date(), language: language,
+                intent: intent, reply: reply), at: 0)
     }
 
     private func detectedLanguage(_ text: String) -> String {
@@ -192,8 +210,10 @@ final class AppModel {
 
     private func looksLikeConflictWarning(_ reply: String) -> Bool {
         let lower = reply.lowercased()
-        let markers = ["conflict", "çakış", "cakis", "already", "busy", "instead",
-                       "alternative", "alternatif", "dolu", "yerine", "başka", "meşgul"]
+        let markers = [
+            "conflict", "çakış", "cakis", "already", "busy", "instead",
+            "alternative", "alternatif", "dolu", "yerine", "başka", "meşgul",
+        ]
         return markers.contains { lower.contains($0) }
     }
 

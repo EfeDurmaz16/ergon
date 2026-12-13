@@ -4,6 +4,21 @@ An early-alpha SwiftUI demo for the Ergon runtime: natural language in, typed
 actions out. On-device inference is the default; connecting your own Anthropic
 key enables an optional remote model path.
 
+## Try it without a phone
+
+Generate the Xcode project below and select an iOS Simulator. Add one launch
+argument in the Run scheme or run the two UI tests with Product > Test.
+
+- `-previewCalendar` in Debug runs a reversible sample action. Add an event and
+  tap Undo to restore the empty slot. The fixture never opens EventKit.
+- `-previewScreen` renders a [sample answer](../../docs/ui.md). Tap a
+  suggestion to edit the draft. Try a second suggestion to keep or replace it.
+
+Both paths work without model inference, credentials or user permissions.
+The normal app launch uses real services. The [Shortcuts example](../../docs/app-intents.md)
+lists registered tool names. To exercise local model calls with in-memory data,
+use the [Mac playground](../../docs/playground.md).
+
 ## Golden flow
 
 Type (English) `book a dentist appointment tomorrow at 9, warn me about conflicts`

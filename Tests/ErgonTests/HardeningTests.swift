@@ -269,6 +269,13 @@ import FoundationModels
         #expect(ToolArguments(jsonString: "not json").fields.isEmpty)
     }
 
+    @Test func unrepresentableToolIntegersReturnNil() {
+        let values = ToolArguments(jsonString: #"{"positive":1e80,"negative":-1e80,"fraction":-2.9}"#)
+        #expect(values.integer("positive") == nil)
+        #expect(values.integer("negative") == nil)
+        #expect(values.integer("fraction") == -2)
+    }
+
     /// The schema is the whole point of the data-driven catalog: if it does not
     /// render, no descriptor can ever reach the model.
     @Test func aDataDefinedSchemaRendersForTheModel() throws {
@@ -287,13 +294,16 @@ import FoundationModels
         _ = try generationSchema(for: tool.schema)
     }
 
-    /// The location fallback races the fix against a deadline, because an
-    /// unanswered permission prompt keeps the update stream alive without ever
-    /// yielding a location. If that race regresses this test hangs, which is
-    /// the same signal a user would get.
+    /// Simulate an unanswered prompt without starting Core Location.
     @Test func locationFixHonorsItsDeadline() async {
-        let start = ContinuousClock.now
-        _ = await CurrentLocation.fix(timeout: .milliseconds(200))
-        #expect(start.duration(to: .now) < .seconds(5))
+        let result = await CurrentLocation.fix(timeout: .milliseconds(25)) {
+            try? await Task.sleep(for: .seconds(5))
+            return .unavailable("Unexpected location update")
+        }
+        guard case .unavailable(let message) = result else {
+            Issue.record("Expected the location deadline to win")
+            return
+        }
+        #expect(message == "Timed out waiting for a location fix.")
     }
 }

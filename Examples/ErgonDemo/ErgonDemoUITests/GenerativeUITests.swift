@@ -1,27 +1,43 @@
 import XCTest
 
-/// Renders the generative screen from a canned ErgonScreen (launch argument,
-/// no model call) and asserts ErgonUI lays it out: the card, its facts, and
-/// tappable suggestion chips. Deterministic and fast, unlike driving the full
-/// three-generation on-device flow.
+/// Canned answer and the same editable composer as AskView. No live tools or model.
 final class GenerativeUITests: XCTestCase {
     @MainActor
-    func testGenerativeScreenRenders() throws {
+    func testSuggestionsBecomeDrafts() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-previewScreen"]
         app.launch()
 
-        // The card renders a title, fact values, and tappable suggestion chips.
-        XCTAssertTrue(app.staticTexts["Weather"].waitForExistence(timeout: 15), "Title did not render")
-        XCTAssertTrue(app.staticTexts["24 C"].exists, "Fact value did not render")
-        let chip = app.buttons["See the weekend"]
-        XCTAssertTrue(chip.exists, "Suggestion chip did not render")
-        XCTAssertTrue(chip.isHittable, "Suggestion chip is not tappable")
+        XCTAssertTrue(app.staticTexts["Weather"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '24 C'")).firstMatch.exists)
+        let followUp = app.buttons["See the weekend"]
+        XCTAssertTrue(followUp.isHittable)
+        let longPrompt = app.buttons["Compare the forecast for Istanbul and Ankara over the next 24 hours"]
+        XCTAssertTrue(longPrompt.exists)
+        XCTAssertLessThanOrEqual(longPrompt.frame.maxX, app.frame.maxX)
 
-        let shot = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: shot)
-        attachment.name = "generative-screen"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "generative-screen"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        followUp.tap()
+        let draft = app.descendants(matching: .any)["promptDraft"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "See the weekend")
+        XCTAssertFalse(app.buttons["Send"].exists)
+
+        let next = app.buttons["Weather in Ankara"]
+        if !next.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        next.tap()
+        let keep = app.alerts.buttons["Keep draft"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.tap()
+        XCTAssertEqual(draft.value as? String, "See the weekend")
+        next.tap()
+        let replace = app.alerts.buttons["Replace"]
+        XCTAssertTrue(replace.waitForExistence(timeout: 5))
+        replace.tap()
+        XCTAssertEqual(draft.value as? String, "Weather in Ankara")
     }
 }
