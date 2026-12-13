@@ -3,7 +3,7 @@ import { type ErgonClient, validateArgs } from "./sdk.ts"
 const modern = "2026-07-28"
 const legacy = "2025-11-25"
 const versionKey = "io.modelcontextprotocol/protocolVersion"
-const info = { name: "ergon-connect", version: "0.1.0" }
+const info = { name: "ergon-connect", version: "0.1.0-alpha.1" }
 const capabilities = { tools: {} }
 const outputSchema = {
   type: "object", additionalProperties: false, required: ["value"], properties: { value: { type: "string" } },
