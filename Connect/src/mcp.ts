@@ -1,13 +1,13 @@
-import { type ErgonClient, validateArgs } from "./sdk.ts"
+import { decodeOutput, encodeOutput, parseTools, type Arguments, type Tool, type ErgonClient, validateArgs } from "./sdk.ts"
 
 const modern = "2026-07-28"
 const legacy = "2025-11-25"
 const versionKey = "io.modelcontextprotocol/protocolVersion"
 const info = { name: "ergon-connect", version: "0.1.0-alpha.1" }
 const capabilities = { tools: {} }
-const outputSchema = {
-  type: "object", additionalProperties: false, required: ["value"], properties: { value: { type: "string" } },
-}
+const outputSchema = (type = "string") => ({
+  type: "object", additionalProperties: false, required: ["value"], properties: { value: { type } },
+})
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -40,6 +40,23 @@ type Reader = Pick<ErgonClient, "connectedApps" | "call">
 // Each HTTP request uses the authenticated peer's own client. Only a legacy
 // stdio peer needs per-connection initialization state.
 export function createMCP(client: Reader, transport: "http" | "stdio" = "http") {
+  return handler(client, transport, false)
+}
+
+// A local stdio server publishes exactly one explicitly selected read.
+export function localRead(tool: Tool, run: (input: Arguments) => unknown) {
+  const [read] = parseTools([tool])
+  if (read.effect !== "read") throw new Error("Expected a read")
+  return handler({
+    connectedApps: async () => [{ appId: "local", tools: [read] }],
+    async call(name, args) {
+      if (name !== "local." + read.name) throw new Error("Unknown read")
+      return encodeOutput(await run(args), read.outputType)
+    },
+  }, "stdio", true)
+}
+
+function handler(client: Reader, transport: "http" | "stdio", local: boolean) {
   let phase: "new" | "starting" | "ready" = "new"
   return async (message: unknown): Promise<Reply | undefined> => {
     const invalid: Reply = { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } }
@@ -93,10 +110,11 @@ export function createMCP(client: Reader, transport: "http" | "stdio" = "http") 
       // A hyphen cannot appear in either identifier. Refresh permissions on every
       // request, and pin the effect again during atomic dispatch at the gateway.
       const reads = (await client.connectedApps()).flatMap(({ appId, tools }) =>
-        tools.filter(t => t.effect === "read").map(tool => ({ name: appId + "-" + tool.name, appId, tool })))
+        tools.filter(t => t.effect === "read").map(tool => ({ name: local ? tool.name : appId + "-" + tool.name, appId, tool })))
       if (method === "tools/list") {
         return ok({ tools: reads.map(({ name, tool }) => ({
-          name, description: tool.description, inputSchema: tool.inputSchema, outputSchema,
+          name, description: tool.description, inputSchema: tool.inputSchema,
+          outputSchema: outputSchema(tool.outputType),
           annotations: { readOnlyHint: true },
         })) })
       }
@@ -104,8 +122,12 @@ export function createMCP(client: Reader, transport: "http" | "stdio" = "http") 
       if (!read) return error(-32602, "Unknown tool")
       const { arguments: args = {} } = params
       try {
-        const value = await client.call(read.appId + "." + read.tool.name, validateArgs(read.tool, args), true)
-        return ok({ content: [{ type: "text", text: value }], structuredContent: { value } })
+        const name = read.appId + "." + read.tool.name
+        const input = validateArgs(read.tool, args)
+        const type = read.tool.outputType
+        const text = type ? await client.call(name, input, true, type) : await client.call(name, input, true)
+        const value = decodeOutput(text, type ?? "string")
+        return ok({ content: [{ type: "text", text }], structuredContent: { value } })
       } catch {
         return ok({ isError: true, content: [{ type: "text", text: "Read failed. Check arguments and access." }] })
       }
