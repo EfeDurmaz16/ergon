@@ -4,6 +4,16 @@ Ergon is a Swift SDK for giving an agent access to actions your app defines. Des
 
 **Early alpha.** This is a Swift library and demo app, not an App Store release or a production-ready assistant. APIs and behavior can change. It does not control arbitrary apps or bypass the iOS sandbox.
 
+## Connect an assistant to another app
+
+[Ergon Connect](Connect/README.md) pairs a cooperating provider with an authorized client. Try discovery, a read, a denied write, a confirmed write and revocation on loopback with Node 22.23 or 24.19. No model or package install is needed.
+
+```sh
+node --experimental-strip-types Connect/src/demo.ts
+```
+
+[Build an AI client](Connect/clients.md) or follow the examples for [React Native](Connect/examples/react-native/README.md), [Flutter](Connect/examples/flutter/README.md), [Electron](Connect/examples/electron/README.md), [Tauri](Connect/examples/tauri/README.md) and [web backends](Connect/examples/web/README.md). The optional gateway runs separately from the Swift SDK. It has no automatic discovery of installed apps.
+
 ## Start with the code you have
 
 | Your starting point | What to try |
