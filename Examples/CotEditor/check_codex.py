@@ -1,21 +1,23 @@
-"""Exercise a trusted local Ergon stdio server via Codex 0.172.0, without a turn."""
+"""Exercise a trusted local Ergon server via Codex 0.172.0, without a turn."""
 import argparse
 import asyncio
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
 
-async def probe(home, shelf):
+async def probe(home, shelf, connect=None):
     folder = Path(__file__).parent.resolve()
     binary = folder.parent.parent / ".build/debug/ErgonShelf" if shelf else folder / ".build/Scripts/.CotEditorTools"
-    if not binary.is_file():
+    if not connect and not binary.is_file():
         raise RuntimeError("Build the selected example first")
     codex = shutil.which("codex")
     if not codex:
         raise RuntimeError("codex must be on PATH")
-    # No inherited credentials or user configuration. Disable Responses preconnect.
+    # No user configuration. Forward only the demo credential for Connect.
     env = {"HOME": home, "CODEX_HOME": home, "TMPDIR": home + "/tmp",
            "PATH": "/usr/bin:/bin:/opt/homebrew/bin"}
     Path(env["TMPDIR"]).mkdir()
@@ -29,9 +31,31 @@ async def probe(home, shelf):
         'model_providers.offline.name="Offline"',
         'model_providers.offline.base_url="http://127.0.0.1:1/v1"',
         'model_providers.offline.supports_websockets=false',
-        'mcp_servers.ergon.command=' + json.dumps(str(binary), ensure_ascii=False),
         "mcp_servers.ergon.required=true",
     ]
+    if connect:
+        url = os.getenv("ERGON_URL", "http://127.0.0.1:4783")
+        token = os.getenv("ERGON_CLIENT_TOKEN", "")
+        if not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{1,5}", url) or not re.fullmatch(r"[A-Za-z0-9]{32,256}", token):
+            raise RuntimeError("Expected a loopback ERGON_URL and a synthetic ERGON_CLIENT_TOKEN")
+        env.update(ERGON_URL=url, ERGON_CLIENT_TOKEN=token)
+    if connect == "http":
+        config.extend([
+            "mcp_servers.ergon.url=" + json.dumps(url + "/mcp"),
+            'mcp_servers.ergon.bearer_token_env_var="ERGON_CLIENT_TOKEN"',
+        ])
+    else:
+        if connect == "stdio":
+            node = shutil.which("node")
+            if not node:
+                raise RuntimeError("node must be on PATH")
+            binary = Path(node)
+            script = folder.parent.parent / "Connect/src/stdio.ts"
+            config.extend([
+                "mcp_servers.ergon.args=" + json.dumps(["--experimental-strip-types", str(script)], ensure_ascii=False),
+                'mcp_servers.ergon.env_vars=["ERGON_URL","ERGON_CLIENT_TOKEN"]',
+            ])
+        config.append("mcp_servers.ergon.command=" + json.dumps(str(binary), ensure_ascii=False))
     overrides = [arg for entry in config for arg in ("-c", entry)]
     proc = await asyncio.create_subprocess_exec(
         codex, "app-server", "--stdio", *overrides,
@@ -53,7 +77,7 @@ async def probe(home, shelf):
                 raise RuntimeError("Unexpected server request: " + msg["method"])
             if msg.get("id") == i:
                 if "error" in msg:
-                    raise RuntimeError(method + " " + str(msg["error"]))
+                    raise RuntimeError(method + " failed")
                 return msg["result"]
 
     try:
@@ -73,8 +97,8 @@ async def probe(home, shelf):
         expected = {"countWords": "Words: 4", "inspectLineEndings": "LF: 1, CRLF: 1"}
         arguments = {"text": "Bir iki\r\nüç\ndört"}
         malformed = {"text": "ş" * 32769}
-        if shelf:
-            expected = {"searchBooks": "Swift by Example"}
+        if shelf or connect:
+            expected = {"books-searchBooks" if connect else "searchBooks": "Swift by Example"}
             arguments, malformed = {"query": "Swift"}, {"query": 7}
         if set(tools) != set(expected):
             raise RuntimeError("Unexpected tool list")
@@ -99,17 +123,21 @@ async def probe(home, shelf):
         try:
             await asyncio.wait_for(proc.wait(), timeout=4)
         except asyncio.TimeoutError:
-            proc.terminate()
-            await proc.wait()
+            # This private app-server can stall during shutdown under load.
+            if proc.returncode is None:
+                proc.kill()
+            await asyncio.wait_for(proc.wait(), timeout=4)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shelf", action="store_true", help="Check the SwiftPM ErgonShelf debug build")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--connect", choices=("stdio", "http"), help="Check the loopback Connect Books provider")
+    mode.add_argument("--shelf", action="store_true", help="Check the SwiftPM ErgonShelf debug build")
     options = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as home:
-            asyncio.run(asyncio.wait_for(probe(home, options.shelf), 30))
+            asyncio.run(asyncio.wait_for(probe(home, options.shelf, options.connect), 60))
     except asyncio.TimeoutError:
         raise SystemExit("Codex probe timed out") from None
     except (RuntimeError, OSError) as error:
