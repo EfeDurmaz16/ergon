@@ -39,12 +39,45 @@ if let reply = await server.handle(line) {
 }
 ```
 
-The allowlist applies to listing and dispatch. Unknown names and writes fail at
-setup. Calls use `Ergon.invokeTool` and its read gate. Review every exposed
+The allowlist applies to listing and dispatch. Unknown names and writes in
+`exposing` fail at setup. Calls use `Ergon.invokeTool` and its read gate. Review every exposed
 handler yourself. Reads can reveal private data, make network requests, and
 record inputs and outputs in plaintext receipts. Only expose data the caller
 may read. The host owns authorization, log retention, and permission checks.
 Keep handler diagnostics off stdout.
+
+## Opt into host-confirmed writes
+
+The bundled executable stays read-only. A host can separately allow tools
+classified as `.approval`. Auto-running reversible tools are rejected.
+
+```swift
+let server = try MCPServer(
+    toolsets: myToolsets, exposing: ["lookupProject"],
+    allowingWrites: ["saveDraft"], receiptsURL: privateLogURL
+) { action in
+    await editor.confirm(action)  // Host UI, separate from the MCP connection.
+}
+```
+
+For every new action, show the tool name, preview and resolved `argumentsJSON`.
+Return true only on explicit consent for that action. Deny on dismissal. Never
+take consent from client input or metadata. Expose only local handlers whose
+return means success and whose throw guarantees no effect. Avoid HTTP writes
+with ambiguous delivery. Keep previews pure and successful outputs safe to share.
+
+Use a dedicated, persistent receipt log per trusted peer and workspace, with
+one writer at a time. The same tool and resolved arguments share a key across
+request IDs and restarts with that log. Denied or failed writes can be requested
+again. Completed or unresolved duplicates, denial and failure return `isError`.
+Only a newly successful write returns the handler output.
+
+After initialization, send this line to your own stdio host. Deny once, then
+allow a fresh request. A third call with the same arguments must report a duplicate.
+
+```json
+{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"saveDraft","arguments":{"text":"demo"}}}
+```
 
 ## Protocol scope
 
