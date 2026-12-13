@@ -31,3 +31,9 @@ jobs:
       # The other live checks require explicit opt-in environment variables.
       - name: Run offline tests
         run: swift test --skip RoutingTests
+      - name: Exercise the gateway, MCP, Web and compiled Swift Shelf
+        working-directory: Connect
+        run: |
+          node --version
+          node --experimental-strip-types --test tests/*.test.ts examples/web/*.test.ts examples/swift/*.test.ts
+          node --experimental-strip-types src/demo.ts

@@ -1,0 +1,9 @@
+analyzer:
+  exclude:
+    - build/**
+formatter:
+  page_width: 100
+linter:
+  rules:
+    - avoid_dynamic_calls
+    - unawaited_futures
