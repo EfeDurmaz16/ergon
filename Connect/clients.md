@@ -27,7 +27,7 @@ For an approval-capable client use a distinct grant and the provider's approval 
 
 ## MCP
 
-Expose a reader credential only. Run a cooperating provider and the gateway as in [the setup guide](README.md). The stdio bridge starts with `node --experimental-strip-types /absolute/path/to/Connect/src/stdio.ts` and reads `ERGON_URL` and `ERGON_CLIENT_TOKEN` from its environment. The HTTP endpoint is `http://127.0.0.1:4783/mcp` for clients running on the same host.
+For a local package install, [generate Codex or Claude Code settings](examples/clients/README.md). Expose a reader credential only. Run a cooperating provider and the gateway as in [the setup guide](README.md). The stdio bridge starts with `node --experimental-strip-types /absolute/path/to/Connect/src/stdio.ts` and reads `ERGON_URL` and `ERGON_CLIENT_TOKEN` from its environment. The HTTP endpoint is `http://127.0.0.1:4783/mcp` for clients running on the same host.
 
 - The adapter maps `books.searchBooks` to `books-searchBooks`. The hyphen separates the two identifiers. Discover with `tools/list` and invoke with `tools/call`. Successful reads return text and `structuredContent.value`. Approval tools stay private.
 - Supported subsets are [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http). Legacy stdio uses initialization. Modern requests use inline metadata and matching HTTP headers. There is one page of tools. No subscriptions or streamed responses. See [protocol examples](tests/mcp.test.ts).
@@ -74,4 +74,4 @@ A phone with ChatGPT installed cannot automatically discover these demo apps. An
 
 [Custom ChatGPT MCP connections](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) currently target the web. For an eligible workspace, a separate hosted service would need to expose the reviewed reads through a supported HTTPS endpoint or secure tunnel. Map each authenticated user to their own grants and enforce access on every call. A published [ChatGPT plugin](https://developers.openai.com/plugins/deploy/submission) requires its own integration and review. [Availability varies by surface](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt).
 
-This sample has no OAuth provider, public endpoint, ChatGPT plugin or mobile ChatGPT validation. Do not paste a local reader token into ChatGPT. Codex's local MCP connection does not register an app with ChatGPT.
+Try the [publisher-owned HTTPS and OAuth reference](examples/self-host/README.md) and [draft ZIP generator](examples/chatgpt/README.md). You supply the authorization server and hosting. The ZIP uses example domains. There is no published plugin or mobile ChatGPT validation. Do not paste a local reader token into ChatGPT. Codex's local MCP connection does not register an app with ChatGPT.

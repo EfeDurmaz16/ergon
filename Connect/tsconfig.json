@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src/*.ts", "tests/*.ts", "examples/check-client.ts", "examples/electron/*.ts", "examples/web/*.ts", "examples/swift/*.ts"]
+  "include": ["src/*.ts", "portal/*.ts", "examples/self-host/*.ts", "examples/clients/*.ts", "examples/chatgpt/*.ts", "examples/adoption/*.ts", "tests/*.ts", "examples/check-client.ts", "examples/electron/*.ts", "examples/web/*.ts", "examples/swift/*.ts"]
 }

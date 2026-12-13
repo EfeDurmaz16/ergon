@@ -12,6 +12,8 @@ Ergon is a Swift SDK for giving an agent access to actions your app defines. Des
 node --experimental-strip-types Connect/src/demo.ts
 ```
 
+Open the [local playground](Connect/README.md#local-playground-and-sdk) to inspect a live read, download the SDK and try the CLI. Generate [Codex and Claude Code settings](Connect/examples/clients/README.md) or prepare an [app-branded ChatGPT draft](Connect/examples/chatgpt/README.md) with your [own OAuth infrastructure](Connect/examples/self-host/README.md). No Ergon account is required.
+
 [Build an AI client](Connect/clients.md) or follow the examples for [React Native](Connect/examples/react-native/README.md), [Flutter](Connect/examples/flutter/README.md), [Electron](Connect/examples/electron/README.md), [Tauri](Connect/examples/tauri/README.md) and [web backends](Connect/examples/web/README.md). The optional gateway runs separately from the Swift SDK. It has no automatic discovery of installed apps.
 
 ## Start with the code you have

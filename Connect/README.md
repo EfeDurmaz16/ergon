@@ -20,11 +20,41 @@ node --experimental-strip-types examples/check-client.ts apple
 
 The Codex check requires the Codex CLI (tested with 0.172.0) and Python 3.9+. It calls tools directly over stdio and HTTP without inference. The Apple check uses a ready on-device model and verifies a successful read receipt. Both should return `Swift by Example`.
 
+## Local playground and SDK
+
+Use Node 22.23 or 24.19, npm, Bun and unzip. Run these commands from `Connect`.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run playground
+```
+
+Open the printed loopback URL. Search for `trees` and expect `A Guide to Urban Trees`. Inspect the request, response, timing and counters. The portal uses an isolated Books provider and a single read grant. Its counters reset on restart. It never asks for a credential or exports telemetry. Stop with Ctrl+C.
+
+For the SDK alone, run `bun run package:check`. It builds an ESM archive and declarations, installs the archive into a temporary project offline, compiles a consumer and checks real reads and CLI commands. Compare the local SHA-256 with the downloaded bytes. This detects accidental changes, not publisher identity.
+
+```sh
+(cd build && shasum -a 256 -c ergon-connect-0.1.0-alpha.1.tgz.sha256)
+archive="$PWD/build/ergon-connect-0.1.0-alpha.1.tgz"
+# In a new development project
+mkdir -p ./build/consumer && cd ./build/consumer
+npm init -y
+npm install --offline --ignore-scripts "$archive"
+npx --offline --no ergon-connect doctor
+npx --offline --no ergon-connect demo
+```
+
+This [private alpha](packaging/README.md) is distributed as a local archive. Pin the exact version and digest. Review permissions and regenerate client settings on upgrades. The project does not publish to npm or require an Ergon account.
+
 ## Choose your role
 
 | Start here | What runs |
 | --- | --- |
 | [AI app developer](clients.md) | Discover allowed tools, call a read, handle failure, connect MCP clients |
+| [Codex and Claude Code](examples/clients/README.md) | Generate local stdio settings without storing credentials |
+| [ChatGPT](examples/chatgpt/README.md) | Generate a publisher-branded draft ZIP for review |
+| [Self-hosted MCP](examples/self-host/README.md) | Connect the publisher's OAuth server to a reviewed read |
+| [Independent pilot](examples/adoption/README.md) | Measure activation, repeat use and deployment friction locally |
 | [App developer](#offer-an-action) | Register tools and decide which calls reach the app |
 | [React Native](examples/react-native/README.md) | Two separately installed iOS apps with native confirmation |
 | [Flutter and Dart](examples/flutter/README.md) | Swift method channel, Books host and Dart client |
@@ -33,6 +63,12 @@ The Codex check requires the Codex CLI (tested with 0.172.0) and Python 3.9+. It
 | [Web backend](examples/web/README.md) | Expose one reviewed OpenAPI operation from a local HTTP service |
 | [Swift](examples/swift/README.md) | Adapt the compiled Swift Shelf executable |
 | [Apple model](examples/assistant/README.md) | Validate a discovered tool, then call it with a local model |
+
+## Who owns access?
+
+Keep app IDs, tool names, effects, schemas and required scopes in reviewed code. The app and its authorization server own live consent, revocation and data access. Inject operational secrets separately. No Ergon account, hosted catalog or central token store is involved.
+
+A local client can run the installed CLI. A remote client needs a reachable service. The publisher can operate its own HTTPS endpoint under its own brand. The [self-hosted example](examples/self-host/README.md) requires a compatible issuer and isolated gateways. It is a reference for testing, with no public deployment, managed service or production assurance.
 
 ## Run separate processes
 
@@ -91,8 +127,7 @@ Poll serially about every 250 ms while active. [Example loop](src/books-host.ts)
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run check
-bun run test
+bun run verify
 node --experimental-strip-types --test examples/swift/provider.test.ts
 ```
 

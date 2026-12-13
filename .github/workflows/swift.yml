@@ -35,5 +35,10 @@ jobs:
         working-directory: Connect
         run: |
           node --version
-          node --experimental-strip-types --test tests/*.test.ts examples/web/*.test.ts examples/swift/*.test.ts
+          npm install --ignore-scripts --no-package-lock --no-audit --no-fund
+          npm run check
+          npm test
+          npm run package:check
+          npm run test:kit
+          node --experimental-strip-types --test examples/swift/*.test.ts
           node --experimental-strip-types src/demo.ts
