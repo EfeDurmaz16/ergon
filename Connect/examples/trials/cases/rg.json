@@ -1,0 +1,1 @@
+{"tool":"rg-countLines","input":{"text":"book\nno\nbook\n"},"expected":2}
