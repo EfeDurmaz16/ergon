@@ -1,0 +1,18 @@
+{
+  "name": "rowan-books",
+  "displayName": "Rowan Books",
+  "developerName": "Rowan Books",
+  "websiteURL": "https://books.example.test",
+  "supportURL": "https://books.example.test/support",
+  "privacyPolicyURL": "https://books.example.test/privacy",
+  "termsOfServiceURL": "https://books.example.test/terms",
+  "resource": "https://books.example.test/mcp",
+  "clientId": "rowan-books-public-client",
+  "authorizationServer": {
+    "issuer": "https://login.example.test",
+    "authorization_endpoint": "https://login.example.test/authorize",
+    "token_endpoint": "https://login.example.test/token",
+    "code_challenge_methods_supported": ["S256"],
+    "scopes_supported": ["books:read"]
+  }
+}
