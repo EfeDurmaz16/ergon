@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChatGPT · Ergon Connect</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a href="/" class="brand" aria-label="Ergon Connect home"><span class="mark" aria-hidden="true"></span>ergon <span>Connect</span></a>
+      <nav aria-label="Developer resources">
+        <a href="/">Explorer</a>
+        <a href="/#quickstart">Quickstart</a>
+        <a href="/guide">Client guide</a>
+        <a href="/chatgpt" aria-current="page">ChatGPT</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap docs">
+    <h1>ChatGPT plugin draft</h1>
+    <p class="intro">Build a sample ZIP locally. The example uses fictional Books data and reserved test domains. It does not connect this portal to ChatGPT.</p>
+    <section>
+      <h2>Check the local read</h2>
+      <p>In the <a href="/">tool explorer</a>, search for Swift. Confirm that the result is <code>Swift by Example</code>. MCP clients see this tool as <code>books-searchBooks</code>. The sample does not offer writes.</p>
+    </section>
+    <section>
+      <h2>Build the archive</h2>
+      <p>From the source checkout’s <code>Connect</code> directory, run the example with Node 22.23 or 24.19. Choose a new output filename for each run.</p>
+      <div class="snippet">
+        <div class="row"><h3>Local build</h3>
+          <button data-copy="build" aria-label="Copy plugin build command">Copy</button></div>
+        <pre id="build">node --experimental-strip-types examples/chatgpt/build.ts examples/chatgpt/example.json plugin.zip</pre>
+      </div>
+      <p>Inspect <code>plugin.json</code> and <code>mcp.json</code> inside the archive. The sample contains public metadata and placeholder endpoints. Keep credentials out of both files.</p>
+    </section>
+    <section>
+      <h2>Before connecting a real app</h2>
+      <p>Provide your own HTTPS MCP service, user authorization and access checks. Review the tool permissions, test account isolation and confirm that the listing and policy links belong to your app. Keep the local demo gateway private.</p>
+      <p>Building this draft does not install, submit or publish anything. This portal has no live ChatGPT mobile integration.</p>
+      <p><a href="https://github.com/EfeDurmaz16/ergon/blob/feat/ergon-developer-kit/Connect/examples/chatgpt/README.md">Example checklist</a> · <a href="https://developers.openai.com/plugins/deploy/submission">OpenAI submission guide</a></p>
+    </section>
+    <span id="copied" class="sr" role="status"></span>
+  </main>
+</body>
+</html>
