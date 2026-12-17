@@ -1,0 +1,28 @@
+// swift-tools-version: 6.0
+// The Ergon developer CLI. This is a separate package from the Ergon library so that
+// apps which depend on Ergon never resolve or build swift-syntax.
+import PackageDescription
+
+let package = Package(
+    name: "ErgonTools",
+    platforms: [.macOS(.v14)],
+    products: [
+        .executable(name: "ergon", targets: ["ergon"]),
+        .library(name: "ErgonScan", targets: ["ErgonScan"]),
+    ],
+    dependencies: [
+        // 604.x is the swift-syntax line for the Swift 6.4 toolchain.
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),
+    ],
+    targets: [
+        .target(
+            name: "ErgonScan",
+            dependencies: [
+                .product(name: "SwiftSyntax", package: "swift-syntax"),
+                .product(name: "SwiftParser", package: "swift-syntax"),
+            ]
+        ),
+        .executableTarget(name: "ergon", dependencies: ["ErgonScan"]),
+        .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
+    ]
+)

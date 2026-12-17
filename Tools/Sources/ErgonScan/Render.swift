@@ -1,0 +1,78 @@
+import Foundation
+
+public enum ReportRenderer {
+    /// Deterministic JSON: sorted keys, stable candidate order, no timestamps.
+    public static func json(_ report: ScanReport) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return String(decoding: try encoder.encode(report), as: UTF8.self)
+    }
+
+    /// Human-readable table grouped by file. Doc comments are not printed: they are untrusted
+    /// prose and are only carried in JSON.
+    public static func table(_ report: ScanReport) -> String {
+        var out: [String] = []
+        out.append("Scanned \(report.summary.filesScanned) Swift files in \(report.root)")
+        out.append("Nothing is selected. Review each candidate, then choose what to expose with `ergon add`.")
+        out.append("")
+        var currentFile = ""
+        for candidate in report.candidates {
+            if candidate.file != currentFile {
+                currentFile = candidate.file
+                out.append(currentFile)
+            }
+            let position = "\(candidate.line):\(candidate.column)".padding(toLength: 9, withPad: " ", startingAt: 0)
+            let kind = candidate.kind.rawValue.padding(toLength: 17, withPad: " ", startingAt: 0)
+            let shortId = candidate.id.split(separator: "#", maxSplits: 1).last.map(String.init) ?? candidate.id
+            out.append("  \(position)\(kind)\(shortId)")
+            out.append("           \(candidate.signature.text)")
+            let binding = candidate.binding
+            switch binding.status {
+            case .bindable:
+                let inputs = binding.inputs.map { "\($0.name): \($0.type.shortDescription)\($0.required ? "" : " (optional)")" }
+                let receiver = describe(binding.receiver)
+                var line = "           bindable   (\(inputs.joined(separator: ", "))) -> \(binding.output?.shortDescription ?? "?")"
+                if !receiver.isEmpty { line += "   receiver: \(receiver)" }
+                out.append(line)
+                if let caveat = binding.receiver.caveat {
+                    out.append("                      note: \(caveat)")
+                }
+                if !binding.omittedParameters.isEmpty {
+                    out.append("                      uses Swift defaults for: \(binding.omittedParameters.joined(separator: ", "))")
+                }
+            case .notBindable:
+                for issue in binding.issues {
+                    out.append("           not bound  [\(issue.code.rawValue)] \(issue.subject): \(issue.message)")
+                    out.append("                      fix: \(issue.fix)")
+                }
+            }
+            if !candidate.effectHints.isEmpty {
+                let hints = candidate.effectHints.map { "\($0.code.rawValue)(\($0.evidence))" }
+                out.append("           hints      \(hints.joined(separator: ", "))")
+            }
+        }
+        out.append("")
+        let s = report.summary
+        out.append("\(s.candidates) candidates: \(s.bindable) bindable, \(s.notBindable) not bindable, \(s.appIntents) App Intents")
+        if !s.byIssue.isEmpty {
+            let issues = s.byIssue.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map { "\($0.key) \($0.value)" }
+            out.append("not bindable by reason: \(issues.joined(separator: ", "))")
+        }
+        let limitSummary = Dictionary(grouping: report.limits, by: \.code.rawValue)
+            .map { "\($0.key) \($0.value.reduce(0) { $0 + ($1.count ?? 1) })" }.sorted()
+        if !limitSummary.isEmpty { out.append("skipped or capped: \(limitSummary.joined(separator: ", ")) (see --json `limits`)") }
+        out.append("Effect hints are evidence only. You decide whether each tool reads or writes.")
+        return out.joined(separator: "\n")
+    }
+
+    private static func describe(_ receiver: Receiver) -> String {
+        guard receiver.kind != .none, let first = receiver.strategies.first else { return "" }
+        switch first {
+        case .staticMember: return "static"
+        case .intentInit: return "intent init()"
+        case .valueInput: return "self as input"
+        case .defaultInit: return "\(receiver.type ?? "")()"
+        case .sharedInstance: return "\(receiver.type ?? "").\(receiver.instanceName ?? "shared")"
+        }
+    }
+}
