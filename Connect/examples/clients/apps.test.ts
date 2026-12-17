@@ -1,28 +1,13 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { fileURLToPath } from "node:url"
 import { doctor, renderClaudeDesktop, renderCodex, resolveApp, writeSettings } from "./apps.ts"
-
-// Protocol fixtures only. These prove settings and diagnostics, not a real Ergon app.
-const fixture = fileURLToPath(new URL("./fixture-app.mjs", import.meta.url))
-
-export function fakeApp(dir: string, name: string, mode = "ok", executable = name): string {
-  const bundle = join(dir, name + ".app")
-  mkdirSync(join(bundle, "Contents", "MacOS"), { recursive: true })
-  writeFileSync(join(bundle, "Contents", "Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict><key>CFBundleExecutable</key><string>${executable}</string></dict></plist>
-`)
-  const bin = join(bundle, "Contents", "MacOS", executable)
-  const app = name.toLowerCase().replace(/[^a-z]+/g, "-")
-  writeFileSync(bin, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} "$@" ${app} ${mode}\n`)
-  chmodSync(bin, 0o755)
-  return bundle
-}
+import { checkCodex } from "./codex-apps.ts"
+import { fakeApp } from "./fixture.ts"
 
 function scratch(t: test.TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "ergon apps "))
@@ -92,4 +77,17 @@ test("CLI writes settings and exits non-zero on a failing app", t => {
   assert.match(readFileSync(join(dir, "out", "codex.toml"), "utf8"), /\[mcp_servers\.clips\]/)
   assert.match(node(["doctor", fakeApp(dir, "Fixture Notes")]), /fixture-notes: OK/)
   assert.throws(() => node(["doctor", fakeApp(dir, "Broken", "crash")]), (e: any) => e.status === 1 && /FAIL connection/.test(e.stdout))
+})
+
+test("real Codex loads the generated file for two apps and calls each", { timeout: 120000,
+  skip: spawnSync("codex", ["--version"]).status !== 0 && "codex not on PATH" }, async t => {
+  const dir = scratch(t)
+  const out = join(dir, "settings")
+  writeSettings([resolveApp(fakeApp(dir, "Fixture Notes")), resolveApp(fakeApp(dir, "Fixture Clips"))], out)
+  const run = await checkCodex(join(out, "codex.toml"), [
+    { server: "fixture-notes", tool: "search", arguments: { query: "Swift" }, expected: "fixture-notes: Swift" },
+    { server: "fixture-clips", tool: "search", arguments: { query: "Swift" }, expected: "fixture-clips: Swift" },
+  ])
+  assert.deepEqual(Object.values(run.servers).map(s => s.tools), [["search"], ["search"]], JSON.stringify(run))
+  assert.ok(run.calls.every(c => c.ok), JSON.stringify(run.calls))
 })

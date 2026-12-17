@@ -1,0 +1,4 @@
+[mcp_servers.fixture-notes]
+command = "$APPS/Fixture Notes.app/Contents/MacOS/Fixture Notes"
+args = ["mcp"]
+startup_timeout_sec = 30

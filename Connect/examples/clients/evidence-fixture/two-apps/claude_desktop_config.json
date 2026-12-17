@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "fixture-notes": {
+      "command": "$APPS/Fixture Notes.app/Contents/MacOS/Fixture Notes",
+      "args": [
+        "mcp"
+      ]
+    },
+    "fixture-clips": {
+      "command": "$APPS/Fixture Clips.app/Contents/MacOS/Fixture Clips",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}
