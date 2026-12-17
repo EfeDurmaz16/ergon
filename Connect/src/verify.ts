@@ -9,8 +9,41 @@ type Options = {
   args: string[]
   tool: string
   input: Record<string, unknown>
-  expected: string | number | boolean
+  expected: unknown
   repeat: number
+}
+
+/** A JSON document: finite numbers only, plain objects, at most 32 levels deep. */
+export function isJSON(x: unknown, depth = 0): boolean {
+  if (depth > 32) return false
+  if (x === null || typeof x === "string" || typeof x === "boolean") return true
+  if (typeof x === "number") return Number.isFinite(x)
+  if (Array.isArray(x)) return x.every(item => isJSON(item, depth + 1))
+  if (!object(x) || Object.getPrototypeOf(x) !== Object.prototype) return false
+  return Object.values(x).every(item => isJSON(item, depth + 1))
+}
+
+/**
+ * Structural equality of two parsed JSON values. Types must match exactly, so
+ * "2" is not 2 and null is not {}. Arrays compare in order and objects need the
+ * same keys, so an extra or missing field fails. Numbers compare by value, and
+ * an integer never equals a fraction; JSON text cannot tell 2 from 2.0 apart.
+ */
+export function sameJSON(a: unknown, b: unknown): boolean {
+  if (a === null || b === null) return a === b
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, i) => sameJSON(item, b[i]))
+  }
+  if (object(a) || object(b)) {
+    if (!object(a) || !object(b)) return false
+    const keys = Object.keys(a)
+    return keys.length === Object.keys(b).length
+      && keys.every(key => Object.hasOwn(b, key) && sameJSON(a[key], b[key]))
+  }
+  if (typeof a === "number" && typeof b === "number") {
+    return Number.isInteger(a) === Number.isInteger(b) && a === b
+  }
+  return typeof a === typeof b && a === b
 }
 
 function object(x: unknown): x is Record<string, unknown> {
@@ -39,9 +72,9 @@ export async function verifyCodex(options: Options) {
   if (typeof command !== "string" || !isAbsolute(command) || !Array.isArray(args)
       || ![command, ...args].every(s => typeof s === "string" && !/[\x00-\x1f\x7f]/.test(s))
       || typeof tool !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(tool) || !object(input)
-      || !(typeof expected === "boolean" || typeof expected === "string" || Number.isFinite(expected))
+      || expected === undefined || !isJSON(expected)
       || !Number.isInteger(repeat) || repeat < 0 || repeat > 100) {
-    throw new Error("Check the absolute server path, arguments, tool name, input, expected scalar and repeat count (0 to 100).")
+    throw new Error("Check the absolute server path, arguments, tool name, input, expected JSON value and repeat count (0 to 100).")
   }
   let stage = "Cannot prepare Codex. Check temporary directory permissions."
   let home: string | undefined
@@ -137,7 +170,8 @@ env_vars = ["HOME", "TMPDIR"]
         times.push(performance.now() - before)
         if (result.isError !== undefined && result.isError !== false) throw new Error()
         stage = "Unexpected structured result. Check the expected value and type."
-        if (!object(result.structuredContent) || result.structuredContent.value !== expected) throw new Error()
+        if (!object(result.structuredContent) || !Object.hasOwn(result.structuredContent, "value")
+            || !sameJSON(result.structuredContent.value, expected)) throw new Error()
       }
       return { startupMs: ready - start, discoveryMs, firstCallMs: times[0], warmMs: times.slice(1) }
     } finally {

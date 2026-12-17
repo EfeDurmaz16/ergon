@@ -3,12 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { verifyCodex } from "../src/verify.ts"
+import { isJSON, sameJSON, verifyCodex } from "../src/verify.ts"
 
 const request = { command: process.execPath, args: [], tool: "version", input: { text: "fixture-only" }, expected: true, repeat: 2 }
 
 test("reject invalid verification options before launching a process", async () => {
-  for (const change of [{ repeat: -1 }, { repeat: 101 }, { command: "relative" }, { args: ["bad\npath"] }, { expected: NaN }]) {
+  for (const change of [{ repeat: -1 }, { repeat: 101 }, { command: "relative" }, { args: ["bad\npath"] }, { expected: NaN },
+    { expected: undefined }, { expected: { nested: [Infinity] } }, { expected: new Date(0) }]) {
     await assert.rejects(verifyCodex({ ...request, ...change }), /absolute server path/)
   }
 })
@@ -50,7 +51,10 @@ createInterface({input: process.stdin}).on("line", line => {
   }
   if (method !== "mcpServer/tool/call" || params.server !== "ergon" || params.tool !== "version") process.exit(1)
   if (scenario === "error") return reply({ id, error: { message: params.arguments.text } })
-  const value = scenario === "late" && id === 6 ? "true" : true
+  const entry = { title: "Swift", pinned: false, uses: 2, tags: ["a"], source: null }
+  const value = scenario === "object" ? entry
+    : scenario === "extra" ? { ...entry, secret: "x" }
+    : scenario === "late" && id === 6 ? "true" : true
   reply({ id, result: { isError: scenario === "failed", structuredContent: { value } } })
 })
 `, { mode: 0o700 })
@@ -61,6 +65,25 @@ createInterface({input: process.stdin}).on("line", line => {
   await assert.rejects(run("write"), /read-only/)
   await assert.rejects(verifyCodex({ ...request, tool: "unlisted" }), /Discovery failed/)
   await assert.rejects(run("late"), /Unexpected structured result/)
+  const entry = { title: "Swift", pinned: false, uses: 2, tags: ["a"], source: null }
+  const objectRun = (scenario: string, expected: unknown) => verifyCodex({ ...request, args: [scenario], expected })
+  assert.equal((await objectRun("object", entry)).warmMs.length, 2)
+  await assert.rejects(objectRun("extra", entry), /Unexpected structured result/)
+  await assert.rejects(objectRun("object", { ...entry, uses: 2.5 }), /Unexpected structured result/)
+  await assert.rejects(objectRun("object", { ...entry, source: undefined }), /absolute server path/)
   await assert.rejects(run("failed"), /Tool call failed/)
   await assert.rejects(run("error"), { message: "Tool call failed. Check the input schema and provider availability." })
+})
+
+test("expected values compare structurally with exact JSON types", () => {
+  const value = { a: [1, "1", true, null, { b: 2 }] }
+  assert.ok(sameJSON(value, JSON.parse(JSON.stringify(value))))
+  for (const other of [
+    { a: [1, "1", true, null, { b: 2 }], extra: 1 }, { a: [1, "1", true, null] }, { a: ["1", "1", true, null, { b: 2 }] },
+    { a: [1, "1", "true", null, { b: 2 }] }, { a: [1, "1", true, {}, { b: 2 }] }, { a: [1.5, "1", true, null, { b: 2 }] },
+    { a: [1, "1", true, null, { b: 2, c: null }] }, { a: [1, "1", true, null, [2]] }]) {
+    assert.ok(!sameJSON(value, other), JSON.stringify(other))
+  }
+  assert.ok(!sameJSON(1, 1.5) && !sameJSON(0, false) && !sameJSON("", null) && !sameJSON([], {}))
+  assert.ok(isJSON(value) && !isJSON(undefined) && !isJSON(NaN) && !isJSON(new Map()))
 })

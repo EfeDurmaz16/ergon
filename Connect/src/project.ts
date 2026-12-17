@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url"
 import { runStdio } from "./framing.ts"
 import { localRead } from "./mcp.ts"
 import { parseTools, validateArgs, type Tool } from "./sdk.ts"
-import { verifyCodex } from "./verify.ts"
+import { isJSON, verifyCodex } from "./verify.ts"
 
 const action = `export function countWords(text) {
   return text.trim().split(/\\s+/u).filter(Boolean).length
@@ -30,12 +30,11 @@ struct Host {
     static func main() async throws {
         let tool = DynamicTool.read("countWords", description: "Count whitespace-separated words.",
                                     argument: "text", run: countWords)
-        let group = Toolset(name: "local", description: "Text tools", dynamicTools: [tool])
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: folder) }
-        let server = try MCPServer(toolsets: [group], exposing: ["countWords"],
+        let server = try MCPServer(actions: [tool], exposing: ["countWords"],
                                    receiptsURL: folder.appending(path: "reads.jsonl"))
         while let line = readLine() {
             if let reply = await server.handle(line) {
@@ -131,7 +130,7 @@ export async function verify(target: string[], repeat: number) {
   if (!value || typeof value !== "object" || Array.isArray(value)
     || Object.keys(value).length !== 3 || !("tool" in value) || !("input" in value) || !("expected" in value)
     || typeof value.tool !== "string" || typeof value.input !== "object" || !value.input || Array.isArray(value.input)
-    || !["string", "number", "boolean"].includes(typeof value.expected)) throw new Error()
+    || value.expected === undefined || !isJSON(value.expected)) throw new Error()
   if (config.tool) {
     if (config.tool.name !== value.tool) throw new Error()
     validateArgs(config.tool, value.input)
@@ -148,7 +147,7 @@ export async function verify(target: string[], repeat: number) {
   }
   const timings = await verifyCodex({
     command: config.command, args: config.args, tool: value.tool, input: value.input as Record<string, unknown>,
-    expected: value.expected as string | number | boolean, repeat,
+    expected: value.expected, repeat,
   }).catch(error => { throw new ProjectError(error.message) })
   const sorted = [...timings.warmMs].sort((a, b) => a - b)
   const percentile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1] ?? null
