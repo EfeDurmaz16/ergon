@@ -1,0 +1,733 @@
+import Foundation
+
+/// Which path produced a result. A result labeled `.codex` always came from a real
+/// `codex app-server` session; `.direct` means the verifier spoke MCP to the server itself.
+public enum VerifyClient: String, Codable, Sendable {
+    case codex
+    case direct
+}
+
+/// One known input and its typed expected result.
+public struct VerifyCase: Codable, Sendable, Equatable {
+    public var tool: String
+    /// Tool arguments. Must be a JSON object.
+    public var arguments: JSON
+    /// Compared against `structuredContent.value` with exact JSON types.
+    public var expected: JSON
+
+    public init(tool: String, arguments: JSON = .object([:]), expected: JSON) {
+        self.tool = tool
+        self.arguments = arguments
+        self.expected = expected
+    }
+
+    private enum CodingKeys: String, CodingKey { case tool, arguments, input, expected }
+
+    /// Also accepts Connect's `case.json`, which names the arguments `input`.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tool = try c.decode(String.self, forKey: .tool)
+        arguments =
+            try c.decodeIfPresent(JSON.self, forKey: .arguments)
+            ?? c.decodeIfPresent(JSON.self, forKey: .input) ?? .object([:])
+        expected = try c.decode(JSON.self, forKey: .expected)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(tool, forKey: .tool)
+        try c.encode(arguments, forKey: .arguments)
+        try c.encode(expected, forKey: .expected)
+    }
+}
+
+/// Why a verification failed. Thrown for bad input and a missing Codex; otherwise carried
+/// in `VerifyResult.failure`.
+public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringConvertible {
+    public enum Kind: String, Codable, Sendable {
+        case invalidInput
+        case codexMissing
+        /// Codex could not be launched, or its app-server protocol did not answer as expected.
+        case codexFailed
+        case serverFailedToStart
+        case toolNotListed
+        case notReadOnly
+        case toolError
+        case missingStructuredContent
+        case wrongType
+        case wrongValue
+        case timeout
+        case protocolError
+    }
+
+    public var kind: Kind
+    public var message: String
+    /// The last lines of the launched process's standard error (Codex, or the server in direct mode).
+    public var stderr: [String]
+    /// For wrongType and wrongValue: where the values first differ.
+    public var mismatch: JSONMismatch?
+
+    public init(_ kind: Kind, _ message: String, stderr: [String] = [], mismatch: JSONMismatch? = nil) {
+        self.kind = kind
+        self.message = message
+        self.stderr = stderr
+        self.mismatch = mismatch
+    }
+
+    public var description: String {
+        stderr.isEmpty ? message : message + "\nLast stderr lines:\n" + stderr.joined(separator: "\n")
+    }
+}
+
+public struct VerifyResult: Codable, Sendable {
+    public var verified: Bool
+    public var client: VerifyClient
+    /// `codex --version` output, for the codex path.
+    public var codexVersion: String?
+    public var serverCommand: [String]
+    public var tool: String
+    public var arguments: JSON
+    public var expected: JSON
+    /// The value compared against `expected`, from the last call made for this case.
+    public var actual: JSON?
+    /// `structuredContent` (`structuredContent.value`) or `text` (the single text content
+    /// item of a server that returns no structured content, compared only to a string expectation).
+    public var actualSource: String?
+    /// Isolated configuration, process start, initialization (and thread creation for Codex).
+    public var startupMs: Double?
+    /// Tool listing and descriptor checks after startup.
+    public var discoveryMs: Double?
+    public var firstCallMs: Double?
+    public var warmMs: [Double]
+    /// Nearest-rank percentiles of the warm calls; nil without repeats.
+    public var warmP50Ms: Double?
+    public var warmP95Ms: Double?
+    public var failure: VerifyFailure?
+    public var warnings: [String]
+}
+
+/// The Codex release whose experimental app-server protocol this verifier was written against.
+public let testedCodexVersionPrefix = "0.172."
+
+// MARK: - Entry points
+
+/// Verifies each case through a real `codex app-server` session: a throwaway CODEX_HOME,
+/// a model provider that cannot answer, dead proxies, no shell, plugins, apps or hooks; then
+/// `initialize`, `thread/start` (ephemeral, read-only), `mcpServerStatus/list` and
+/// `mcpServer/tool/call`. No model turn runs and `~/.codex` is never read.
+///
+/// Only run trusted local servers: annotations are declarations, not sandboxing.
+public func verifyWithCodex(
+    command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
+    codexExecutable: URL? = nil
+) async throws -> [VerifyResult] {
+    try validate(command: command, cases: cases, repeatCount: repeatCount)
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    let codex = try locateCodex(codexExecutable, path: path)
+    let home: IsolatedHome
+    do {
+        home = try IsolatedHome.create()
+        try home.writeCodexConfig(command: command)
+    } catch {
+        throw VerifyFailure(.codexFailed, "Cannot prepare an isolated Codex home. Check temporary directory permissions.")
+    }
+    var results = await CodexRun(
+        codex: codex, home: home, path: path, command: command, cases: cases, repeatCount: repeatCount,
+        timeout: timeout
+    ).run()
+    cleanUp(home, &results)
+    return results
+}
+
+/// Verifies each case by speaking MCP over stdio to the server directly: `initialize`,
+/// `notifications/initialized`, `tools/list`, `tools/call`. Fast, and usable for clients we
+/// cannot drive. Results are labeled `.direct`; this never claims a Codex verification.
+public func verifyDirect(
+    command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30)
+) async throws -> [VerifyResult] {
+    try validate(command: command, cases: cases, repeatCount: repeatCount)
+    let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    let home: IsolatedHome
+    do {
+        home = try IsolatedHome.create()
+    } catch {
+        throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
+    }
+    var results = await DirectRun(
+        home: home, path: path, command: command, cases: cases, repeatCount: repeatCount, timeout: timeout
+    ).run()
+    cleanUp(home, &results)
+    return results
+}
+
+private func cleanUp(_ home: IsolatedHome, _ results: inout [VerifyResult]) {
+    do {
+        try home.remove()
+    } catch {
+        let note = "Could not remove the temporary directory \(home.root.path(percentEncoded: false))."
+        for i in results.indices { results[i].warnings.append(note) }
+    }
+}
+
+// MARK: - Validation
+
+func validate(command: [String], cases: [VerifyCase], repeatCount: Int) throws(VerifyFailure) {
+    func hasControl(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F } }
+    guard let executable = command.first, executable.hasPrefix("/") else {
+        throw VerifyFailure(.invalidInput, "The server command needs an absolute executable path.")
+    }
+    guard !command.contains(where: hasControl) else {
+        throw VerifyFailure(.invalidInput, "Server path and arguments cannot contain control characters.")
+    }
+    guard FileManager.default.isExecutableFile(atPath: executable) else {
+        throw VerifyFailure(.invalidInput, "No executable at \(executable). Build the server first.")
+    }
+    guard (0...100).contains(repeatCount) else {
+        throw VerifyFailure(.invalidInput, "Repeat must be between 0 and 100.")
+    }
+    guard !cases.isEmpty else { throw VerifyFailure(.invalidInput, "Give at least one case.") }
+    for c in cases {
+        guard isValidToolName(c.tool) else {
+            throw VerifyFailure(.invalidInput, "Tool name \"\(c.tool)\" must match [A-Za-z][A-Za-z0-9_-]{0,127}.")
+        }
+        guard case .object = c.arguments, c.arguments.isValidDocument() else {
+            throw VerifyFailure(.invalidInput, "Arguments for \(c.tool) must be a JSON object.")
+        }
+        guard c.expected.isValidDocument() else {
+            throw VerifyFailure(
+                .invalidInput, "Expected value for \(c.tool) must be finite JSON at most 32 levels deep.")
+        }
+    }
+}
+
+func isValidToolName(_ name: String) -> Bool {
+    let scalars = Array(name.unicodeScalars)
+    guard let first = scalars.first, scalars.count <= 128, first.isASCII, first.properties.isAlphabetic else {
+        return false
+    }
+    return scalars.allSatisfy { $0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0) || $0 == "_" || $0 == "-") }
+}
+
+func locateCodex(_ explicit: URL?, path: String) throws(VerifyFailure) -> URL {
+    if let explicit {
+        guard FileManager.default.isExecutableFile(atPath: explicit.path(percentEncoded: false)) else {
+            throw VerifyFailure(.codexMissing, "No Codex executable at \(explicit.path(percentEncoded: false)).")
+        }
+        return explicit
+    }
+    for directory in path.split(separator: ":") where !directory.isEmpty {
+        let candidate = URL(filePath: String(directory)).appending(path: "codex")
+        if FileManager.default.isExecutableFile(atPath: candidate.path(percentEncoded: false)) { return candidate }
+    }
+    throw VerifyFailure(
+        .codexMissing,
+        "Codex CLI was not found on PATH. Install Codex CLI \(testedCodexVersionPrefix)x, or use direct verification, which does not need Codex."
+    )
+}
+
+/// Nearest-rank percentile of an unsorted sample.
+func percentile(_ values: [Double], _ p: Double) -> Double? {
+    guard !values.isEmpty else { return nil }
+    let sorted = values.sorted()
+    let rank = Int((p / 100 * Double(sorted.count)).rounded(.up))
+    return sorted[min(max(rank, 1), sorted.count) - 1]
+}
+
+// MARK: - JSON-RPC over a line process
+
+enum RPCError: Error {
+    case line(LineError)
+    case remote(code: Int64?, message: String)
+    case serverRequest(String)
+    case badReply(String)
+}
+
+final class RPC: @unchecked Sendable {
+    let process: LineProcess
+    let timeout: Duration
+    /// MCP frames carry `"jsonrpc": "2.0"`; the Codex app-server protocol omits it.
+    let jsonrpc: Bool
+    /// Codex: any server-to-client request fails the run. Direct: answer ping, refuse the rest.
+    let answerServerRequests: Bool
+    private var lastID: Int64 = 0
+
+    init(process: LineProcess, timeout: Duration, jsonrpc: Bool, answerServerRequests: Bool) {
+        self.process = process
+        self.timeout = timeout
+        self.jsonrpc = jsonrpc
+        self.answerServerRequests = answerServerRequests
+    }
+
+    private func frame(_ fields: [String: JSON]) -> JSON {
+        var fields = fields
+        if jsonrpc { fields["jsonrpc"] = "2.0" }
+        return .object(fields)
+    }
+
+    func notify(_ method: String, _ params: JSON = .object([:])) throws(RPCError) {
+        do { try process.send(frame(["method": .string(method), "params": params])) } catch { throw .line(error) }
+    }
+
+    func request(_ method: String, _ params: JSON) async throws(RPCError) -> [String: JSON] {
+        lastID += 1
+        let id = lastID
+        do {
+            try process.send(frame(["method": .string(method), "params": params, "id": .integer(id)]))
+        } catch {
+            throw .line(error)
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        while true {
+            let remaining = deadline - clock.now
+            let message: JSON
+            do {
+                guard remaining > .zero else { throw LineError.timeout }
+                message = try await process.next(timeout: remaining)
+            } catch let error as LineError {
+                if error == .timeout { process.kill() }
+                throw .line(error)
+            } catch {
+                throw .line(.ended)
+            }
+            let fields = message.objectValue ?? [:]
+            if let incoming = fields["method"]?.stringValue {
+                guard let requestID = fields["id"] else { continue }  // a notification
+                guard answerServerRequests else { throw .serverRequest(incoming) }
+                let reply: JSON =
+                    incoming == "ping"
+                    ? frame(["id": requestID, "result": .object([:])])
+                    : frame([
+                        "id": requestID,
+                        "error": .object(["code": -32601, "message": "Not supported by the verifier"]),
+                    ])
+                do { try process.send(reply) } catch { throw .line(error) }
+                continue
+            }
+            guard fields["id"] == .integer(id) else {
+                throw .badReply("a reply with id \(fields["id"]?.compactText ?? "none"), expected \(id)")
+            }
+            if let error = fields["error"] {
+                var code: Int64?
+                if case .integer(let c) = error["code"] { code = c }
+                throw .remote(code: code, message: error["message"]?.stringValue ?? "")
+            }
+            guard case .object(let result) = fields["result"] else {
+                throw .badReply("a reply to \(method) without a result object")
+            }
+            return result
+        }
+    }
+}
+
+// MARK: - Shared case evaluation
+
+struct Outcome {
+    var actual: JSON?
+    var source: String?
+    var failure: VerifyFailure?
+    var warning: String?
+}
+
+/// Reads a `tools/call`-shaped result and compares it with the expectation.
+func evaluate(_ result: [String: JSON], expected: JSON) -> Outcome {
+    if let flag = result["isError"], flag != .null, flag != .bool(false) {
+        return Outcome(
+            failure: VerifyFailure(
+                .toolError, "The tool returned an error result. Check the input schema and provider availability."))
+    }
+    var actual: JSON
+    var source = "structuredContent"
+    var warning: String?
+    switch result["structuredContent"] {
+    case .object(let structured)?:
+        guard let value = structured["value"] else {
+            return Outcome(
+                failure: VerifyFailure(
+                    .missingStructuredContent,
+                    "structuredContent has no \"value\" field (keys: \(structured.keys.sorted().joined(separator: ", ")))."
+                ))
+        }
+        actual = value
+    case nil, .null?:
+        // A server without an output schema returns only text. Compare that text, but only
+        // when a string is expected, and say so.
+        let texts = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
+            item["type"] == "text" ? item["text"]?.stringValue : nil
+        }
+        guard case .string = expected, texts.count == 1, result["content"]?.arrayValue?.count == 1 else {
+            return Outcome(
+                failure: VerifyFailure(
+                    .missingStructuredContent,
+                    "The tool returned no structuredContent. Declare an output schema so results carry structuredContent.value."
+                ))
+        }
+        actual = .string(texts[0])
+        source = "text"
+        warning = "The server returned no structuredContent; compared its single text content item instead."
+    default:
+        return Outcome(
+            failure: VerifyFailure(.missingStructuredContent, "structuredContent is not an object."))
+    }
+    if let mismatch = compareJSON(expected: expected, actual: actual) {
+        let kind: VerifyFailure.Kind = mismatch.isTypeMismatch ? .wrongType : .wrongValue
+        return Outcome(
+            actual: actual, source: source,
+            failure: VerifyFailure(kind, mismatch.description, mismatch: mismatch), warning: warning)
+    }
+    return Outcome(actual: actual, source: source, warning: warning)
+}
+
+/// Checks that a listed tool declares itself read-only and not destructive.
+func readOnlyFailure(_ descriptor: JSON, tool: String) -> VerifyFailure? {
+    let annotations = descriptor["annotations"]
+    guard annotations?["readOnlyHint"] == .bool(true), annotations?["destructiveHint"] != .bool(true) else {
+        let shown = annotations?.compactText ?? "none"
+        return VerifyFailure(
+            .notReadOnly,
+            "Verification requires a read-only tool: \(tool) must set readOnlyHint to true and must not set destructiveHint. Annotations: \(shown)."
+        )
+    }
+    return nil
+}
+
+/// Runs the calls for each case once the session is up, filling timings and failures.
+struct CaseRunner {
+    var client: VerifyClient
+    var codexVersion: String?
+    var command: [String]
+    var repeatCount: Int
+    var startupMs: Double?
+    var discoveryMs: Double?
+    var warnings: [String]
+
+    func blank(_ c: VerifyCase) -> VerifyResult {
+        VerifyResult(
+            verified: false, client: client, codexVersion: codexVersion, serverCommand: command, tool: c.tool,
+            arguments: c.arguments, expected: c.expected, actual: nil, actualSource: nil, startupMs: startupMs,
+            discoveryMs: discoveryMs, firstCallMs: nil, warmMs: [], warmP50Ms: nil, warmP95Ms: nil, failure: nil,
+            warnings: warnings)
+    }
+
+    func failed(_ cases: [VerifyCase], _ failure: VerifyFailure) -> [VerifyResult] {
+        cases.map {
+            var r = blank($0)
+            r.failure = failure
+            return r
+        }
+    }
+
+    func run(
+        _ c: VerifyCase, tools: [String: JSON], call: (VerifyCase) async throws(VerifyFailure) -> [String: JSON]
+    ) async -> VerifyResult {
+        var r = blank(c)
+        guard let descriptor = tools[c.tool] else {
+            let listed = tools.keys.sorted()
+            r.failure = VerifyFailure(
+                .toolNotListed,
+                "Tool \(c.tool) is not listed. Listed tools: \(listed.isEmpty ? "none" : listed.joined(separator: ", ")).")
+            return r
+        }
+        if let failure = readOnlyFailure(descriptor, tool: c.tool) {
+            r.failure = failure
+            return r
+        }
+        let clock = ContinuousClock()
+        var times: [Double] = []
+        for _ in 0...repeatCount {
+            let before = clock.now
+            let result: [String: JSON]
+            do {
+                result = try await call(c)
+            } catch {
+                r.failure = error
+                break
+            }
+            times.append((clock.now - before).milliseconds)
+            let outcome = evaluate(result, expected: c.expected)
+            r.actual = outcome.actual
+            r.actualSource = outcome.source
+            if let warning = outcome.warning, !r.warnings.contains(warning) { r.warnings.append(warning) }
+            if let failure = outcome.failure {
+                r.failure = failure
+                break
+            }
+        }
+        r.firstCallMs = times.first
+        r.warmMs = Array(times.dropFirst())
+        r.warmP50Ms = percentile(r.warmMs, 50)
+        r.warmP95Ms = percentile(r.warmMs, 95)
+        r.verified = r.failure == nil && times.count == repeatCount + 1
+        return r
+    }
+}
+
+// MARK: - Codex path
+
+struct CodexRun {
+    var codex: URL
+    var home: IsolatedHome
+    var path: String
+    var command: [String]
+    var cases: [VerifyCase]
+    var repeatCount: Int
+    var timeout: Duration
+
+    func run() async -> [VerifyResult] {
+        var runner = CaseRunner(
+            client: .codex, codexVersion: nil, command: command, repeatCount: repeatCount, warnings: [])
+        let env = home.codexEnvironment(path: path)
+        do {
+            let version = try await runToCompletion(
+                executable: codex, arguments: ["--version"], environment: env, directory: home.root,
+                timeout: .seconds(20))
+            let text = version.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            runner.codexVersion = text.isEmpty ? nil : text
+            let number = text.split(separator: " ").last.map(String.init) ?? text
+            if version.status != 0 || !number.hasPrefix(testedCodexVersionPrefix) {
+                runner.warnings.append(
+                    "Codex reported \"\(text.isEmpty ? "no version" : text)\"; this verifier was tested with \(testedCodexVersionPrefix)x and the experimental app-server methods may differ."
+                )
+            }
+        } catch {
+            runner.warnings.append("Could not read the Codex version.")
+        }
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        let process = LineProcess(
+            executable: codex, arguments: ["app-server", "--stdio"], environment: env, directory: home.root)
+        do {
+            try process.start()
+        } catch {
+            return runner.failed(cases, VerifyFailure(.codexFailed, "Codex could not be launched: \(error)."))
+        }
+        let rpc = RPC(process: process, timeout: timeout, jsonrpc: false, answerServerRequests: false)
+
+        func failure(_ error: RPCError, during method: String, kind: VerifyFailure.Kind = .codexFailed) async
+            -> VerifyFailure
+        {
+            if case .line(.timeout) = error {
+                await process.shutdown(grace: .zero)
+                return VerifyFailure(
+                    .timeout, "Timed out after \(Int(timeout.seconds)) seconds during \(method). Check local Codex and server startup.",
+                    stderr: process.stderrLines())
+            }
+            if case .line(.ended) = error { await process.shutdown(grace: .milliseconds(200)) }
+            let detail: String =
+                switch error {
+                case .line(.ended): "Codex exited\(process.exitStatus.map { " with status \($0)" } ?? "")"
+                case .line(let e): "\(e)"
+                case .remote(let code, let message): "Codex answered with error \(code.map(String.init) ?? "?"): \(message)"
+                case .serverRequest(let m): "Codex sent an unexpected request \(m)"
+                case .badReply(let m): "Codex sent \(m)"
+                }
+            return VerifyFailure(
+                kind, "\(method) failed: \(detail). Check Codex app-server compatibility.", stderr: process.stderrLines())
+        }
+
+        var results: [VerifyResult]
+        sessions: do {
+            let threadID: String
+            do {
+                _ = try await rpc.request(
+                    "initialize",
+                    ["clientInfo": ["name": "ergon_verify", "version": "1"], "capabilities": ["experimentalApi": true]])
+                try rpc.notify("initialized")
+                let started = try await rpc.request(
+                    "thread/start",
+                    [
+                        "ephemeral": true, "cwd": .string(home.plain(home.root)),
+                        "sandbox": "read-only", "baseInstructions": "Local tool verification only.",
+                    ])
+                guard let id = started["thread"]?["id"]?.stringValue, !id.isEmpty else {
+                    results = runner.failed(
+                        cases, VerifyFailure(.codexFailed, "thread/start returned no thread id.", stderr: process.stderrLines()))
+                    break sessions
+                }
+                threadID = id
+            } catch {
+                results = runner.failed(cases, await failure(error, during: "Codex startup"))
+                break sessions
+            }
+            runner.startupMs = (clock.now - start).milliseconds
+
+            let ready = clock.now
+            let status: [String: JSON]
+            do {
+                status = try await rpc.request(
+                    "mcpServerStatus/list", ["threadId": .string(threadID), "serverName": .string(codexServerName)])
+            } catch {
+                results = runner.failed(cases, await failure(error, during: "mcpServerStatus/list"))
+                break sessions
+            }
+            guard let data = status["data"]?.arrayValue, data.count == 1, case .object(let server) = data[0],
+                server["name"] == .string(codexServerName)
+            else {
+                results = runner.failed(
+                    cases,
+                    VerifyFailure(
+                        .codexFailed, "mcpServerStatus/list did not return exactly the server under test.",
+                        stderr: process.stderrLines()))
+                break sessions
+            }
+            guard server["runtimeStatus"] == "connected", case .object(let tools) = server["tools"] ?? .null else {
+                var detail = "status \(server["runtimeStatus"]?.compactText ?? "unknown")"
+                for (key, value) in server.sorted(by: { $0.key < $1.key })
+                where ["toolsError", "startupError", "error", "startupFailureReason", "startupState"].contains(key)
+                    && value != .null
+                {
+                    detail += ", \(key) \(value.compactText)"
+                }
+                results = runner.failed(
+                    cases,
+                    VerifyFailure(
+                        .serverFailedToStart,
+                        "The server under test did not connect through Codex (\(detail)). Run it with direct verification to see its own stderr.",
+                        stderr: process.stderrLines()))
+                break sessions
+            }
+            runner.discoveryMs = (clock.now - ready).milliseconds
+
+            results = []
+            for c in cases {
+                let result = await runner.run(c, tools: tools) { c async throws(VerifyFailure) in
+                    do throws(RPCError) {
+                        return try await rpc.request(
+                            "mcpServer/tool/call",
+                            [
+                                "threadId": .string(threadID), "server": .string(codexServerName),
+                                "tool": .string(c.tool), "arguments": c.arguments,
+                            ])
+                    } catch {
+                        if case .remote(let code, _) = error {
+                            // The message can echo inputs, so only the code is reported.
+                            throw VerifyFailure(
+                                .toolError,
+                                "The tool call failed with error \(code.map(String.init) ?? "?"). Check the input schema and provider availability.",
+                                stderr: process.stderrLines())
+                        }
+                        throw await failure(error, during: "mcpServer/tool/call")
+                    }
+                }
+                results.append(result)
+            }
+        }
+        await process.shutdown()
+        return results
+    }
+}
+
+// MARK: - Direct path
+
+/// The MCP revision the direct client asks for. Servers answer with the one they speak.
+let directProtocolVersion = "2025-06-18"
+
+struct DirectRun {
+    var home: IsolatedHome
+    var path: String
+    var command: [String]
+    var cases: [VerifyCase]
+    var repeatCount: Int
+    var timeout: Duration
+
+    func run() async -> [VerifyResult] {
+        var runner = CaseRunner(
+            client: .direct, codexVersion: nil, command: command, repeatCount: repeatCount, warnings: [])
+        let clock = ContinuousClock()
+        let start = clock.now
+        let process = LineProcess(
+            executable: URL(filePath: command[0]), arguments: Array(command.dropFirst()),
+            environment: home.serverEnvironment(path: path), directory: home.root)
+        do {
+            try process.start()
+        } catch {
+            return runner.failed(cases, VerifyFailure(.serverFailedToStart, "The server could not be launched: \(error)."))
+        }
+        let rpc = RPC(process: process, timeout: timeout, jsonrpc: true, answerServerRequests: true)
+
+        func failure(_ error: RPCError, during method: String, kind: VerifyFailure.Kind) async -> VerifyFailure {
+            switch error {
+            case .line(.timeout):
+                await process.shutdown(grace: .zero)
+                return VerifyFailure(
+                    .timeout, "Timed out after \(Int(timeout.seconds)) seconds during \(method).",
+                    stderr: process.stderrLines())
+            case .line(.ended), .line(.write):
+                await process.shutdown(grace: .milliseconds(200))
+                let status = process.exitStatus.map { " with status \($0)" } ?? ""
+                return VerifyFailure(kind, "The server exited\(status) during \(method).", stderr: process.stderrLines())
+            case .line(let e):
+                return VerifyFailure(.protocolError, "\(method): \(e).", stderr: process.stderrLines())
+            case .remote(let code, let message):
+                return VerifyFailure(
+                    kind == .serverFailedToStart ? .serverFailedToStart : .protocolError,
+                    "\(method) returned error \(code.map(String.init) ?? "?"): \(message)", stderr: process.stderrLines())
+            case .serverRequest(let m):
+                return VerifyFailure(.protocolError, "Unexpected server request \(m).", stderr: process.stderrLines())
+            case .badReply(let m):
+                return VerifyFailure(.protocolError, "\(method): the server sent \(m).", stderr: process.stderrLines())
+            }
+        }
+
+        var results: [VerifyResult]
+        session: do {
+            do {
+                let initialized = try await rpc.request(
+                    "initialize",
+                    [
+                        "protocolVersion": .string(directProtocolVersion), "capabilities": [:],
+                        "clientInfo": ["name": "ergon_verify", "version": "1"],
+                    ])
+                if initialized["protocolVersion"]?.stringValue == nil {
+                    runner.warnings.append("The server's initialize result has no protocolVersion.")
+                }
+                try rpc.notify("notifications/initialized")
+            } catch {
+                results = runner.failed(cases, await failure(error, during: "initialize", kind: .serverFailedToStart))
+                break session
+            }
+            runner.startupMs = (clock.now - start).milliseconds
+
+            let ready = clock.now
+            var tools: [String: JSON] = [:]
+            var cursor: JSON = .null
+            do {
+                for _ in 0..<20 {
+                    let page = try await rpc.request(
+                        "tools/list", cursor == .null ? .object([:]) : .object(["cursor": cursor]))
+                    for tool in page["tools"]?.arrayValue ?? [] {
+                        if let name = tool["name"]?.stringValue { tools[name] = tool }
+                    }
+                    guard let next = page["nextCursor"], next != .null else { break }
+                    cursor = next
+                }
+            } catch {
+                results = runner.failed(cases, await failure(error, during: "tools/list", kind: .protocolError))
+                break session
+            }
+            runner.discoveryMs = (clock.now - ready).milliseconds
+
+            results = []
+            for c in cases {
+                let result = await runner.run(c, tools: tools) { c async throws(VerifyFailure) in
+                    do throws(RPCError) {
+                        return try await rpc.request(
+                            "tools/call", ["name": .string(c.tool), "arguments": c.arguments])
+                    } catch {
+                        if case .remote(let code, _) = error {
+                            throw VerifyFailure(
+                                .toolError,
+                                "tools/call failed with error \(code.map(String.init) ?? "?"). Check the input schema.",
+                                stderr: process.stderrLines())
+                        }
+                        throw await failure(error, during: "tools/call", kind: .protocolError)
+                    }
+                }
+                results.append(result)
+            }
+        }
+        await process.shutdown()
+        return results
+    }
+}

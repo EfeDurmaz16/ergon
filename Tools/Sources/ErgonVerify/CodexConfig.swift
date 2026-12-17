@@ -1,0 +1,122 @@
+import Foundation
+
+/// The name the server under test is registered as in the throwaway Codex config.
+public let codexServerName = "ergon"
+
+/// A TOML basic string. Quotes, backslashes and control characters are escaped, so any
+/// path (spaces, quotes, unicode) round-trips exactly.
+public func tomlString(_ value: String) -> String {
+    var out = "\""
+    for scalar in value.unicodeScalars {
+        switch scalar {
+        case "\"": out += "\\\""
+        case "\\": out += "\\\\"
+        case "\n": out += "\\n"
+        case "\r": out += "\\r"
+        case "\t": out += "\\t"
+        default:
+            if scalar.value < 0x20 || scalar.value == 0x7F {
+                out += String(format: "\\u%04X", scalar.value)
+            } else {
+                out.unicodeScalars.append(scalar)
+            }
+        }
+    }
+    return out + "\""
+}
+
+/// A TOML inline array of basic strings.
+public func tomlArray(_ values: [String]) -> String {
+    "[" + values.map(tomlString).joined(separator: ", ") + "]"
+}
+
+/// The config.toml for an isolated Codex home: no model provider that can answer (it points
+/// at 127.0.0.1:1), no update checks, analytics, shell, plugins, apps, hooks or browser, and
+/// exactly one stdio MCP server, the one under test. Mirrors Connect/src/verify.ts.
+public func renderCodexConfig(command: [String]) -> String {
+    precondition(!command.isEmpty, "command needs an executable")
+    return """
+        check_for_update_on_startup = false
+        cli_auth_credentials_store = "file"
+        mcp_oauth_credentials_store = "file"
+        analytics.enabled = false
+        chatgpt_base_url = "http://127.0.0.1:1"
+        model_provider = "offline"
+        model_providers.offline.name = "Offline"
+        model_providers.offline.base_url = "http://127.0.0.1:1/v1"
+        model_providers.offline.supports_websockets = false
+        features.apps = false
+        features.workspace_dependencies = false
+        features.code_mode_host = false
+        features.shell_tool = false
+        features.browser_use = false
+        features.computer_use = false
+        features.api_key_model_discovery = false
+        features.remote_plugin = false
+        features.plugins = false
+        features.hooks = false
+        features.shell_snapshot = false
+        features.skip_host_skill_discovery = true
+        features.mcp_lazy_stdio_startup = false
+        [mcp_servers.\(codexServerName)]
+        command = \(tomlString(command[0]))
+        args = \(tomlArray(Array(command.dropFirst())))
+        env_vars = ["HOME", "TMPDIR"]
+
+        """
+}
+
+/// A temporary home for one verification run. `codex` is the CODEX_HOME inside it.
+struct IsolatedHome {
+    let root: URL
+    var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
+
+    static func create() throws -> IsolatedHome {
+        let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+        let root = base.appending(path: "ergon-verify-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        return IsolatedHome(root: root)
+    }
+
+    func writeCodexConfig(command: [String]) throws {
+        try FileManager.default.createDirectory(
+            at: codex, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let file = codex.appending(path: "config.toml")
+        guard
+            FileManager.default.createFile(
+                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command).utf8),
+                attributes: [.posixPermissions: 0o600])
+        else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    /// The environment for `codex app-server`: nothing from the caller but PATH, and proxies
+    /// that go nowhere, so no request can leave the machine.
+    func codexEnvironment(path: String) -> [String: String] {
+        let home = plain(root)
+        return [
+            "HOME": home, "CODEX_HOME": plain(codex), "CFFIXED_USER_HOME": home,
+            "TMPDIR": home, "GIT_CEILING_DIRECTORIES": plain(root.deletingLastPathComponent()),
+            "PATH": path, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
+            "NO_PROXY": "127.0.0.1",
+        ]
+    }
+
+    /// The environment for a server launched directly.
+    func serverEnvironment(path: String) -> [String: String] {
+        let home = plain(root)
+        return ["HOME": home, "TMPDIR": home, "PATH": path]
+    }
+
+    /// A filesystem path without a trailing slash.
+    func plain(_ url: URL) -> String {
+        let path = url.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    func remove() throws {
+        try FileManager.default.removeItem(at: root)
+    }
+}
