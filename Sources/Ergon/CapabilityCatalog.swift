@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 
 /// A serializable description of one registered tool. This carries no executable callbacks.
+@available(macOS 26.0, iOS 26.1, *)
 public struct Capability: Codable, Equatable, Sendable {
     public enum Effect: String, Codable, Sendable {
         case read, reversible, approval
@@ -35,6 +36,7 @@ public struct Capability: Codable, Equatable, Sendable {
 
 /// A read-only snapshot in registration order. Tool names are global because the
 /// backend calls tools by bare name, even when it receives multiple domains.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CapabilityCatalog: Sendable {
     public enum CatalogError: Error, Equatable {
         case invalidName(String)
@@ -110,55 +112,11 @@ public struct CapabilityCatalog: Sendable {
     }
 
     private static func validName(_ name: String) -> Bool {
-        !name.isEmpty && name == name.trimmingCharacters(in: .whitespacesAndNewlines)
+        isValidName(name)
     }
 
     // Check ranges before FoundationModels constructs a ClosedRange, which can trap.
     static func valid(_ schema: ErgonSchema) -> Bool {
-        switch schema {
-        case .object(let name, let properties):
-            return validName(name) && Set(properties.map(\.name)).count == properties.count
-                && properties.allSatisfy { validName($0.name) && valid($0.schema) }
-        case .array(let item): return valid(item)
-        // The schema renderer can only express closed ranges. Never publish
-        // a weaker contract when the host supplies a one-sided constraint.
-        case .integer(nil, nil), .number(nil, nil): return true
-        case .integer(let low?, let high?): return low <= high
-        case .number(let low?, let high?): return low.isFinite && high.isFinite && low <= high
-        case .integer, .number: return false
-        default: return true
-        }
-    }
-}
-
-// Preserve the JSON document in a Codable snapshot, without enum tags or double encoding.
-extension JSONValue: Codable {
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        if container.decodeNil() {
-            self = .null
-        } else if let value = try? container.decode(Bool.self) {
-            self = .bool(value)
-        } else if let value = try? container.decode(Double.self) {
-            self = .number(value)
-        } else if let value = try? container.decode(String.self) {
-            self = .string(value)
-        } else if let value = try? container.decode([JSONValue].self) {
-            self = .array(value)
-        } else {
-            self = .object(try container.decode([String: JSONValue].self))
-        }
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .null: try container.encodeNil()
-        case .bool(let value): try container.encode(value)
-        case .number(let value): try container.encode(value)
-        case .string(let value): try container.encode(value)
-        case .array(let values): try container.encode(values)
-        case .object(let fields): try container.encode(fields)
-        }
+        schema.isValid
     }
 }

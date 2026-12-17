@@ -18,4 +18,17 @@ public struct Approval: Identifiable, Sendable, Equatable {
     /// intent produces the same key, and a key that already succeeded is
     /// never executed again.
     public let idempotencyKey: String
+
+    package init(
+        id: UUID, intent: String, toolName: String, preview: ActionPreview, isReversible: Bool,
+        argumentsJSON: String, idempotencyKey: String
+    ) {
+        self.id = id
+        self.intent = intent
+        self.toolName = toolName
+        self.preview = preview
+        self.isReversible = isReversible
+        self.argumentsJSON = argumentsJSON
+        self.idempotencyKey = idempotencyKey
+    }
 }

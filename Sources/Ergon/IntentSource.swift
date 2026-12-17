@@ -1,5 +1,6 @@
 import Foundation
 
+@available(macOS 26.0, iOS 26.1, *)
 extension CapabilityCatalog {
     public enum IntentSourceError: Error, Equatable {
         case emptySelection

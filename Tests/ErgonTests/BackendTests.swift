@@ -7,6 +7,7 @@ import Testing
 /// exact bytes the loop sends rather than on a happy-path reply.
 @Suite struct BackendTests {
     /// Records every request and replies from a script.
+    @available(macOS 26.0, iOS 26.1, *)
     private final class Recorder: @unchecked Sendable {
         /// Collects tool invocations from inside a @Sendable closure.
         final class Calls: @unchecked Sendable {
@@ -33,6 +34,7 @@ import Testing
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func backend(_ recorder: Recorder,
                          credentials: any CredentialStore = InMemoryCredentials(["anthropic-api-key": "sk-test"]),
                          maximumRounds: Int = 8) -> AnthropicBackend {
@@ -45,10 +47,12 @@ import Testing
         description: "Look something up",
         jsonSchema: #"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"#)
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func field(_ path: String, of json: JSONValue) -> JSONValue? {
         value(at: path, in: json)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theRequestCarriesTheKeyAsAHeaderAndTheToolsAsSchemas() async throws {
         let recorder = Recorder(replies: [#"{"stop_reason":"end_turn","content":[{"type":"text","text":"hi"}]}"#])
         let reply = try await backend(recorder).respond(
@@ -66,6 +70,7 @@ import Testing
 
     /// Thinking must not be configured: turning it off is what makes the model
     /// write tool calls into its visible text, where they silently never run.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theRequestDoesNotDisableThinking() async throws {
         let recorder = Recorder(replies: [#"{"stop_reason":"end_turn","content":[]}"#])
         _ = try await backend(recorder).respond(to: "hi", instructions: "", tools: [],
@@ -76,6 +81,7 @@ import Testing
 
     /// The whole point of the loop. The assistant turn must be echoed back
     /// verbatim, and the tool answer must be a tool_result carrying the same id.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aToolCallIsAnsweredInAFollowUpRequest() async throws {
         let recorder = Recorder(replies: [
             """
@@ -111,6 +117,7 @@ import Testing
 
     /// Parallel calls must come back in one user message: splitting them trains
     /// the model to stop asking for parallel calls at all.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func everyToolCallIsAnsweredInASingleUserMessage() async throws {
         let recorder = Recorder(replies: [
             """
@@ -133,6 +140,7 @@ import Testing
 
     /// A failing tool is reported as a failed tool. Dropping it would leave a
     /// tool_use unanswered, which invalidates the next request outright.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aFailingToolIsReportedRatherThanDropped() async throws {
         let recorder = Recorder(replies: [
             #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"toolu_1","name":"lookUp","input":{}}]}"#,
@@ -148,6 +156,7 @@ import Testing
     }
 
     /// A tool that keeps returning work must not bill the user indefinitely.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theLoopIsBounded() async throws {
         let looping = #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"t","name":"lookUp","input":{}}]}"#
         let recorder = Recorder(replies: Array(repeating: looping, count: 20))
@@ -161,6 +170,7 @@ import Testing
 
     /// Safety classifiers decline with a successful HTTP 200 and empty content.
     /// Reading the first content block here is the documented way to crash.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aRefusalIsHandledRatherThanCrashing() async throws {
         let recorder = Recorder(replies: [#"{"stop_reason":"refusal","content":[]}"#])
         let reply = try await backend(recorder).respond(to: "no", instructions: "", tools: [],
@@ -168,6 +178,7 @@ import Testing
         #expect(reply == "That request was declined.")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func anUnconnectedAccountFailsBeforeSendingAnything() async {
         let recorder = Recorder(replies: [])
         await #expect(throws: ErgonError.self) {
@@ -177,6 +188,7 @@ import Testing
         #expect(recorder.sent.isEmpty)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func anApiErrorSurfacesTheReasonNotJustTheStatus() async {
         let failing: HTTPTransport = { request in
             (Data(#"{"error":{"message":"credit balance is too low"}}"#.utf8),
@@ -194,6 +206,7 @@ import Testing
 
     /// The key is a header, never a query item: a URL is logged by every proxy
     /// between here and the API.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theKeyNeverReachesTheURL() async throws {
         let backend = AnthropicBackend(
             credentials: InMemoryCredentials(["anthropic-api-key": "sk-secret"]),

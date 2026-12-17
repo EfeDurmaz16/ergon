@@ -44,7 +44,7 @@ public indirect enum JSONValue: Sendable, Equatable {
         self = JSONValue(any)
     }
 
-    init(_ any: Any) {
+    package init(_ any: Any) {
         switch any {
         case let value as String: self = .string(value)
         case let value as Bool where type(of: any) == type(of: true): self = .bool(value)
@@ -58,7 +58,7 @@ public indirect enum JSONValue: Sendable, Equatable {
         }
     }
 
-    var foundationValue: Any {
+    package var foundationValue: Any {
         switch self {
         case .string(let value): value
         case .number(let value): value
@@ -136,5 +136,37 @@ public struct SchemaProperty: Sendable, Equatable {
         self.description = description
         self.schema = schema
         self.isOptional = isOptional
+    }
+}
+
+// Preserve the JSON document in a Codable snapshot, without enum tags or double encoding.
+extension JSONValue: Codable {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if container.decodeNil() {
+            self = .null
+        } else if let value = try? container.decode(Bool.self) {
+            self = .bool(value)
+        } else if let value = try? container.decode(Double.self) {
+            self = .number(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .string(value)
+        } else if let value = try? container.decode([JSONValue].self) {
+            self = .array(value)
+        } else {
+            self = .object(try container.decode([String: JSONValue].self))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .null: try container.encodeNil()
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .string(let value): try container.encode(value)
+        case .array(let values): try container.encode(values)
+        case .object(let fields): try container.encode(fields)
+        }
     }
 }

@@ -1,7 +1,5 @@
-import Ergon
 import ErgonMCP
 import Foundation
-import FoundationModels
 import Testing
 
 @MainActor
@@ -11,22 +9,20 @@ struct MCPServerTests {
         #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#
 
     private func server(_ names: Set<String> = ["lookup"]) throws -> MCPServer {
-        let group = Toolset(
-            name: "examples", description: "Test only",
-            dynamicTools: [
-                DynamicTool(
-                    name: "lookup", description: "Echo a string",
-                    arguments: [
-                        SchemaProperty(name: "text", description: "Value", schema: .string(oneOf: []))
-                    ], effect: .read, run: { $0.string("text") ?? "Invalid input reached the handler" }),
-                DynamicTool(
-                    name: "privateRead", description: "Unlisted", arguments: [], effect: .read,
-                    run: { _ in "private data" }),
-                DynamicTool(
-                    name: "remove", description: "Write", arguments: [], effect: .irreversible,
-                    run: { _ in "removed" }),
-            ])
-        return try MCPServer(toolsets: [group], exposing: names, receiptsURL: directory.appending(path: "log.jsonl"))
+        let actions: [DynamicTool] = [
+            DynamicTool(
+                name: "lookup", description: "Echo a string",
+                arguments: [
+                    SchemaProperty(name: "text", description: "Value", schema: .string(oneOf: []))
+                ], effect: .read, run: { $0.string("text") ?? "Invalid input reached the handler" }),
+            DynamicTool(
+                name: "privateRead", description: "Unlisted", arguments: [], effect: .read,
+                run: { _ in "private data" }),
+            DynamicTool(
+                name: "remove", description: "Write", arguments: [], effect: .irreversible,
+                run: { _ in "removed" }),
+        ]
+        return try MCPServer(actions: actions, exposing: names, receiptsURL: directory.appending(path: "log.jsonl"))
     }
 
     @Test func onlyExplicitReadsCanBePublished() throws {
@@ -82,40 +78,6 @@ struct MCPServerTests {
 }
 
 extension MCPServerTests {
-    // A display hint alone does not opt a tool into automatic execution.
-    private struct Edit: ConsequentialTool {
-        struct Arguments: Generable {
-            let text: String
-            static var generationSchema: GenerationSchema {
-                GenerationSchema(
-                    type: Self.self, description: "Edit", properties: [.init(name: "text", type: String.self)])
-            }
-            init(_ content: GeneratedContent) throws { text = try content.value(forProperty: "text") }
-            var generatedContent: GeneratedContent { GeneratedContent(properties: ["text": text]) }
-        }
-        let name = "save"
-        let description = "Edit draft"
-        let isReversible = true
-        func preview(_ arguments: Arguments) -> ActionPreview {
-            ActionPreview(title: "Edit", detail: arguments.text)
-        }
-        func call(arguments: Arguments) async throws -> String { "Edited" }
-    }
-
-    @Test func typedEditsStillRequireConsentWhenThePreviewSaysReversible() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let group = Toolset(name: "editor", description: "Synthetic", tools: [Edit()])
-        let server = try MCPServer(
-            toolsets: [group], exposing: [], allowingWrites: ["save"],
-            receiptsURL: directory.appending(path: "log.jsonl")
-        ) { action in
-            #expect(action.isReversible && action.preview.detail == "text")
-            return false
-        }
-        let result = try #require(await server.handle(save(#"{"text":"text"}"#)))
-        #expect(result.contains("denied"))
-    }
-
     @MainActor private final class Host {
         var confirmed = false
         var prompts: [Approval] = []
@@ -130,19 +92,17 @@ extension MCPServerTests {
     }
 
     private func writer(_ host: Host, writes: Set<String> = ["save"]) throws -> MCPServer {
-        let group = Toolset(
-            name: "editor", description: "Synthetic",
-            dynamicTools: [
-                DynamicTool(
-                    name: "save", description: "Save text",
-                    arguments: [SchemaProperty(name: "text", description: "Content", schema: .string(oneOf: []))],
-                    effect: .irreversible, run: { try await host.save($0.string("text") ?? "") }),
-                DynamicTool(
-                    name: "undoable", description: "Auto-run", arguments: [], effect: .reversible,
-                    run: { _ in "unexpected" }, undo: { _ in "undone" }),
-            ])
+        let actions: [DynamicTool] = [
+            DynamicTool(
+                name: "save", description: "Save text",
+                arguments: [SchemaProperty(name: "text", description: "Content", schema: .string(oneOf: []))],
+                effect: .irreversible, run: { try await host.save($0.string("text") ?? "") }),
+            DynamicTool(
+                name: "undoable", description: "Auto-run", arguments: [], effect: .reversible,
+                run: { _ in "unexpected" }, undo: { _ in "undone" }),
+        ]
         return try MCPServer(
-            toolsets: [group], exposing: [], allowingWrites: writes, receiptsURL: directory.appending(path: "log.jsonl")
+            actions: actions, exposing: [], allowingWrites: writes, receiptsURL: directory.appending(path: "log.jsonl")
         ) { action in
             host.prompts.append(action)
             return host.confirmed
@@ -234,7 +194,7 @@ extension MCPServerTests {
             .read("ready", description: "Ready") { true },
         ]
         let server = try MCPServer(
-            toolsets: [Toolset(name: "reads", description: "Test", dynamicTools: reads)],
+            actions: reads,
             exposing: Set(reads.map(\.name)), receiptsURL: directory.appending(path: "test.jsonl"))
         let list = try #require(
             await server.handle(#"{"jsonrpc":"2.0","id":0,"method":"tools/list","params":{\#(metadata)}}"#))

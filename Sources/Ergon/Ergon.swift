@@ -1,11 +1,11 @@
 import Foundation
-import CryptoKit
 import FoundationModels
 import Observation
 
 /// The runtime. Owns one model session, the approval gates around your tools,
 /// and the receipt log. Natural language goes in through `run(_:)`; nothing
 /// consequential comes out the other side without an approval.
+@available(macOS 26.0, iOS 26.1, *)
 @MainActor
 @Observable
 public final class Ergon {
@@ -26,12 +26,7 @@ public final class Ergon {
         case unavailable(UnavailableReason)
     }
 
-    public enum UnavailableReason: Sendable, Equatable {
-        case deviceNotEligible
-        case appleIntelligenceNotEnabled
-        case modelNotReady
-        case unknown
-    }
+    public typealias UnavailableReason = ErgonUnavailableReason
 
     /// Staged calls waiting for a decision. Observable: drive your own UI
     /// from this, or attach the built-in sheet with `.approvalSheet(_:)`.
@@ -493,28 +488,10 @@ public final class Ergon {
         }
     }
 
-    /// Keys are exact, not semantic: same intent string, same tool, same
-    /// canonical arguments. Arguments are re-serialized with sorted keys so
-    /// a tool whose JSON key order varies between processes cannot dodge
-    /// idempotency; fields are length-prefixed so no crafted delimiter can
-    /// make two different calls collide.
+    /// Keys are exact, not semantic. See ``IdempotencyKey``, which the
+    /// model-free runtime shares so both paths derive the same key.
     nonisolated static func idempotencyKey(intent: String, toolName: String, argumentsJSON: String) -> String {
-        var material = Data()
-        for field in [intent, toolName, canonicalJSON(argumentsJSON)] {
-            let bytes = Data(field.utf8)
-            material.append(Data("\(bytes.count):".utf8))
-            material.append(bytes)
-        }
-        return SHA256.hash(data: material).map { String(format: "%02x", $0) }.joined()
-    }
-
-    nonisolated static func canonicalJSON(_ raw: String) -> String {
-        guard let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .fragmentsAllowed]),
-              let string = String(data: data, encoding: .utf8) else {
-            return raw
-        }
-        return string
+        IdempotencyKey.derive(intent: intent, toolName: toolName, argumentsJSON: argumentsJSON)
     }
 
     private nonisolated static func composed(_ instructions: String?) -> String {
@@ -527,6 +504,7 @@ public final class Ergon {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ErgonError {
     init(_ error: LanguageModelSession.GenerationError) {
         self = switch error {

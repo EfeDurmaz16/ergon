@@ -8,11 +8,13 @@ import FoundationModels
 /// must never double-execute.
 @MainActor
 @Suite struct ApprovalGateTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeEngine(tools: [any ErgonTool],
                             url: URL = temporaryLogURL()) throws -> Ergon {
         try Ergon(tools: tools, receiptsURL: url)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func consequentialCallStagesInsteadOfExecuting() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -29,6 +31,7 @@ import FoundationModels
         #expect(!approval.isReversible)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func approveExecutesExactlyOnce() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -51,6 +54,7 @@ import FoundationModels
         #expect(spy.executionCount == 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func denyNeverExecutesAndIsReceipted() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -68,6 +72,7 @@ import FoundationModels
         #expect(all.count == 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func confirmedIntentNeverDoubleExecutes() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -90,6 +95,7 @@ import FoundationModels
         #expect(secondReceipt.id == firstReceipt.id)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func differentArgumentsGetDifferentKeys() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -103,6 +109,7 @@ import FoundationModels
         #expect(keys.count == 2)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func interruptedExecutionFailsClosed() async throws {
         let url = temporaryLogURL()
         let argumentsJSON = SpyArguments(value: "x").generatedContent.jsonString
@@ -130,6 +137,7 @@ import FoundationModels
         #expect(spy.executionCount == 0)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func toolFailureIsReceiptedNotThrown() async throws {
         let spy = SpyConsequentialTool(shouldThrow: true)
         let engine = try makeEngine(tools: [spy])
@@ -147,6 +155,7 @@ import FoundationModels
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func unclassifiedToolIsGatedByDefault() async throws {
         let tool = UnclassifiedTool()
         let engine = try makeEngine(tools: [tool])
@@ -160,6 +169,7 @@ import FoundationModels
         #expect(!approval.isReversible)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func readToolExecutesImmediatelyAndLeavesReceipt() async throws {
         let read = SpyReadTool()
         let engine = try makeEngine(tools: [read])
@@ -176,6 +186,7 @@ import FoundationModels
         #expect(all[0].idempotencyKey == nil)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func concurrentApprovesOfSameTokenExecuteOnce() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -194,6 +205,7 @@ import FoundationModels
         #expect(spy.executionCount == 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func idempotencyKeyIsDeterministic() {
         let a = Ergon.idempotencyKey(intent: "i", toolName: "t", argumentsJSON: "{}")
         let b = Ergon.idempotencyKey(intent: "i", toolName: "t", argumentsJSON: "{}")

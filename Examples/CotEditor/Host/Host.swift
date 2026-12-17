@@ -15,7 +15,7 @@ struct Host {
             switch Array(CommandLine.arguments.dropFirst()) {
             case []:
                 let server = try MCPServer(
-                    toolsets: EditorActions.tools(), exposing: Set(EditorActions.names), receiptsURL: log)
+                    actions: EditorActions.tools().flatMap(\.dynamicTools), exposing: Set(EditorActions.names), receiptsURL: log)
                 while let line = readLine() {
                     if let response = await server.handle(line) {
                         try FileHandle.standardOutput.write(contentsOf: Data((response + "\n").utf8))

@@ -24,6 +24,7 @@ struct OpenAPITests {
         }
         """
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test @MainActor func importsOnlySelectedReadsAndProjectsTheirResults() async throws {
         let descriptor = try ServiceDescriptor(openAPI: spec, baseURL: base, reads: ["/search": titles])
         #expect(descriptor.name == "Library")
@@ -47,6 +48,7 @@ struct OpenAPITests {
         #expect(result == "1. Title: Clouds")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func requiresAHostPinnedBaseAndLiteralReadPaths() {
         for address in ["http://books.example", "https://user@books.example", "https://books.example?token=x"] {
             let document = spec.replacingOccurrences(of: base.absoluteString, with: address)
@@ -62,6 +64,7 @@ struct OpenAPITests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test @MainActor func invalidCallsNeverReachTransport() async throws {
         let descriptor = try ServiceDescriptor(openAPI: spec, baseURL: base, reads: ["/search": titles])
         let tools = descriptor.tools { _ in
@@ -80,6 +83,7 @@ struct OpenAPITests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func refusesUnsupportedSelectionsInsteadOfImportingPartialTools() {
         for path in ["/purge", "/missing"] {
             #expect(throws: DescriptorError.self) {
@@ -106,6 +110,7 @@ struct OpenAPITests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func projectsNumbersOutsideTheIntegerRange() throws {
         let descriptor = try ServiceDescriptor(openAPI: spec, baseURL: base, reads: ["/search": titles])
         let executor = HTTPExecutor(

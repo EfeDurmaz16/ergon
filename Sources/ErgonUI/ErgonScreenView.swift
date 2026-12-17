@@ -2,6 +2,7 @@ import SwiftUI
 
 /// A model-authored answer. Suggestions are untrusted draft text. Let the
 /// user review the full prompt before passing it to a model or tool.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ErgonScreenView: View {
     let screen: ErgonScreen.PartiallyGenerated
     let onSuggestion: (String) -> Void
@@ -69,12 +70,14 @@ public struct ErgonScreenView: View {
 }
 
 // Model output can repeat a prompt, which would also duplicate the SwiftUI identity.
+@available(macOS 26.0, iOS 26.1, *)
 func followUpPrompts(_ suggestions: [String]) -> [String] {
     var seen = Set<String>()
     return suggestions.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty && seen.insert($0).inserted }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private struct FactRow: View {
     let fact: ErgonFact.PartiallyGenerated
 

@@ -1,6 +1,7 @@
 import Foundation
 import Ergon
 
+@available(macOS 26.0, iOS 26.1, *)
 public enum ErgonToolkit {
     /// System instructions for the calendar golden flow. Pass as the
     /// `instructions` parameter of `Ergon.init` (or a Toolset).

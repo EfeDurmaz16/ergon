@@ -1,0 +1,203 @@
+import Foundation
+
+/// Runs registered actions without a language model.
+///
+/// This is the part of Ergon an app can ship on macOS 14: reads execute and
+/// leave an `autoRead` receipt, writes are staged as an ``Approval`` and run
+/// only through ``approve(_:)``, and a write whose idempotency key already
+/// succeeded or never resolved is refused before anyone is asked again. The
+/// MCP server drives exactly this object, so the protocol path and the model
+/// path share receipts, keys, and the exactly-once rule.
+///
+/// Reversible actions are rejected: running without asking is only honest
+/// when an undo affordance exists, and this runtime has no user interface.
+@MainActor
+public final class ActionRuntime {
+    /// A serializable description of one action. No callbacks.
+    public struct Action: Sendable, Equatable {
+        public let name: String
+        public let description: String
+        /// JSON Schema for the arguments object.
+        public let inputSchema: JSONValue
+        /// Schema of a typed action's result. Legacy registrations omit it.
+        public let outputSchema: JSONValue?
+        public let effect: DynamicTool.Effect
+    }
+
+    public enum ConfigurationError: Error, Equatable, Sendable {
+        case invalidName(String)
+        case duplicateAction(String)
+        case invalidSchema(String)
+        /// Reversible actions need an undo surface this runtime does not have.
+        case unsupportedEffect(String)
+    }
+
+    public enum InvocationError: Error, Equatable, Sendable {
+        case unknownAction(String)
+        /// ``ActionRuntime/invoke(named:argumentsJSON:)`` only runs reads.
+        case notARead(String)
+        /// ``ActionRuntime/stage(named:argumentsJSON:)`` only stages writes.
+        case notAWrite(String)
+        case invalidArguments(String)
+        /// The same write already succeeded. It was not run or offered again.
+        case alreadyCompleted(String)
+        /// A previous run of the same write never recorded an outcome.
+        case unresolved(String)
+    }
+
+    /// Registered actions in registration order.
+    public let actions: [Action]
+    /// Staged writes waiting for a decision.
+    public private(set) var pendingApprovals: [Approval] = []
+    public let receiptsURL: URL
+
+    private let tools: [String: DynamicTool]
+    private let store: ReceiptStore
+    private var staged: [UUID: DynamicTool.Call] = [:]
+
+    /// Validate actions without opening a receipt log. Names must be unique
+    /// and every schema must be expressible exactly as JSON Schema.
+    public static func describe(_ tools: [DynamicTool]) throws -> [Action] {
+        var names = Set<String>()
+        return try tools.map { tool in
+            guard isValidName(tool.name) else { throw ConfigurationError.invalidName(tool.name) }
+            guard names.insert(tool.name).inserted else { throw ConfigurationError.duplicateAction(tool.name) }
+            guard tool.schema.isValid else { throw ConfigurationError.invalidSchema(tool.name) }
+            return Action(
+                name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
+                outputSchema: tool.outputSchema, effect: tool.effect)
+        }
+    }
+
+    /// - Parameter receiptsURL: the JSONL receipt log. One open store per
+    ///   file per process, shared with ``Ergon`` if both run.
+    public init(actions tools: [DynamicTool], receiptsURL: URL) throws {
+        actions = try Self.describe(tools)
+        if let reversible = tools.first(where: { $0.effect == .reversible }) {
+            throw ConfigurationError.unsupportedEffect(reversible.name)
+        }
+        self.tools = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
+        self.receiptsURL = receiptsURL
+        store = try ReceiptStore(url: receiptsURL)
+    }
+
+    /// Run a read and record an `autoRead` receipt, success or failure.
+    public func invoke(named name: String, argumentsJSON: String) async throws -> String {
+        guard let tool = tools[name] else { throw InvocationError.unknownAction(name) }
+        guard tool.effect == .read else { throw InvocationError.notARead(name) }
+        let (arguments, json) = try Self.arguments(argumentsJSON, for: tool)
+        let call = try tool.prepare(arguments)
+        let start = ContinuousClock.now
+        do {
+            let output = try await call.execute()
+            await record(name, json, .success(output), latencyMS(since: start))
+            return output
+        } catch {
+            await record(name, json, .failure(String(describing: error)), latencyMS(since: start))
+            throw error
+        }
+    }
+
+    /// Stage a write. Nothing runs until ``approve(_:)``.
+    ///
+    /// A write whose key already succeeded, or whose earlier run never
+    /// recorded an outcome, is denied on the spot and throws, so the host
+    /// never asks the user to confirm something that will not run.
+    public func stage(named name: String, argumentsJSON: String) async throws -> Approval {
+        guard let tool = tools[name] else { throw InvocationError.unknownAction(name) }
+        guard tool.effect == .irreversible else { throw InvocationError.notAWrite(name) }
+        let (arguments, json) = try Self.arguments(argumentsJSON, for: tool)
+        let call = try tool.prepare(arguments)
+        // No natural-language intent on this path, so the intent is empty.
+        // The model engine derives keys the same way for invokeTool calls.
+        let approval = Approval(
+            id: UUID(), intent: "", toolName: name, preview: call.preview(), isReversible: false,
+            argumentsJSON: json,
+            idempotencyKey: IdempotencyKey.derive(intent: "", toolName: name, argumentsJSON: json))
+        staged[approval.id] = call
+        pendingApprovals.append(approval)
+
+        if await store.successReceipt(for: approval.idempotencyKey) != nil {
+            try await deny(approval.id)
+            throw InvocationError.alreadyCompleted(name)
+        }
+        if await store.hasUnresolvedPending(for: approval.idempotencyKey) {
+            try await deny(approval.id)
+            throw InvocationError.unresolved(name)
+        }
+        return approval
+    }
+
+    /// Execute a staged write. Exactly-once, with the same rules as
+    /// `Ergon.approve(_:)`: a key that already succeeded returns the prior
+    /// receipt, an unresolved key throws, and a tool failure is a receipt.
+    @discardableResult
+    public func approve(_ id: UUID) async throws -> Receipt {
+        let (approval, call) = try consume(id)
+        let reservation: ReceiptStore.Reservation
+        do {
+            reservation = try await store.reserve(
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+                idempotencyKey: approval.idempotencyKey)
+        } catch let error as ErgonError {
+            _ = try? await store.append(
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+                idempotencyKey: nil, decision: .refused, outcome: .failure(error.errorDescription ?? "refused"),
+                latencyMS: 0)
+            throw error
+        }
+        if case .alreadySucceeded(let prior) = reservation { return prior }
+
+        let start = ContinuousClock.now
+        let outcome: Receipt.Outcome
+        do {
+            outcome = .success(try await call.execute())
+        } catch {
+            outcome = .failure(String(describing: error))
+        }
+        return try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+            idempotencyKey: approval.idempotencyKey, decision: .approved, outcome: outcome,
+            latencyMS: latencyMS(since: start))
+    }
+
+    /// Reject a staged write. Nothing executes; the denial is receipted.
+    @discardableResult
+    public func deny(_ id: UUID) async throws -> Receipt {
+        let (approval, _) = try consume(id)
+        return try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+            idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
+    }
+
+    /// The verified receipt trail, oldest first.
+    public func receipts() async -> [Receipt] {
+        await store.all()
+    }
+
+    // Consume the token before any suspension point, so a second approve or
+    // deny racing this one gets unknownApproval instead of a second run.
+    private func consume(_ id: UUID) throws -> (Approval, DynamicTool.Call) {
+        guard let index = pendingApprovals.firstIndex(where: { $0.id == id }), let call = staged[id] else {
+            throw ErgonError.unknownApproval
+        }
+        staged[id] = nil
+        return (pendingApprovals.remove(at: index), call)
+    }
+
+    private func record(_ name: String, _ json: String, _ outcome: Receipt.Outcome, _ latency: Int) async {
+        // Read receipts are observability: a full disk must not fail the read.
+        _ = try? await store.append(
+            intent: "", toolName: name, argumentsJSON: json, idempotencyKey: nil, decision: .autoRead,
+            outcome: outcome, latencyMS: latency)
+    }
+
+    // Same rule as the model gate: an object becomes arguments, and only a
+    // legacy action without a typed result tolerates a non-object.
+    private static func arguments(_ raw: String, for tool: DynamicTool) throws -> (ToolArguments, String) {
+        let value = JSONValue(jsonString: raw)
+        if case .object(let fields)? = value { return (ToolArguments(fields), JSONValue.object(fields).jsonString) }
+        guard tool.outputSchema == nil else { throw InvocationError.invalidArguments(tool.name) }
+        return (ToolArguments([:]), value?.jsonString ?? raw)
+    }
+}

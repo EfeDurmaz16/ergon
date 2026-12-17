@@ -7,6 +7,7 @@ import Testing
 /// Additional source/destination contrasts kept separate from the paired benchmark.
 @MainActor
 struct RoutingScopeTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private struct NoExecution: ModelBackend {
         func respond(
             to intent: String, instructions: String, tools: [BackendTool], invoke: @escaping ToolInvocation
@@ -16,6 +17,7 @@ struct RoutingScopeTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ERGON_ROUTING_SCOPE_TESTS"] == "1"))
     func distinguishLookupsFromSuppliedText() async throws {
         try #require(Ergon.availability == .ready)

@@ -7,6 +7,7 @@ import Foundation
 /// a service definition needs a compiler, a macro, or a platform. Reading them
 /// from the bundle is the halfway house. Reading them from a server is the
 /// same function with a different URL.
+@available(macOS 26.0, iOS 26.1, *)
 public func bundledService(named name: String) throws -> ServiceDescriptor {
     guard let url = Bundle.module.url(forResource: name, withExtension: "json") else {
         throw DescriptorError(name, "no bundled descriptor with that name")
@@ -14,6 +15,7 @@ public func bundledService(named name: String) throws -> ServiceDescriptor {
     return try ServiceDescriptor(contentsOf: url)
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ErgonToolkit {
     /// GitHub domain, read from `github.json`. Public reads need no credential;
     /// pass one to raise the rate limit and reach private repositories.

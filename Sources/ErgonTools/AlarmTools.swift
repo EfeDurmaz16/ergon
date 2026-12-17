@@ -7,10 +7,12 @@ import SwiftUI
 
 /// Empty metadata: AlarmKit requires a Metadata type conforming to
 /// AlarmMetadata (Codable, Hashable, Sendable). We carry none.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ErgonAlarmMetadata: AlarmMetadata {
     public init() {}
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum AlarmToolError: Error, LocalizedError {
     case notAuthorized
     case notFound(String)
@@ -30,6 +32,7 @@ enum AlarmToolError: Error, LocalizedError {
 /// framework keeps to itself. Labels are therefore kept alongside, so a listed
 /// alarm reads as "Pizza, 10 min timer" instead of a bare UUID, and so the
 /// user can cancel one by name.
+@available(macOS 26.0, iOS 26.1, *)
 enum AlarmLabels {
     private static let key = "ErgonAlarmLabels"
 
@@ -56,6 +59,7 @@ enum AlarmLabels {
 
 /// One human line per alarm. No UUID: a small model prints identifiers it is
 /// shown straight into its reply, and the user has no use for them.
+@available(macOS 26.0, iOS 26.1, *)
 func describe(_ alarm: Alarm) -> String {
     var parts = [AlarmLabels.name(for: alarm.id) ?? "Alarm"]
     switch alarm.schedule {
@@ -81,6 +85,7 @@ func describe(_ alarm: Alarm) -> String {
 /// Cancels whichever scheduled alarm carries this label. Shared by the undo
 /// of both creators and by CancelAlarmTool, so "cancel my timer" and tapping
 /// undo take exactly the same path.
+@available(macOS 26.0, iOS 26.1, *)
 func cancelAlarm(labelled label: String) async throws -> String {
     try await AlarmAccess.ensure()
     let alarms = try AlarmManager.shared.alarms
@@ -95,6 +100,7 @@ func cancelAlarm(labelled label: String) async throws -> String {
     return "Cancelled \(name)."
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum AlarmAccess {
     static func ensure() async throws {
         switch AlarmManager.shared.authorizationState {
@@ -122,6 +128,7 @@ enum AlarmAccess {
 }
 
 /// Schedules a one-shot alarm at a fixed time. Consequential, reversible.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CreateAlarmTool: ReversibleTool {
     public let name = "createAlarm"
     public let description = "Schedule an alarm that fires once at a specific date and time."
@@ -159,6 +166,7 @@ public struct CreateAlarmTool: ReversibleTool {
 }
 
 /// Starts a countdown timer. Consequential, reversible.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CreateTimerTool: ReversibleTool {
     public let name = "createTimer"
     public let description = "Start a countdown timer for a number of minutes."
@@ -194,6 +202,7 @@ public struct CreateTimerTool: ReversibleTool {
 }
 
 /// Lists scheduled alarms. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ListAlarmsTool: ReadTool {
     public let name = "listAlarms"
     public let description = "List the alarms and timers currently scheduled."
@@ -216,6 +225,7 @@ public struct ListAlarmsTool: ReadTool {
 }
 
 /// Cancels a scheduled alarm by its label. Consequential, reversible.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CancelAlarmTool: ConsequentialTool {
     public let name = "cancelAlarm"
     public let description = "Cancel a scheduled alarm or timer by its label, as shown by listAlarms."

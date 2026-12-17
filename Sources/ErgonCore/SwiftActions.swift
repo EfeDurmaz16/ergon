@@ -47,6 +47,64 @@ extension Array: ActionOutput where Element: ActionOutput {
     }
 }
 
+/// One property of an object result. Build fields with ``required(_:_:)``
+/// and ``optional(_:_:)`` so every schema comes from an ``ActionOutput`` type.
+public struct OutputField: Sendable, Equatable {
+    /// The encoded key. With custom `CodingKeys`, use the coded name.
+    public let name: String
+    public let schema: JSONValue
+    /// Optional fields may be missing or `null`. `JSONEncoder` omits `nil`.
+    public let isOptional: Bool
+
+    public static func required<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
+        Self(name: name, schema: type.actionOutputSchema, isOptional: false)
+    }
+
+    public static func optional<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
+        Self(name: name, schema: nullable(type.actionOutputSchema), isOptional: true)
+    }
+
+    // JSON Schema 2020-12 accepts a list of types, so a nullable string is
+    // {"type": ["string", "null"]} and keeps every other keyword.
+    private static func nullable(_ schema: JSONValue) -> JSONValue {
+        guard case .object(var fields) = schema, let type = fields["type"]?.stringValue else { return schema }
+        fields["type"] = .array([.string(type), .string("null")])
+        return .object(fields)
+    }
+}
+
+/// An `Encodable` struct returned as a JSON object.
+///
+/// List the fields once; the schema is derived from them. The fields must
+/// match what the type encodes. The MCP server checks every result against
+/// the schema and reports a mismatch as a tool error instead of returning it.
+///
+/// ```swift
+/// struct Clip: ActionOutputObject {
+///     let text: String
+///     let pinned: Bool
+///     let app: String?
+///     static let actionOutputFields: [OutputField] = [
+///         .required("text", String.self), .required("pinned", Bool.self), .optional("app", String.self),
+///     ]
+/// }
+/// ```
+public protocol ActionOutputObject: ActionOutput {
+    static var actionOutputFields: [OutputField] { get }
+}
+
+extension ActionOutputObject {
+    public static var actionOutputSchema: JSONValue {
+        let fields = actionOutputFields
+        return .object([
+            "type": .string("object"),
+            "properties": .object(Dictionary(fields.map { ($0.name, $0.schema) }, uniquingKeysWith: { first, _ in first })),
+            "required": .array(fields.filter { !$0.isOptional }.map { .string($0.name) }),
+            "additionalProperties": .bool(false),
+        ])
+    }
+}
+
 extension DynamicTool {
     /// Register a pure Swift read. The closure runs without confirmation.
     public static func read<Output: ActionOutput>(

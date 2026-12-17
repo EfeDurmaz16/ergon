@@ -50,12 +50,12 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
 
     /// Canonical JSON of everything except `hash`, hashed with SHA-256.
     /// Including `prevHash` in the body is what links the chain.
-    static func computeHash(of body: Body) -> String {
+    package static func computeHash(of body: Body) -> String {
         let data = try! Self.canonicalEncoder.encode(body)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    struct Body: Codable {
+    package struct Body: Codable {
         let id: UUID
         let timestamp: Date
         let intent: String
@@ -68,14 +68,14 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         let prevHash: String
     }
 
-    var body: Body {
+    package var body: Body {
         Body(id: id, timestamp: timestamp, intent: intent, toolName: toolName,
              argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
              decision: decision, outcome: outcome, latencyMS: latencyMS,
              prevHash: prevHash)
     }
 
-    init(body: Body) {
+    package init(body: Body) {
         self.id = body.id
         self.timestamp = body.timestamp
         self.intent = body.intent
@@ -92,14 +92,14 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     /// Deterministic encoder: sorted keys, second-precision ISO 8601 dates.
     /// Hash verification re-encodes a decoded receipt, so encoding must be
     /// stable across encode/decode round trips.
-    static let canonicalEncoder: JSONEncoder = {
+    package static let canonicalEncoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return encoder
     }()
 
-    static let decoder: JSONDecoder = {
+    package static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder

@@ -5,7 +5,7 @@ import Foundation
 /// for iOS 27, so hosts should not couple to it.
 public enum ErgonError: Error, LocalizedError, Equatable, Sendable {
     /// The on-device model cannot run on this device or is not ready.
-    case modelUnavailable(Ergon.UnavailableReason)
+    case modelUnavailable(ErgonUnavailableReason)
     /// The intent's language or locale is not supported by the model.
     /// Turkish requires iOS 26.1 or later.
     case unsupportedLanguage
@@ -57,4 +57,13 @@ public enum ErgonError: Error, LocalizedError, Equatable, Sendable {
             "Generation failed: \(detail)"
         }
     }
+}
+
+/// Why the on-device model cannot run. Lives in the model-free core so that
+/// ``ErgonError`` does too; `Ergon.UnavailableReason` names the same type.
+public enum ErgonUnavailableReason: Sendable, Equatable {
+    case deviceNotEligible
+    case appleIntelligenceNotEnabled
+    case modelNotReady
+    case unknown
 }

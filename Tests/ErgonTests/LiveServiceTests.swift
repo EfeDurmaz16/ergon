@@ -3,6 +3,7 @@ import ErgonTools
 import Foundation
 import Testing
 
+@available(macOS 26.0, iOS 26.1, *)
 private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -13,6 +14,7 @@ private final class RejectRedirects: NSObject, URLSessionTaskDelegate {
 }
 
 struct LiveServiceTests {
+    @available(macOS 26.0, iOS 26.1, *)
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ERGON_LIVE_GITHUB"] == "1"))
     @MainActor func searchPublicSwiftRepository() async throws {
         let toolkit = try #require(ErgonToolkit.gitHub())

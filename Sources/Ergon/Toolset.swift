@@ -4,6 +4,7 @@ import Foundation
 /// model has a 4096-token context shared with output, and tool selection
 /// degrades as the catalog grows, so tools ship in small domain sets and a
 /// ``Router`` picks the right one per intent.
+@available(macOS 26.0, iOS 26.1, *)
 public struct Toolset {
     /// Classifier label, e.g. "calendar". Also names the domain's receipt log.
     public let name: String

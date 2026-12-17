@@ -1,4 +1,4 @@
-import Ergon
+@_exported import ErgonCore
 import Foundation
 
 /// A single stdio peer. The host chooses the tools and owns all write confirmations.
@@ -11,8 +11,8 @@ public final class MCPServer {
 
     private enum Handshake { case new, initializing, ready }
     private var handshake = Handshake.new
-    private let engine: Ergon
-    private let tools: [Capability]
+    private let runtime: ActionRuntime
+    private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
     private var writing = false
     private let modern = "2026-07-28"
@@ -20,31 +20,31 @@ public final class MCPServer {
     private let info: JSONValue = .object(["name": .string("ergon"), "version": .string("0.1.0")])
     private let features: JSONValue = .object(["tools": .object([:])])
 
-    public convenience init(toolsets: [Toolset], exposing names: Set<String>, receiptsURL: URL) throws {
-        try self.init(toolsets: toolsets, exposing: names, allowingWrites: [], receiptsURL: receiptsURL) { _ in false }
+    /// Publish selected reads. Nothing outside `names` can be listed or called.
+    public convenience init(actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL) throws {
+        try self.init(actions: actions, exposing: names, allowingWrites: [], receiptsURL: receiptsURL) { _ in false }
     }
 
     /// Confirm each staged write out of band. Never take the decision from the MCP peer.
     public init(
-        toolsets: [Toolset], exposing reads: Set<String>, allowingWrites writes: Set<String>, receiptsURL: URL,
+        actions: [DynamicTool], exposing reads: Set<String>, allowingWrites writes: Set<String>, receiptsURL: URL,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
         self.confirmWrite = confirmWrite
         guard reads.isDisjoint(with: writes) else { throw ConfigurationError.invalidSelection }
         let names = reads.union(writes)
-        let catalog = try CapabilityCatalog(toolsets: toolsets)
-        tools = catalog.capabilities.filter { names.contains($0.name) }.sorted { $0.name < $1.name }
+        // Validate every registered action first, so a duplicate name cannot widen the selection.
+        let catalog = try ActionRuntime.describe(actions)
+        tools = catalog.filter { names.contains($0.name) }.sorted { $0.name < $1.name }
         guard !names.isEmpty, tools.count == names.count else { throw ConfigurationError.invalidSelection }
         for tool in tools {
-            guard tool.effect == (writes.contains(tool.name) ? .approval : .read),
+            guard tool.effect == (writes.contains(tool.name) ? .irreversible : .read),
                 tool.name.wholeMatch(of: /[A-Za-z0-9_.-]{1,128}/) != nil,
                 Self.supports(tool.inputSchema)
             else { throw ConfigurationError.unsupportedTool(tool.name) }
         }
-        let selected = toolsets.compactMap { $0.selecting(names) }
-        engine = try Ergon(
-            tools: selected.flatMap(\.tools), dynamicTools: selected.flatMap(\.dynamicTools),
-            receiptsURL: receiptsURL)
+        runtime = try ActionRuntime(
+            actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL)
     }
 
     /// Pass one JSON-RPC line at a time. Notifications do not produce responses.
@@ -120,7 +120,7 @@ public final class MCPServer {
             if !Self.accepts(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
                 text = "Arguments do not match the tool schema."
-            } else if tool.effect == .approval {
+            } else if tool.effect == .irreversible {
                 guard params.keys.allSatisfy({ ["name", "arguments", "_meta"].contains($0) }) else {
                     return failure(id, -32602, "Unexpected write parameters")
                 }
@@ -129,7 +129,7 @@ public final class MCPServer {
                 if outcome.isError { result["isError"] = .bool(true) }
             } else {
                 do {
-                    let output = try await engine.invokeTool(
+                    let output = try await runtime.invoke(
                         named: name, argumentsJSON: JSONValue.object(arguments).jsonString)
                     if let schema = tool.outputSchema, Self.supportsOutput(schema) {
                         guard let value = Self.structuredValue(output, schema: schema) else {
@@ -150,7 +150,7 @@ public final class MCPServer {
     }
 
     // A root object works with both revisions. Keep text for older clients and all writes.
-    private static func describe(_ tool: Capability) -> JSONValue {
+    private static func describe(_ tool: ActionRuntime.Action) -> JSONValue {
         var description: [String: JSONValue] = [
             "name": .string(tool.name), "description": .string(tool.description),
             "inputSchema": tool.inputSchema,
@@ -170,24 +170,62 @@ public final class MCPServer {
         return .object(description)
     }
 
-    private static func supportsOutput(_ schema: JSONValue) -> Bool {
-        guard case .object(let fields) = schema, let type = fields["type"]?.stringValue else { return false }
-        if type == "array", fields.count == 2, let item = fields["items"] { return supportsOutput(item) }
-        return fields.count == 1 && ["string", "boolean", "integer", "number"].contains(type)
+    // Results are checked before they leave, so publish only schemas this file can check:
+    // scalars, arrays of them, and objects of those nested at most one level, any of them nullable.
+    private static func supportsOutput(_ schema: JSONValue, depth: Int = 0) -> Bool {
+        guard case .object(let fields) = schema, let (type, _) = outputType(fields["type"]) else { return false }
+        switch type {
+        case "string", "boolean", "integer", "number":
+            return fields.count == 1
+        case "array":
+            guard fields.count == 2, let item = fields["items"] else { return false }
+            return supportsOutput(item, depth: depth)
+        case "object":
+            guard depth < 2, Set(fields.keys) == ["type", "properties", "required", "additionalProperties"],
+                fields["additionalProperties"] == .bool(false), case .object(let properties) = fields["properties"],
+                case .array(let required) = fields["required"]
+            else { return false }
+            let names = required.compactMap(\.stringValue)
+            return names.count == required.count && Set(names).count == names.count
+                && Set(names).isSubset(of: properties.keys)
+                && properties.allSatisfy { isValidName($0.key) && supportsOutput($0.value, depth: depth + 1) }
+        default:
+            return false
+        }
+    }
+
+    /// A type name, or a type name and "null" in either order.
+    private static func outputType(_ value: JSONValue?) -> (String, nullable: Bool)? {
+        switch value {
+        case .string(let type)?: return (type, false)
+        case .array(let types)? where types.count == 2 && types.contains(.string("null")):
+            guard let type = types.first(where: { $0 != .string("null") })?.stringValue else { return nil }
+            return (type, true)
+        default: return nil
+        }
     }
 
     private static func structuredValue(_ text: String, schema: JSONValue) -> JSONValue? {
         guard case .object(let fields) = schema else { return nil }
         if fields["type"] == .string("string") { return .string(text) }
         func matches(_ value: JSONValue, _ schema: JSONValue) -> Bool {
-            guard case .object(let fields) = schema else { return false }
-            switch (fields["type"]?.stringValue, value) {
+            guard case .object(let fields) = schema, let (type, nullable) = outputType(fields["type"]) else {
+                return false
+            }
+            switch (type, value) {
+            case (_, .null): return nullable
             case ("integer", .number(let n)): return Int.decodeActionInput(.number(n)) != nil
             case ("number", .number(let n)): return n.isFinite
             case ("boolean", .bool), ("string", .string): return true
             case ("array", .array(let values)):
                 guard let item = fields["items"] else { return false }
                 return values.allSatisfy { matches($0, item) }
+            case ("object", .object(let object)):
+                guard case .object(let properties) = fields["properties"],
+                    case .array(let required) = fields["required"],
+                    required.allSatisfy({ object.keys.contains($0.stringValue ?? "") })
+                else { return false }
+                return object.allSatisfy { key, value in properties[key].map { matches(value, $0) } ?? false }
             default: return false
             }
         }
@@ -201,34 +239,24 @@ public final class MCPServer {
         writing = true
         defer { writing = false }
         do {
-            _ = try await engine.invokeTool(named: name, argumentsJSON: arguments.jsonString)
-            guard engine.pendingApprovals.count == 1, let action = engine.pendingApprovals.first,
-                action.toolName == name
-            else { throw ConfigurationError.unsupportedTool(name) }
-
-            // The engine reuses a prior success. Do not prompt again or leak the old result.
-            let prior = await engine.receipts().last {
-                ($0.decision == .approved || $0.decision == .autoRun) && $0.idempotencyKey == action.idempotencyKey
-            }
-            switch prior?.outcome {
-            case .success:
-                try await engine.deny(action.id)
+            let action: Approval
+            do {
+                action = try await runtime.stage(named: name, argumentsJSON: arguments.jsonString)
+            } catch ActionRuntime.InvocationError.alreadyCompleted {
+                // Do not prompt again or leak the old result.
                 return ("Duplicate write. Already completed, no new execution.", true)
-            case .pending:
-                try await engine.deny(action.id)
+            } catch ActionRuntime.InvocationError.unresolved {
                 return ("Previous write unresolved. No new execution.", true)
-            default: break
             }
-
             guard !Task.isCancelled, await confirmWrite(action), !Task.isCancelled else {
-                try await engine.deny(action.id)
+                try await runtime.deny(action.id)
                 return ("Write denied by host.", true)
             }
-            let receipt = try await engine.approve(action.id)
+            let receipt = try await runtime.approve(action.id)
             guard case .success(let text) = receipt.outcome else { return ("Write failed.", true) }
             return (text, false)
         } catch {
-            for action in engine.pendingApprovals { _ = try? await engine.deny(action.id) }
+            for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }
             return ("Write outcome could not be verified.", true)
         }
     }

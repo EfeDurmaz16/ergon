@@ -4,20 +4,24 @@ import FoundationModels
 /// ``ReadTool`` or ``ConsequentialTool``. A tool that conforms only to `Tool`
 /// is still accepted by ``Ergon`` but is gated as consequential, because an
 /// unclassified effect is treated as a real effect (deny by default).
+@available(macOS 26.0, iOS 26.1, *)
 public protocol Tool: FoundationModels.Tool where Arguments: Generable {}
 
 /// Disambiguation alias for code that imports both Ergon and
 /// FoundationModels, where the bare name `Tool` is ambiguous and
 /// `Ergon.Tool` is shadowed by the engine class.
+@available(macOS 26.0, iOS 26.1, *)
 public typealias ErgonTool = Tool
 
 /// A tool with no side effects. Executes freely during generation and leaves
 /// an `autoRead` receipt.
+@available(macOS 26.0, iOS 26.1, *)
 public protocol ReadTool: Tool {}
 
 /// A tool with real-world effects. It can never execute during generation.
 /// The model's call is staged as an ``Approval``; the underlying tool runs
 /// only after `Ergon.approve(_:)`.
+@available(macOS 26.0, iOS 26.1, *)
 public protocol ConsequentialTool: Tool {
     /// Whether the effect can be undone afterwards (shown to the user).
     /// Conform to ``ReversibleTool`` instead of setting this by hand: a tool
@@ -40,6 +44,7 @@ public protocol ConsequentialTool: Tool {
 /// that interrupts five times per task is one nobody keeps using. The trade is
 /// only honest when the undo is real, so reversibility is expressed as a
 /// method that must be written, not a boolean that can be asserted.
+@available(macOS 26.0, iOS 26.1, *)
 public protocol ReversibleTool: ConsequentialTool {
     /// Put the world back. Called with the same arguments the tool ran with,
     /// so it must re-find its own effect. Throwing means nothing was undone,
@@ -47,19 +52,7 @@ public protocol ReversibleTool: ConsequentialTool {
     func undo(_ arguments: Arguments) async throws -> String
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ReversibleTool {
     public var isReversible: Bool { true }
-}
-
-/// What the approval sheet shows for a staged call.
-public struct ActionPreview: Sendable, Equatable, Codable {
-    /// Short imperative headline, e.g. "Create calendar event".
-    public var title: String
-    /// The specifics, e.g. "Dis randevusu, Fri Jul 25, 09:00-10:00".
-    public var detail: String
-
-    public init(title: String, detail: String) {
-        self.title = title
-        self.detail = detail
-    }
 }

@@ -25,12 +25,14 @@ temporary receipt directory on normal shutdown.
 
 ## Embed a read tool
 
-In a Swift host that imports `Ergon`, `ErgonMCP`, and `Foundation`, construct one
+In a Swift host that imports `ErgonMCP` and `Foundation`, construct one
 server per peer on the main actor. Pass a new receipt file URL for each server.
+`ErgonMCP` depends only on the model-free `ErgonCore`, so it runs on macOS 14
+and does not load FoundationModels.
 
 ```swift
 let server = try MCPServer(
-    toolsets: myToolsets,
+    actions: myActions,  // [DynamicTool]
     exposing: ["lookupProject"],
     receiptsURL: logURL
 )
@@ -40,7 +42,8 @@ if let reply = await server.handle(line) {
 ```
 
 The allowlist applies to listing and dispatch. Unknown names and writes in
-`exposing` fail at setup. Calls use `Ergon.invokeTool` and its read gate. Review every exposed
+`exposing` fail at setup. Calls run through `ActionRuntime`, which records the same receipts and
+derives the same idempotency keys as `Ergon.invokeTool`. Review every exposed
 handler yourself. Reads can reveal private data, make network requests, and
 record inputs and outputs in plaintext receipts. Only expose data the caller
 may read. The host owns authorization, log retention, and permission checks.
@@ -48,12 +51,12 @@ Keep handler diagnostics off stdout.
 
 ## Opt into host-confirmed writes
 
-The bundled executable stays read-only. A host can separately allow tools
-classified as `.approval`. Auto-running reversible tools are rejected.
+The bundled executable stays read-only. A host can separately allow actions
+whose effect is `.irreversible`. Auto-running reversible tools are rejected.
 
 ```swift
 let server = try MCPServer(
-    toolsets: myToolsets, exposing: ["lookupProject"],
+    actions: myActions, exposing: ["lookupProject"],
     allowingWrites: ["saveDraft"], receiptsURL: privateLogURL
 ) { action in
     await editor.confirm(action)  // Host UI, separate from the MCP connection.
@@ -81,7 +84,7 @@ allow a fresh request. A third call with the same arguments must report a duplic
 
 ## Typed read results
 
-For [typed Swift reads](swift-actions.md) returning a scalar or an array of supported scalars, both protocol revisions advertise an object output schema. A successful call returns the original text plus `structuredContent` with a `value` field. String results remain strings, including text like `true`. Integers outside the exact JSON range fail this check. Writes, legacy tools and custom output shapes outside this subset retain text results only.
+For [typed Swift reads](swift-actions.md) returning a scalar, an array of supported scalars, or an `ActionOutputObject` (scalar, nullable, array and one level of nested object fields), both protocol revisions advertise an object output schema. Optional fields use `"type": ["string", "null"]` and are left out of `required`. Every result is checked against the schema first; a mismatch is a tool error, never partial structured content. A successful call returns the original text plus `structuredContent` with a `value` field. String results remain strings, including text like `true`. Integers outside the exact JSON range fail this check. Writes, legacy tools and custom output shapes outside this subset retain text results only.
 
 ## Protocol scope
 

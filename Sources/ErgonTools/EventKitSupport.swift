@@ -27,6 +27,7 @@ nonisolated(unsafe) private let localISO: ISO8601DateFormatter = {
     return formatter
 }()
 
+@available(macOS 26.0, iOS 26.1, *)
 enum ToolError: Error, LocalizedError {
     case calendarAccessDenied
     case remindersAccessDenied
@@ -47,6 +48,7 @@ enum ToolError: Error, LocalizedError {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum Access {
     static func ensureEvents() async throws {
         switch EKEventStore.authorizationStatus(for: .event) {
@@ -92,6 +94,7 @@ enum Access {
 /// Accepts ISO 8601 with an offset ("2026-07-25T09:00:00+03:00") and,
 /// because the model sometimes omits the offset, plain local wall time
 /// ("2026-07-25T09:00:00") interpreted in the user's time zone.
+@available(macOS 26.0, iOS 26.1, *)
 func parseISO(_ raw: String) throws -> Date {
     if let date = offsetISO.date(from: raw) ?? fractionalISO.date(from: raw) ?? localISO.date(from: raw) {
         return date
@@ -99,10 +102,12 @@ func parseISO(_ raw: String) throws -> Date {
     throw ToolError.unparseableDate(raw)
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 func formatDay(_ date: Date) -> String {
     date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute())
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 func formatWindow(_ start: Date, _ end: Date) -> String {
     "\(formatDay(start)) to \(end.formatted(.dateTime.hour().minute()))"
 }

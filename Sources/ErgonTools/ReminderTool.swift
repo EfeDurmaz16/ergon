@@ -4,6 +4,7 @@ import FoundationModels
 import Ergon
 
 /// Creates a real reminder. Reversible, so it runs and offers an undo.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ReminderCreateTool: ReversibleTool {
     public struct Arguments: Generable {
         public var title: String

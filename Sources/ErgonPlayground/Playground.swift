@@ -3,6 +3,7 @@ import ErgonPlaygroundKit
 import ErgonTools
 import Foundation
 
+@available(macOS 26.0, iOS 26.1, *)
 @main
 @MainActor
 struct Playground {

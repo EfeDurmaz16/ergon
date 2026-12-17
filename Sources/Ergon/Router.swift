@@ -12,6 +12,7 @@ import Observation
 /// grows. A capable model has neither problem, so when one is connected the
 /// router also decides which model runs the intent, and hands the capable one
 /// the whole catalog rather than a slice of it.
+@available(macOS 26.0, iOS 26.1, *)
 @MainActor
 @Observable
 public final class Router {

@@ -36,6 +36,7 @@ import Testing
         ("read my notes", "notes"),
     ]
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func intentsReachTheDomainThatOwnsThem() async throws {
         guard case .ready = Ergon.availability else { return }
         let toolsets = ErgonToolkit.allToolsets()
@@ -53,6 +54,7 @@ import Testing
     /// Single-step intents must stay on device. Sending them to a paid remote
     /// model would be slower, cost the user money, and leak intent metadata for
     /// something the phone can answer offline.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func ordinaryIntentsStayOnDeviceEvenWithAModelConnected() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: StubBackend())
@@ -71,6 +73,7 @@ import Testing
 
     /// A request whose steps span domains cannot be served by one domain's
     /// tools, which is the whole reason the capable tier exists.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func intentsThatSpanDomainsReachTheCapableTier() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: StubBackend())
@@ -84,6 +87,7 @@ import Testing
 
     /// Without a connected model there is no tier to escalate to. Failing an
     /// intent because a key is missing would be worse than answering it badly.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func withoutAConnectedModelEverythingStaysOnDevice() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: nil)
@@ -95,6 +99,7 @@ import Testing
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeRouter(backend: (any ModelBackend)?) throws -> Router {
         try Router(toolsets: ErgonToolkit.allToolsets(),
                    receiptsDirectory: FileManager.default.temporaryDirectory
@@ -110,6 +115,7 @@ import Testing
     /// The classifier used to keep one session forever, so its transcript grew
     /// with every request and crossed the 4096-token window after roughly a
     /// dozen intents, killing routing for the rest of the app's life.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func classifyingManyIntentsDoesNotExhaustTheContextWindow() async throws {
         guard case .ready = Ergon.availability else { return }
         let directory = FileManager.default.temporaryDirectory

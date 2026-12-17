@@ -1,5 +1,5 @@
 import Foundation
-import Synchronization
+import os
 
 /// Append-only JSONL receipt log with a SHA-256 hash chain.
 /// One JSON object per line. The chain resumes across launches: on init the
@@ -8,12 +8,13 @@ import Synchronization
 /// A torn final line without its newline (crash mid-append) is truncated,
 /// not treated as tamper: its append never returned, so nothing executed on
 /// its behalf.
-actor ReceiptStore {
-    static let genesisHash = String(repeating: "0", count: 64)
+package actor ReceiptStore {
+    package static let genesisHash = String(repeating: "0", count: 64)
 
     /// One writer per file per process. A second store on the same path
     /// would hold its own in-memory lastHash and fork the chain.
-    private static let openPaths = Mutex<Set<String>>([])
+    /// An unfair lock, not `Mutex`, because `Mutex` needs macOS 15.
+    private static let openPaths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
 
     private let url: URL
     private let ownedPath: String
@@ -28,7 +29,7 @@ actor ReceiptStore {
         let lastHash: String
     }
 
-    static func headURL(for url: URL) -> URL {
+    package static func headURL(for url: URL) -> URL {
         url.appendingPathExtension("head")
     }
 
@@ -56,7 +57,7 @@ actor ReceiptStore {
         return receipts[head.count - 1].hash == head.lastHash
     }
 
-    init(url: URL) throws {
+    package init(url: URL) throws {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let claimed = Self.openPaths.withLock { $0.insert(path).inserted }
         guard claimed else {
@@ -137,7 +138,7 @@ actor ReceiptStore {
     }
 
     @discardableResult
-    func append(intent: String, toolName: String, argumentsJSON: String,
+    package func append(intent: String, toolName: String, argumentsJSON: String,
                 idempotencyKey: String?, decision: Receipt.Decision,
                 outcome: Receipt.Outcome, latencyMS: Int) throws -> Receipt {
         let receipt = Receipt(body: .init(
@@ -158,7 +159,7 @@ actor ReceiptStore {
         return receipt
     }
 
-    enum Reservation {
+    package enum Reservation {
         case reserved
         case alreadySucceeded(Receipt)
     }
@@ -171,7 +172,7 @@ actor ReceiptStore {
     /// `decision` marks which path reserved: an approval, or a reversible
     /// tool running on its own. The marker has to carry it, otherwise the log
     /// claims the user approved something they were never asked about.
-    func reserve(intent: String, toolName: String, argumentsJSON: String,
+    package func reserve(intent: String, toolName: String, argumentsJSON: String,
                  idempotencyKey: String,
                  decision: Receipt.Decision = .approved) throws -> Reservation {
         if let prior = successByKey[idempotencyKey] {
@@ -186,15 +187,15 @@ actor ReceiptStore {
         return .reserved
     }
 
-    func successReceipt(for idempotencyKey: String) -> Receipt? {
+    package func successReceipt(for idempotencyKey: String) -> Receipt? {
         successByKey[idempotencyKey]
     }
 
-    func hasUnresolvedPending(for idempotencyKey: String) -> Bool {
+    package func hasUnresolvedPending(for idempotencyKey: String) -> Bool {
         unresolvedPendingKeys.contains(idempotencyKey)
     }
 
-    func all() -> [Receipt] {
+    package func all() -> [Receipt] {
         receipts
     }
 
@@ -206,7 +207,7 @@ actor ReceiptStore {
     /// the caller can truncate it, because an append that never completed
     /// provably executed nothing (the pending marker protocol writes and
     /// syncs the marker before any execution).
-    static func loadAndVerify(url: URL) throws -> (receipts: [Receipt], validLength: Int) {
+    package static func loadAndVerify(url: URL) throws -> (receipts: [Receipt], validLength: Int) {
         let data = try Data(contentsOf: url)
         guard !data.isEmpty else { return ([], 0) }
         var result: [Receipt] = []
@@ -231,7 +232,7 @@ actor ReceiptStore {
         return (result, data.count)
     }
 
-    static func verifyChain(at url: URL) -> Bool {
+    package static func verifyChain(at url: URL) -> Bool {
         guard let (receipts, _) = try? loadAndVerify(url: url) else { return false }
         return headConsistent(receipts, url: url)
     }

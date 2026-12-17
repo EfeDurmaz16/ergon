@@ -31,13 +31,12 @@ struct Host {
         }
         #endif
 
-        let group = Toolset(name: "trial", description: "Synthetic input only", dynamicTools: [tool])
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: directory) }
         let server = try MCPServer(
-            toolsets: [group], exposing: [name], receiptsURL: directory.appending(path: "reads.jsonl"))
+            actions: [tool], exposing: [name], receiptsURL: directory.appending(path: "reads.jsonl"))
         while let line = readLine() {
             if let reply = await server.handle(line) {
                 try FileHandle.standardOutput.write(contentsOf: Data((reply + "\n").utf8))

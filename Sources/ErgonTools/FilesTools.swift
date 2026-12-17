@@ -3,6 +3,7 @@ import FoundationModels
 import Foundation
 
 /// Errors specific to the notes tools.
+@available(macOS 26.0, iOS 26.1, *)
 enum NotesToolError: Error, LocalizedError {
     case invalidName(String)
     case notFound(String)
@@ -17,6 +18,7 @@ enum NotesToolError: Error, LocalizedError {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum NotesStore {
     /// Sandbox notes directory, created on first access.
     static func directory() throws -> URL {
@@ -56,6 +58,7 @@ enum NotesStore {
 /// Every note Ergon has saved, name and text, sorted by name. Hosts need this
 /// to show the notes anywhere other than by asking the model for them: a note
 /// the user cannot find is a note they do not believe was written.
+@available(macOS 26.0, iOS 26.1, *)
 public func savedNotes() -> [(name: String, text: String)] {
     guard let directory = try? NotesStore.directory(),
           let files = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
@@ -69,6 +72,7 @@ public func savedNotes() -> [(name: String, text: String)] {
 }
 
 /// Lists the user's saved notes. Read-only: runs during generation.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ListNotesTool: ReadTool {
     @Generable
     public struct Arguments {}
@@ -92,6 +96,7 @@ public struct ListNotesTool: ReadTool {
 }
 
 /// Reads one saved note by name. Read-only: runs during generation.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ReadNoteTool: ReadTool {
     @Generable
     public struct Arguments {
@@ -122,6 +127,7 @@ public struct ReadNoteTool: ReadTool {
 /// approval; overwriting an existing note is reversible only in the sense
 /// that the user can write it back, so it is still marked reversible since
 /// no data outside the sandbox is touched and the old text was disposable.
+@available(macOS 26.0, iOS 26.1, *)
 public struct WriteNoteTool: ReversibleTool {
     @Generable
     public struct Arguments {
@@ -168,6 +174,7 @@ public struct WriteNoteTool: ReversibleTool {
 }
 
 /// Deletes a saved note. Consequential and NOT reversible.
+@available(macOS 26.0, iOS 26.1, *)
 public struct DeleteNoteTool: ConsequentialTool {
     @Generable
     public struct Arguments {

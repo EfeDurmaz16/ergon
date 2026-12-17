@@ -3,8 +3,11 @@ import PackageDescription
 
 let package = Package(
     name: "Ergon",
-    platforms: [.iOS("26.1"), .macOS("26.0")],
+    // The model-free core and the MCP server run on macOS 14. Everything that
+    // drives FoundationModels is marked available from macOS 26 and iOS 26.1.
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
+        .library(name: "ErgonCore", targets: ["ErgonCore"]),
         .library(name: "Ergon", targets: ["Ergon"]),
         .library(name: "ErgonTools", targets: ["ErgonTools"]),
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
@@ -14,7 +17,9 @@ let package = Package(
         .executable(name: "ErgonMCPServer", targets: ["ErgonMCPServer"]),
     ],
     targets: [
-        .target(name: "Ergon"),
+        // No FoundationModels here. ErgonCoreTests fails if one is imported.
+        .target(name: "ErgonCore"),
+        .target(name: "Ergon", dependencies: ["ErgonCore"]),
         // Service descriptors ship as JSON, not as Swift: a remote service is
         // data, and bundling it as a resource is the first step toward one
         // arriving at runtime.
@@ -22,13 +27,14 @@ let package = Package(
             name: "ErgonTools", dependencies: ["Ergon"],
             resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
-        .target(name: "ErgonMCP", dependencies: ["Ergon"]),
+        .target(name: "ErgonMCP", dependencies: ["ErgonCore"]),
         .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
         .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
         .executableTarget(name: "ErgonMCPServer", dependencies: ["Ergon", "ErgonMCP", "ErgonPlaygroundKit"]),
+        .testTarget(name: "ErgonCoreTests", dependencies: ["ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
-        .testTarget(name: "ErgonMCPTests", dependencies: ["Ergon", "ErgonMCP"]),
+        .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]
 )

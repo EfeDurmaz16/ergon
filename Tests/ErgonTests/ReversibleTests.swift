@@ -7,6 +7,7 @@ import Testing
 /// tests drive the gate exactly the way the model would.
 @MainActor
 @Suite struct ReversibleTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeEngine() throws -> (Ergon, SpyReversibleTool) {
         let tool = SpyReversibleTool()
         let url = FileManager.default.temporaryDirectory
@@ -14,10 +15,12 @@ import Testing
         return (try Ergon(tools: [tool], receiptsURL: url), tool)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func gate(_ engine: Ergon) throws -> ReversibleGate<SpyReversibleTool> {
         try #require(engine.gatedTools.first as? ReversibleGate<SpyReversibleTool>)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func reversibleToolRunsWithoutAskingAndOffersAnUndo() async throws {
         let (engine, tool) = try makeEngine()
         engine.currentIntent = "do the thing"
@@ -30,6 +33,7 @@ import Testing
         #expect(engine.undoable.count == 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func undoRunsTheInverseAndClearsTheOffer() async throws {
         let (engine, tool) = try makeEngine()
         engine.currentIntent = "do the thing"
@@ -46,6 +50,7 @@ import Testing
 
     /// Two taps on the undo button, or a tap racing a retry, must not run the
     /// inverse twice: undoing a deletion twice would delete a second thing.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func undoingTwiceIsRefused() async throws {
         let (engine, tool) = try makeEngine()
         engine.currentIntent = "do the thing"
@@ -58,6 +63,7 @@ import Testing
     }
 
     /// Skipping the approval sheet must not skip the idempotency interlock.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func repeatingTheSameCallInOneIntentExecutesOnce() async throws {
         let (engine, tool) = try makeEngine()
         engine.currentIntent = "do the thing"
@@ -69,6 +75,7 @@ import Testing
         #expect(tool.executionCount == 1, "same intent, same tool, same arguments")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theRunIsReceiptedAsAutoRun() async throws {
         let (engine, _) = try makeEngine()
         engine.currentIntent = "do the thing"

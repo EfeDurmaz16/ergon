@@ -6,7 +6,7 @@ let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-mc
 defer { try? FileManager.default.removeItem(at: directory) }
 
 let server = try MCPServer(
-    toolsets: PlaygroundWorkspace().readOnlyToolsets,
+    actions: PlaygroundWorkspace().readOnlyActions,
     exposing: ["getNextMeeting"], receiptsURL: directory.appending(path: "reads.jsonl"))
 while let line = readLine() {
     if let response = await server.handle(line) {
