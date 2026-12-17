@@ -49,8 +49,18 @@ They do not prove a real Ergon app.
 | Client | Status |
 |---|---|
 | Codex 0.172.0 (app-server, no model) | tested with fixtures, two apps |
-| Claude Desktop | untested with these files |
+| Claude Desktop 19.39161.1 | untested, see below |
 | Claude Code | see below |
+
+### Claude Desktop needs a manual run
+
+There is no safe isolated run yet. Launching a second Claude Desktop with
+`CLAUDE_USER_DATA_DIR` set, while the main one was open, still opened the
+default profile folder (`LOCK: Access denied` on its IndexedDB) and never
+started the configured server before sign-in. Do not repeat that. To test by
+hand, quit Claude Desktop, back up its config, add the generated entry, reopen,
+check Settings > Developer and `~/Library/Logs/Claude/mcp-server-<id>.log`,
+call one read tool, then restore the backup.
 
 # Codex and Claude Code with a local npm install
 
