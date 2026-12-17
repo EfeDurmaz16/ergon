@@ -9,6 +9,8 @@ let package = Package(
     products: [
         .executable(name: "ergon", targets: ["ergon"]),
         .library(name: "ErgonScan", targets: ["ErgonScan"]),
+        .library(name: "ErgonAdd", targets: ["ErgonAdd"]),
+        .library(name: "ErgonVerify", targets: ["ErgonVerify"]),
     ],
     dependencies: [
         // 604.x is the swift-syntax line for the Swift 6.4 toolchain.
@@ -22,7 +24,19 @@ let package = Package(
                 .product(name: "SwiftParser", package: "swift-syntax"),
             ]
         ),
-        .executableTarget(name: "ergon", dependencies: ["ErgonScan"]),
+        .target(
+            name: "ErgonAdd",
+            dependencies: [
+                "ErgonScan",
+                "ErgonVerify",
+                .product(name: "SwiftSyntax", package: "swift-syntax"),
+                .product(name: "SwiftParser", package: "swift-syntax"),
+            ]
+        ),
+        .target(name: "ErgonVerify"),
+        .executableTarget(name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
+        .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan"]),
+        .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
     ]
 )

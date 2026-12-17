@@ -1,54 +1,293 @@
+import ErgonAdd
 import ErgonScan
+import ErgonVerify
 import Foundation
 
 let usage = """
-usage: ergon scan [path] [--json] [--include-tests]
+usage:
+  ergon scan [path] [--json] [--include-tests]
+  ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
+            [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
+            [--example '<arguments json>' --expect '<expected json>'] [--dry-run] [--force]
+  ergon remove <tool-name> [--project path] [--dry-run] [--force]
+  ergon generate [--project path] [--dry-run] [--force]
+  ergon list [--project path]
+  ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
+               [--direct] [--repeat N] [--json]
 
-  scan    Read Swift sources under path (default: current folder) and list functions,
-          methods, computed properties, and App Intents that could become MCP tools.
-          Files are only read: nothing is compiled, run, or uploaded. Symlinks are not followed.
+  scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
+            methods, computed properties, and App Intents that could become MCP tools.
+  add       Select a candidate in ergon.json and regenerate the binding. You must say --read or --write.
+  remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
+  generate  Rebuild generated files from ergon.json and the current sources.
+  list      Show the selected tools.
+  verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
+            the result with the expected JSON. --direct speaks MCP to the app itself instead.
 
-  --json           Print the versioned JSON report (schemaVersion \(ScanReport.currentSchemaVersion)) for `ergon add`.
-  --include-tests  Also scan test files and folders.
-  --version        Print the version.
+Every change is printed as a diff before it is written. --dry-run stops after the diff.
+Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.
 """
 
-func fail(_ message: String, code: Int32) -> Never {
+func fail(_ message: String, code: Int32 = 1) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(code)
 }
 
-var arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.contains("--help") || arguments.contains("-h") { print(usage); exit(0) }
-if arguments.contains("--version") { print("ergon \(ErgonScanner.version)"); exit(0) }
-guard arguments.first == "scan" else { fail(usage, code: 64) }
-arguments.removeFirst()
+struct Options {
+    var positional: [String] = []
+    var flags: Set<String> = []
+    var values: [String: String] = [:]
+}
 
-var json = false
-var options = ScanOptions()
-var path: String?
-for argument in arguments {
-    switch argument {
-    case "--json": json = true
-    case "--include-tests": options.includeTests = true
-    default:
-        if argument.hasPrefix("-") { fail("unknown option \(argument)\n\n" + usage, code: 64) }
-        if path != nil { fail("only one path is accepted\n\n" + usage, code: 64) }
-        path = argument
+func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
+    var options = Options()
+    var index = 0
+    while index < arguments.count {
+        let argument = arguments[index]
+        if flags.contains(argument) {
+            options.flags.insert(argument)
+        } else if values.contains(argument) {
+            guard index + 1 < arguments.count else { fail("\(argument) needs a value\n\n" + usage, code: 64) }
+            options.values[argument] = arguments[index + 1]
+            index += 1
+        } else if argument.hasPrefix("--") {
+            fail("unknown option \(argument)\n\n" + usage, code: 64)
+        } else {
+            options.positional.append(argument)
+        }
+        index += 1
+    }
+    return options
+}
+
+func runScan(_ arguments: [String]) {
+    let options = parse(arguments, flags: ["--json", "--include-tests"], values: [])
+    guard options.positional.count <= 1 else { fail("only one path is accepted\n\n" + usage, code: 64) }
+    var scanOptions = ScanOptions()
+    scanOptions.includeTests = options.flags.contains("--include-tests")
+    let started = Date()
+    do {
+        let report = try ErgonScanner.scan(root: options.positional.first ?? FileManager.default.currentDirectoryPath, options: scanOptions)
+        if options.flags.contains("--json") {
+            print(try ReportRenderer.json(report))
+        } else {
+            print(ReportRenderer.table(report))
+            print(String(format: "Scan took %.2f s.", Date().timeIntervalSince(started)))
+        }
+    } catch let error as ScanError {
+        fail(error.description, code: 66)
+    } catch {
+        fail("scan failed: \(error)", code: 70)
     }
 }
 
-let started = Date()
-do {
-    let report = try ErgonScanner.scan(root: path ?? FileManager.default.currentDirectoryPath, options: options)
-    if json {
-        print(try ReportRenderer.json(report))
-    } else {
-        print(ReportRenderer.table(report))
-        print(String(format: "Scan took %.2f s.", Date().timeIntervalSince(started)))
+/// Print every diff, then write unless --dry-run.
+func applyPlan(_ workspace: Workspace, _ manifest: ErgonManifest, options: Options) throws -> Bool {
+    let changes = try workspace.plan(manifest, force: options.flags.contains("--force"))
+    if changes.isEmpty {
+        print("No changes. The project already matches ergon.json.")
+        return false
     }
-} catch let error as ScanError {
-    fail(error.description, code: 66)
-} catch {
-    fail("scan failed: \(error)", code: 70)
+    for change in changes {
+        if let note = change.note { print("# \(change.path): \(note)") }
+        print(change.diff, terminator: "")
+    }
+    if options.flags.contains("--dry-run") {
+        print("Dry run: \(changes.count) file(s) would change. Nothing was written.")
+        return false
+    }
+    try workspace.apply(changes, manifest: manifest)
+    print("Wrote \(changes.count) file(s): \(changes.map(\.path).joined(separator: ", "))")
+    return true
+}
+
+func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
+    print("")
+    print("Next:")
+    let binary: String
+    if manifest.target.kind == .swiftpm, let name = manifest.target.name {
+        binary = workspace.root + "/.build/debug/" + name
+        print("  swift build --package-path \(workspace.root)")
+    } else {
+        binary = "<path to \(manifest.app).app>/Contents/MacOS/\(manifest.app)"
+        print("  One time in Xcode: File > Add Package Dependencies..., enter \(manifest.ergon.url ?? manifest.ergon.path ?? "https://github.com/EfeDurmaz16/ergon.git"),")
+        print("  then add the ErgonMCP library to the app target. Generated files are in \(manifest.target.path).")
+        print("  Build the app in Xcode.")
+    }
+    print("  \(binary) mcp --check")
+    print("  ergon verify")
+    print("")
+    print("Claude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
+    print("  \"\(manifest.app)\": { \"command\": \"\(binary)\", \"args\": [\"mcp\"] }")
+    print("Codex (~/.codex/config.toml):")
+    print("  [mcp_servers.\(manifest.app)]")
+    print("  command = \"\(binary)\"")
+    print("  args = [\"mcp\"]")
+    print("  startup_timeout_sec = 30")
+    if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
+        print("")
+        print("Writes are denied until the app passes confirmWrite to MCPServer.serveIfRequested.")
+    }
+}
+
+func runProjectCommand(_ command: String, _ arguments: [String]) {
+    let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force"],
+                        values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
+                                 "--example", "--expect"])
+    do {
+        let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
+        switch command {
+        case "add":
+            guard options.positional.count == 1 else { fail("ergon add takes one candidate id\n\n" + usage, code: 64) }
+            if options.flags.contains("--read") && options.flags.contains("--write") { fail("Pass --read or --write, not both.", code: 64) }
+            let effect: ErgonManifest.Action.Effect? = options.flags.contains("--read") ? .read : options.flags.contains("--write") ? .write : nil
+            var example: ErgonManifest.VerifyExample?
+            switch (options.values["--example"], options.values["--expect"]) {
+            case (nil, nil): break
+            case let (arguments?, expected?):
+                example = .init(arguments: try parseJSON(arguments, "--example"), expected: try parseJSON(expected, "--expect"))
+                guard case .object = example!.arguments else { fail("--example must be a JSON object of arguments.", code: 64) }
+            default: fail("Pass --example and --expect together.", code: 64)
+            }
+            let manifest = try workspace.add(AddRequest(
+                candidateID: options.positional[0], name: options.values["--name"], effect: effect,
+                description: options.values["--description"], target: options.values["--target"],
+                ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
+                ergonFrom: options.values["--ergon-from"], example: example))
+            if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
+                nextSteps(workspace, manifest)
+            }
+        case "remove":
+            guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
+            _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
+        case "generate":
+            guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
+            _ = try applyPlan(workspace, manifest, options: options)
+        case "list":
+            guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
+            if manifest.actions.isEmpty { print("No tools selected.") }
+            for action in manifest.actions {
+                print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
+            }
+        default:
+            fail(usage, code: 64)
+        }
+    } catch let error as AddError {
+        fail(error.description)
+    } catch {
+        fail("\(command) failed: \(error)", code: 70)
+    }
+}
+
+func parseJSON(_ text: String, _ flag: String) throws -> JSON {
+    do { return try JSON.parse(text) } catch { throw AddError("\(flag) is not valid JSON: \(text)") }
+}
+
+func shell(_ executable: String, _ arguments: [String]) -> String? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { return nil }
+    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+func runVerify(_ arguments: [String]) async {
+    let options = parse(arguments, flags: ["--direct", "--json"],
+                        values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat"])
+    do {
+        let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
+        let manifest = try workspace.loadManifest()
+
+        var cases: [VerifyCase] = []
+        if let tool = options.values["--tool"] {
+            guard let expected = options.values["--expected"] else { fail("--tool needs --expected '<json>'.", code: 64) }
+            cases = [VerifyCase(tool: tool, arguments: try parseJSON(options.values["--arguments"] ?? "{}", "--arguments"),
+                                expected: try parseJSON(expected, "--expected"))]
+        } else {
+            guard let manifest else { fail("No ergon.json in \(workspace.root). Pass --tool, --arguments, and --expected.") }
+            cases = manifest.actions.compactMap { action in
+                action.verify.map { VerifyCase(tool: action.name, arguments: $0.arguments, expected: $0.expected) }
+            }
+            let missing = manifest.actions.filter { $0.verify == nil }.map(\.name)
+            if !missing.isEmpty {
+                print("No example for: \(missing.joined(separator: ", ")). Add one with `ergon add <id> --read --example '{...}' --expect '...'`.")
+            }
+            guard !cases.isEmpty else { fail("Nothing to verify.") }
+        }
+
+        let binary: String
+        if let explicit = options.values["--binary"] {
+            binary = explicit
+        } else if let manifest, manifest.target.kind == .swiftpm, let name = manifest.target.name {
+            guard let bin = shell("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root]) else {
+                fail("`swift build --show-bin-path` failed in \(workspace.root).")
+            }
+            binary = bin + "/" + name
+        } else {
+            fail("Pass --binary <path to the built app executable>.", code: 64)
+        }
+        guard FileManager.default.isExecutableFile(atPath: binary) else {
+            fail("No built app at \(binary). Build it first (swift build).")
+        }
+        let command = [binary, "mcp"]
+        let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
+
+        var results: [VerifyResult]
+        var path: VerifyClient = options.flags.contains("--direct") ? .direct : .codex
+        if path == .codex {
+            do {
+                results = try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount)
+            } catch let failure as VerifyFailure where failure.kind == .codexMissing {
+                FileHandle.standardError.write(Data("Codex was not found, so this run speaks MCP directly. \(failure.message)\n".utf8))
+                path = .direct
+                results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount)
+            }
+        } else {
+            results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount)
+        }
+
+        if options.flags.contains("--json") {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            print(String(decoding: try encoder.encode(results), as: UTF8.self))
+        } else {
+            let codexVersion = results.first?.codexVersion.map { " (\($0))" } ?? ""
+            print("Path: \(path == .codex ? "Codex app-server" + codexVersion : "direct MCP over stdio, not a Codex verification")")
+            print("Server: \(command.joined(separator: " "))")
+            for result in results {
+                let mark = result.verified ? "verified" : "FAILED"
+                let actual = result.actual.map { (try? String(decoding: $0.encoded(), as: UTF8.self)) ?? "?" } ?? "-"
+                let expected = (try? String(decoding: result.expected.encoded(), as: UTF8.self)) ?? "?"
+                let arguments = (try? String(decoding: result.arguments.encoded(), as: UTF8.self)) ?? "?"
+                print("\(mark)\t\(result.tool) \(arguments)\texpected \(expected)\tactual \(actual)\t[\(result.client.rawValue)]")
+                if let failure = result.failure { print("\t\(failure.description)") }
+                for warning in result.warnings { print("\twarning: \(warning)") }
+            }
+            let passed = results.filter(\.verified).count
+            print("\(passed)/\(results.count) verified.")
+        }
+        exit(results.allSatisfy(\.verified) && !results.isEmpty ? 0 : 1)
+    } catch let failure as VerifyFailure {
+        fail(failure.description)
+    } catch let error as AddError {
+        fail(error.description)
+    } catch {
+        fail("verify failed: \(error)", code: 70)
+    }
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") { print(usage); exit(arguments.isEmpty ? 64 : 0) }
+if arguments.first == "--version" { print("ergon \(ErgonScanner.version)"); exit(0) }
+switch arguments[0] {
+case "scan": runScan(Array(arguments.dropFirst()))
+case "add", "remove", "generate", "list": runProjectCommand(arguments[0], Array(arguments.dropFirst()))
+case "verify": await runVerify(Array(arguments.dropFirst()))
+default: fail(usage, code: 64)
 }

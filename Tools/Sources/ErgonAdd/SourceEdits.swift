@@ -1,0 +1,226 @@
+import SwiftParser
+import SwiftSyntax
+
+// Minimal, position-based edits of developer files. Each edit changes as few lines as possible
+// and is idempotent: applying it to its own output returns the same text.
+
+private func splice(_ text: String, _ edits: [(start: Int, end: Int, replacement: String)]) -> String {
+    var bytes = Array(text.utf8)
+    for edit in edits.sorted(by: { $0.start > $1.start }) {
+        bytes.replaceSubrange(edit.start..<edit.end, with: Array(edit.replacement.utf8))
+    }
+    return String(decoding: bytes, as: UTF8.self)
+}
+
+private func lineStart(_ bytes: [UInt8], _ offset: Int) -> Int {
+    var index = offset
+    while index > 0, bytes[index - 1] != UInt8(ascii: "\n") { index -= 1 }
+    return index
+}
+
+private func column(_ text: String, _ offset: Int) -> Int {
+    let bytes = Array(text.utf8)
+    return offset - lineStart(bytes, offset)
+}
+
+// MARK: - @main
+
+private final class MainFinder: SyntaxVisitor {
+    var found: [(name: String, attribute: AttributeSyntax?, decl: DeclSyntax)] = []
+    init() { super.init(viewMode: .sourceAccurate) }
+
+    private func check(_ name: TokenSyntax, _ attributes: AttributeListSyntax, _ decl: DeclSyntax) {
+        let main = attributes.compactMap { $0.as(AttributeSyntax.self) }.first { $0.attributeName.trimmedDescription == "main" }
+        found.append((name.text, main, decl))
+    }
+    override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { check(node.name, node.attributes, DeclSyntax(node)); return .skipChildren }
+    override func visit(_ node: ClassDeclSyntax) -> SyntaxVisitorContinueKind { check(node.name, node.attributes, DeclSyntax(node)); return .skipChildren }
+    override func visit(_ node: EnumDeclSyntax) -> SyntaxVisitorContinueKind { check(node.name, node.attributes, DeclSyntax(node)); return .skipChildren }
+    override func visit(_ node: ActorDeclSyntax) -> SyntaxVisitorContinueKind { check(node.name, node.attributes, DeclSyntax(node)); return .skipChildren }
+    override func visit(_ node: CodeBlockSyntax) -> SyntaxVisitorContinueKind { .skipChildren }
+}
+
+private func topLevelTypes(_ text: String) -> [(name: String, attribute: AttributeSyntax?, decl: DeclSyntax)] {
+    let finder = MainFinder()
+    finder.walk(Parser.parse(source: text))
+    return finder.found
+}
+
+/// The name of the type marked `@main` in this file, if any.
+func mainType(in text: String) -> String? {
+    topLevelTypes(text).first { $0.attribute != nil }?.name
+}
+
+/// Removes `@main` from `typeName`. When the attribute is alone on its line, the line goes.
+func removeMainAttribute(_ text: String, typeName: String) -> String {
+    guard let attribute = topLevelTypes(text).first(where: { $0.name == typeName })?.attribute else { return text }
+    let bytes = Array(text.utf8)
+    let start = attribute.positionAfterSkippingLeadingTrivia.utf8Offset
+    var end = attribute.endPositionBeforeTrailingTrivia.utf8Offset
+    let lineBegin = lineStart(bytes, start)
+    let before = bytes[lineBegin..<start].allSatisfy { $0 == UInt8(ascii: " ") || $0 == UInt8(ascii: "\t") }
+    var after = end
+    while after < bytes.count, bytes[after] == UInt8(ascii: " ") || bytes[after] == UInt8(ascii: "\t") { after += 1 }
+    if before, after < bytes.count, bytes[after] == UInt8(ascii: "\n") {
+        return splice(text, [(lineBegin, after + 1, "")])
+    }
+    end = after
+    return splice(text, [(start, end, "")])
+}
+
+/// Puts `@main` back on its own line above `typeName`.
+func restoreMainAttribute(_ text: String, typeName: String) -> String {
+    guard let type = topLevelTypes(text).first(where: { $0.name == typeName }), type.attribute == nil else { return text }
+    let start = type.decl.positionAfterSkippingLeadingTrivia.utf8Offset
+    let indent = String(repeating: " ", count: column(text, start))
+    return splice(text, [(start, start, "@main\n" + indent)])
+}
+
+// MARK: - main.swift
+
+let entryMarker = "// ergon:entry"
+
+/// Inserts (or refreshes) the serve call right after the imports of a `main.swift`. Passing nil
+/// removes the inserted lines.
+func editMainSwift(_ text: String, appName: String?) -> String {
+    var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    lines.removeAll { $0.hasSuffix(entryMarker) }
+    let cleaned = lines.joined(separator: "\n")
+    guard let appName else { return cleaned }
+    let tree = Parser.parse(source: cleaned)
+    var insertAt = 0
+    for item in tree.statements {
+        if item.item.is(ImportDeclSyntax.self) {
+            insertAt = item.endPositionBeforeTrailingTrivia.utf8Offset
+        }
+    }
+    let call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes) \(entryMarker)"
+    let insertion = "import ErgonMCP \(entryMarker)\n" + call
+    if insertAt == 0 { return insertion + "\n" + cleaned }
+    return splice(cleaned, [(insertAt, insertAt, "\n" + insertion)])
+}
+
+// MARK: - Package.swift
+
+private func functionName(_ call: FunctionCallExprSyntax) -> String {
+    if let member = call.calledExpression.as(MemberAccessExprSyntax.self) { return member.declName.baseName.text }
+    if let reference = call.calledExpression.as(DeclReferenceExprSyntax.self) { return reference.baseName.text }
+    return ""
+}
+
+private final class CallFinder: SyntaxVisitor {
+    var calls: [FunctionCallExprSyntax] = []
+    init() { super.init(viewMode: .sourceAccurate) }
+    override func visit(_ node: FunctionCallExprSyntax) -> SyntaxVisitorContinueKind {
+        calls.append(node)
+        return .visitChildren
+    }
+}
+
+private func stringValue(_ expression: ExprSyntax) -> String? {
+    guard let literal = expression.as(StringLiteralExprSyntax.self) else { return nil }
+    var parts: [String] = []
+    for segment in literal.segments {
+        guard let text = segment.as(StringSegmentSyntax.self) else { return nil }
+        parts.append(text.content.text)
+    }
+    return parts.joined()
+}
+
+struct PackageTarget: Equatable {
+    var name: String
+    var kind: String
+    var path: String?
+}
+
+/// Targets declared in a Package.swift, read without evaluating it.
+func packageTargets(_ text: String) -> [PackageTarget] {
+    let finder = CallFinder()
+    finder.walk(Parser.parse(source: text))
+    return finder.calls.compactMap { call in
+        let kind = functionName(call)
+        guard ["target", "executableTarget", "testTarget", "macro", "plugin"].contains(kind),
+              let name = call.arguments.first(where: { $0.label?.text == "name" }).flatMap({ stringValue($0.expression) })
+        else { return nil }
+        let path = call.arguments.first { $0.label?.text == "path" }.flatMap { stringValue($0.expression) }
+        return PackageTarget(name: name, kind: kind, path: path)
+    }
+}
+
+/// Appends `element` to an array literal, keeping its layout.
+private func appendElement(_ array: ArrayExprSyntax, _ element: String, in text: String) -> (Int, Int, String) {
+    let elements = Array(array.elements)
+    let multiline = array.trimmedDescription.contains("\n")
+    guard let last = elements.last else {
+        let start = array.leftSquare.endPositionBeforeTrailingTrivia.utf8Offset
+        let end = array.rightSquare.positionAfterSkippingLeadingTrivia.utf8Offset
+        if multiline {
+            let indent = String(repeating: " ", count: column(text, array.rightSquare.positionAfterSkippingLeadingTrivia.utf8Offset))
+            return (start, end, "\n\(indent)    \(element),\n\(indent)")
+        }
+        return (start, end, element)
+    }
+    let end = last.endPositionBeforeTrailingTrivia.utf8Offset
+    if multiline {
+        let indent = String(repeating: " ", count: column(text, last.positionAfterSkippingLeadingTrivia.utf8Offset))
+        let comma = last.trailingComma == nil ? "," : ""
+        return (end, end, "\(comma)\n\(indent)\(element),")
+    }
+    return (end, end, (last.trailingComma == nil ? ", " : " ") + element)
+}
+
+/// Adds the ergon package and the ErgonMCP product to `targetName`. Returns the text unchanged
+/// when both are already present.
+func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency) throws -> String {
+    let source: String
+    if let path = dependency.path {
+        source = ".package(path: \(literal(path)))"
+    } else if let url = dependency.url {
+        source = ".package(url: \(literal(url)), from: \(literal(dependency.from ?? "0.1.0")))"
+    } else {
+        throw AddError("ergon.json has no ergon dependency path or url.")
+    }
+    let product = ".product(name: \"ErgonMCP\", package: \(literal(dependency.identity)))"
+
+    let finder = CallFinder()
+    finder.walk(Parser.parse(source: text))
+    guard let package = finder.calls.first(where: { functionName($0) == "Package" }) else {
+        throw AddError("Package.swift has no Package(...) call.")
+    }
+    var edits: [(Int, Int, String)] = []
+
+    let key = dependency.path ?? dependency.url ?? ""
+    if let dependencies = package.arguments.first(where: { $0.label?.text == "dependencies" }) {
+        guard let array = dependencies.expression.as(ArrayExprSyntax.self) else {
+            throw AddError("Package.swift `dependencies:` is not an array literal; add \(source) by hand.")
+        }
+        if !array.elements.contains(where: { $0.trimmedDescription.contains(literal(key)) }) {
+            edits.append(appendElement(array, source, in: text))
+        }
+    } else if let targets = package.arguments.first(where: { $0.label?.text == "targets" }), let label = targets.label {
+        let start = label.positionAfterSkippingLeadingTrivia.utf8Offset
+        let indent = String(repeating: " ", count: column(text, start))
+        edits.append((start, start, "dependencies: [\n\(indent)    \(source),\n\(indent)],\n\(indent)"))
+    } else {
+        throw AddError("Package.swift has no `targets:` argument.")
+    }
+
+    guard let target = finder.calls.first(where: { call in
+        ["target", "executableTarget"].contains(functionName(call))
+            && call.arguments.first(where: { $0.label?.text == "name" }).flatMap({ stringValue($0.expression) }) == targetName
+    }) else {
+        throw AddError("Package.swift declares no target named \(targetName).")
+    }
+    if let dependencies = target.arguments.first(where: { $0.label?.text == "dependencies" }) {
+        guard let array = dependencies.expression.as(ArrayExprSyntax.self) else {
+            throw AddError("The \(targetName) `dependencies:` is not an array literal; add \(product) by hand.")
+        }
+        if !array.elements.contains(where: { $0.trimmedDescription.contains("\"ErgonMCP\"") }) {
+            edits.append(appendElement(array, product, in: text))
+        }
+    } else if let name = target.arguments.first(where: { $0.label?.text == "name" }) {
+        let end = name.expression.endPositionBeforeTrailingTrivia.utf8Offset
+        edits.append((end, end, ", dependencies: [\(product)]"))
+    }
+    return edits.isEmpty ? text : splice(text, edits.map { (start: $0.0, end: $0.1, replacement: $0.2) })
+}

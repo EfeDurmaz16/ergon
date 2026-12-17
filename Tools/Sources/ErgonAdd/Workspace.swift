@@ -1,0 +1,334 @@
+import ErgonScan
+import Foundation
+
+/// One file change, shown as a diff before anything is written.
+public struct FileChange: Sendable, Equatable {
+    /// Relative to the project root.
+    public var path: String
+    public var old: String?
+    public var new: String?
+    /// Why a developer-authored file is touched, printed above its diff.
+    public var note: String?
+
+    public var diff: String { unifiedDiff(old: old, new: new, path: path) }
+}
+
+public struct AddRequest: Sendable {
+    public var candidateID: String
+    public var name: String?
+    public var effect: ErgonManifest.Action.Effect?
+    public var description: String?
+    public var target: String?
+    public var ergonPath: String?
+    public var ergonURL: String?
+    public var ergonFrom: String?
+    public var example: ErgonManifest.VerifyExample?
+
+    public init(candidateID: String, name: String? = nil, effect: ErgonManifest.Action.Effect? = nil,
+                description: String? = nil, target: String? = nil, ergonPath: String? = nil,
+                ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil) {
+        self.example = example
+        self.candidateID = candidateID
+        self.name = name
+        self.effect = effect
+        self.description = description
+        self.target = target
+        self.ergonPath = ergonPath
+        self.ergonURL = ergonURL
+        self.ergonFrom = ergonFrom
+    }
+}
+
+/// A project on disk: reads it, plans changes as a pure function of ergon.json and the scan, and
+/// writes only inside the target folder, ergon.json, and Package.swift.
+public struct Workspace {
+    public static let actionsFile = "ErgonActions.generated.swift"
+    public static let entryFile = "ErgonEntry.generated.swift"
+
+    public let root: String
+
+    public init(root: String) throws {
+        guard let resolved = realpath(root, nil) else { throw AddError("No such folder: \(root)") }
+        self.root = String(cString: resolved)
+        free(resolved)
+    }
+
+    var isSwiftPM: Bool { FileManager.default.fileExists(atPath: root + "/Package.swift") }
+
+    func read(_ relative: String) -> String? {
+        let path = root + "/" + relative
+        var info = stat()
+        guard lstat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return try? String(contentsOfFile: path, encoding: .utf8)
+    }
+
+    public func loadManifest() throws -> ErgonManifest? {
+        guard let text = read(ErgonManifest.fileName) else { return nil }
+        return try ErgonManifest.decode(text)
+    }
+
+    // MARK: New manifest
+
+    func newManifest(_ request: AddRequest) throws -> ErgonManifest {
+        guard request.ergonPath != nil || request.ergonURL != nil else {
+            throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url and --ergon-from once a release is tagged).")
+        }
+        var dependency = ErgonManifest.Dependency(path: nil, url: request.ergonURL, from: request.ergonFrom)
+        if let path = request.ergonPath {
+            guard let resolved = realpath(path, nil) else { throw AddError("No such folder: \(path)") }
+            dependency.path = String(cString: resolved)
+            free(resolved)
+            guard FileManager.default.fileExists(atPath: dependency.path! + "/Sources/ErgonMCP") else {
+                throw AddError("\(dependency.path!) does not look like an ergon checkout (no Sources/ErgonMCP).")
+            }
+        }
+
+        let target: ErgonManifest.TargetInfo
+        if isSwiftPM {
+            let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
+            let chosen: PackageTarget
+            if let name = request.target {
+                guard let match = targets.first(where: { $0.name == name }) else {
+                    throw AddError("Package.swift declares no target named \(name). Targets: \(targets.map(\.name).joined(separator: ", "))")
+                }
+                chosen = match
+            } else {
+                let executables = targets.filter { $0.kind == "executableTarget" }
+                guard executables.count == 1 else {
+                    throw AddError("Pass --target <name>. Executable targets: \(executables.map(\.name).joined(separator: ", "))")
+                }
+                chosen = executables[0]
+            }
+            target = .init(kind: .swiftpm, name: chosen.name, path: chosen.path ?? "Sources/\(chosen.name)")
+        } else {
+            guard let folder = request.target else {
+                throw AddError("This is not a SwiftPM package. Pass --target <folder of the app's sources>, for example --target MyApp.")
+            }
+            target = .init(kind: .xcode, name: nil, path: folder.hasSuffix("/") ? String(folder.dropLast()) : folder)
+        }
+        try checkInside(target.path)
+        let app = target.name ?? (target.path as NSString).lastPathComponent
+        var manifest = ErgonManifest(version: ErgonManifest.currentVersion, app: app, target: target,
+                                     ergon: dependency, entry: nil, actions: [])
+        manifest.entry = try findEntry(manifest)
+        return manifest
+    }
+
+    /// The `@main` type or `main.swift` of the target.
+    func findEntry(_ manifest: ErgonManifest) throws -> ErgonManifest.EntryInfo {
+        let files = swiftFiles(in: manifest.target.path)
+        for file in files where file.hasSuffix("/main.swift") || file == "main.swift" {
+            return .init(style: .mainSwift, appType: nil, file: file)
+        }
+        for file in files {
+            guard let text = read(file), stampState(text) == .foreign, let type = mainType(in: text) else { continue }
+            return .init(style: .attribute, appType: type, file: file)
+        }
+        throw AddError("No @main type or main.swift found in \(manifest.target.path).")
+    }
+
+    private func swiftFiles(in folder: String) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(atPath: root + "/" + folder) else { return [] }
+        var files: [String] = []
+        while let item = enumerator.nextObject() as? String {
+            if item.hasPrefix(".") || item.contains("/.") { continue }
+            if item.hasSuffix(".swift") { files.append(folder + "/" + item) }
+        }
+        return files.sorted()
+    }
+
+    private func checkInside(_ relative: String) throws {
+        let parts = relative.split(separator: "/")
+        guard !relative.hasPrefix("/"), !parts.isEmpty, !parts.contains(".."), !parts.contains(".") else {
+            throw AddError("\(relative) must be a folder inside the project, without .. or a leading /.")
+        }
+    }
+
+    // MARK: Scan
+
+    public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
+        try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.name))
+    }
+
+    // MARK: Add and remove
+
+    public func add(_ request: AddRequest) throws -> ErgonManifest {
+        guard let effect = request.effect else {
+            throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
+        }
+        var manifest = try loadManifest() ?? newManifest(request)
+        try checkInside(manifest.target.path)
+        let report = try scan(manifest)
+        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
+            throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
+        }
+        let name = request.name ?? defaultName(candidate)
+        guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
+            throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
+        }
+        if let clash = manifest.actions.first(where: { $0.name == name && $0.id != candidate.id }) {
+            throw AddError("The name \(name) is already used by \(clash.id). Pass --name.")
+        }
+        let existing = manifest.actions.first { $0.id == candidate.id }
+        let description = request.description ?? existing?.description ?? defaultDescription(candidate, app: manifest.app)
+        let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
+                                          snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
+        do { _ = try generator.code(for: candidate, action: action) }
+        catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
+
+        manifest.actions.removeAll { $0.id == candidate.id }
+        manifest.actions.append(action)
+        manifest.actions.sort { $0.name < $1.name }
+        return manifest
+    }
+
+    public func remove(name: String) throws -> ErgonManifest {
+        guard var manifest = try loadManifest() else { throw AddError("No ergon.json in \(root).") }
+        guard manifest.actions.contains(where: { $0.name == name }) else {
+            throw AddError("No action named \(name). Actions: \(manifest.actions.map(\.name).joined(separator: ", "))")
+        }
+        manifest.actions.removeAll { $0.name == name }
+        return manifest
+    }
+
+    func defaultName(_ candidate: Candidate) -> String {
+        if candidate.kind == .appIntent {
+            var name = candidate.signature.name
+            if name.hasSuffix("Intent"), name.count > 6 { name = String(name.dropLast(6)) }
+            return name.prefix(1).lowercased() + name.dropFirst()
+        }
+        return candidate.signature.name
+    }
+
+    func defaultDescription(_ candidate: Candidate, app: String) -> String {
+        if let title = candidate.appIntent?.description ?? candidate.appIntent?.title, !title.isEmpty { return title }
+        if let doc = candidate.docComment?.text {
+            let paragraph = doc.components(separatedBy: "\n\n").first ?? doc
+            let text = paragraph.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty { return String(text.prefix(300)) }
+        }
+        return "Calls \(candidate.qualifiedName) in \(app)."
+    }
+
+    // MARK: Plan
+
+    /// Every change needed to make the project match `manifest`. Pure: reads files, writes none.
+    public func plan(_ manifest: ErgonManifest, force: Bool = false) throws -> [FileChange] {
+        var changes: [FileChange] = []
+        func change(_ path: String, _ new: String?, note: String? = nil) {
+            let old = read(path)
+            if old != new { changes.append(FileChange(path: path, old: old, new: new, note: note)) }
+        }
+        let targetPath = manifest.target.path
+        let actionsPath = targetPath + "/" + Self.actionsFile
+        let entryPath = targetPath + "/" + Self.entryFile
+
+        for path in [actionsPath, entryPath] {
+            guard let text = read(path) else { continue }
+            switch stampState(text) {
+            case .foreign: throw AddError("\(path) exists and was not written by ergon. Move it away first.")
+            case .edited where !force:
+                throw AddError("\(path) was edited by hand since ergon wrote it. Move your changes out of it, or pass --force to overwrite them.")
+            default: break
+            }
+        }
+
+        let active = !manifest.actions.isEmpty
+        var actionsText: String?
+        if active {
+            let report = try scan(manifest)
+            var pairs: [(ErgonManifest.Action, Candidate)] = []
+            var problems: [String] = []
+            for action in manifest.actions {
+                guard let candidate = report.candidates.first(where: { $0.id == action.id }) else {
+                    problems.append("\(action.name): \(action.id) is no longer in the sources. Run `ergon remove \(action.name)` or restore it.")
+                    continue
+                }
+                if candidateSnapshot(candidate) != action.snapshot {
+                    problems.append("\(action.name): \(action.id) changed since it was added. Review it, then run `ergon add '\(action.id)' --\(action.effect.rawValue)` to accept.")
+                    continue
+                }
+                pairs.append((action, candidate))
+            }
+            if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.name).actionsFile(pairs)
+        }
+        change(actionsPath, actionsText)
+
+        if let entry = manifest.entry {
+            switch entry.style {
+            case .attribute:
+                guard let appType = entry.appType, let text = read(entry.file) else {
+                    throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
+                }
+                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
+                change(entryPath, active ? generator.entryFile(appType: appType) : nil)
+                let edited = active ? removeMainAttribute(text, typeName: appType) : restoreMainAttribute(text, typeName: appType)
+                change(entry.file, edited, note: active
+                    ? "@main moves from \(appType) to the generated ErgonEntry, which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
+                    : "@main goes back to \(appType) because no actions are left.")
+            case .mainSwift:
+                guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil), note: active
+                    ? "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs."
+                    : "The marked lines are removed because no actions are left.")
+            }
+        }
+
+        if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
+            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon),
+                   note: "Adds the ergon package and the ErgonMCP product to \(name).")
+        }
+        change(ErgonManifest.fileName, try manifest.encoded())
+        return changes
+    }
+
+    // MARK: Apply
+
+    /// Writes each change atomically (temp file and rename) after checking the path is one ergon
+    /// may write: ergon.json, Package.swift, or a file inside the target folder. Never follows symlinks.
+    public func apply(_ changes: [FileChange], manifest: ErgonManifest) throws {
+        let targetRoot = root + "/" + manifest.target.path
+        for change in changes {
+            // Paths come from ergon.json and generated names. Reject anything that could climb out.
+            guard !change.path.hasPrefix("/"), !change.path.split(separator: "/").contains("..") else {
+                throw AddError("Refusing to write \(change.path): not a plain relative path.")
+            }
+            let full = root + "/" + change.path
+            let allowed = full == root + "/" + ErgonManifest.fileName
+                || (manifest.target.kind == .swiftpm && full == root + "/Package.swift")
+                || full.hasPrefix(targetRoot + "/")
+            guard allowed else { throw AddError("Refusing to write \(change.path): outside the target folder.") }
+            let directory = (full as NSString).deletingLastPathComponent
+            guard let resolved = realpath(directory, nil) else { throw AddError("Missing folder for \(change.path).") }
+            let realDirectory = String(cString: resolved)
+            free(resolved)
+            guard realDirectory == root || realDirectory.hasPrefix(root + "/") else {
+                throw AddError("Refusing to write \(change.path): its folder resolves outside the project.")
+            }
+            var info = stat()
+            if lstat(full, &info) == 0, info.st_mode & S_IFMT != S_IFREG {
+                throw AddError("Refusing to write \(change.path): not a regular file.")
+            }
+            guard let new = change.new else {
+                guard let old = change.old, stampState(old) != .foreign else {
+                    throw AddError("Refusing to delete \(change.path): ergon deletes only files it generated.")
+                }
+                guard unlink(full) == 0 else { throw AddError("Could not delete \(change.path).") }
+                continue
+            }
+            let temp = realDirectory + "/.\((full as NSString).lastPathComponent).ergon-\(getpid()).tmp"
+            let fd = open(temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+            guard fd >= 0 else { throw AddError("Could not create a temporary file for \(change.path).") }
+            let bytes = Array(new.utf8)
+            let written = bytes.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+            let synced = fsync(fd) == 0
+            close(fd)
+            guard written == bytes.count, synced, rename(temp, realDirectory + "/" + (full as NSString).lastPathComponent) == 0 else {
+                unlink(temp)
+                throw AddError("Could not write \(change.path).")
+            }
+        }
+    }
+}
