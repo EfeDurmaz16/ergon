@@ -179,7 +179,7 @@ public struct Binding: Codable, Sendable, Equatable {
 }
 
 public struct BoundInput: Codable, Sendable, Equatable {
-    /// JSON property name: the argument label, or the parameter name when the label is `_`.
+    /// JSON property name: the parameter name used inside the function (`project` in `on project: String`).
     public var name: String
     /// Swift argument label, nil for `_`.
     public var swiftLabel: String?
@@ -197,6 +197,9 @@ public struct Receiver: Codable, Sendable, Equatable {
         case intentInit
         /// `self` is passed as an extra input named `self` and decoded from JSON.
         case valueInput
+        /// A static func or static computed property on the type that returns the type and needs no
+        /// arguments, named in `factory` (for example `Timesheet.load()` or `Store.current`).
+        case staticFactory
         /// The type has `init()` (explicit, defaulted, or synthesized).
         case defaultInit
         /// The type has a static singleton, named in `instanceName`.
@@ -211,8 +214,19 @@ public struct Receiver: Codable, Sendable, Equatable {
     public var instanceName: String?
     /// Present with `valueInput`.
     public var valueType: ErgonType?
+    /// Present with `staticFactory`.
+    public var factory: FactoryCall?
     /// A warning about the chosen strategy, for example that `defaultInit` makes a fresh object.
     public var caveat: String?
+}
+
+/// A static member that produces a receiver: `Type.name()` when `isFunction`, else `Type.name`.
+public struct FactoryCall: Codable, Sendable, Equatable {
+    public var name: String
+    public var isFunction: Bool
+    public var isAsync: Bool
+    public var isThrowing: Bool
+    public var isMainActor: Bool
 }
 
 public struct BindingIssue: Codable, Sendable, Equatable {
@@ -236,6 +250,7 @@ public struct BindingIssue: Codable, Sendable, Equatable {
         case mutatingMember
         case intentWithoutPerform
         case configurationIntent
+        case crossModuleAccess
     }
 
     public var code: Code
@@ -314,7 +329,8 @@ public indirect enum ErgonType: Sendable, Equatable, Hashable {
     case optional(ErgonType)
     case enumeration(name: String, rawType: String, cases: [EnumCaseValue])
     case object(name: String, properties: [ObjectProperty])
-    case entity(name: String)
+    /// Passed by identifier. `properties` lists the stored properties that map, for results.
+    case entity(name: String, properties: [ObjectProperty])
     case reference(name: String)
     case void
 }
@@ -365,9 +381,10 @@ extension ErgonType: Codable {
             try c.encode("object", forKey: .kind)
             try c.encode(name, forKey: .name)
             try c.encode(properties, forKey: .properties)
-        case let .entity(name):
+        case let .entity(name, properties):
             try c.encode("entity", forKey: .kind)
             try c.encode(name, forKey: .name)
+            try c.encode(properties, forKey: .properties)
         case let .reference(name):
             try c.encode("ref", forKey: .kind)
             try c.encode(name, forKey: .name)
@@ -394,7 +411,9 @@ extension ErgonType: Codable {
         case "object":
             self = .object(name: try c.decode(String.self, forKey: .name),
                            properties: try c.decode([ObjectProperty].self, forKey: .properties))
-        case "entity": self = .entity(name: try c.decode(String.self, forKey: .name))
+        case "entity":
+            self = .entity(name: try c.decode(String.self, forKey: .name),
+                           properties: try c.decodeIfPresent([ObjectProperty].self, forKey: .properties) ?? [])
         case "ref": self = .reference(name: try c.decode(String.self, forKey: .name))
         case "void": self = .void
         default:
@@ -414,7 +433,7 @@ extension ErgonType: Codable {
         case let .optional(wrapped): return "\(wrapped.shortDescription)?"
         case let .enumeration(name, _, _): return "enum \(name)"
         case let .object(name, _): return "object \(name)"
-        case let .entity(name): return "entity \(name)"
+        case let .entity(name, _): return "entity \(name)"
         case let .reference(name): return "ref \(name)"
         case .void: return "void"
         }

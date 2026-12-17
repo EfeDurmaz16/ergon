@@ -4,9 +4,36 @@ struct Assessor {
     let index: TypeIndex
     let mapper: TypeMapper
 
-    init(files: [FileRecords]) {
+    let targetModule: String?
+
+    init(files: [FileRecords], targetModule: String? = nil) {
         index = TypeIndex(files: files)
         mapper = TypeMapper(index: index)
+        self.targetModule = targetModule
+        for member in files.flatMap(\.members) {
+            guard member.signature.isStatic, !member.enclosingPath.isEmpty, !member.isUnavailable,
+                  member.signature.effectiveAccessLevel != "private", member.signature.effectiveAccessLevel != "fileprivate",
+                  member.parameters.allSatisfy({ $0.model.defaultValue != nil }),
+                  case let .found(entry) = index.lookup(path: member.enclosingPath, from: [], file: member.file, module: member.moduleHint),
+                  case let .named(path, args)? = member.returnType, args.isEmpty,
+                  path == ["Self"] || path == entry.container.path || path == [entry.container.path.last ?? ""]
+            else { continue }
+            index.factories[entry.qualifiedName, default: []].append(FactoryCall(
+                name: member.name, isFunction: member.kind == .function, isAsync: member.signature.isAsync,
+                isThrowing: member.signature.throwsKind != .none,
+                isMainActor: member.signature.attributes.contains("@MainActor")))
+        }
+        for key in index.factories.keys {
+            // Prefer a plain call: no async, no throws, then the shortest name, then by name.
+            index.factories[key]?.sort { ($0.isAsync || $0.isThrowing ? 1 : 0, $0.name.count, $0.name) < ($1.isAsync || $1.isThrowing ? 1 : 0, $1.name.count, $1.name) }
+        }
+    }
+
+    private func crossModuleIssue(module: String?, access: String) -> BindingIssue? {
+        guard let targetModule, let module, module != targetModule, access != "public", access != "open" else { return nil }
+        return BindingIssue(code: .crossModuleAccess, subject: "declaration",
+                            message: "declared in module \(module) with \(access) access, but generated code lives in module \(targetModule)",
+                            fix: "make it public, together with its enclosing type, or bind it from module \(module)")
     }
 
     /// Returns candidates (unsorted, ids not yet disambiguated) and skip counts.
@@ -65,6 +92,9 @@ struct Assessor {
                                 fix: signature.accessLevel == "private" || signature.accessLevel == "fileprivate"
                                     ? "make it internal" : "make the enclosing extension or type internal"))
         }
+        if let issue = crossModuleIssue(module: member.moduleHint, access: signature.effectiveAccessLevel) {
+            issues.append(issue)
+        }
         if member.isUnavailable {
             issues.append(BindingIssue(code: .unavailable, subject: "declaration", message: "it is marked unavailable or obsoleted",
                                 fix: "bind the declaration that replaced it"))
@@ -98,8 +128,9 @@ struct Assessor {
             }
             switch mapper.map(parameter.type, context(subject, .input)) {
             case let .ok(type):
-                var name = model.label ?? model.name
-                if usedNames.contains(name) { name = model.name }
+                // The parameter name reads better as a JSON field than a preposition label (`on`, `for`).
+                var name = model.name
+                if usedNames.contains(name), let label = model.label { name = label }
                 usedNames.insert(name)
                 inputs.append(BoundInput(name: name, swiftLabel: model.label, type: type,
                                          required: model.defaultValue == nil && !parameter.type.isOptional))
@@ -151,6 +182,9 @@ struct Assessor {
             issues.append(BindingIssue(code: .privateAccess, subject: "declaration",
                                 message: "the intent type is private or fileprivate, so generated code cannot name it",
                                 fix: "make it internal"))
+        }
+        if let issue = crossModuleIssue(module: container.moduleHint, access: container.accessLevel) {
+            issues.append(issue)
         }
         if isUnavailable(container.attributes) {
             issues.append(BindingIssue(code: .unavailable, subject: "declaration", message: "it is marked unavailable or obsoleted",

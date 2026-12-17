@@ -32,7 +32,7 @@ private let frameworkObjects: Set<String> = [
     "NSWindow", "NSView", "NSViewController", "NSDocument", "NSTextView", "NSImage", "NSColor", "NSFont",
     "UIView", "UIViewController", "UIImage", "UIColor", "UIFont", "View", "Color", "Image", "Font", "Any",
     "AnyObject", "NSMenuItem", "NSMenu", "NSEvent", "NSNotification", "Notification", "NSCoder",
-    "NSWindowController", "NSResponder", "NSPasteboard", "NSRange", "NSAttributedString", "AttributedString",
+    "NSWindowController", "NSResponder", "NSPasteboard", "NSAttributedString", "AttributedString",
     "CGRect", "CGPoint", "CGSize", "NSRect", "NSPoint", "NSSize", "IntentFile", "ModelContext", "NSManagedObjectContext",
 ]
 /// Standard protocols whose extensions can take a plain JSON value as `self`.
@@ -61,6 +61,8 @@ final class TypeIndex {
     private var byQualified: [String: [Int]] = [:]
     private var aliases: [String: TypeRef] = [:]
     private(set) var unresolvedExtensions: [String: ContainerRaw] = [:]
+    /// Static members that return their own type with no required arguments, keyed by type.
+    var factories: [String: [FactoryCall]] = [:]
 
     init(files: [FileRecords]) {
         var extensions: [ContainerRaw] = []
@@ -267,7 +269,24 @@ struct TypeMapper {
         if !entry.container.genericParameters.isEmpty {
             return .fail(issue(.genericParameter, context, "`\(name)` is generic", "add a wrapper that uses a concrete, non-generic Codable type"))
         }
-        if !index.conformances(of: entry, in: appEntityProtocols).isEmpty { return .ok(.entity(name: name)) }
+        if !index.conformances(of: entry, in: appEntityProtocols).isEmpty {
+            // Entities are passed by identifier. Their simple stored properties describe results.
+            var properties: [ObjectProperty] = []
+            if !visiting.contains(name) {
+                var inner = context
+                inner.enclosing = entry.container.path
+                inner.file = entry.container.file
+                inner.module = entry.container.moduleHint
+                inner.genericNames = []
+                inner.direction = .output
+                for property in entry.container.storedProperties {
+                    guard let type = property.type,
+                          case let .ok(mapped) = map(type, inner, visiting: visiting.union([name]), depth: depth + 1) else { continue }
+                    properties.append(ObjectProperty(name: property.name, type: mapped))
+                }
+            }
+            return .ok(.entity(name: name, properties: properties))
+        }
 
         switch entry.kind {
         case .protocol:
@@ -353,6 +372,11 @@ struct TypeMapper {
         case "UUID": return .string(swift: name, format: "uuid")
         case "Data": return .string(swift: name, format: "base64")
         case "Void": return .void
+        case "NSRange":
+            return .object(name: "NSRange", properties: [
+                ObjectProperty(name: "location", type: .integer(swift: "Int")),
+                ObjectProperty(name: "length", type: .integer(swift: "Int")),
+            ])
         default: return nil
         }
     }
@@ -436,14 +460,6 @@ struct TypeMapper {
             return receiver
         }
 
-        if entry.kind == .struct || entry.kind == .enum,
-           case let .ok(valueType) = map(.named(entry.container.path, []), MapContext(
-               enclosing: [], file: entry.container.file, module: entry.container.moduleHint, genericNames: [],
-               subject: "receiver", direction: .input)) {
-            receiver.strategies.append(.valueInput)
-            receiver.valueType = valueType
-        }
-
         let simple = entry.container.path.last ?? ""
         let shared = entry.container.staticInstances.first { instance in
             if let type = instance.typeText { return type == simple || type == entry.qualifiedName || type == "Self" }
@@ -453,6 +469,19 @@ struct TypeMapper {
         if let shared {
             receiver.strategies.append(.sharedInstance)
             receiver.instanceName = shared.name
+        }
+
+        if let factory = index.factories[entry.qualifiedName]?.first {
+            receiver.strategies.append(.staticFactory)
+            receiver.factory = factory
+        }
+
+        if entry.kind == .struct || entry.kind == .enum,
+           case let .ok(valueType) = map(.named(entry.container.path, []), MapContext(
+               enclosing: [], file: entry.container.file, module: entry.container.moduleHint, genericNames: [],
+               subject: "receiver", direction: .input)) {
+            receiver.strategies.append(.valueInput)
+            receiver.valueType = valueType
         }
 
         let liveObject = entry.kind == .class && index.inheritsLiveObject(entry)
@@ -473,7 +502,7 @@ struct TypeMapper {
                 ? "`\(typeName)` is a live app object, and a new instance would not be the one the user sees"
                 : "`\(typeName)` has no `static let shared`, no usable `init()`, and is not a JSON value"
             issues.append(BindingIssue(code: .needsReceiver, subject: "receiver", message: "instance member needs a receiver: " + detail,
-                                fix: "make it static, add `static let shared`, or add a static function that finds the right instance and calls it"))
+                                fix: "make it static, add `static let shared`, or add a static function with no required arguments that returns the right \(simple)"))
         }
         return receiver
     }

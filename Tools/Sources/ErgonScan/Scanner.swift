@@ -7,8 +7,13 @@ public struct ScanOptions: Sendable {
     /// At most this many Swift files are parsed; the rest are reported.
     public var maxFiles: Int
     public var maxDepth: Int
+    /// The module generated bindings are written into. Candidates from other modules then need
+    /// public access (`crossModuleAccess`). nil skips the check.
+    public var targetModule: String?
 
-    public init(includeTests: Bool = false, maxFileBytes: Int = 512 * 1024, maxFiles: Int = 20_000, maxDepth: Int = 64) {
+    public init(includeTests: Bool = false, maxFileBytes: Int = 512 * 1024, maxFiles: Int = 20_000, maxDepth: Int = 64,
+                targetModule: String? = nil) {
+        self.targetModule = targetModule
         self.includeTests = includeTests
         self.maxFileBytes = maxFileBytes
         self.maxFiles = maxFiles
@@ -79,7 +84,7 @@ public enum ErgonScanner {
         }
 
         let records = parseAll(kept)
-        let assessor = Assessor(files: records)
+        let assessor = Assessor(files: records, targetModule: options.targetModule)
         var (candidates, skipped) = assessor.assess(files: records)
         for (reason, count) in skipped.sorted(by: { $0.key < $1.key }) {
             limits.append(LimitNote(code: .declarationsSkipped, path: nil, count: count, detail: reason))

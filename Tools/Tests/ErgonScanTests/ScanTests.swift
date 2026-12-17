@@ -195,6 +195,39 @@ struct DeclarationTests {
         #expect(fresh.binding.receiver.caveat?.contains("new Fresh") == true)
     }
 
+    @Test func staticFactoryIsAReceiver() throws {
+        let report = scan("""
+        struct Timesheet {
+            var entries: [Int]
+            static func load(from path: String = "x") -> Timesheet { Timesheet(entries: []) }
+            func hoursLogged(on project: String) -> Double { 0 }
+        }
+        """)
+        let c = try candidate(report, "Timesheet.hoursLogged")
+        #expect(c.binding.status == .bindable)
+        #expect(c.binding.receiver.strategies == [.staticFactory])
+        #expect(c.binding.receiver.factory?.name == "load")
+        #expect(c.binding.inputs.map(\.name) == ["project"])
+        #expect(c.binding.inputs.map(\.swiftLabel) == ["on"])
+    }
+
+    @Test func nsRangeMapsToLocationAndLength() throws {
+        let c = try candidate(scan("import Foundation\nfunc word(in range: NSRange) -> String { \"\" }"), "word")
+        #expect(c.binding.inputs.first?.type == .object(name: "NSRange", properties: [
+            ObjectProperty(name: "location", type: .integer(swift: "Int")), ObjectProperty(name: "length", type: .integer(swift: "Int")),
+        ]))
+    }
+
+    @Test func crossModuleNeedsPublic() throws {
+        let sources = [
+            "Pkg/Sources/Lib/Lib.swift": "public func shout(_ s: String) -> String { s }\nfunc quiet(_ s: String) -> String { s }",
+        ]
+        let report = scan(sources, options: ScanOptions(targetModule: "App"))
+        #expect(try candidate(report, "shout").binding.status == .bindable)
+        #expect(codes(try candidate(report, "quiet")) == [.crossModuleAccess])
+        #expect(try candidate(scan(sources), "quiet").binding.status == .bindable)
+    }
+
     @Test func anotherTypesNestedNameIsNotAMatch() throws {
         let report = scan("""
         enum Filter { struct Context: Codable { var id: Int } ; static func apply(_ c: Context) {} }
@@ -267,7 +300,7 @@ struct AppIntentTests {
         let c = try candidate(report, "DeleteNoteIntent")
         #expect(c.binding.status == .bindable)
         #expect(c.appIntent?.conformances == ["DeleteIntent"])
-        #expect(c.binding.inputs.first?.type == .entity(name: "NoteEntity"))
+        #expect(c.binding.inputs.first?.type == .entity(name: "NoteEntity", properties: [ObjectProperty(name: "id", type: .string(swift: "String", format: nil))]))
         #expect(c.binding.output == .void)
         let hintCodes = Set(c.effectHints.map(\.code))
         #expect(hintCodes.isSuperset(of: [.intentReturnsNoValue, .nameSuggestsWrite, .destructiveIntentProtocol, .fileSystemWrite]))

@@ -71,6 +71,9 @@ public enum ReportRenderer {
         case .staticMember: return "static"
         case .intentInit: return "intent init()"
         case .valueInput: return "self as input"
+        case .staticFactory:
+            guard let factory = receiver.factory else { return "factory" }
+            return "\(receiver.type ?? "").\(factory.name)\(factory.isFunction ? "()" : "")"
         case .defaultInit: return "\(receiver.type ?? "")()"
         case .sharedInstance: return "\(receiver.type ?? "").\(receiver.instanceName ?? "shared")"
         }
