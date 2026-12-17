@@ -1,0 +1,97 @@
+import Foundation
+import Testing
+@testable import ErgonVerify
+
+@Suite("JSON comparison")
+struct JSONComparisonTests {
+    let value: JSON = ["a": [1, "1", true, nil, ["b": 2]]]
+
+    @Test func equalAfterRoundTrip() throws {
+        let text = try #require(String(data: try value.encoded(), encoding: .utf8))
+        #expect(sameJSON(value, try JSON.parse(text)))
+    }
+
+    @Test(arguments: [
+        #"{"a":[1,"1",true,null,{"b":2}],"extra":1}"#,
+        #"{"a":[1,"1",true,null]}"#,
+        #"{"a":["1","1",true,null,{"b":2}]}"#,
+        #"{"a":[1,"1","true",null,{"b":2}]}"#,
+        #"{"a":[1,"1",true,{},{"b":2}]}"#,
+        #"{"a":[1.5,"1",true,null,{"b":2}]}"#,
+        #"{"a":[1,"1",true,null,{"b":2,"c":null}]}"#,
+        #"{"a":[1,"1",true,null,[2]]}"#,
+        #"{"a":[{"b":2},null,true,"1",1]}"#,
+    ])
+    func differences(other: String) throws {
+        #expect(!sameJSON(value, try JSON.parse(other)))
+    }
+
+    @Test func integerNeverEqualsFraction() throws {
+        let mismatch = try #require(compareJSON(expected: 2, actual: 2.5))
+        #expect(mismatch.kind == .type)
+        #expect(mismatch.description == "Wrong type at $: expected integer, got fraction 2.5.")
+        // JSON text cannot tell 2 from 2.0 apart.
+        #expect(try JSON.parse("2.0") == .integer(2))
+        #expect(try JSON.parse("2e0") == .integer(2))
+        #expect(sameJSON(try JSON.parse("[2.0]"), [2]))
+        #expect(compareJSON(expected: 2.5, actual: 2.25)?.kind == .value)
+    }
+
+    @Test func scalarTypesAreExact() throws {
+        #expect(compareJSON(expected: 0, actual: false)?.kind == .type)
+        #expect(compareJSON(expected: "", actual: nil)?.kind == .type)
+        #expect(compareJSON(expected: [], actual: [:])?.kind == .type)
+        #expect(compareJSON(expected: true, actual: "true")?.kind == .type)
+        #expect(compareJSON(expected: 1, actual: "1")?.kind == .type)
+        #expect(try JSON.parse("true") == .bool(true))
+        #expect(try JSON.parse("1") == .integer(1))
+    }
+
+    @Test func keySetsMustMatch() throws {
+        let missing = try #require(compareJSON(expected: ["a": 1, "b": 2], actual: ["a": 1]))
+        #expect(missing.kind == .missingKey && missing.expected == "b" && !missing.isTypeMismatch)
+        let extra = try #require(compareJSON(expected: ["a": 1], actual: ["a": 1, "z": nil]))
+        #expect(extra.kind == .extraKey && extra.actual == "z")
+        #expect(sameJSON(["a": 1, "b": 2], try JSON.parse(#"{"b":2,"a":1}"#)))
+    }
+
+    @Test func arraysCompareInOrder() throws {
+        #expect(compareJSON(expected: [1, 2], actual: [2, 1])?.path == "$[0]")
+        let length = try #require(compareJSON(expected: [1, 2], actual: [1]))
+        #expect(length.kind == .length && length.description == "Wrong value at $: expected 2 items, got 1.")
+    }
+
+    @Test func nestedPathsPointAtTheDifference() throws {
+        let expected: JSON = ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil]
+        let wrongType = try #require(
+            compareJSON(expected: expected, actual: ["title": "Swift", "pinned": false, "uses": 2.5, "tags": ["a"], "source": nil]))
+        #expect(wrongType.kind == .type && wrongType.path == "$.uses")
+        let wrongValue = try #require(
+            compareJSON(expected: expected, actual: ["title": "Swift", "pinned": false, "uses": 2, "tags": ["b"], "source": nil]))
+        #expect(wrongValue.kind == .value && wrongValue.path == "$.tags[0]")
+        #expect(wrongValue.description == #"Wrong value at $.tags[0]: expected "a", got "b"."#)
+    }
+
+    @Test func documentValidity() {
+        #expect(value.isValidDocument())
+        #expect(!JSON.double(.nan).isValidDocument())
+        #expect(!JSON.array([.double(.infinity)]).isValidDocument())
+        var deep: JSON = 1
+        for _ in 0..<33 { deep = [deep] }
+        #expect(!deep.isValidDocument())
+    }
+
+    @Test func caseDecodesConnectInputKey() throws {
+        let c = try JSONDecoder().decode(
+            VerifyCase.self,
+            from: Data(#"{"tool":"isNewer","input":{"candidate":"1.10.0"},"expected":true}"#.utf8))
+        #expect(c == VerifyCase(tool: "isNewer", arguments: ["candidate": "1.10.0"], expected: true))
+    }
+
+    @Test func percentilesUseNearestRank() {
+        #expect(percentile([], 50) == nil)
+        #expect(percentile([5], 95) == 5)
+        #expect(percentile([4, 1, 3, 2], 50) == 2)
+        #expect(percentile(Array(1...20).map(Double.init), 95) == 19)
+    }
+}

@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+@testable import ErgonVerify
+
+private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
+private let python = "/usr/bin/python3"
+private let hasPython = FileManager.default.isExecutableFile(atPath: python)
+
+private func server(_ scenario: String) -> [String] {
+    [python, "-I", fixtures.appending(path: "fake_mcp_server.py").path(percentEncoded: false), scenario]
+}
+
+@Suite("Direct MCP verification", .enabled(if: hasPython, "needs /usr/bin/python3"))
+struct DirectTests {
+    @Test func verifiesAcrossPagesWithTimings() async throws {
+        let cases = [
+            VerifyCase(tool: "echo", arguments: ["value": ["n": 2, "x": 1.5, "s": "a", "z": nil]],
+                       expected: ["n": 2, "x": 1.5, "s": "a", "z": nil]),
+            VerifyCase(tool: "entry", expected: ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil]),
+        ]
+        let results = try await verifyDirect(command: server("ok"), cases: cases, repeat: 3)
+        #expect(results.count == 2)
+        for r in results {
+            #expect(r.verified, "\(r.failure?.description ?? "")")
+            #expect(r.client == .direct && r.codexVersion == nil)
+            #expect(r.actualSource == "structuredContent")
+            #expect(r.warmMs.count == 3)
+            #expect(r.warmP50Ms != nil && r.warmP95Ms != nil)
+            for ms in [r.startupMs, r.discoveryMs, r.firstCallMs] { #expect((ms ?? -1) >= 0) }
+        }
+    }
+
+    @Test func reportsWrongTypeAndWrongValueSeparately() async throws {
+        let entry: JSON = ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil]
+        var fraction = entry.objectValue!
+        fraction["uses"] = 2.5
+        var other = entry.objectValue!
+        other["title"] = "Rust"
+        let results = try await verifyDirect(
+            command: server("ok"),
+            cases: [
+                VerifyCase(tool: "entry", expected: .object(fraction)),
+                VerifyCase(tool: "entry", expected: .object(other)),
+                VerifyCase(tool: "echo", arguments: ["value": "2"], expected: 2),
+            ])
+        #expect(results.map(\.failure?.kind) == [.wrongType, .wrongValue, .wrongType])
+        #expect(results[0].failure?.message == "Wrong type at $.uses: expected fraction, got integer 2.")
+        #expect(results[1].failure?.mismatch?.path == "$.title")
+        #expect(results[1].actual == entry)
+        #expect(results.allSatisfy { !$0.verified })
+    }
+
+    @Test func listsToolsAndRefusesWrites() async throws {
+        let results = try await verifyDirect(
+            command: server("ok"),
+            cases: [
+                VerifyCase(tool: "missing", expected: true), VerifyCase(tool: "write", expected: true),
+                VerifyCase(tool: "fails", expected: true),
+            ])
+        #expect(results.map(\.failure?.kind) == [.toolNotListed, .notReadOnly, .toolError])
+        #expect(results[0].failure?.message == "Tool missing is not listed. Listed tools: echo, entry, fails, textOnly, write.")
+        #expect(results[1].firstCallMs == nil)
+    }
+
+    @Test func textFallbackOnlyForStrings() async throws {
+        let results = try await verifyDirect(
+            command: server("ok"),
+            cases: [
+                VerifyCase(tool: "textOnly", expected: "Design Review at 10:00"),
+                VerifyCase(tool: "textOnly", expected: ["title": "Design Review"]),
+            ])
+        #expect(results[0].verified && results[0].actualSource == "text")
+        #expect(results[0].warnings.contains { $0.contains("no structuredContent") })
+        #expect(results[1].failure?.kind == .missingStructuredContent)
+    }
+
+    @Test func serverCrashIncludesStderr() async throws {
+        let results = try await verifyDirect(command: server("crash"), cases: [VerifyCase(tool: "echo", expected: 1)])
+        let failure = try #require(results.first?.failure)
+        #expect(failure.kind == .serverFailedToStart)
+        #expect(failure.message.contains("status 3"))
+        #expect(failure.stderr.last == "boom: missing sample configuration")
+    }
+
+    @Test func hardTimeoutKillsTheServer() async throws {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let results = try await verifyDirect(
+            command: server("slow"), cases: [VerifyCase(tool: "echo", expected: 1)], timeout: .milliseconds(500))
+        #expect(results.first?.failure?.kind == .timeout)
+        #expect(clock.now - start < .seconds(10))
+    }
+
+    @Test func rejectsBadInputBeforeLaunching() async throws {
+        let good = VerifyCase(tool: "echo", expected: 1)
+        for (command, cases, count) in [
+            (["relative/server"], [good], 0), ([python, "bad\narg"], [good], 0), (server("ok"), [good], 101),
+            (server("ok"), [good], -1), (server("ok"), [], 0), (server("ok"), [VerifyCase(tool: "9bad", expected: 1)], 0),
+            (server("ok"), [VerifyCase(tool: "echo", arguments: [1], expected: 1)], 0),
+            (server("ok"), [VerifyCase(tool: "echo", expected: .double(.nan))], 0),
+            (["/nonexistent/server"], [good], 0),
+        ] as [([String], [VerifyCase], Int)] {
+            await #expect(throws: VerifyFailure.self) {
+                _ = try await verifyDirect(command: command, cases: cases, repeat: count)
+            }
+        }
+    }
+}
+
+/// The Codex wire protocol, isolation and failure reporting, against a fake `codex`.
+@Suite("Codex verification with a fake codex", .enabled(if: hasPython, "needs /usr/bin/python3"))
+struct FakeCodexTests {
+    static func fakeCodex() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-fake-codex-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let codex = directory.appending(path: "codex")
+        let script = try String(contentsOf: fixtures.appending(path: "fake_codex.py"), encoding: .utf8)
+            .replacingOccurrences(of: "#!/usr/bin/env python3", with: "#!\(python) -I")
+        try script.write(to: codex, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: codex.path(percentEncoded: false))
+        return codex
+    }
+
+    func run(_ scenario: String, tool: String = "version", expected: JSON = true, repeat count: Int = 2) async throws
+        -> VerifyResult
+    {
+        let codex = try Self.fakeCodex()
+        defer { try? FileManager.default.removeItem(at: codex.deletingLastPathComponent()) }
+        let results = try await verifyWithCodex(
+            command: ["/usr/bin/true", scenario], cases: [VerifyCase(tool: tool, arguments: ["text": "fixture-only"], expected: expected)],
+            repeat: count, timeout: .seconds(20), codexExecutable: codex)
+        return try #require(results.first)
+    }
+
+    @Test func success() async throws {
+        let r = try await run("success")
+        #expect(r.verified, "\(r.failure?.description ?? "")")
+        #expect(r.client == .codex && r.codexVersion == "codex-cli 0.172.0" && r.warnings.isEmpty)
+        #expect(r.warmMs.count == 2)
+        let entry: JSON = ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil]
+        #expect(try await run("object", expected: entry).verified)
+    }
+
+    @Test func failures() async throws {
+        #expect(try await run("write").failure?.kind == .notReadOnly)
+        #expect(try await run("success", tool: "unlisted").failure?.message == "Tool unlisted is not listed. Listed tools: version.")
+        let late = try await run("late")
+        #expect(late.failure?.kind == .wrongType && late.actual == "true" && late.warmMs.count == 2)
+        #expect(try await run("failed").failure?.kind == .toolError)
+        let error = try await run("error")
+        #expect(error.failure?.kind == .toolError)
+        #expect(error.failure?.message.contains("fixture-only") == false)
+        let entry: JSON = ["title": "Swift", "pinned": false, "uses": 2.5, "tags": ["a"], "source": nil]
+        #expect(try await run("object", expected: entry).failure?.kind == .wrongType)
+    }
+
+    @Test func disconnectedServerAndVersionWarning() async throws {
+        let down = try await run("disconnected")
+        #expect(down.failure?.kind == .serverFailedToStart)
+        #expect(down.failure?.message.contains(#"toolsError "spawn failed""#) == true)
+        #expect(down.failure?.stderr.contains("fake codex app-server ready") == true)
+        let old = try await run("oldversion")
+        #expect(old.verified && old.codexVersion == "codex-cli 0.150.0")
+        #expect(old.warnings.contains { $0.contains("0.172.x") })
+    }
+
+    @Test func missingCodex() async throws {
+        await #expect(throws: VerifyFailure.self) {
+            _ = try await verifyWithCodex(
+                command: ["/usr/bin/true"], cases: [VerifyCase(tool: "version", expected: true)],
+                codexExecutable: URL(filePath: "/nonexistent/codex"))
+        }
+        #expect(throws: VerifyFailure.self) { _ = try locateCodex(nil, path: "/nonexistent") }
+    }
+}
+
+/// Real Codex against the real Ergon MCP server. Run with ERGON_CODEX=1 after
+/// `swift build --product ErgonMCPServer` in the repository root, or point ERGON_MCP_SERVER at the binary.
+@Suite(
+    "Real Codex", .enabled(if: ProcessInfo.processInfo.environment["ERGON_CODEX"] == "1", "set ERGON_CODEX=1"),
+    .serialized)
+struct RealCodexTests {
+    static let server = ProcessInfo.processInfo.environment["ERGON_MCP_SERVER"] ?? URL(filePath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appending(path: ".build/debug/ErgonMCPServer").path(percentEncoded: false)
+
+    @Test func getNextMeeting() async throws {
+        let cases = [VerifyCase(tool: "getNextMeeting", expected: "Design Review at 10:00")]
+        let results = try await verifyWithCodex(command: [Self.server], cases: cases, repeat: 10)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        print(String(decoding: try encoder.encode(results), as: UTF8.self))
+        let r = try #require(results.first)
+        #expect(r.verified, "\(r.failure?.description ?? "")")
+        #expect(r.client == .codex)
+        let direct = try await verifyDirect(command: [Self.server], cases: cases, repeat: 10)
+        print(String(decoding: try encoder.encode(direct), as: UTF8.self))
+        #expect(direct.first?.verified == true)
+    }
+}
