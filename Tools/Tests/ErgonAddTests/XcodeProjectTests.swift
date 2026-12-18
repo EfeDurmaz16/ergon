@@ -481,7 +481,7 @@ struct XcodeProjectTests {
         try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(
             of: "MACOSX_DEPLOYMENT_TARGET = 14.0;", with: "MACOSX_DEPLOYMENT_TARGET = 10.13;"))
         #expect { try fixture.plan(greetingID) } throws: {
-            ($0 as? AddError)?.description.contains("deploys to macOS 10.13 (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS 14.0") == true
+            ($0 as? AddError)?.description.contains("deploys to macOS 10.13 (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS 13.0") == true
         }
         #expect(fixture.read("ergon.json") == nil)
     }

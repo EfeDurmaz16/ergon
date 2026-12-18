@@ -14,11 +14,12 @@ struct DeploymentTargetTests {
     }
 
     @Test func aPackageBelowTheFloorIsRefusedWithTheMinimum() throws {
-        #expect { try check("platforms: [.macOS(.v13)],") } throws: {
-            ($0 as? AddError)?.description == "Package.swift declares macOS 13 (.macOS(.v13)), and ErgonMCP needs macOS 14.0. Raise the platform in Package.swift, then run ergon add again."
+        #expect { try check("platforms: [.macOS(.v12)],") } throws: {
+            ($0 as? AddError)?.description == "Package.swift declares macOS 12 (.macOS(.v12)), and ErgonMCP needs macOS 13.0. Raise the platform in Package.swift, then run ergon add again."
         }
         #expect { try check("platforms: [.macOS(.v10_15)],") } throws: { ($0 as? AddError)?.description.contains("macOS 10.15") == true }
-        #expect { try check("platforms: [.macOS(\"13.5\")],") } throws: { ($0 as? AddError)?.description.contains("macOS 13.5") == true }
+        #expect { try check("platforms: [.macOS(\"12.7\")],") } throws: { ($0 as? AddError)?.description.contains("macOS 12.7") == true }
+        try check("platforms: [.macOS(.v13)],")
         #expect { try check("") } throws: {
             ($0 as? AddError)?.description.hasPrefix("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13") == true
         }

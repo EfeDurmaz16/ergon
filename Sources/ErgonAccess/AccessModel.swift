@@ -5,6 +5,7 @@ import Observation
 /// The state behind ``ErgonAccessView``: what is exposed, which clients have the app, what
 /// happened lately, and the user's switches. Everything it shows comes from files, so two
 /// windows, or the app and its `mcp` process, never disagree for longer than one refresh.
+@available(macOS 14, *)
 @MainActor
 @Observable
 final class AccessModel {

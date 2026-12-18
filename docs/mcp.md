@@ -27,7 +27,7 @@ temporary receipt directory on normal shutdown.
 
 In a Swift host that imports `ErgonMCP` and `Foundation`, construct one
 server per peer on the main actor. Pass a new receipt file URL for each server.
-`ErgonMCP` depends only on the model-free `ErgonCore`, so it runs on macOS 14
+`ErgonMCP` depends only on the model-free `ErgonCore`, so it runs on macOS 13
 and does not load FoundationModels.
 
 ```swift

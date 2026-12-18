@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 
 /// Renders the pane off screen, for tests and for documentation images. No window is shown.
+@available(macOS 14, *)
 @MainActor
 enum PaneSnapshot {
     static func host(_ view: ErgonAccessView, height: CGFloat? = nil) -> NSHostingView<ErgonAccessView> {

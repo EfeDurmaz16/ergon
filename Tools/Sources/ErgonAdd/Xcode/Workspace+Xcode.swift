@@ -367,7 +367,7 @@ extension Workspace {
     }
 
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
-    static let minimumMacOS = "14.0"
+    static let minimumMacOS = "13.0"
 
     func newXcodeManifest(_ request: AddRequest, project: String, dependency: ErgonManifest.Dependency) throws -> ErgonManifest {
         let targets = try xcodeTargets(project)

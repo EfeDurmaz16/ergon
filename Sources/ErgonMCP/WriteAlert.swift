@@ -118,7 +118,8 @@ public enum WriteAlert {
                 (panel as? NSPanel)?.styleMask.insert(.nonactivatingPanel)
                 panel.center()
                 watchEscape()
-                NSApp.activate()
+                // macOS 13 has only the older call; it brings the panel forward the same way here.
+                if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
                 panel.makeKeyAndOrderFront(nil)
                 panel.orderFrontRegardless()
                 panel.makeFirstResponder(alert.buttons.first)

@@ -2,7 +2,7 @@
 
 `ErgonAccessView` is a SwiftUI settings pane for the person who uses your app. They never install the `ergon` CLI, so this is where they see what AI clients can reach in your app and where they turn it off.
 
-It needs macOS 14 and no model. It is in the `ErgonAccess` library.
+It needs macOS 14 and no model; in an app that deploys to macOS 13, show it inside `if #available(macOS 14, *)`. It is in the `ErgonAccess` library.
 
 ![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, three recent calls, and the calls grouped by AI app](images/access-pane.png)
 

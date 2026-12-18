@@ -69,7 +69,7 @@ jobs:
         run: |
           ergon="$(swift build --package-path Tools --show-bin-path)/ergon"
           for shape in package project; do
-            for mode in 5 6; do ./scripts/deployment-check.sh "$ergon" "$shape" 14.0 "$mode"; done
+            for mode in 5 6; do ./scripts/deployment-check.sh "$ergon" "$shape" 13.0 "$mode"; done
           done
       - name: Real Ergon folders untouched
         run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"
