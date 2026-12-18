@@ -29,6 +29,8 @@ usage:
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when]
   ergon catalog list [--json]
+  ergon catalog status [--json]
+  ergon catalog doctor [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
   ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...

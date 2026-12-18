@@ -19,6 +19,8 @@ startup_timeout_sec = 30
 | `ergon catalog deny <app-id> [--client name]` | Removes every grant for the app, or one client's. The next call fails. |
 | `ergon catalog pause <app-id> [--client name]` | Keeps the grant but serves nothing from it: the app leaves that client's lists and a call gets `app_paused`. Without `--client`, the every-client grant. |
 | `ergon catalog resume <app-id> [--client name]` | Serves a paused grant again. `allow` also resumes, because it replaces the grant. |
+| `ergon catalog status [--json]` | One short view: each app (open, closed or missing), each client's grant (`1 read, 1 write`, `paused`, `allowed for another copy`), and a count of problems. |
+| `ergon catalog doctor [--json]` | Every grant that no longer does what the user set, with the code a client gets and one command that fixes it. Exits 1 when it finds a problem. |
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
 | `ergon catalog mcp` | The stdio MCP server the client starts. |
 
@@ -223,6 +225,35 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `problems` | Entry files that were ignored, with the reason. One bad file never hides the others. |
 
 The test `listJSONFollowsTheDocumentedShape` checks these keys.
+
+## `ergon catalog status` and `doctor`
+
+`status` answers "who may use what"; `doctor` answers "what stopped working, and how do I fix it". Both read the files and change nothing. `doctor` exits 1 when it finds a problem, so a script can check it.
+
+| Kind | Severity | Clients get | Fix `doctor` prints |
+| --- | --- | --- | --- |
+| `allowlist_unreadable` | problem | `allowlist_unreadable` | `mv <allowed.json> <allowed.json>.damaged && ergon catalog allow <app-id>` |
+| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm <entry file>` |
+| `command_changed` | problem | `command_changed` | `ergon catalog allow <id> [--client c] [--writes]` (`--writes` when the old grant had one) |
+| `effect_changed` | problem | `effect_changed` | `ergon catalog allow <id> [--client c] --only <tool>` |
+| `app_missing` | problem | `app_missing` | open the app from its new place, or `ergon catalog deny <id>` |
+| `unregistered_grant` | problem | `unknown_tool` | `ergon catalog deny <id>` |
+| `launch_changed` | problem | (a write to the closed app is refused, `app_not_running`) | `ergon catalog allow <id> [--client c] --writes --launch` |
+| `paused` | note | `app_paused` | `ergon catalog resume <id> [--client c]` |
+| `not_allowed` | note | `unknown_tool` | `ergon catalog allow <id>` (`--writes` when it has only writes) |
+
+`status --json`:
+
+```json
+{
+  "format": 1, "catalog": "/Users/me/Library/Application Support/Ergon/Catalog",
+  "apps": [{"id": "notes", "name": "Notes", "installed": true, "running": false, "tools": 2,
+            "grants": [{"client": "codex", "reads": ["look"], "writes": [], "paused": true, "current": true, "opensApp": false}]}],
+  "clients": ["codex"], "problems": 0, "notes": 1
+}
+```
+
+`doctor --json` is `{"format": 1, "catalog", "ok", "findings": [{"severity", "kind", "app", "client", "tool", "code", "message", "fix"}]}`; `app`, `client`, `tool` and `code` may be `null`, and `client` is `*` for the every-client grant. Kinds, codes and keys are stable; messages and fix text may change. `DiagnosisTests` in `Tools` builds a catalog with every kind and pins the codes, the fixes and both JSON shapes.
 
 ## Ergon Bar, the menu bar app
 
