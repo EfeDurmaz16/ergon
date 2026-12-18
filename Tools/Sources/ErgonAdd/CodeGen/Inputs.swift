@@ -57,6 +57,8 @@ extension CodeGenerator {
     private func element(_ type: ErgonType, subject: String) throws -> (wire: String, value: String, conversion: Conversion, choices: [String]?) {
         switch type {
         case .string(swift: "String", format: nil): return ("String", "String", .none, nil)
+        // Bytes arrive as a base64 string, the form `Data` encodes itself as.
+        case .string(swift: "Data", format: _): return ("String", "Data", .failable { "Data(base64Encoded: \($0))" }, nil)
         case .string(swift: "Substring", format: nil): return ("String", "Substring", .total { "Substring(\($0))" }, nil)
         case .string(swift: "Date", format: _): return ("Date", "Date", .none, nil)
         case .string(swift: "URL", format: _): return ("URL", "URL", .none, nil)
@@ -70,6 +72,10 @@ extension CodeGenerator {
             return ("Double", swift, .total { "\(swift)(\($0))" }, nil)
         case let .enumeration(name, "string", cases):
             return ("String", name, .failable { "\(name)(rawValue: \($0))" }, cases.map(\.rawValue))
+        case let .enumeration(name, "case", cases):
+            // A plain enum has no `init(rawValue:)`, so the case is picked by its name.
+            let arms = cases.map { "case \(literal($0.name)): return .\($0.name)" }.joined(separator: "; ")
+            return ("String", name, .failable { "({ (name: String) -> \(name)? in switch name { \(arms); default: return nil } })(\($0))" }, cases.map(\.name))
         case let .entity(name, _): return ("String", name, .entity(type: name), nil)
         case let .object(name, _) where Self.shapes[name] != nil:
             return (Self.shapes[name] ?? name, name, .shape, nil)
@@ -77,7 +83,7 @@ extension CodeGenerator {
             _ = try objectSchema(type, subject: subject, depth: 0)
             return (name, name, .object, nil)
         default:
-            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, numbers, Date, URL, UUID, String enums, Codable structs, App Entities by id, and arrays of those")
+            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, numbers, Date, URL, UUID, Data as base64, String enums, Codable structs, App Entities by id, and arrays of those")
         }
     }
 
@@ -155,9 +161,15 @@ extension CodeGenerator {
         if case let .array(.entity(entity, _)) = bare {
             return ".input(\(literal(name)), [String].self, description: \(literal("\(name): ids of \(entity) items"))\(flag)\(limits))"
         }
+        if case .string(swift: "Data", format: _) = bare {
+            return ".input(\(literal(name)), String.self, description: \(literal("\(name): bytes as a base64 string"))\(flag)\(limits))"
+        }
+        if case .array(.string(swift: "Data", format: _)) = bare {
+            return ".input(\(literal(name)), [String].self, description: \(literal("\(name): items of bytes as base64 strings"))\(flag)\(limits))"
+        }
         if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(flag)\(limits))" }
         switch bare {
-        case let .enumeration(_, "string", cases):
+        case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases):
             return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(flag)\(limits))"
         case .object("NSRange", _):
             let zero = ", limits: InputLimits(minimum: 0)"
@@ -167,7 +179,7 @@ extension CodeGenerator {
         case let .array(.object(typeName, properties)):
             return ".objects(\(literal(name)), type: \(literal(typeName)), [\n"
                 + (try objectFields(.object(name: typeName, properties: properties), subject: name, depth: depth)) + "\n]\(flag)\(limits))"
-        case let .array(.enumeration(_, "string", cases)):
+        case let .array(.enumeration(_, "string", cases)), let .array(.enumeration(_, "case", cases)):
             let choices = cases.map { literal($0.rawValue) }.joined(separator: ", ")
             return "SchemaProperty(name: \(literal(name)), description: \(literal(name)), schema: .array(of: .string(oneOf: [\(choices)])), isOptional: \(optional)\(limits))"
         default:

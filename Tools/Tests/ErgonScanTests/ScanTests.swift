@@ -158,15 +158,25 @@ struct DeclarationTests {
         let report = scan("""
         enum Mode: String { case fast, slow = "s" }
         enum Plain { case a, b }
+        enum Shape { case circle(Double), square }
+        struct Order: Codable { var plain: Plain }
         func setMode(_ mode: Mode) {}
         func pick(_ plain: Plain) {}
+        func draw(_ shape: Shape) {}
+        func place(_ order: Order) {}
         """)
         let c = try candidate(report, "setMode")
         #expect(c.binding.status == .bindable)
         #expect(c.binding.inputs.first?.type == .enumeration(name: "Mode", rawType: "string", cases: [
             EnumCaseValue(name: "fast", rawValue: "fast"), EnumCaseValue(name: "slow", rawValue: "s"),
         ]))
-        #expect(codes(try candidate(report, "pick")) == [.enumWithoutRawValue])
+        // An enum without a raw value is sent by case name.
+        #expect(try candidate(report, "pick").binding.inputs.first?.type == .enumeration(name: "Plain", rawType: "case", cases: [
+            EnumCaseValue(name: "a", rawValue: "a"), EnumCaseValue(name: "b", rawValue: "b"),
+        ]))
+        #expect(codes(try candidate(report, "draw")) == [.enumWithoutRawValue])
+        // Inside a Codable input the struct's own decoder reads it, and that wants an object per case.
+        #expect(codes(try candidate(report, "place")) == [.enumWithoutRawValue])
     }
 
     @Test func optionalAndDefault() throws {
@@ -574,7 +584,7 @@ struct TableTests {
         let bindable = try candidate(report, "Store.count")
         #expect(bindable.id == "Sources/App/Store's.swift#Store.count(matching:)")
         // The quoted form pastes back into a shell as the exact id.
-        #expect(table.contains(#"id         'Sources/App/Store'\''s.swift#Store.count(matching:)'"#))
+        #expect(table.contains(#"add        ergon add 'Sources/App/Store'\''s.swift#Store.count(matching:)' --read"#))
         #expect(ReportRenderer.shellQuoted("a b#c(d:)") == "'a b#c(d:)'")
         let unbound = try candidate(report, "Store.load")
         #expect(unbound.binding.status == .notBindable)

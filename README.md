@@ -20,7 +20,7 @@ Sources/Timesheet/Timesheet.swift
   41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
            func invoiceTotal(for project: String, hourlyRate: Int) -> Int
            bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 6 candidates: 5 bindable, 1 not bindable, 0 App Intents
 
 $ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
@@ -122,7 +122,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 - `ergon add` edits `Package.swift` or the `.xcodeproj`. Only an Xcode folder without a `.xcodeproj` (a generated project not checked in) needs the manual package step; the quickstart has it.
 - `ergon verify` and `ergon call` run reads only. `ergon verify --writes` checks every write without running it: listed as a write, the rules in `ergon.json`, and refused while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with you pressing the buttons. Nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
-- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is accepted as a result. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
+- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is a base64 string, and an enum without a raw value is sent by case name. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
 - A running app serves up to eight clients at once. One write waits for a decision at a time; a second gets `write_pending`.
 
 ## Other parts of this repository
