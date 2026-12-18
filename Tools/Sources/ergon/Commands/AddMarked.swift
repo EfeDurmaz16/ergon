@@ -8,7 +8,7 @@ import Foundation
 /// The mark says read or write, so nothing is asked. A mark that cannot be used stops the whole
 /// run before anything is written. Removing a mark does not remove the tool: `ergon remove` does.
 func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
-    let single = options.flags.subtracting(["--marked", "--dry-run", "--force"]).sorted()
+    let single = options.flags.subtracting(["--marked", "--dry-run", "--force", "--diff"]).sorted()
         + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from"].contains($0) }.sorted()
         + options.lists.keys.sorted() + options.positional
     guard single.isEmpty else {

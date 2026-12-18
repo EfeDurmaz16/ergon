@@ -6,21 +6,23 @@ import Foundation
 
 let usage = """
 usage:
-  ergon scan [path] [--json] [--include-tests]
-  ergon add [--project path] [--target name-or-folder] [--dry-run]
-  ergon add --marked [--project path] [--target name-or-folder] [--dry-run]
+  ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon add [--project path] [--target name-or-folder] [--dry-run] [--diff]
+  ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
-            [--context selection|none] [--dry-run] [--force]
-  ergon remove <tool-name> [--project path] [--dry-run] [--force]
-  ergon generate [--project path] [--dry-run] [--force]
+            [--context selection|none] [--dry-run] [--diff] [--force]
+  ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
+  ergon generate [--project path] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
+               [--direct] [--repeat N] [--json]
+  ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
@@ -41,6 +43,10 @@ usage:
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
+            The table shows at most 50 candidates, bindable ones first, and says how many it hid.
+            --filter keeps candidates whose file or name contains the text. --bindable keeps the
+            ones `ergon add` can bind. --max N changes the cap and --all removes it. --json is
+            never capped.
   add       Without an id: list the candidates, pick by number, and answer read or write for each.
             --marked: add every declaration with a `// @ErgonAction(.read)` or `(.write)` comment on
             the line above it. See docs/action-marker.md.
@@ -67,10 +73,17 @@ usage:
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
+  build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
+            Xcode project (unsigned, under a test bundle id when the target signs). --print shows
+            the command and runs nothing.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
+            --catalog checks the same examples through `ergon catalog mcp`, the one entry a client
+            has for every app, as <app>__<tool>. It uses your catalog folder, needs no login and
+            runs no model turn. The app must be registered and allowed for every client.
+            A built app that does not answer `mcp --check` in 20 seconds stops the run.
             --writes checks every write without running it: listed as a write, the approval and
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;
@@ -117,10 +130,11 @@ usage:
   upgrade   Bring a project to this ergon: ergon.json to the format it reads, and every generated
             file rebuilt. With --ergon-url (and --ergon-from or --ergon-branch) or --ergon-path it
             also moves the app from one source of the Ergon package to another, in ergon.json and
-            in the one .package line of Package.swift. A local checkout cannot be resolved in CI
-            or on another Mac; the URL can. SwiftPM projects only for now.
+            in the one .package line of Package.swift or the package reference of the Xcode
+            project. A local checkout cannot be resolved in CI or on another Mac; the URL can.
 
-Every change is printed as a diff before it is written. --dry-run stops after the diff.
+add, remove and generate print one line per file they write. --dry-run prints every change as a
+diff and writes nothing; --diff prints the diff and writes.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.
 """
 
@@ -149,12 +163,12 @@ func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Op
         if flags.contains(argument) {
             options.flags.insert(argument)
         } else if values.contains(argument) {
-            guard index + 1 < arguments.count else { fail("\(argument) needs a value\n\n" + usage, code: 64) }
+            guard index + 1 < arguments.count else { fail("\(argument) needs a value\n\n" + usageForThisCommand(), code: 64) }
             if repeatable.contains(argument) { options.lists[argument, default: []].append(arguments[index + 1]) }
             else { options.values[argument] = arguments[index + 1] }
             index += 1
         } else if argument.hasPrefix("--") {
-            fail("unknown option \(argument)\n\n" + usage, code: 64)
+            fail("unknown option \(argument)\n\n" + usageForThisCommand(), code: 64)
         } else {
             options.positional.append(argument)
         }
@@ -163,7 +177,7 @@ func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Op
     return options
 }
 
-func builtHookWarnings(_ binary: String) -> (lines: [String], missingCheck: Bool) {
+func builtHookWarnings(_ binary: String, timeout: TimeInterval = 20) -> (lines: [String], missingCheck: Bool) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: binary)
     process.arguments = ["mcp", "--check"]
@@ -171,13 +185,37 @@ func builtHookWarnings(_ binary: String) -> (lines: [String], missingCheck: Bool
     environment["ERGON_LOCAL"] = "1"
     process.environment = environment
     let pipe = Pipe()
+    process.standardInput = FileHandle.nullDevice
     process.standardOutput = FileHandle.nullDevice
     process.standardError = pipe
     do { try process.run() } catch { return ([], false) }
+    // `mcp --check` prints and exits before any window. A binary that keeps running instead is
+    // not an Ergon server, or reaches the entry too late; waiting longer would not change that.
+    let timedOut = TimedOut()
+    let timer = DispatchWorkItem {
+        guard process.isRunning else { return }
+        timedOut.set()
+        process.terminate()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { if process.isRunning { kill(process.processIdentifier, SIGKILL) } }
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     process.waitUntilExit()
+    timer.cancel()
+    if timedOut.value {
+        fail("`\(binary) mcp --check` did not finish in \(Int(timeout)) seconds, so nothing was verified. "
+            + "An Ergon app answers it at once and exits. Check that this is the built app, that it calls the generated entry "
+            + "before it opens a window (ergon generate, then rebuild), and run the command yourself to see what it does.")
+    }
     let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init).filter { $0.hasPrefix("warning: ") }
     return (lines, process.terminationStatus == 65)
+}
+
+private final class TimedOut: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+    func set() { lock.lock(); flag = true; lock.unlock() }
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return flag }
 }
 
 func parseJSON(_ text: String, _ flag: String) throws -> JSON {
