@@ -1,6 +1,6 @@
 import Foundation
 
-/// What `ergon log [app] [--dir <folder>] [--limit <n>] [--json]` does, minus argument parsing
+/// What `ergon log [app] [--dir <folder>] [--limit <n>] [--json]` and its filters do, minus argument parsing
 /// and printing.
 public enum LogCommand {
     public struct Output: Sendable, Equatable {
@@ -17,16 +17,19 @@ public enum LogCommand {
     /// under `<home>/Library/Application Support`. With no `app`, the only app that has a log is
     /// used; none or several is a ``LogError``.
     public static func run(
-        app: String?, directory: String? = nil, limit: Int? = nil, json: Bool = false,
+        app: String?, directory: String? = nil, limit: Int? = nil, json: Bool = false, filter: LogFilter = LogFilter(),
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         timeZone: TimeZone = .current
     ) throws -> Output {
         let folder = try resolve(app: app, directory: directory, environment: environment, home: home)
-        let report = try ReceiptLogReader.read(directory: folder)
+        var report = try ReceiptLogReader.read(directory: folder)
+        // The chain is checked over the whole log. The filter only chooses what is shown.
+        let all = report.entries.count
+        report.entries = report.entries.filter(filter.matches)
         let text = json
             ? try LogRenderer.json(report, limit: limit)
-            : LogRenderer.table(report, limit: limit, timeZone: timeZone)
+            : LogRenderer.table(report, limit: limit, timeZone: timeZone, filteredFrom: filter.isEmpty ? nil : all)
         return Output(text: text, verified: report.verified)
     }
 

@@ -236,10 +236,16 @@ struct CodeGenerator {
         let writesBack = live.map { $0.isValue && $0.mutates } ?? false
         func result(_ expression: String) -> [String] {
             let completed = literal(action.name + " completed.")
-            guard writesBack else { return output.statements(expression, completed: completed) }
-            // The changed value goes back through the binding before the result is returned.
-            if output.isVoid { return [expression, "box.value = receiver", "return \(completed)"] }
-            return ["let returned = \(expression)", "box.value = receiver"] + output.statements("returned", completed: completed)
+            let statements: [String]
+            if !writesBack {
+                statements = output.statements(expression, completed: completed)
+            } else if output.isVoid {
+                // The changed value goes back through the binding before the result is returned.
+                statements = [expression, "box.value = receiver", "return \(completed)"]
+            } else {
+                statements = ["let returned = \(expression)", "box.value = receiver"] + output.statements("returned", completed: completed)
+            }
+            return prefix.hasPrefix("try") ? reportingFailures(statements) : statements
         }
         if defaulted.isEmpty {
             body += result(call([]))

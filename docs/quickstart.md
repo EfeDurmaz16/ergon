@@ -9,7 +9,7 @@ You need:
 
 Machine time is about 5 minutes: on our Mac the CLI build took 268 s, the app build 15 s and `ergon verify` 5 s. Reading along takes 15 to 20 minutes the first time.
 
-This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md).
+This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
 ## 1. Install the `ergon` command
 
@@ -55,7 +55,7 @@ ergon scan .
            add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 ```
 
-Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
+A large project shows the first 50 candidates and a line with how many are hidden; narrow it with `--filter <text>` or `--bindable`, or pass `--all`. Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
 ## 4. Select a read and give it an example
 
@@ -65,7 +65,7 @@ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRa
   --example '{"project":"Acme","hourlyRate":120}' --expect '600' --dry-run
 ```
 
-`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write.
+`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write. Then `add` prints one line per file it writes; pass `--diff` to see the diff as well.
 
 `add` writes five files:
 
@@ -321,7 +321,10 @@ ergon catalog register .build/debug/Timesheet   # or launch the app once: it reg
 ergon catalog list                               # registered apps, their tools, and what is allowed
 ergon catalog allow timesheet                    # reads only; add --writes, or --only <tool>
 ergon doctor                                     # checks the build, the catalog and each client, no model call
+ergon verify --catalog                           # calls each example as timesheet__<tool> through `ergon catalog mcp`
 ```
+
+`ergon verify --catalog` speaks to the same `ergon catalog mcp` entry a client starts, so it is the check that a client using that entry will reach the app. It uses your catalog folder, needs no login and runs no model turn. The app must be registered and allowed.
 
 For an Xcode app the binary is `.build/xcode/Debug/<App>.app/Contents/MacOS/<App>`. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
 

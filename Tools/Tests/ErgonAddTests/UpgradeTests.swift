@@ -118,4 +118,64 @@ struct UpgradeTests {
         #expect(again.contains("XCLocalSwiftPackageReference") && again.contains("/ergon") && !again.contains(repository))
         #expect(again.components(separatedBy: "ErgonMCP").count == links)
     }
+
+    @Test func aCheckoutPathTypedRelativeToTheShellIsResolvedForAnXcodeProject() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add("Plain/Greeting.swift#greeting(for:)")
+        let workspace = try fixture.workspace
+        let out = try workspace.upgrade(to: .remote(url: repository, branch: "main"))
+        try workspace.apply(out.changes, manifest: out.manifest)
+
+        // As typed in a shell that is somewhere else than the project.
+        let typed = relative(fixture.ergon.path, to: FileManager.default.currentDirectoryPath)
+        try #require(!typed.hasPrefix("/"))
+        let back = try workspace.upgrade(to: .local(path: typed))
+        #expect(back.manifest.ergon.path == fixture.ergon.standardizedFileURL.path)
+        try workspace.apply(back.changes, manifest: back.manifest)
+        let project = try #require(fixture.read("Plain.xcodeproj/project.pbxproj"))
+        let wanted = relative(fixture.ergon.standardizedFileURL.path, to: workspace.root)
+        #expect(project.contains("relativePath = \(wanted);") || project.contains("relativePath = \"\(wanted)\";"))
+    }
+
+    @Test func anXcodeManifestWithoutItsProjectIsRefusedNotHalfUpgraded() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add("Plain/Greeting.swift#greeting(for:)")
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.target.project = nil
+        manifest.target.name = nil
+        try manifest.encoded().write(to: fixture.root.appendingPathComponent("ergon.json"), atomically: true, encoding: .utf8)
+        #expect { try workspace.upgrade(to: .remote(url: repository, branch: "main")) } throws: { error in
+            "\(error)".contains("does not record this app's Xcode project")
+        }
+        // Bringing the generated files up to date needs no project file, so it still works.
+        _ = try workspace.upgrade()
+    }
+
+    @Test func aMissingCheckoutUnderAnotherNameIsStillTakenOutOfTheProject() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add("Plain/Greeting.swift#greeting(for:)")
+        let workspace = try fixture.workspace
+        let file = fixture.root.appendingPathComponent("Plain.xcodeproj/project.pbxproj")
+        // The project was set up on another Mac, where the checkout was ~/ergon-clients.
+        let gone = "/nowhere/ergon-clients"
+        var manifest = try #require(try workspace.loadManifest())
+        let here = relative(try #require(manifest.ergon.path), to: workspace.root)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try #require(text.contains(here))
+        try text.replacingOccurrences(of: "relativePath = \(here);", with: "relativePath = \(gone);")
+            .replacingOccurrences(of: "relativePath = \"\(here)\";", with: "relativePath = \(gone);")
+            .write(to: file, atomically: true, encoding: .utf8)
+        manifest.ergon = .local(path: gone)
+        try manifest.encoded().write(to: fixture.root.appendingPathComponent("ergon.json"), atomically: true, encoding: .utf8)
+
+        let out = try workspace.upgrade(to: .remote(url: repository, branch: "main"))
+        try workspace.apply(out.changes, manifest: out.manifest)
+        let after = try String(contentsOf: file, encoding: .utf8)
+        #expect(after.contains(repository))
+        #expect(!after.contains("XCLocalSwiftPackageReference") && !after.contains("ergon-clients"))
+    }
 }

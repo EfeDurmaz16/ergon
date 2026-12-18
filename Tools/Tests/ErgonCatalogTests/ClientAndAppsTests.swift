@@ -157,13 +157,16 @@ struct AppsToolTests {
 
         box.open = [RunningApps.resolved(python)]  // The app opened.
         await server.checkForChanges()
-        #expect(box.notifications == [#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#])
+        #expect(box.notifications == [
+            #"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/resources/list_changed"}"#,
+        ])
         _ = try await request(server, 3, "tools/call", ["name": "fake__echo", "arguments": ["text": "b"]])
         #expect(initializeCount() == 2)
 
         box.open = []  // It quit.
         await server.checkForChanges()
-        #expect(box.notifications.count == 2)
+        #expect(box.notifications.count == 4)
         await server.shutdown()
     }
 

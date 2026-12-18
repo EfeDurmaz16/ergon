@@ -64,4 +64,13 @@ struct CommandOutputTests {
         let created = FileChange(path: "ergon.json", old: nil, new: "{}\n")
         #expect(changeSummary(created) == "  new      ergon.json  +1 -0")
     }
+
+    @Test func aCatalogNameUsesTheIdTheAppRegistersUnder() {
+        // The same answers as CatalogEntry.id(for:) in the app's own library.
+        #expect(catalogAppID("Timesheet") == "timesheet")
+        #expect(catalogAppID("MyApp") == "my-app")
+        #expect(catalogAppID("My_App") == "my-app")
+        #expect(catalogAppID("9Lives") == "app-9-lives")
+        #expect(catalogAppID(String(repeating: "a", count: 40)).count == 32)
+    }
 }

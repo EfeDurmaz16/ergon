@@ -46,6 +46,10 @@ public enum ReportRenderer {
                 for issue in binding.issues {
                     out.append("           not bound  [\(issue.code.rawValue)] \(issue.subject): \(issue.message)")
                     out.append("                      fix: \(issue.fix)")
+                    if let suggestion = issue.suggestion {
+                        out.append("                      paste:")
+                        out += suggestion.split(separator: "\n", omittingEmptySubsequences: false).map { "                        \($0)" }
+                    }
                 }
             }
             if !candidate.effectHints.isEmpty {

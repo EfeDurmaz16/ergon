@@ -142,17 +142,33 @@ extension Workspace {
         var manifest = try ErgonManifest.decode(migrated.text)
 
         var packageText: String?
+        var replacedPath: String?
+        var dependency = dependency
+        if manifest.target.kind == .xcode, let path = dependency?.path, !path.hasPrefix("/") {
+            // The project file names the checkout relative to the project's folder, so a path
+            // typed relative to the shell's folder is made absolute first, as `ergon add` does.
+            dependency?.path = URL(fileURLWithPath: path).standardizedFileURL.path
+        }
         if let dependency, dependency != manifest.ergon {
-            // An Xcode project keeps the reference in its project file, which `plan` rewrites.
-            if manifest.target.kind == .swiftpm {
+            switch manifest.target.kind {
+            case .swiftpm:
                 guard let current = read("Package.swift") else { throw AddError("No Package.swift in \(root).") }
                 packageText = try repointErgonDependency(current, from: manifest.ergon, to: dependency)
+            case .xcode:
+                // The reference lives in the project file, which `plan` rewrites. An older
+                // ergon.json that does not name the project gives it nothing to rewrite.
+                guard manifest.target.project != nil, manifest.target.name != nil else {
+                    throw AddError("ergon.json does not record this app's Xcode project and target, so the package reference "
+                        + "cannot be moved for you. In Xcode, remove the Ergon package under Package Dependencies and add "
+                        + "\(dependency.summary), with ErgonMCP on the app target. Then set \"ergon\" in ergon.json to match.")
+                }
+                replacedPath = manifest.ergon.path
             }
             steps.append("Ergon dependency: \(manifest.ergon.summary) becomes \(dependency.summary)")
             manifest.ergon = dependency
         }
 
-        var changes = try plan(manifest, force: force)
+        var changes = try plan(manifest, force: force, replacingErgonPath: replacedPath)
         if let packageText, let name = manifest.target.name {
             // `plan` read Package.swift from disk, where the old line still is. Its change is replaced.
             changes.removeAll { $0.path == "Package.swift" }

@@ -42,8 +42,16 @@ func runVerify(_ arguments: [String]) async {
             // The same server a client's single `ergon` entry starts, with the user's own catalog
             // folder. Everything else stays isolated, and the app it starts inherits that.
             let store = try catalogForVerify()
-            cases = try catalogCases(cases, explicit: options.values["--tool"] != nil, manifest: manifest, store: store,
-                                     direct: options.flags.contains("--direct"))
+            let checked = try catalogCases(cases, explicit: options.values["--tool"] != nil, manifest: manifest, store: store,
+                                           direct: options.flags.contains("--direct"))
+            cases = checked.cases
+            // The catalog starts each app with plain `mcp`, which only logs a missing check hook.
+            // Ask each app the way the other paths do, so this route cannot pass what they fail.
+            for binary in checked.appBinaries {
+                let found = builtHookWarnings(binary)
+                hooks.lines += found.lines
+                hooks.missingCheck = hooks.missingCheck || found.missingCheck
+            }
             command = [ergonExecutablePath(), "catalog", "mcp"]
             serverEnvironment["ERGON_CATALOG_DIR"] = store.directory.path(percentEncoded: false)
         } else {
@@ -107,20 +115,33 @@ private func catalogForVerify() throws -> CatalogStore { try CatalogStore.standa
 
 /// The cases as the catalog names them, `<app>__<tool>`, after checking that the catalog would
 /// serve them at all. Each refusal names the one command that fixes it.
-private func catalogCases(_ cases: [VerifyCase], explicit: Bool, manifest: ErgonManifest?, store: CatalogStore, direct: Bool) throws -> [VerifyCase] {
+/// The id an app registers under: the catalog's rule (lowercase letters, digits and single
+/// hyphens, at most 32 characters, a letter first), which is stricter than a client config name.
+func catalogAppID(_ app: String) -> String {
+    var id = String(ClientKey.fold(clientConfigName(app)).prefix(32))
+    while id.hasSuffix("-") { id.removeLast() }
+    if let first = id.unicodeScalars.first, !(first >= "a" && first <= "z") { id = "app-" + id }
+    return id.isEmpty ? "app" : id
+}
+
+private func catalogCases(_ cases: [VerifyCase], explicit: Bool, manifest: ErgonManifest?, store: CatalogStore, direct: Bool) throws
+    -> (cases: [VerifyCase], appBinaries: [String])
+{
     var cases = cases
     if !explicit, let manifest {
-        let id = clientConfigName(manifest.app)
-        cases = cases.map { VerifyCase(tool: id + "__" + $0.tool, arguments: $0.arguments, expected: $0.expected) }
+        let id = catalogAppID(manifest.app)
+        cases = cases.map { VerifyCase(tool: id + CatalogName.separator + $0.tool, arguments: $0.arguments, expected: $0.expected) }
     }
     let (entries, _) = store.entries()
     let statuses = CatalogPolicy.status(entries: entries, list: try store.allowList())
     let folder = (store.directory.path(percentEncoded: false) as NSString).standardizingPath
+    var appBinaries: [String] = []
     for item in cases {
-        let parts = item.tool.components(separatedBy: "__")
-        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
+        // Only the first separator divides app from tool: a tool may be named read__value.
+        guard let name = CatalogName.parse(item.tool) else {
             throw CatalogError("With --catalog, --tool is the catalog's name for it: <app>__<tool>, such as timesheet__invoiceTotal. `ergon catalog list` shows the names.")
         }
+        let parts = [name.app, name.tool]
         guard let status = statuses.first(where: { $0.entry.id == parts[0] }) else {
             throw CatalogError("No app \"\(parts[0])\" is registered in the catalog at \(folder). Register it: ergon catalog register <built app binary>")
         }
@@ -140,8 +161,11 @@ private func catalogCases(_ cases: [VerifyCase], explicit: Bool, manifest: Ergon
             let how = direct ? "this run speaks to the catalog directly" : "this run goes through Codex"
             throw CatalogError("\(item.tool) is not served here: \(only), and \(how). Allow it: ergon catalog allow \(parts[0])\(tool.effect == .write ? " --writes" : "")")
         }
+        // An app built with Ergon is registered as `<binary> mcp`.
+        let command = status.entry.command
+        if command.count >= 2, command[1] == "mcp", !appBinaries.contains(command[0]) { appBinaries.append(command[0]) }
     }
-    return cases
+    return (cases, appBinaries)
 }
 
 /// `ergon verify --writes`: what each write promises, checked without running any of them.
