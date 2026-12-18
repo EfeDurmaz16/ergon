@@ -205,7 +205,12 @@ extension MCPServer {
             }
             exit(0)
         }
-        dispatchMain()
+        // Keep the process main thread and serve the main actor from it. `dispatchMain()` ends the
+        // main thread and hands the main queue to a worker thread, so every `@MainActor` tool ran
+        // off the main thread and AppKit refused to create a window or panel there
+        // ("NSWindow should only be instantiated on the main thread").
+        RunLoop.main.run()
+        dispatchMain()  // only reached if the run loop ever returns
     }
 
     /// Hooks the exposed tools ask for that the app never wrote, in tool order.
