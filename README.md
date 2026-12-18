@@ -4,6 +4,12 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 **Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
+| You are | Start here |
+|---|---|
+| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. |
+| Building an AI client or agent | [Calling Mac apps through the catalog](docs/clients.md): the contract, error codes, a [Python client](Examples/CatalogClient/catalog_client.py) and a [Swift client](docs/clients.md#swift-client). |
+| Using an app built with Ergon | [For the person using the app](docs/end-users.md): what an AI app can do, what you see, what you control. |
+
 ## In five commands
 
 From the package root of a SwiftPM Mac app that has no Ergon code. This is a real run on the [Timesheet example](Examples/Timesheet), with the output shortened:
@@ -62,7 +68,7 @@ There are two ways in:
 
 ## Install
 
-There is no release or Homebrew formula yet. Build the CLI from a checkout:
+There is no release yet. Build the CLI from a checkout:
 
 ```sh
 git clone https://github.com/EfeDurmaz16/ergon.git
@@ -72,7 +78,9 @@ cd ergon
 
 The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax and took about 2.5 minutes on our Mac.
 
-Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>` points your app's `Package.swift` at it.
+Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>` points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
+
+A HEAD-only Homebrew formula is in [Formula/ergon.rb](Formula/ergon.rb). It builds from source and was tested from a local tap; `brew tap` by URL works only once it is on `main`. See [docs/release.md](docs/release.md).
 
 ## Get started
 
@@ -80,7 +88,9 @@ Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Ti
 
 ## Use it from a client
 
-`ergon add` prints both entries. Add one only when you want that client to use the app. `ergon verify` does not need them.
+`ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`) adds one entry named `ergon` that reaches every app you allowed with `ergon catalog allow`. It shows the diff, asks first and keeps a backup. `ergon doctor` names what is missing when a call fails. See [docs/connect.md](docs/connect.md).
+
+To add one app on its own instead, `ergon add` prints both entries. Add one only when you want that client to use the app. `ergon verify` does not need them.
 
 Codex, in `~/.codex/config.toml`:
 
@@ -104,7 +114,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 - Not a way to control apps you do not build. Only actions the app's developer selects are exposed.
 - Not a hosted service. There is no account, server or network part: the client starts your app binary over stdio.
 - Not a replacement for your own review. The developer decides what is a read. A function marked `--read` that changes data will run without approval.
-- Not released. Nothing is published to a package index or Homebrew yet.
+- Not released. Nothing is published to a package index, and no Homebrew tap serves the formula yet.
 
 ## Current limits
 

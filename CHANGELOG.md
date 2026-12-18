@@ -49,6 +49,6 @@ The `Ergon` library with on-device model routing, the playground and iOS demo, a
 
 ### Not done
 
-- No tagged release, Swift package index entry or Homebrew formula. A formula template is in `scripts/homebrew/ergon.rb`.
+- No tagged release or Swift package index entry. `Formula/ergon.rb` is HEAD only and no tap serves it yet.
 - Claude Desktop has not been tested.
 - `ergon add` does not edit Xcode projects.

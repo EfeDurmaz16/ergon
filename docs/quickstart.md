@@ -295,7 +295,9 @@ The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporar
 
 ## Connect a client
 
-`ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
+The short way is `ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`, `all`). It adds one `ergon` entry that runs `ergon catalog mcp`, shows the diff, asks before writing and keeps a backup of the client's file. Then allow the app with `ergon catalog allow <app>`, below. `ergon doctor` names what is missing when a call fails. Details are in [connect.md](connect.md). If you build your own client, read [clients.md](clients.md): the contract, a [Python client](../Examples/CatalogClient/catalog_client.py) and a [Swift client](clients.md#swift-client).
+
+To add one app on its own instead, `ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
 
 Codex was tested with these entries. Claude Desktop was not run; its entry follows the documented format but is unchecked.
 
@@ -382,7 +384,8 @@ ergon refuses a target that deploys below macOS 14, builds for another platform,
 This is a draft. No release exists yet, so these commands do not work today.
 
 ```sh
-brew install efedurmaz16/ergon/ergon     # not published
+brew tap efedurmaz16/ergon https://github.com/EfeDurmaz16/ergon.git   # once Formula/ergon.rb is on main
+brew install efedurmaz16/ergon/ergon                                    # needs a tagged release; until then add --HEAD
 ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-from 0.1.0
 ```
 

@@ -73,5 +73,5 @@ lines of the formula. It runs none of them.
 - No tag, no GitHub release, no tap repository, no bottle.
 - The binary is signed ad hoc, not with a Developer ID, and not notarized. A copy downloaded in a
   browser is quarantined by Gatekeeper. Homebrew and `curl` downloads are not quarantined.
-- `scripts/homebrew/ergon.rb` is the older template for a stable formula. `Formula/ergon.rb`
-  replaces it once it has a stable `url`.
+- `Formula/ergon.rb` gets a stable `url` and `sha256` once a version is tagged;
+  `scripts/release/candidate.sh` prints both lines.
