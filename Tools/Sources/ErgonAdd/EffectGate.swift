@@ -43,7 +43,7 @@ public enum EffectGate {
                     + missing.map { "  " + InteractiveAdd.describe($0) }
                     + [
                         "A read runs with nobody asked. If it changes anything, add it with --write, and the app asks Approve or Deny.",
-                        "If you read the code and it is safe as a read, pass --read --accept-effect. ergon.json records what you accepted.",
+                        "If you read the code and it is safe as a read, pass --read --accept-effect, or put acceptEffect: true in its // @ErgonAction mark. ergon.json records what you accepted.",
                     ]).joined(separator: "\n"))
         }
         return present
