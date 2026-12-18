@@ -1,0 +1,131 @@
+import ErgonClient
+import Foundation
+import Testing
+
+private let repository = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
+private let python = "/usr/bin/python3"
+private let fakeApp = repository.appending(path: "Tools/Tests/ErgonCatalogTests/Fixtures/fake_app.py")
+
+/// The `ergon` CLI lives in the Tools package. `$ERGON_BIN`, or Tools' own debug build.
+private let ergon: URL? = {
+    let candidates: [String?] = [
+        ProcessInfo.processInfo.environment["ERGON_BIN"], repository.appending(path: "Tools/.build/debug/ergon").path(percentEncoded: false),
+    ]
+    return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
+}()
+
+struct ErgonClientSourceTests {
+    /// The library is for any Swift AI app: Foundation only, no model framework, no syntax tools.
+    @Test func importsOnlyFoundation() throws {
+        let folder = repository.appending(path: "Sources/ErgonClient")
+        let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        #expect(files.count >= 3)
+        for file in files {
+            let imports = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+                .filter { $0.contains(/^\s*(@_exported\s+|@preconcurrency\s+)?import\s/) }
+            #expect(imports.allSatisfy { $0.trimmingCharacters(in: .whitespaces) == "import Foundation" }, "\(file.lastPathComponent): \(imports)")
+        }
+    }
+
+    @Test func unknownCodesNeverBreakAClient() {
+        #expect(ErgonErrorCode("app_not_running") == .appNotRunning)
+        #expect(ErgonErrorCode("unknown_tool").rawValue == "unknown_tool")
+        #expect(ErgonErrorCode("brand_new_code") == .unknown("brand_new_code"))
+        #expect(ErgonErrorCode("brand_new_code").rawValue == "brand_new_code")
+    }
+}
+
+/// Against the real `ergon catalog mcp` and the fake app fixture. Headless: the fake app's write
+/// is refused as if the app were closed, so no approval UI can appear.
+@Suite(
+    "Catalog client against ergon",
+    .enabled(if: FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
+    .enabled(if: ergon != nil, "needs ergon: build Tools (swift build in Tools) or set ERGON_BIN"),
+    .timeLimit(.minutes(1)))
+struct ErgonCatalogClientTests {
+    let root = FileManager.default.temporaryDirectory.appending(path: "ergon-client-test-\(UUID())")
+    var environment: [String: String] {
+        [
+            "PATH": "/usr/bin:/bin", "ERGON_CATALOG_DIR": root.path(percentEncoded: false),
+            "FAKE_APP_SOCKET": root.appending(path: "none.sock").path(percentEncoded: false),
+        ]
+    }
+
+    func ergonCLI(_ arguments: String...) throws {
+        let process = Process()
+        process.executableURL = ergon
+        process.arguments = ["catalog"] + arguments
+        process.environment = environment
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0, "ergon catalog \(arguments)")
+    }
+
+    func registered() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try ergonCLI(
+            "register", "--server", "fake", python, "-I", fakeApp.path(percentEncoded: false),
+            root.appending(path: "app.log").path(percentEncoded: false))
+        try ergonCLI("allow", "fake", "--writes", "--only", "echo", "--only", "save")
+    }
+
+    @Test func appsToolsAReadARefusedWriteAndAnUnknownTool() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try registered()
+        let client = try await ErgonCatalogClient.connect(command: ergon, environment: environment, clientName: "ergon-client-test")
+
+        #expect(try await client.apps() == [
+            ErgonApp(id: "fake", name: "fake", tools: 2, running: false, writes: ["fake__save"], writesWhenClosed: .run)
+        ])
+
+        let tools = try await client.tools()
+        #expect(tools.map(\.name) == ["fake__echo", "fake__save"])
+        let echo = try #require(tools.first)
+        #expect(echo.appID == "fake" && echo.toolName == "echo" && echo.effect == .read)
+        #expect(echo.description.hasPrefix("[fake] "))
+        #expect(echo.inputSchema["properties"]?["text"]?["maxLength"] == 5)
+        #expect(tools[1].effect == .write)
+
+        let read = try await client.call("fake__echo", arguments: ["text": "hi"])
+        #expect(read.value == "hi" && read.text == "hi")
+
+        await #expect(throws: ErgonClientError.refused(
+            .appNotRunning, message: "Fake is not running.", details: ["code": "app_not_running"])
+        ) {
+            try await client.call("fake__save", idempotencyKey: "op-1")
+        }
+        await #expect(throws: ErgonClientError.refused(
+            .unknownTool, message: "Unknown tool", details: ["code": "unknown_tool"])
+        ) {
+            try await client.call("fake__extra")
+        }
+        // The app's own policy refuses without a code.
+        await #expect(throws: ErgonClientError.failed(message: "text is too long")) {
+            try await client.call("fake__echo", arguments: ["text": "too long"])
+        }
+        await client.close()
+    }
+
+    @Test func aListChangeIsObservedAfterAllowAndDeny() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try registered()
+        let client = try await ErgonCatalogClient.connect(command: ergon, environment: environment, clientName: "ergon-client-test")
+        var changes = client.listChanges.makeAsyncIterator()
+        #expect(try await client.tools().count == 2)
+
+        try ergonCLI("deny", "fake")
+        _ = await changes.next()  // The catalog checks once a second.
+        #expect(try await client.tools().isEmpty)
+
+        try ergonCLI("allow", "fake")
+        _ = await changes.next()
+        #expect(try await client.tools().map(\.name) == ["fake__echo", "fake__extra"])  // Reads only.
+
+        await client.close()
+        #expect(await changes.next() == nil)  // The stream ends with the client.
+    }
+}

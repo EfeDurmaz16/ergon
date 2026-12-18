@@ -4,7 +4,7 @@ This page is for people who build an AI client, or an agent that runs inside one
 
 The hard parts come first: writes, refusals, and what the catalog does not promise. Then discovery and naming.
 
-A runnable client is in [Examples/CatalogClient](../Examples/CatalogClient/catalog_client.py). It uses only the Python standard library.
+A runnable client is in [Examples/CatalogClient](../Examples/CatalogClient/catalog_client.py). It uses only the Python standard library. A Swift app can use the `ErgonClient` library instead; see [Swift client](#swift-client).
 
 ## Writes
 
@@ -92,3 +92,93 @@ A user can allow an app for one client only, with `ergon catalog allow <app> --c
 - **Opening apps.** The catalog never opens an app for a read. It opens one for a write only when the user allowed it with `--launch`.
 - **Other `_meta`.** Only `dev.ergon/idempotencyKey` reaches the app. Progress tokens and other `_meta` fields are dropped.
 - **Identity.** `clientInfo.name` is a claim, both to the catalog and in the app's prompt.
+
+## Swift client
+
+`ErgonClient` is a library product of the root package for macOS 14 and later. It depends only on Foundation, and is a thin layer over the contract on this page. It starts `ergon catalog mcp`, speaks MCP over stdio, and turns refusals into typed errors.
+
+```swift
+import ErgonClient
+
+let ergon = try await ErgonCatalogClient.connect(clientName: "my-assistant")
+for app in try await ergon.apps() where app.writesWhenClosed == .fail && !app.running {
+    print("\(app.name) must be open for a write")
+}
+let hours = try await ergon.call("timesheet__hoursLogged", arguments: ["project": "Acme"])
+do {
+    _ = try await ergon.call("timesheet__logWork", arguments: ["minutes": 30], idempotencyKey: "op-42")
+} catch ErgonClientError.refused(let code, let message, _) {
+    print(code, message)  // .appNotRunning, .denied, .duplicate, ...
+}
+await ergon.close()
+```
+
+The public surface:
+
+```swift
+public actor ErgonCatalogClient {
+    /// Starts `<command> catalog mcp` and runs `initialize`. `command` defaults to `ergon` on PATH.
+    public static func connect(
+        command: URL? = nil, environment: [String: String]? = nil, clientName: String,
+        clientVersion: String = "1", timeout: Duration = .seconds(600)
+    ) async throws -> ErgonCatalogClient
+    /// One element per `notifications/tools/list_changed`. Finishes when the client closes.
+    public nonisolated let listChanges: AsyncStream<Void>
+    /// `ergon_apps`.
+    public func apps() async throws -> [ErgonApp]
+    /// `tools/list`, without `ergon_apps`.
+    public func tools() async throws -> [ErgonTool]
+    /// `tools/call`. Throws `ErgonClientError` when the call fails.
+    public func call(_ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil)
+        async throws -> ErgonResult
+    public func close() async
+}
+
+public struct ErgonApp: Sendable, Equatable {
+    public var id, name: String
+    public var tools: Int
+    public var running: Bool
+    public var writes: [String]
+    public var writesWhenClosed: WritesWhenClosed  // .fail, .open, .run, .none, .unknown(String)
+}
+
+public struct ErgonTool: Sendable, Equatable {
+    public var name: String          // timesheet__hoursLogged
+    public var appID, toolName: String
+    public var description: String
+    public var inputSchema: JSONValue
+    public var outputSchema: JSONValue?
+    public var effect: Effect         // .read when annotations.readOnlyHint is true, else .write
+    public var writeRules: WriteRules? // _meta["dev.ergon/write"]: approval, duplicates, windowSeconds, clientKey
+}
+
+public struct ErgonResult: Sendable, Equatable {
+    public var structuredContent: JSONValue?
+    public var value: JSONValue?      // structuredContent["value"], where tools put their result
+    public var text: String           // the text content, joined
+}
+
+public enum ErgonClientError: Error, Sendable, Equatable {
+    /// A refusal with a code: from the app, or from the catalog (`unknown_tool` included).
+    /// `details` is the whole `dev.ergon/error` object, such as `windowSeconds` for a duplicate.
+    case refused(ErgonErrorCode, message: String, details: JSONValue?)
+    /// `isError` with no code.
+    case failed(message: String)
+    /// A JSON-RPC error with no Ergon code.
+    case protocolError(code: Int, message: String)
+    /// The catalog process could not start, exited, or did not answer in time.
+    case transport(String)
+}
+
+public enum ErgonErrorCode: Sendable, Equatable {
+    case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved,
+         writePending, clientClosed, contextChanged, toolFailed, unverified,
+         unknownTool, launchFailed, launchTimeout, appUnreachable
+    /// A code this version does not know. New codes never break a client.
+    case unknown(String)
+    public init(_ raw: String)
+    public var rawValue: String
+}
+```
+
+Everything it reads is described above, in [What a client can rely on](mcp.md#what-a-client-can-rely-on) and in [the local catalog](local-catalog.md). [Examples/SwiftCatalogClient](../Examples/SwiftCatalogClient) is a runnable command line version.
