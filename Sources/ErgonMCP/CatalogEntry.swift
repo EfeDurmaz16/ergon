@@ -1,3 +1,4 @@
+import ErgonCore
 import Foundation
 
 /// One installed app's entry in the per-user Ergon catalog: what `ergon catalog` shows the user
@@ -88,10 +89,15 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     /// resolves the second inside its container and may not write the first, so it cannot share
     /// this catalog; such an app is registered with `ergon catalog register`, which runs
     /// `mcp --register` with `ERGON_CATALOG_PRINT=1` and writes the entry the app prints.
-    public static func directory(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> URL {
+    ///
+    /// Inside a test process the default is `TestFolders.root/Catalog`, never the user's catalog.
+    public static func directory(
+        environment: [String: String] = ProcessInfo.processInfo.environment, testRun: Bool = TestFolders.isTestRun
+    ) throws -> URL {
         if let override = environment["ERGON_CATALOG_DIR"], !override.isEmpty {
             return URL(filePath: override, directoryHint: .isDirectory)
         }
+        if testRun { return TestFolders.root.appending(path: "Catalog", directoryHint: .isDirectory) }
         let base = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         return base.appending(path: "Ergon/Catalog", directoryHint: .isDirectory)

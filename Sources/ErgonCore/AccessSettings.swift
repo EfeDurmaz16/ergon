@@ -34,19 +34,21 @@ public struct AccessSettings: Codable, Sendable, Equatable {
     }
 
     /// The folder an app's servers keep their receipt log and these settings in:
-    /// `override`, else `$ERGON_RECEIPTS_DIR`, else `~/Library/Application Support/<name>/Ergon`.
-    /// Nothing is created.
+    /// `override`, else `$ERGON_RECEIPTS_DIR`, else `~/Library/Application Support/<name>/Ergon`
+    /// (under `TestFolders.root` inside a test process). Nothing is created.
     public static func directory(
         for name: String, override: URL? = nil,
-        environment: [String: String] = ProcessInfo.processInfo.environment
+        environment: [String: String] = ProcessInfo.processInfo.environment, testRun: Bool = TestFolders.isTestRun
     ) -> URL {
         if let override { return override }
         if let env = environment["ERGON_RECEIPTS_DIR"], !env.isEmpty {
             return URL(filePath: env, directoryHint: .isDirectory)
         }
         let base =
-            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(filePath: NSHomeDirectory()).appending(path: "Library/Application Support")
+            testRun
+            ? TestFolders.root
+            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? URL(filePath: NSHomeDirectory()).appending(path: "Library/Application Support")
         let safe = name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
         return base.appending(path: safe.isEmpty ? "App" : safe).appending(path: "Ergon")
     }
