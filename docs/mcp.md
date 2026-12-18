@@ -121,6 +121,8 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 - `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved.
 - `approval: "deviceOwner"`: after the prompt in the app, the system asks for Touch ID or the password.
 
+**Tools that need the running app.** A tool that answers from what the app holds in memory is listed with `_meta["dev.ergon/needsApp"]: true`, a read as well as a write. While the app is closed a call to it fails with `app_not_running` and nothing of the tool runs, where other reads are still served. A client can use the mark to ask the user to open the app first. See [tools that need the running app](live-context.md#tools-that-need-the-running-app).
+
 **Client keys.** Where `clientKey` is true, a write call may name its operation:
 
 ```json

@@ -88,6 +88,9 @@ public struct ErgonTool: Sendable, Equatable {
     public var effect: Effect
     /// Set for a write that declares its rules.
     public var writeRules: WriteRules?
+    /// `_meta["dev.ergon/needsApp"]`: only the running app answers this tool. While the app is
+    /// closed a call fails with `appNotRunning`, also for a read.
+    public var needsApp = false
 }
 
 /// A successful call.

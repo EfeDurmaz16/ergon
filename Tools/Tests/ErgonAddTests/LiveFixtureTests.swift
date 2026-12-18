@@ -380,6 +380,61 @@ extension LiveFixtureBuildTests {
     }
 }
 
+extension LiveFixtureBuildTests {
+    /// An app wired by hand, or generated before live serving existed, has an entry with no live
+    /// socket. Its `mcp` process is all there is, and it is never the running app.
+    @Test func anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("ergon-plain-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: base) }
+        let sources = base.appendingPathComponent("Sources/Plain")
+        try fm.createDirectory(at: sources, withIntermediateDirectories: true)
+        try """
+        // swift-tools-version: 6.1
+        import PackageDescription
+        let package = Package(
+            name: "Plain", platforms: [.macOS(.v14)],
+            dependencies: [.package(path: "\(repositoryRoot.path)")],
+            targets: [.executableTarget(name: "Plain", dependencies: [.product(name: "ErgonMCP", package: "\(repositoryRoot.lastPathComponent)")])]
+        )
+        """.write(to: base.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try """
+        import ErgonMCP
+        import Foundation
+
+        // The body leaves a file behind, so the test can tell whether it ran.
+        func tool(_ name: String) -> DynamicTool {
+            DynamicTool(name: name, description: name, arguments: [], effect: .read, run: { _ in
+                FileManager.default.createFile(atPath: ProcessInfo.processInfo.environment["PLAIN_RAN"]! + "-" + name, contents: nil)
+                return name + " ran"
+            })
+        }
+        MCPServer.serveIfRequested(name: "Plain", actions: [tool("memory").runningAppOnly(), tool("file")], reads: ["memory", "file"])
+        """.write(to: sources.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", base.path], timeout: 1200)
+        try #require(build.status == 0, "\(build.output.suffix(4000))")
+
+        func line(_ id: Int, _ name: String) -> String {
+            #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"\#(name)","arguments":{}}}"#
+        }
+        let request = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, line(2, "memory"), line(3, "file"),
+        ].joined(separator: "\n") + "\n"
+        let ran = base.appendingPathComponent("ran").path
+        let result = try runWithDeadline(base.appendingPathComponent(".build/debug/Plain").path, ["mcp"], timeout: 60, environment: [
+            "PLAIN_RAN": ran,
+            "ERGON_CATALOG_DIR": base.appendingPathComponent("catalog").path,
+            "ERGON_RECEIPTS_DIR": base.appendingPathComponent("receipts").path,
+        ], input: request)
+        #expect(result.output.contains(#""code":"app_not_running""#), "\(result.output)")
+        #expect(result.output.contains("has no Ergon live server"))
+        #expect(!fm.fileExists(atPath: ran + "-memory"), "the tool's body ran in the mcp process")
+        // A tool without the mark is served as before.
+        #expect(result.output.contains("file ran") && fm.fileExists(atPath: ran + "-file"), "\(result.output)")
+    }
+}
+
 /// Runs a process with a deadline; one still running at the deadline is terminated.
 func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                  environment: [String: String] = [:], input: String? = nil) throws -> (status: Int32, output: String) {

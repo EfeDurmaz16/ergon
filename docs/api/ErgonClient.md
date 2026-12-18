@@ -165,6 +165,8 @@ One app tool, as `tools/list` lists it through the catalog.
 - `var inputSchema: JSONValue`
 - `var name: String`  
   The catalog name, `<app-id>__<tool>`. Pass this to `call`.
+- `var needsApp: Bool`  
+  `_meta["dev.ergon/needsApp"]`: only the running app answers this tool. While the app is closed a call fails with `appNotRunning`, also for a read.
 - `var outputSchema: JSONValue?`
 - `var toolName: String`  
   The app's own name for the tool.

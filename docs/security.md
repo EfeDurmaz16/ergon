@@ -187,6 +187,7 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 |---|---|
 | A peer with another user id is dropped. The test injects the peer's id; it does not log in a second user. | `LiveSocketTests.peersFromAnotherUserAreDropped` |
 | The socket folder must be the user's own, not a link, and closed to others; a name cannot leave it. | `SocketDirectoryTests.aSymlinkedDirectoryIsRefused`, `SocketDirectoryTests.aDirectoryOthersCanEnterIsRefused`, `SocketDirectoryTests.aNameCannotLeaveTheDirectory` |
+| A tool marked as needing the running app never runs in the `mcp` process: not while the app is closed, not under `ERGON_LOCAL=1`, and not from an entry that has no live server. | `RunningAppOnlyTests.aReadThatNeedsTheAppIsRefusedWhileTheAppIsClosedAndNeverRuns`, `LiveFixtureBuildTests.anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp` |
 | Only the tools the developer selected exist, and a read is never a write. | `MCPServerTests.onlyExplicitReadsCanBePublished`, `ActionRuntimeTests.aRunningServerRefusesActionsItDidNotExpose` |
 | The published schema is the enforced one; a rejected write is never shown for approval. | `InputPolicyTests.advertisedSchemaIsTheEnforcedSchema`, `InputPolicyTests.aRejectedWriteIsNeverOfferedAndARecheckStopsAnApprovedOne` |
 | Ten thousand damaged requests never crash the server or run a write. | `MalformedInputTests.tenThousandDamagedRequestsNeverBreakTheServerOrRunAWrite` |
@@ -213,6 +214,8 @@ Not guaranteed: the scan reads one function body and follows no calls.
 ### Not yet shown by a person
 
 The path with a real sheet, a real click and a real Touch ID prompt is scripted in `scripts/live-write-check.sh`. It needs someone at the Mac for about three minutes. Until it has been run, the rows above rest on tests that inject those answers.
+
+`ERGON_SOCKET_DIR` moves the socket folder. It is for tests, so a test run cannot meet an app of the same name that is open on the machine. The folder checks above apply to it unchanged. The app and its `mcp` relay must both have it: with only one of them set, the relay finds no server, says on stderr which folder it looked in, and serves as if the app were closed.
 
 ## What Ergon does not do
 

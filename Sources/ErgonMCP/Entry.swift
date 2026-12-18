@@ -126,6 +126,13 @@ extension MCPServer {
         var unavailable: String?
         var writesUnavailable: String?
         var appClosed: String?
+        if liveSocket == nil {
+            // An entry with no live server: this process is all there is, and it is never the
+            // running app. A tool that needs the app is refused here too, not run on a copy.
+            appClosed =
+                "`\(name) mcp` cannot reach the running \(name) app, and this tool needs it: this build has no Ergon live server. "
+                + "Run `ergon generate` in the project and build again, or pass liveSocket: to serveIfRequested."
+        }
         #if canImport(Darwin)
         if liveSocket != nil, options.isEmpty, ProcessInfo.processInfo.environment["ERGON_LOCAL"] == "1" {
             writesUnavailable =
@@ -153,11 +160,11 @@ extension MCPServer {
                 switch whenAppIsClosed {
                 case .refuse:
                     unavailable = reason
-                    note(reason + " Listing its tools; every call fails until it is reachable.")
+                    note(reason + " Looked for its live server at \(path). Listing its tools; every call fails until it is reachable.")
                 case .readsOnly:
                     writesUnavailable = "\(name) is not running. Open \(name) to approve this write."
                     appClosed = "\(name) is not running, and this tool reads what the running app holds. Open \(name) and try again."
-                    note(reason + " Serving reads only from this process. Writes fail until it is open.")
+                    note(reason + " Looked for its live server at \(path). Serving reads only from this process. Writes fail until it is open.")
                 }
             } catch {
                 fail("Cannot reach the running \(name) app. \(error)")
