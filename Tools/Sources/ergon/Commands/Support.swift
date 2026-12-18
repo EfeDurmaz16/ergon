@@ -36,8 +36,10 @@ usage:
   ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-  ergon catalog mcp
-  ergon doctor [--project path] [--binary path] [--json | --report]
+            [--since when] [--until when] [--correlation id]
+  ergon log [app] [--dir folder] --export <file>
+  ergon log verify <file> [--key fingerprint]
+  ergon log --export-key
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
