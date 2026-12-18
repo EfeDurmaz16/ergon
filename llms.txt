@@ -1,0 +1,36 @@
+# Ergon
+
+> Ergon lets a Mac app give AI clients such as Codex, Claude Desktop, Claude Code and Cursor a small set of its own Swift functions and App Intents as MCP tools. The developer picks each action and marks it read or write. Reads run without asking; every write is approved by the user inside the running app. Early alpha: no release is tagged, and the `ergon.json` format can change.
+
+The `ergon` CLI scans a SwiftPM or Xcode app (`ergon scan`), records chosen actions in `ergon.json` and generates the binding (`ergon add`), and checks the result through a real client (`ergon verify`). One client entry, `ergon catalog mcp`, can serve every app the user allowed. Links below point at the `main` branch.
+
+## Start here
+
+- [README](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/README.md): what Ergon is, five commands, install, limits
+- [Quickstart](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/quickstart.md): from a copy of the Timesheet example to a Codex-verified call, then limits, writes, clients and Xcode apps
+- [Calling Mac apps through the catalog](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/clients.md): the contract for AI client builders, error codes, Python and Swift clients
+- [For the person using the app](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/end-users.md): what an AI app can do in an Ergon app, and what the user controls
+
+## Developer guides
+
+- [Connect a client](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/connect.md): `ergon doctor`, `ergon connect`, `ergon bundle`
+- [Live writes](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/live-writes.md): actions on the open document, selection or SwiftUI model
+- [Local MCP server](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/mcp.md): the stdio server, protocol versions, what a client can rely on
+- [The local catalog](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/local-catalog.md): registration, per-client grants, file contract
+- [Marking actions in code](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/action-marker.md): `// @ErgonAction` and `ergon add --marked`
+- [The AI access pane](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/access-pane.md): the in-app settings pane
+- [Keep the integration verified in CI](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/ci.md): `ergon ci init`
+- [Use an existing App Intent](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/intent-adapter.md)
+- [What Ergon protects, and what it does not](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/security.md)
+
+## Examples
+
+- [Timesheet](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/Timesheet): the SwiftPM app the quickstart uses
+- [CotEditor](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/CotEditor/README.md): a live write with approval and native Undo
+- [Maccy](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/Maccy/results.md): App Intents as tools
+- [Python catalog client](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/CatalogClient/catalog_client.py)
+
+## Optional
+
+- [Distribution](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/release.md): Homebrew HEAD formula and release candidates
+- [CHANGELOG](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/CHANGELOG.md)
