@@ -489,7 +489,25 @@ struct VerifyPlanTests {
         #expect(plan.cases == [VerifyCase(tool: "count", expected: 2)])
         #expect(plan.skippedWrites == ["delete"])
         #expect(plan.missingExamples == ["titles"])
-        #expect(plan.notes.first == "Skipped write: delete. verify calls reads only, because a write needs in-app approval.")
+        #expect(plan.notes.first == "Skipped write: delete. verify calls reads only, because a write needs in-app approval. `ergon verify --writes` checks what each write promises.")
+        #expect(plan.reads == ["count", "titles"])
+        #expect(plan.writes == [
+            WriteExpectation(tool: "delete", arguments: ["id": "a"], expected: "delete completed."),
+            WriteExpectation(tool: "pin"),
+        ])
+    }
+
+    @Test func writeRulesInTheManifestReachThePlan() {
+        var strong = action("wipe", .write, nil)
+        strong.strong = true
+        strong.repeats = .exactlyOnce
+        var free = action("ping", .write, nil)
+        free.repeats = .repeatable
+        let plan = VerifyPlan(manifest([strong, free]))
+        #expect(plan.writes == [
+            WriteExpectation(tool: "wipe", strong: true, repeats: .exactlyOnce),
+            WriteExpectation(tool: "ping", repeats: .repeatable),
+        ])
     }
 
     @Test func recordCommandPastesBackAsTheSameJSON() throws {

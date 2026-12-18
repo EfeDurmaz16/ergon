@@ -239,6 +239,16 @@ For a friendlier sheet, add `--preview` and conform to the generated `ErgonPrevi
 
 `ergon verify` and `ergon call` check reads only, and they never reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. Nothing approves a write for you.
 
+Writes have their own check, and it runs none of them:
+
+```bash
+ergon verify --writes
+```
+
+It starts `<App> mcp` the same isolated way and checks, for every write in `ergon.json`, that the app lists it as a write, that the approval and repeat rules it states match the file (`--strong`, `--exactly-once`, `--repeatable`), and that a call is refused with the code `app_not_running` while the app is closed. A write that answers with a result fails the run, because it ran with nobody approving. It also fails when the app serves a write that `ergon.json` does not list. This is safe in CI.
+
+To see the whole flow once, open the app and run `ergon verify --writes --live`. For each write that has a recorded example it calls the write three times: you press Deny and it expects the code `denied`, you press Approve and it compares the result with the example, and the same call again must come back as `duplicate` without a new prompt (skipped for a repeatable write). You press the buttons; nothing in Ergon approves a write for you, and there is no test switch that does. It changes the app's real data once per write, so it asks you to type `yes` first.
+
 Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
 
 The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
