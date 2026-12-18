@@ -127,7 +127,9 @@ public struct AllowList: Codable, Equatable, Sendable {
 
 /// Client keys are lowercase letters, digits and hyphens, such as `codex` or `claude`. A key
 /// matches a client whose `clientInfo.name`, folded the same way, equals it or starts with it and
-/// a hyphen: `codex` matches `codex`, `Codex` and `codex-mcp-client`.
+/// a hyphen: `codex` matches `codex`, `Codex` and `codex-mcp-client`. The names `ergon connect`
+/// takes also match the names those clients send (see `known`): `claude-desktop` matches
+/// `claude-ai`.
 public enum ClientKey {
     public static func fold(_ name: String) -> String {
         var out = ""
@@ -146,8 +148,20 @@ public enum ClientKey {
 
     public static func matches(key: String, clientName: String) -> Bool {
         let name = fold(clientName)
-        return name == key || name.hasPrefix(key + "-")
+        if name == key || name.hasPrefix(key + "-") { return true }
+        return known[key]?.contains { name == $0 || name.hasPrefix($0 + "-") } == true
     }
+
+    /// The `clientInfo.name` each client `ergon connect` knows sends, by its `ergon connect` name,
+    /// so `allow --client <name>` uses the same names as `ergon connect <name>`. Codex and Claude
+    /// Code were read from the live clients (docs/local-catalog.md); the other two are what those
+    /// clients are documented to send and are not verified here.
+    public static let known: [String: [String]] = [
+        "codex": ["codex-mcp-client"],
+        "claude-code": ["claude-code"],
+        "claude-desktop": ["claude-ai"],
+        "cursor": ["cursor-vscode"],
+    ]
 }
 
 public struct CatalogError: Error, CustomStringConvertible, Equatable {
