@@ -60,10 +60,15 @@ All with Codex CLI 0.172.0 on this Mac, synthetic data, isolated homes. Evidence
 - **Error codes.** The catalog's own refusals use `dev.ergon/error` codes (`unknown_tool`, `launch_failed`, `launch_timeout`, `app_unreachable`); app results pass through unchanged.
 - **Codex `features.mcp_tool_list_changed`** is documented as optional, with its under-development caveat.
 
+## Update, fourth round
+
+- **File contract.** `apps/<id>.json` and `allowed.json` are documented field by field with a compatibility rule: new optional fields keep `format: 1`; removals, renames and meaning changes raise it. Golden tests pin the exact bytes both writers produce, and a test shows `grant.launch` is ignored by a reader that knows only `{command, tools}`.
+- **`--launch` opens in front.** The approval sheet does not activate the app (only the standalone panel does), so `open -g` would hide the prompt.
+- **Readiness is a connect probe** now that the live socket serves several clients (PR 10). A stale socket file no longer counts.
+
 ## Open questions for Efe
 
 Decided: no writes by default, registration on launch with an opt-out, signature pinning later.
 
 1. A Claude Desktop check by hand, with the same single entry, to confirm it sends `claude-ai`.
 2. An approved write through the catalog, run by hand with the app open, and one with `--launch` on a closed app.
-3. Should `--launch` bring the app to the front (`open` does now) or open it hidden (`open -g`)? The approval prompt needs the user's eyes either way.
