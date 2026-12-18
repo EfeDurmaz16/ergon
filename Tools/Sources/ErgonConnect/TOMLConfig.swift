@@ -58,6 +58,64 @@ public enum TOMLConfig {
         return lines.joined(separator: "\n")
     }
 
+    // MARK: Feature flags
+
+    /// Codex re-lists an open session's tools on `tools/list_changed` only with this feature
+    /// on. It is off by default in Codex 0.172 and marked as in development there.
+    public static let liveListFeature = "mcp_tool_list_changed"
+
+    /// The lines that set `features.<name>`, as a dotted key before the first table or as a
+    /// key of the `[features]` table, with the value when it is a plain boolean.
+    private static func featureLines(_ name: String, lines: [String], tables: [Table]) -> [(index: Int, value: Bool?)] {
+        var out: [(Int, Bool?)] = []
+        func value(_ raw: String) -> Bool? {
+            let word = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map {
+                $0.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\r")))
+            }
+            return word == "true" ? true : word == "false" ? false : nil
+        }
+        for index in 0..<(tables.first?.header ?? lines.count) {
+            if let pair = keyValue(lines[index]), pair.path == ["features", name] { out.append((index, value(pair.value))) }
+        }
+        for table in tables where table.path == ["features"] {
+            for index in table.header + 1..<table.end {
+                if let pair = keyValue(lines[index]), pair.path == [name] { out.append((index, value(pair.value))) }
+            }
+        }
+        return out
+    }
+
+    /// Whether `features.<name>` is set to true.
+    public static func isFeatureOn(_ name: String, in text: String) -> Bool {
+        let lines = split(text)
+        return featureLines(name, lines: lines, tables: tables(lines)).last?.value == true
+    }
+
+    /// The text with `features.<name> = true`, written in the form the file already uses for
+    /// features. Unchanged when it is already on.
+    public static func enableFeature(_ name: String, in text: String) -> String {
+        var lines = split(text)
+        let all = tables(lines)
+        let existing = featureLines(name, lines: lines, tables: all)
+        if existing.last?.value == true { return text }
+        let firstHeader = all.first?.header ?? lines.count
+        if let line = existing.last {
+            let dotted = line.index < firstHeader
+            lines[line.index] = (dotted ? "features." : "") + "\(name) = true"
+        } else if let last = (0..<firstHeader).last(where: { keyValue(lines[$0])?.path.first == "features" }) {
+            // Dotted `features.x` keys already define the table; a `[features]` header would clash.
+            lines.insert("features.\(name) = true", at: last + 1)
+        } else if let table = all.last(where: { $0.path == ["features"] }) {
+            lines.insert("\(name) = true", at: table.header + 1)
+        } else {
+            var out = text
+            if !out.isEmpty, !out.hasSuffix("\n") { out += "\n" }
+            if !out.isEmpty, !out.hasSuffix("\n\n") { out += "\n" }
+            return out + "[features]\n\(name) = true\n"
+        }
+        return lines.joined(separator: "\n")
+    }
+
     // MARK: Reading
 
     struct Table { var path: [String]; var header: Int; var end: Int }

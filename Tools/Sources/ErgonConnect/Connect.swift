@@ -38,7 +38,11 @@ public struct ConnectResult: Sendable, Equatable {
 public enum Connector {
     /// Reads the client's config and works out the edit. Throws when the file cannot be edited
     /// safely: not valid JSON, not readable, or the server is declared in a form left to the user.
-    public static func plan(_ client: Client, entry: ServerEntry, environment: ClientEnvironment) throws -> ConnectPlan {
+    ///
+    /// `codexLiveList` also turns on the Codex feature that lets an open session re-list tools
+    /// when the catalog changes. It is ignored for other clients.
+    public static func plan(_ client: Client, entry: ServerEntry, environment: ClientEnvironment,
+                            codexLiveList: Bool = false) throws -> ConnectPlan {
         let file = environment.configFile(for: client).resolvingSymlinksInPath()
         let path = file.path(percentEncoded: false)
         var old: String?
@@ -52,7 +56,9 @@ public enum Connector {
         let new: String
         do {
             switch client.format {
-            case .toml: new = try TOMLConfig.upsert(entry, in: old)
+            case .toml:
+                let edited = try TOMLConfig.upsert(entry, in: old)
+                new = codexLiveList ? TOMLConfig.enableFeature(TOMLConfig.liveListFeature, in: edited) : edited
             // Claude Code writes the transport of every entry; the others leave it out.
             case .json: new = try JSONConfig.upsert(entry, in: old, type: client == .claudeCode ? "stdio" : nil)
             }

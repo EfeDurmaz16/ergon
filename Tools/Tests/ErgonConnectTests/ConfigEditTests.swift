@@ -252,6 +252,27 @@ struct TOMLConfigTests {
         #expect(throws: Never.self) { try TOMLConfig.upsert(catalog, in: "[mcp_servers]\nother = { command = \"x\" }\n") }
     }
 
+    @Test func turnsAFeatureOnInTheFormTheFileUses() throws {
+        let name = TOMLConfig.liveListFeature
+        #expect(TOMLConfig.enableFeature(name, in: "") == "[features]\nmcp_tool_list_changed = true\n")
+        #expect(TOMLConfig.enableFeature(name, in: "model = \"x\"") == "model = \"x\"\n\n[features]\nmcp_tool_list_changed = true\n")
+        // Dotted keys already define the table, so the new key joins them.
+        let dotted = "features.apps = false\nfeatures.hooks = false\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"b\"\n"
+        #expect(TOMLConfig.enableFeature(name, in: dotted)
+            == "features.apps = false\nfeatures.hooks = false\nfeatures.mcp_tool_list_changed = true\nmodel = \"x\"\n\n[mcp_servers.a]\ncommand = \"b\"\n")
+        let table = "[features]\napps = false\n\n[other]\nmcp_tool_list_changed = false\n"
+        #expect(TOMLConfig.enableFeature(name, in: table) == "[features]\nmcp_tool_list_changed = true\napps = false\n\n[other]\nmcp_tool_list_changed = false\n")
+        let off = "[features]\nmcp_tool_list_changed = false  # later\n"
+        #expect(TOMLConfig.enableFeature(name, in: off) == "[features]\nmcp_tool_list_changed = true\n")
+        #expect(TOMLConfig.enableFeature(name, in: "features.mcp_tool_list_changed = false\n") == "features.mcp_tool_list_changed = true\n")
+        for text in [dotted, table, off, "", "model = \"x\""] {
+            #expect(!TOMLConfig.isFeatureOn(name, in: text))
+            let on = TOMLConfig.enableFeature(name, in: text)
+            #expect(TOMLConfig.isFeatureOn(name, in: on))
+            #expect(TOMLConfig.enableFeature(name, in: on) == on)
+        }
+    }
+
     /// A real TOML reader must accept the edited file and see the same values. Uses any
     /// Python with `tomllib` (3.11+); the test passes without one, like the Codex config test.
     @Test func aRealTOMLParserAgrees() throws {
@@ -262,12 +283,15 @@ struct TOMLConfigTests {
         var text = try TOMLConfig.upsert(catalog, in: Self.existing)
         text = try TOMLConfig.upsert(entry, in: text)
         text = try TOMLConfig.upsert(ServerEntry(name: "node repl", command: "/bin/node", args: ["a b", "c\"d"]), in: text)
+        text = TOMLConfig.enableFeature(TOMLConfig.liveListFeature, in: text)
         let file = FileManager.default.temporaryDirectory.appending(path: "ergon-connect-\(UUID()).toml")
         try text.write(to: file, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: file) }
         let script = """
             import json, sys, tomllib
-            s = tomllib.load(open(sys.argv[1], "rb"))["mcp_servers"]
+            doc = tomllib.load(open(sys.argv[1], "rb"))
+            assert doc["features"] == {"mcp_tool_list_changed": True}, doc.get("features")
+            s = doc["mcp_servers"]
             assert s["ergon"] == {"command": "/opt/homebrew/bin/ergon", "args": ["catalog", "mcp"], "startup_timeout_sec": 30}, s["ergon"]
             assert s["my app"]["command"] == "/Users/me/My \\"Apps\\"/Caf\\u00e9 \\\\ x/App", s["my app"]
             assert s["node repl"] == {"command": "/bin/node", "args": ["a b", "c\\"d"], "env": {"KEY": "[value]"}}, s["node repl"]

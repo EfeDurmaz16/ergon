@@ -24,7 +24,7 @@ usage:
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
-                [--binary path] [--dry-run] [--yes] [--json]
+                [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
 
@@ -66,6 +66,8 @@ usage:
             app on its own instead. The file is backed up beside itself first, the diff is shown,
             and you are asked before anything is written (--yes skips the question). Other entries
             are left byte for byte; a second run changes nothing. With no client, shows each one.
+            --live-list also sets Codex's features.mcp_tool_list_changed, so an open Codex session
+            sees an app you allow later. Codex ships it off and marks it as in development.
   bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
             and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
             (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).

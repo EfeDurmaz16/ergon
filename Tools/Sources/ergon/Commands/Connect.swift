@@ -33,7 +33,7 @@ private struct ConnectReport: Encodable {
 }
 
 func runConnect(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--per-app", "--dry-run", "--yes", "--json"], values: ["--project", "--binary"])
+    let options = parse(arguments, flags: ["--per-app", "--live-list", "--dry-run", "--yes", "--json"], values: ["--project", "--binary"])
     let environment = ClientEnvironment.current()
     let json = options.flags.contains("--json")
 
@@ -98,7 +98,7 @@ func runConnect(_ arguments: [String]) {
 
     var plans: [ConnectPlan] = []
     for client in clients {
-        do { plans.append(try Connector.plan(client, entry: entry, environment: environment)) } catch let error as ConnectError {
+        do { plans.append(try Connector.plan(client, entry: entry, environment: environment, codexLiveList: options.flags.contains("--live-list"))) } catch let error as ConnectError {
             fail(error.description)
         } catch { fail("connect failed: \(error)", code: 70) }
     }
@@ -111,7 +111,7 @@ func runConnect(_ arguments: [String]) {
             case .unchanged: print("\(plan.client.displayName): already connected as \"\(entry.name)\". No change to \(file).")
             case .create: print("\(plan.client.displayName): \(file) does not exist yet and will be created.")
             case .add: print("\(plan.client.displayName): adding \"\(entry.name)\" to \(file).")
-            case .update: print("\(plan.client.displayName): \"\(entry.name)\" in \(file) points somewhere else and will be updated.")
+            case .update: print("\(plan.client.displayName): \"\(entry.name)\" in \(file) differs and will be updated.")
             }
             print(plan.diff, terminator: "")
         }

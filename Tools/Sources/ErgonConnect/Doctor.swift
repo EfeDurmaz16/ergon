@@ -324,7 +324,14 @@ public enum Doctor {
                                fix: "ergon connect \(client.rawValue) --per-app")
             }
             let names = mine.map { $0.isCatalog ? "\"\($0.name)\" (catalog)" : "\"\($0.name)\"" }.joined(separator: ", ")
-            return Finding("client", .ok, subject, "Entry \(names)")
+            var note = ""
+            if client == .codex, mine.contains(where: \.isCatalog),
+               let text = try? String(contentsOf: inputs.environment.configFile(for: client), encoding: .utf8),
+               !TOMLConfig.isFeatureOn(TOMLConfig.liveListFeature, in: text) {
+                // Not a fault: Codex ships this feature off.
+                note = ". An open session does not see a newly allowed app: start a new one, or run ergon connect codex --live-list"
+            }
+            return Finding("client", .ok, subject, "Entry \(names)\(note)")
         }
     }
 

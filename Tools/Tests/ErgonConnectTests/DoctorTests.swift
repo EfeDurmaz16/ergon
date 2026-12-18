@@ -155,7 +155,7 @@ struct DoctorTests {
         try Data().write(to: socketFolder.appending(path: "Timesheet.sock"))
         for client in Client.allCases {
             _ = try Connector.apply(Connector.plan(client, entry: .catalog(ergon: site.ergon.path(percentEncoded: false)),
-                                                   environment: ClientEnvironment(home: site.home)))
+                                                   environment: ClientEnvironment(home: site.home), codexLiveList: true))
         }
         let all = Doctor.run(site.inputs)
         #expect(all.allSatisfy { $0.status == .ok }, "\(all.filter { $0.status != .ok })")
@@ -314,7 +314,18 @@ struct DoctorTests {
         try site.config(.codex, "[mcp_servers.ergon]\ncommand = \"\(ergon)\"\nargs = [\"catalog\", \"mcp\"]\n")
         let fixed = Doctor.run(site.inputs)
         #expect(fixed.first { $0.subject == "Claude Code" }?.detail == "Entry \"timesheet\"")
-        #expect(fixed.first { $0.subject == "Codex" }?.detail == "Entry \"ergon\" (catalog)")
+        // Codex ships the live list off, so doctor says why a new app would not show up. Not a fault.
+        let codex = try #require(fixed.first { $0.subject == "Codex" })
+        #expect(codex.status == .ok)
+        #expect(codex.detail.hasPrefix("Entry \"ergon\" (catalog). An open session does not see a newly allowed app"))
+        _ = try Connector.apply(Connector.plan(.codex, entry: .catalog(ergon: ergon), environment: ClientEnvironment(home: site.home), codexLiveList: true))
+        #expect(Doctor.run(site.inputs).first { $0.subject == "Codex" }?.detail == "Entry \"ergon\" (catalog)")
+    }
+
+    @Test func theDocumentationListsEveryName() throws {
+        let doc = URL(filePath: #filePath).appending(path: "../../../../docs/connect.md").standardizedFileURL
+        let text = try String(contentsOf: doc, encoding: .utf8)
+        for id in Doctor.knownIDs { #expect(text.contains("| `\(id)` |"), "docs/connect.md does not list \(id)") }
     }
 
     @Test func rendersEachProblemWithItsNameAndFix() {
