@@ -10,7 +10,7 @@ usage:
              [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
-  ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon scan [path] [--target module] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add <candidate-id> (--read | --write) [--name tool] [--describe text] [--target name-or-folder]

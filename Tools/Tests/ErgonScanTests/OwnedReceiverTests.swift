@@ -88,3 +88,34 @@ struct OwnedReceiverTests {
         #expect(try Self.candidate("Converter.double").binding.status == .bindable)
     }
 }
+
+@Suite("What a scan counts")
+struct ScanCountTests {
+    static let sources = [
+        SourceFile(path: "Sources/AppBundle/Windows.swift", text: "public struct Windows {\n    public init() {}\n    public func count() -> Int { 0 }\n    func hidden() -> Int { 0 }\n}"),
+        SourceFile(path: "Sources/App/Main.swift", text: "struct Info {\n    func version() -> String { \"1\" }\n}"),
+        SourceFile(path: "Sources/App/_test-support/Mocks.swift", text: "struct MockStore {\n    func items() -> [String] { [] }\n}"),
+        SourceFile(path: "Sources/App/StoreMock.swift", text: "struct StoreMock {\n    func items() -> [String] { [] }\n}"),
+        SourceFile(path: "Sources/App/Mockingbird.swift", text: "struct Mockingbird {\n    func song() -> String { \"\" }\n}"),
+    ]
+
+    @Test func testSupportIsLeftOutAndCounted() {
+        let report = ErgonScanner.scan(sources: Self.sources)
+        #expect(!report.candidates.contains { $0.qualifiedName.contains("Mock") && !$0.qualifiedName.hasPrefix("Mockingbird") })
+        #expect(report.candidates.contains { $0.qualifiedName == "Mockingbird.song" })
+        #expect(report.limits.first { $0.code == .testsExcluded }?.count == 2)
+        let all = ErgonScanner.scan(sources: Self.sources, options: ScanOptions(includeTests: true))
+        #expect(all.candidates.contains { $0.qualifiedName == "MockStore.items" })
+    }
+
+    @Test func countsSayWhichModuleTheyAreFor() {
+        let untargeted = ErgonScanner.scan(sources: Self.sources)
+        #expect(untargeted.summary.bindableByModule == ["AppBundle": 2, "App": 2])
+        #expect(ReportRenderer.moduleNote(untargeted.summary)?.hasPrefix("bindable by module: App 2, AppBundle 2. Generated code goes into one target") == true)
+        let targeted = ErgonScanner.scan(sources: Self.sources, options: ScanOptions(targetModule: "App"))
+        // `hidden()` is internal to AppBundle, so the App target cannot call it.
+        #expect(targeted.summary.bindable == 3)
+        #expect(targeted.summary.bindableByModule == nil)
+        #expect(ReportRenderer.moduleNote(targeted.summary) == "counted for target App: members of other modules bind only when they are public")
+    }
+}

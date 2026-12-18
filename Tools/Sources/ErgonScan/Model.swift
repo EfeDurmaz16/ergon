@@ -47,6 +47,12 @@ public struct Summary: Codable, Sendable, Equatable {
     public var byKind: [String: Int]
     /// Count of candidates carrying each issue code (a candidate can carry several).
     public var byIssue: [String: Int]
+    /// The module the counts are for, when one was named: members of other modules that are not
+    /// public count as not bindable (`crossModuleAccess`).
+    public var targetModule: String? = nil
+    /// Bindable candidates per module, when the sources hold several modules and no target was
+    /// named. The total then counts members one target cannot all reach.
+    public var bindableByModule: [String: Int]? = nil
 }
 
 public struct Candidate: Codable, Sendable, Equatable {
