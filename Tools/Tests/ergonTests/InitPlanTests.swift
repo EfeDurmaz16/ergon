@@ -211,10 +211,10 @@ struct InitPlanTests {
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: root) }
         #expect(LiveNeed.tools(root: root).isEmpty)
-        try #"{"actions":[{"name":"selected","needsApp":true},{"name":"items"},{"name":"old","needsApp":false}]}"#
+        try #"{"actions":[{"name":"selected","needsApp":true},{"name":"items"},{"name":"old","needsApp":false},{"name":"title","receiver":{"type":"Doc"}},{"name":"none","receiver":null}]}"#
             .write(toFile: root + "/ergon.json", atomically: true, encoding: .utf8)
         let needing = LiveNeed.tools(root: root)
-        #expect(needing == ["selected"])
+        #expect(needing == ["selected", "title"])
         let cases = ["items", "selected"].map { VerifyCase(tool: $0, arguments: [:], expected: 1) }
         let open = LiveNeed.split(cases, needing: needing, appIsOpen: true)
         #expect(open.closed.map(\.tool) == ["items"] && open.live.map(\.tool) == ["selected"] && open.notChecked.isEmpty)

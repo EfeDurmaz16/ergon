@@ -314,7 +314,7 @@ enum LiveApp {
     static func accepts(_ path: String) -> Bool { AppLauncher.socketAccepts(path) }
 }
 
-/// Reads that answer only from the running app: `"needsApp": true` on the action in ergon.json.
+/// Reads that answer only from the running app: `"needsApp": true` or a receiver on the action in ergon.json.
 enum LiveNeed {
     /// The tool names so marked. Read from the file itself, so it works before and after the
     /// manifest type knows the field.
@@ -322,7 +322,12 @@ enum LiveNeed {
         guard let data = FileManager.default.contents(atPath: root + "/ergon.json"),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let actions = object["actions"] as? [[String: Any]] else { return [] }
-        return Set(actions.compactMap { $0["needsApp"] as? Bool == true ? $0["name"] as? String : nil })
+        // The same rule as ErgonManifest.Action.needsRunningApp: marked so, or bound to a receiver
+        // (a window, a document), which only the running app has.
+        return Set(actions.compactMap { action in
+            let receiver = action["receiver"].map { !($0 is NSNull) } ?? false
+            return action["needsApp"] as? Bool == true || receiver ? action["name"] as? String : nil
+        })
     }
 
     /// `closed` run in a second process with an empty home; `live` run against the open app;
