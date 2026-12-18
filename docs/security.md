@@ -130,7 +130,7 @@ Not guaranteed: anything once the receipt folder is deleted, because the folder 
 | The default log holds no argument, result or failure text. | `ReceiptContentTests.digestReceiptsNeverHoldTheUsersData` |
 | A guessed short value cannot be matched against the log without the key. | `KeyedDigestTests.aGuessedShortValueDoesNotMatchAnythingInTheLog` |
 | The key, the log and its head are readable only by the user; a key file that is a link, or someone else's, is refused. | `KeyedDigestTests.theKeyFileIsPrivateAndStableAcrossOpens`, `KeyedDigestTests.aKeyFileThatIsNotAPrivateRegularFileIsRefused`, `ReceiptPermissionTests.theLogAndItsHeadAreReadableOnlyByTheUser` |
-| Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled` |
+| Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled`, `ProtocolVersionsTests.aModernClientIsNamedFromItsRequestInThePromptAndTheReceipt` |
 | `ergon log` never prints arguments or results. | `ReceiptLogTests.outputNeverHoldsArgumentsOrResults` |
 | A changed byte or a deleted line is reported at that line, and the lines before it are kept. | `ReceiptLogTests.aChangedByteOrDeletedLineBreaksTheChainThereAndKeepsTheLinesBefore` |
 | Lines in another order, a repeated line and a line from another log are reported. | `TamperTests.linesInAnotherOrderAreCaughtAtTheFirstMovedLine`, `TamperTests.aRepeatedLineIsCaught`, `TamperTests.aLineFromAnotherLogIsCaught` |

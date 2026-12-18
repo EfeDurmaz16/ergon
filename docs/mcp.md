@@ -200,6 +200,16 @@ For [typed Swift reads](swift-actions.md) returning a scalar, an array of suppor
   [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
   supports `server/discover` and requires protocol version and client capabilities
   in each request's `params._meta`.
+- A 2026-07-28 client needs no handshake: it may send `server/discover` first, or go straight
+  to `tools/list` and `tools/call`. Each result carries `resultType: "complete"`, and the lists
+  and `server/discover` carry `ttlMs: 0` and `cacheScope: "private"`, because what is listed
+  follows the user's switches. The client is named from `io.modelcontextprotocol/clientInfo`
+  in the request's `_meta`, for the prompt and the receipt, as its own claim.
+- One connection may use both: a client can probe `server/discover` and then still `initialize`.
+  A version the server does not speak gets `-32022` with `data.supported` and `data.requested`.
+  Modern per-request fields without the version get `-32602`. `ping` and the handshake exist
+  only in 2025-11-25. Not there in either revision: `subscriptions/listen` and list-changed
+  notifications, so a client learns of a changed tool list at its next `tools/list`.
 - Both support `tools/list` (one page) and `tools/call` (text results). Tool
   arguments are flat objects containing strings, booleans, numbers, or integers.
   Unknown fields are rejected. Use string IDs for large values. Numeric request IDs
