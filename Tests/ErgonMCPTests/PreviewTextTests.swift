@@ -37,3 +37,22 @@ struct WriteAlertTextTests {
     }
 }
 #endif
+
+#if canImport(AppKit)
+@MainActor
+struct WriteAlertArmTests {
+    @Test func approveStartsDisabledSoAClickAlreadyInFlightCannotApprove() {
+        _ = NSApplication.shared
+        let approval = Approval(
+            id: UUID(), intent: "", toolName: "save", preview: ActionPreview(title: "Save", detail: "x"),
+            isReversible: false, argumentsJSON: "{}", idempotencyKey: "k")
+        let prompt = WriteAlert.Prompt(approval, requester: "An AI client")
+        let approve = prompt.alert.buttons[1]
+        #expect(approve.title == "Approve" && !approve.isEnabled)
+        #expect(prompt.alert.buttons[0].isEnabled)
+        #expect(WriteAlert.Prompt.armDelay >= 0.5)
+        prompt.arm()
+        #expect(approve.isEnabled)
+    }
+}
+#endif

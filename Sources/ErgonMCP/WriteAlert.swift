@@ -28,6 +28,10 @@ public enum WriteAlert {
 
     @MainActor
     final class Prompt {
+        /// How long Approve stays disabled after the prompt appears. A click or key press aimed at
+        /// the window just before the sheet slid in must not land on Approve.
+        static let armDelay: TimeInterval = 0.7
+
         let alert = NSAlert()
         private weak var window: NSWindow?
         private var monitor: Any?
@@ -42,6 +46,7 @@ public enum WriteAlert {
             deny.keyEquivalent = "\r"
             let approve = alert.addButton(withTitle: "Approve")
             approve.keyEquivalent = ""
+            approve.isEnabled = false
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
             alert.accessoryView = Self.detailView(PreviewText.visible(approval.preview.detail))
@@ -63,7 +68,16 @@ public enum WriteAlert {
                 // Keyboard focus starts on Deny too, so Space cannot approve by accident.
                 alert.window.makeFirstResponder(alert.buttons.first)
                 NSApp.requestUserAttention(.informationalRequest)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.armDelay) { [weak self] in
+                    MainActor.assumeIsolated { self?.arm() }
+                }
             }
+        }
+
+        /// Let Approve be clicked. Called once the prompt has been on screen for ``armDelay``.
+        func arm() {
+            guard !finished else { return }
+            alert.buttons.first { $0.title == "Approve" }?.isEnabled = true
         }
 
         func cancel() {
