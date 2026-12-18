@@ -76,6 +76,15 @@ enum XcodeProjectEditor {
         }
     }
 
+    /// Whether the target links the ErgonMCP product in its Frameworks phase. nil: no such app target.
+    static func linksErgon(_ text: String, target name: String) throws -> Bool? {
+        let project = try parse(text)
+        guard let root = try project.rootProject(),
+              let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else { return nil }
+        let linked = try target.frameworksBuildPhase()?.files ?? []
+        return linked.contains { $0.product?.productName == product }
+    }
+
     /// What decides how an app target signs: its team, the frameworks it embeds, its bundle id.
     struct Signing: Equatable {
         var team: String?

@@ -87,7 +87,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
-    ]
+    ] + xcodeIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
         var findings: [Finding] = []
@@ -117,7 +117,8 @@ public enum Doctor {
         let workspace = try? Workspace(root: inputs.project)
         if let workspace {
             let names = (try? files.contentsOfDirectory(atPath: workspace.root)) ?? []
-            let xcode = names.filter { $0.hasSuffix(".xcodeproj") }.sorted()
+            // An .xcodeproj at the root, or the one a folder below holds, as ergon add finds it.
+            let xcode = names.filter { $0.hasSuffix(".xcodeproj") }.sorted() + (workspace.findXcodeProject().map { [$0] } ?? [])
             let isPackage = names.contains("Package.swift")
             if !isPackage, xcode.isEmpty {
                 findings.append(Finding("no_project", .failure, "project", "No Package.swift or .xcodeproj in \(workspace.root).",
@@ -160,7 +161,11 @@ public enum Doctor {
                                         fix: "ergon generate shows the details; ergon add <id> confirms a changed function again."))
             }
 
+            findings += checkXcode(workspace, manifest: manifest)
+
             // Built app.
+            let xcodeBuild = xcodeBuilt(workspace, manifest: manifest)
+            if binary == nil { binary = xcodeBuild?.binary }
             if binary == nil, manifest.target.kind == .swiftpm, let name = manifest.target.name,
                let bin = inputs.run("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root], [:]),
                bin.status == 0 {
@@ -171,7 +176,7 @@ public enum Doctor {
                     findings.append(Finding("app", .ok, "built app", binary))
                     findings += checkBuiltApp(binary, manifest: manifest, inputs: inputs)
                 } else {
-                    let build = manifest.target.kind == .swiftpm ? "swift build --package-path \(workspace.root)" : "Build the app in Xcode."
+                    let build = manifest.target.kind == .swiftpm ? "swift build --package-path \(workspace.root)" : xcodeBuild?.fix ?? "Build the app in Xcode."
                     findings.append(Finding("app_not_built", .failure, "built app", "No executable at \(binary).", fix: build))
                 }
             } else {

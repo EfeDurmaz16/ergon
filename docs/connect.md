@@ -33,7 +33,10 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `manifest_invalid` | FAIL | `ergon.json` cannot be read |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
-| `app_binary_unknown` | skip | Xcode project and no `--binary` |
+| `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
+| `xcode_target_missing` | FAIL | the project has no app target with the name in `ergon.json` |
+| `xcode_not_linked` | FAIL | the app target does not link ErgonMCP (`ergon generate` puts it back) |
+| `app_binary_unknown` | skip | Xcode folder that ergon does not edit, and no `--binary` |
 | `app_not_built` | FAIL | no executable where the build should be |
 | `mcp_check_timeout` | FAIL | `<App> mcp --check` did not finish in 20 seconds and was killed |
 | `mcp_check_failed` | FAIL | `<App> mcp --check` exited with an error |

@@ -62,6 +62,14 @@ extension Workspace {
     /// The `.xcodeproj` to edit, relative to the root: the one `--project` names, the one at the
     /// root, or else the one a single folder below the root holds.
     func xcodeProject() throws -> String? {
+        guard let project = try discoverXcodeProject() else { return nil }
+        guard read(project + "/project.pbxproj") != nil else {
+            throw AddError("\(project) has no project.pbxproj. ergon edits the pbxproj format only.")
+        }
+        return project
+    }
+
+    private func discoverXcodeProject() throws -> String? {
         let manager = FileManager.default
         func projects(in folder: String) -> [String] {
             ((try? manager.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasSuffix(".xcodeproj") }.sorted()
@@ -90,9 +98,6 @@ extension Workspace {
                 guard let found = below.first else { return nil }
                 project = found
             }
-        }
-        guard read(project + "/project.pbxproj") != nil else {
-            throw AddError("\(project) has no project.pbxproj. ergon edits the pbxproj format only.")
         }
         return project
     }
@@ -163,6 +168,28 @@ extension Workspace {
         }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID)
+    }
+
+    /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.
+    public func findXcodeProject() -> String? { (try? discoverXcodeProject()) ?? nil }
+
+    /// What `ergon doctor` checks in an Xcode app's project.
+    public enum XcodeLink: Equatable, Sendable {
+        case linked
+        /// The app target links no ErgonMCP: removed by hand, or the project was reset.
+        case notLinked
+        case missingProject(String)
+        case missingTarget(String)
+    }
+
+    public func xcodeLink(_ manifest: ErgonManifest) -> XcodeLink? {
+        guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
+        guard let text = read(project + "/project.pbxproj") else { return .missingProject(project) }
+        switch try? XcodeProjectEditor.linksErgon(text, target: name) {
+        case true?: return .linked
+        case false?: return .notLinked
+        default: return .missingTarget(name)
+        }
     }
 
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
