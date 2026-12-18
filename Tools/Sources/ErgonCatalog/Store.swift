@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// An app's own entry, as `ErgonMCP.CatalogEntry` writes it to `apps/<id>.json`. This package
@@ -236,6 +237,25 @@ public struct CatalogStore: Sendable {
         }
     }
 
+    var lockFile: URL { directory.appending(path: "allowed.json.lock") }
+
+    /// Runs a read, change and write of `allowed.json` while holding an exclusive `flock` on
+    /// `allowed.json.lock`, so two `allow` or `deny` runs at once (two processes, or two threads)
+    /// never lose each other's change. The write itself is atomic, so a reader never sees half a
+    /// file. Readers take no lock.
+    func withAllowListLock<T>(_ body: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = Darwin.open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CatalogError("Could not open \(lockFile.path): \(String(cString: strerror(errno))).") }
+        defer { Darwin.close(fd) }
+        while flock(fd, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw CatalogError("Could not lock \(lockFile.path): \(String(cString: strerror(errno))).") }
+        }
+        defer { flock(fd, LOCK_UN) }
+        return try body()
+    }
+
     public func save(_ list: AllowList) throws {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -284,10 +304,12 @@ public struct CatalogStore: Sendable {
             }
             target = launchTarget
         }
-        var list = try allowList()
         let grant = Grant(command: entry.command, tools: tools, launch: target)
-        if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
-        try save(list)
+        try withAllowListLock {
+            var list = try allowList()
+            if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
+            try save(list)
+        }
         return grant
     }
 
@@ -295,6 +317,10 @@ public struct CatalogStore: Sendable {
     /// entry stays, so it can be allowed again. Returns false when nothing was removed.
     @discardableResult
     public func deny(_ id: String, client: String? = nil) throws -> Bool {
+        try withAllowListLock { try denyLocked(id, client: client) }
+    }
+
+    private func denyLocked(_ id: String, client: String?) throws -> Bool {
         var list = try allowList()
         var removed = false
         if let client {
