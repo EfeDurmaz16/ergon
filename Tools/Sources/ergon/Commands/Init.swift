@@ -184,6 +184,10 @@ func runInit(_ arguments: [String]) async {
                 exit(0)
             }
             if result.added.isEmpty { fail("\nNothing was added, so there is nothing to build.") }
+            // A tool that was asked for by name and refused is a failed setup, not a smaller one.
+            if !result.failed.isEmpty, options.values["--pick"] != nil || options.lists["--pick"] != nil {
+                fail("\nNot added: \(result.failed.joined(separator: ", ")). The others were. Fix or drop that --pick, then run `ergon init` again: it goes on from here.")
+            }
             manifest = try workspace.loadManifest()
         } else if dryRun {
             print("\nDry run: nothing to add. Without --dry-run the app is built, verified and registered.")
