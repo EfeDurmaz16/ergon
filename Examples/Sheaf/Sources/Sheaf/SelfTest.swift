@@ -118,5 +118,41 @@ enum SelfTest {
         check("write: approved on the selection only", result.code == nil && text.string == "apple\n\nKEEP that line\n", text.string.debugDescription)
         text.undoManager?.undo()
         check("undo puts the text back", text.string == "apple\n\nkeep that line\n", text.string.debugDescription)
+
+        // scripts/render-doc-images.sh sets this, to keep a picture of the window for the docs.
+        if let folder = ProcessInfo.processInfo.environment["ERGON_DOC_IMAGES"] {
+            text.string = "pear\napple\nplum\napple\n\nkeep this line\n"
+            select("pear\napple\nplum\napple")
+            check("the window draws off screen", picture(of: text, titled: "groceries.txt", to: URL(filePath: folder).appending(path: "sheaf.png")))
+        }
+    }
+
+    /// Draws a document window with this text view into a PNG. The window is never put on screen.
+    private static func picture(of text: NSTextView, titled title: String, to url: URL) -> Bool {
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 300))
+        let window = NSWindow(contentRect: scroll.frame, styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.title = title
+        text.removeFromSuperview()
+        text.frame = scroll.contentView.bounds
+        text.autoresizingMask = [.width]
+        scroll.documentView = text
+        window.contentView = scroll
+        defer { window.contentView = nil }
+        guard let frame = window.contentView?.superview, let bitmap = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return false }
+        frame.layoutSubtreeIfNeeded()
+        frame.cacheDisplay(in: frame.bounds, to: bitmap)
+        // The title bar is a material that an off-screen drawing leaves clear. Put the window color under it.
+        let image = NSImage(size: frame.bounds.size)
+        image.lockFocus()
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            NSBezierPath(roundedRect: frame.bounds, xRadius: 10, yRadius: 10).fill()
+        }
+        bitmap.draw(in: frame.bounds)
+        image.unlockFocus()
+        guard let png = image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:]) else { return false }
+        return (try? png.write(to: url)) != nil
     }
 }

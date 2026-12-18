@@ -15,6 +15,8 @@ Sheaf is a plain text editor in AppKit of about 200 lines: `NSDocument`, an `NST
 | The access panel in AppKit | Sheaf > Settings hosts `ErgonAccessView` in an `NSHostingController`. See [SheafApp.swift](Sources/Sheaf/SheafApp.swift). |
 | A test with no person | `Sheaf --self-test` in [SelfTest.swift](Sources/Sheaf/SelfTest.swift) answers each prompt in code against a window that is never on screen. Run it through `check.sh`, which keeps it out of your real catalog. |
 
+![The Sheaf window with four lines selected](../../docs/images/sheaf.png)
+
 ## What the user sees before approving
 
 Select four lines where `apple` appears twice and ask an AI client to remove the duplicates. The prompt on the document window says what will change, not only where:

@@ -349,6 +349,12 @@ struct AccessModelTests {
         #expect(size.width >= 480 && size.height >= 560)
         let light = try #require(PaneSnapshot.png(view))
         #expect(light.count > 10_000)
+        // scripts/render-doc-images.sh sets this to docs/images.
+        if let folder = ProcessInfo.processInfo.environment["ERGON_DOC_IMAGES"] {
+            try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-pane.png"))
+            let open = ErgonAccessView(model: model, live: false, expanded: ["codex-mcp-client"])
+            try PaneSnapshot.png(open, height: 1240)?.write(to: URL(filePath: folder).appending(path: "access-history.png"))
+        }
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
             try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
             try ErgonLocalization.$scoped.withValue("tr") {
