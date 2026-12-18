@@ -283,7 +283,7 @@ With many apps, listing every tool floods a client's context. In lazy mode `tool
 
 | Client | Eager | Lazy |
 | --- | --- | --- |
-| Codex 0.172 | Works. An open session keeps its first list unless the feature below is on | Needs `features.mcp_tool_list_changed = true` ([live check](#codex-and-toolslist_changed)) |
+| Codex 0.172 | Works. An open session keeps its first list unless the feature below is on | Works with `features.mcp_tool_list_changed = true`: verified live, an activated app's tools join the open session's list ([evidence](../Connect/examples/clients/evidence-catalog/README.md#lazy-exposure-lazy_codexpy)). Without it the list stays at three tools |
 | Claude Code 2.1.340 | Works | Documented to re-list tools on `list_changed`, in interactive and `-p` sessions; not observed here |
 | Cursor | Works | Assumed not to re-list; use eager |
 
