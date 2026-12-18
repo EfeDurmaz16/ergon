@@ -283,7 +283,7 @@ public enum Doctor {
         }
         switch status.state {
         case .allowed:
-            let allowed = status.tools.filter(\.allowed).count
+            let allowed = status.tools.filter { !$0.allowedFor.isEmpty }.count
             findings.append(Finding("catalog", .ok, "catalog", "\(status.entry.id) allowed: \(allowed) of \(status.tools.count) tool(s)"))
         case .notAllowed:
             findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
