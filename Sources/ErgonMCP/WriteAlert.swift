@@ -1,11 +1,12 @@
 #if canImport(AppKit)
 import AppKit
 
-/// The app's own approval prompt for a staged write, as an `NSAlert` sheet.
+/// The app's own approval prompt for a staged write: an `NSAlert` sheet on the app's window, or a
+/// standalone panel when the app has no visible window, as a menu bar app often has none.
 ///
 /// Pass it as `confirmWrite`. Deny is the default button and Escape denies. Approve has no key
-/// equivalent, so only a deliberate click approves. If the task is cancelled, for example because
-/// the client disconnected, the sheet closes and the answer is deny.
+/// equivalent and never takes keyboard focus, so only a deliberate click approves. If the task is
+/// cancelled, for example because the client disconnected, the prompt closes and the answer is deny.
 ///
 ///     confirmWrite: { approval in
 ///         await WriteAlert.confirm(approval, attachedTo: NSApp.mainWindow)
@@ -15,25 +16,30 @@ public enum WriteAlert {
     public static func confirm(
         _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client"
     ) async -> Bool {
+        guard !Task.isCancelled else { return false }
         // An app launched from a terminal may have no key or main window until it is activated.
         let visible = NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
-        guard !Task.isCancelled, let window = window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visible else { return false }
+        let host = (window?.isVisible == true ? window : nil) ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visible
         let prompt = Prompt(approval, requester: requester)
         return await withTaskCancellationHandler {
-            await prompt.present(on: window)
+            if let host { return await prompt.present(on: host) }
+            return await prompt.presentStandalone()
         } onCancel: {
             Task { @MainActor in prompt.cancel() }
         }
     }
 
     @MainActor
-    final class Prompt {
+    final class Prompt: NSObject {
         let alert = NSAlert()
         private weak var window: NSWindow?
         private var monitor: Any?
         private var finished = false
+        /// Set while the standalone panel is up.
+        private var answer: CheckedContinuation<Bool, Never>?
 
         init(_ approval: Approval, requester: String) {
+            super.init()
             alert.alertStyle = .warning
             alert.messageText = approval.preview.title
             alert.informativeText = "\(requester) asked \(ProcessInfo.processInfo.processName) to do this. "
@@ -42,35 +48,83 @@ public enum WriteAlert {
             deny.keyEquivalent = "\r"
             let approve = alert.addButton(withTitle: "Approve")
             approve.keyEquivalent = ""
+            // Tab cannot reach Approve, so Space cannot approve by accident.
+            approve.refusesFirstResponder = true
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
             alert.accessoryView = Self.detailView(approval.preview.detail)
         }
 
+        /// As a sheet on `window`.
         func present(on window: NSWindow) async -> Bool {
+            guard !finished else { return false }
             self.window = window
             return await withCheckedContinuation { continuation in
-                // Escape denies even if focus moved to Approve.
-                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                    guard let self, event.keyCode == 53, event.window === self.alert.window else { return event }
-                    self.cancel()
-                    return nil
-                }
+                watchEscape()
                 alert.beginSheetModal(for: window) { [weak self] response in
                     self?.cleanUp()
                     continuation.resume(returning: response == .alertSecondButtonReturn)
                 }
-                // Keyboard focus starts on Deny too, so Space cannot approve by accident.
+                // Keyboard focus starts on Deny too.
                 alert.window.makeFirstResponder(alert.buttons.first)
                 NSApp.requestUserAttention(.informationalRequest)
             }
         }
 
+        /// As its own panel in front of every other window, for an app with no visible window.
+        func presentStandalone() async -> Bool {
+            guard !finished else { return false }
+            return await withCheckedContinuation { continuation in
+                answer = continuation
+                for button in alert.buttons {
+                    button.target = self
+                    button.action = #selector(pressed(_:))
+                }
+                alert.layout()
+                let panel = alert.window
+                panel.level = .modalPanel
+                panel.hidesOnDeactivate = false
+                // macOS may refuse to activate an app the user did not bring forward. A
+                // non-activating panel still takes the keyboard, so Return and Escape deny.
+                (panel as? NSPanel)?.styleMask.insert(.nonactivatingPanel)
+                panel.center()
+                watchEscape()
+                NSApp.activate()
+                panel.makeKeyAndOrderFront(nil)
+                panel.orderFrontRegardless()
+                panel.makeFirstResponder(alert.buttons.first)
+                NSApp.requestUserAttention(.criticalRequest)
+            }
+        }
+
+        @objc private func pressed(_ sender: NSButton) {
+            finish(approved: sender === alert.buttons.last)
+        }
+
         func cancel() {
+            finish(approved: false)
+        }
+
+        private func finish(approved: Bool) {
             guard !finished else { return }
             finished = true
-            if let window, alert.window.sheetParent != nil {
+            if let answer {
+                self.answer = nil
+                cleanUp()
+                alert.window.orderOut(nil)
+                answer.resume(returning: approved)
+            } else if let window, alert.window.sheetParent != nil {
+                // The sheet's handler resumes with the code, so a cancelled sheet is always denied.
                 window.endSheet(alert.window, returnCode: .alertFirstButtonReturn)
+            }
+        }
+
+        /// Escape denies even if focus moved away from Deny.
+        private func watchEscape() {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == 53, event.window === self.alert.window else { return event }
+                self.cancel()
+                return nil
             }
         }
 
