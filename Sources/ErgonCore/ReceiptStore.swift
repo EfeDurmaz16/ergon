@@ -25,9 +25,32 @@ package actor ReceiptStore {
     private var successByKey: [String: Receipt] = [:]
     private var unresolvedPendingKeys: Set<String> = []
     private var secret: SymmetricKey?
+    /// True when this log is one of several an app keeps in one folder. See ``init(url:shared:)``.
+    private let shared: Bool
+    /// What the app's other log files say about each duplicate key, by file name.
+    private var siblings: [String: Sibling] = [:]
+
+    private struct Sibling {
+        let size: UInt64
+        let modified: Date?
+        var success: [String: Receipt] = [:]
+        var pending: Set<String> = []
+    }
 
     package static func keyURL(for url: URL) -> URL {
         url.appendingPathExtension("key")
+    }
+
+    /// The names an app's own receipt logs have: `receipts.jsonl`, and `receipts-<x>.jsonl` for
+    /// a process that started while another held the first.
+    package static func isAppLog(_ name: String) -> Bool {
+        name == "receipts.jsonl" || (name.hasPrefix("receipts-") && name.hasSuffix(".jsonl"))
+    }
+
+    /// The key file this store seals with. Shared logs use one key for the folder, so the
+    /// same call has the same duplicate key in every file.
+    private var keyFile: URL {
+        shared ? Self.keyURL(for: url.deletingLastPathComponent().appending(path: "receipts.jsonl")) : Self.keyURL(for: url)
     }
 
     /// The random key that seals digests and idempotency keys for this log, created on first use.
@@ -38,7 +61,7 @@ package actor ReceiptStore {
     /// and hard-linked into place, so two processes starting together agree on one key.
     package func digestKey() throws -> SymmetricKey {
         if let secret { return secret }
-        let path = Self.keyURL(for: url).path
+        let path = keyFile.path
         func refuse(_ why: String) -> ErgonError { .receiptKeyUnusable("\(path): \(why)") }
         func existing() throws -> SymmetricKey? {
             let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
@@ -111,7 +134,16 @@ package actor ReceiptStore {
         return receipts[head.count - 1].hash == head.lastHash
     }
 
-    package init(url: URL) throws {
+    /// - Parameter shared: the folder holds every receipt log of one app (``isAppLog(_:)``), and
+    ///   a write recorded in any of them counts for the duplicate rules here. Each file still has
+    ///   one writer and its own chain. Without this, two processes of one app, or two launches
+    ///   that got different files, would each run the same exactly-once write.
+    /// - Parameter rotateAbove: a shared `receipts.jsonl` larger than this many bytes when it is
+    ///   opened is set aside as `receipts-archive-<time>.jsonl` and a new one is started, so
+    ///   opening stays fast however long the app has been used. Nothing is deleted: the archive
+    ///   keeps its chain, `ergon log` still reads it, and its writes still count as duplicates.
+    package init(url: URL, shared: Bool = false, rotateAbove: Int = ReceiptStore.defaultRotation) throws {
+        self.shared = shared
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let claimed = Self.openPaths.withLock { $0.insert(path).inserted }
         guard claimed else {
@@ -132,9 +164,14 @@ package actor ReceiptStore {
             // With `.full` the log holds arguments and results in plain text. Only this user reads it,
             // even in a folder others can list, and even for a log an older version created.
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            let (loaded, validLength) = try Self.loadAndVerify(url: url)
+            var (loaded, validLength) = try Self.loadAndVerify(url: url)
             guard Self.headConsistent(loaded, url: url) else {
                 throw ErgonError.corruptReceiptLog("log disagrees with its anchored head: trailing receipts were deleted or rewritten")
+            }
+            if shared, url.lastPathComponent == "receipts.jsonl", validLength > rotateAbove,
+                try Self.setAside(url, validLength: validLength)
+            {
+                (loaded, validLength) = ([], 0)
             }
             var success: [String: Receipt] = [:]
             var pending: Set<String> = []
@@ -158,6 +195,44 @@ package actor ReceiptStore {
             Self.openPaths.withLock { _ = $0.remove(path) }
             throw error
         }
+    }
+
+    /// 4 MiB, about 8000 receipts.
+    package static let defaultRotation = 4 << 20
+
+    /// Rename a verified log and its head to an archive name and leave an empty log in its
+    /// place. Done under the folder's reservation lock, so another process of the app that is
+    /// checking for a duplicate sees the old file or the archive, never neither. False when the
+    /// rename did not happen; the log is then used as it is.
+    private static func setAside(_ url: URL, validLength: Int) throws -> Bool {
+        let directory = url.deletingLastPathComponent()
+        let lock = open(directory.appending(path: "receipts.reserve.lock").path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard lock >= 0, flock(lock, LOCK_EX) == 0 else {
+            if lock >= 0 { close(lock) }
+            return false
+        }
+        defer { close(lock) }
+        // A torn last line never completed. Cut it, so the archive verifies as it stands.
+        guard truncate(url.path, off_t(validLength)) == 0 else { return false }
+        let stamp = Int(Date().timeIntervalSince1970)
+        var archive = directory.appending(path: "receipts-archive-\(stamp).jsonl")
+        var attempt = 2
+        while FileManager.default.fileExists(atPath: archive.path) {
+            archive = directory.appending(path: "receipts-archive-\(stamp)-\(attempt).jsonl")
+            attempt += 1
+        }
+        // The head goes first. If the log's own rename then fails, the log is left without a
+        // head, which is allowed; the other order could leave an old head on a new log.
+        let head = headURL(for: url)
+        if FileManager.default.fileExists(atPath: head.path), rename(head.path, headURL(for: archive).path) != 0 { return false }
+        guard rename(url.path, archive.path) == 0 else {
+            _ = rename(headURL(for: archive).path, head.path)
+            return false
+        }
+        guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            throw ErgonError.corruptReceiptLog("a new receipts.jsonl cannot be created after archiving the old one")
+        }
+        return true
     }
 
     deinit {
@@ -234,11 +309,16 @@ package actor ReceiptStore {
                  idempotencyKey: String,
                  decision: Receipt.Decision = .approved,
                  successSince: Date = .distantPast) throws -> Reservation {
+        // Another process of the same app may be reserving the same key in its own file. One at
+        // a time across processes: read what the others wrote, then write the marker.
+        let lock = try lockFamily()
+        defer { if lock >= 0 { close(lock) } }
+        try refreshSiblings()
         // A success older than `successSince` is outside the caller's duplicate window.
-        if let prior = successByKey[idempotencyKey], prior.timestamp >= successSince {
+        if let prior = latestSuccess(for: idempotencyKey), prior.timestamp >= successSince {
             return .alreadySucceeded(prior)
         }
-        if unresolvedPendingKeys.contains(idempotencyKey) {
+        if isPending(idempotencyKey) {
             throw ErgonError.unresolvedExecution(idempotencyKey: idempotencyKey)
         }
         try append(intent: intent, toolName: toolName, argumentsJSON: argumentsJSON,
@@ -247,12 +327,73 @@ package actor ReceiptStore {
         return .reserved
     }
 
-    package func successReceipt(for idempotencyKey: String) -> Receipt? {
-        successByKey[idempotencyKey]
+    /// The latest success under this key, in this log or, for a shared log, in any of the app's
+    /// logs. Throws when one of the other logs fails verification: a damaged record of what
+    /// already ran is no ground for running it again.
+    package func successReceipt(for idempotencyKey: String) throws -> Receipt? {
+        try refreshSiblings()
+        return latestSuccess(for: idempotencyKey)
     }
 
-    package func hasUnresolvedPending(for idempotencyKey: String) -> Bool {
-        unresolvedPendingKeys.contains(idempotencyKey)
+    package func hasUnresolvedPending(for idempotencyKey: String) throws -> Bool {
+        try refreshSiblings()
+        return isPending(idempotencyKey)
+    }
+
+    private func latestSuccess(for key: String) -> Receipt? {
+        ([successByKey[key]] + siblings.values.map { $0.success[key] }).compactMap { $0 }.max { $0.timestamp < $1.timestamp }
+    }
+
+    private func isPending(_ key: String) -> Bool {
+        unresolvedPendingKeys.contains(key) || siblings.values.contains { $0.pending.contains(key) }
+    }
+
+    /// An exclusive lock on the folder's reservations, or -1 for a log that is not shared.
+    /// Released when the descriptor closes.
+    private func lockFamily() throws -> Int32 {
+        guard shared else { return -1 }
+        let path = url.deletingLastPathComponent().appending(path: "receipts.reserve.lock").path
+        let fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0, flock(fd, LOCK_EX) == 0 else {
+            if fd >= 0 { close(fd) }
+            throw ErgonError.corruptReceiptLog("receipts.reserve.lock cannot be locked: \(String(cString: strerror(errno)))")
+        }
+        return fd
+    }
+
+    /// Read again every other log of the app that changed since the last look.
+    private func refreshSiblings() throws {
+        guard shared else { return }
+        let directory = url.deletingLastPathComponent()
+        let fm = FileManager.default
+        var current: [String: Sibling] = [:]
+        for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? []
+        where Self.isAppLog(name) && name != url.lastPathComponent {
+            let file = directory.appending(path: name)
+            // A link is not followed: only regular files in this folder are the app's logs.
+            guard let attributes = try? fm.attributesOfItem(atPath: file.path),
+                attributes[.type] as? FileAttributeType == .typeRegular
+            else { continue }
+            let size = (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+            let modified = attributes[.modificationDate] as? Date
+            if let known = siblings[name], known.size == size, known.modified == modified {
+                current[name] = known
+                continue
+            }
+            // The head first: its writer appends, then moves the head, so a head read before
+            // the log is never ahead of it unless lines were removed.
+            let head = Self.readHead(for: file)
+            guard let loaded = try? Self.loadAndVerify(url: file).receipts else {
+                throw ErgonError.corruptReceiptLog("\(name) fails verification: it was edited or lines were removed")
+            }
+            if let head, head.count > 0, loaded.count < head.count || loaded[head.count - 1].hash != head.lastHash {
+                throw ErgonError.corruptReceiptLog("\(name) disagrees with its anchored head: trailing receipts were deleted or rewritten")
+            }
+            var sibling = Sibling(size: size, modified: modified)
+            for receipt in loaded { Self.applyIndex(receipt, success: &sibling.success, pending: &sibling.pending) }
+            current[name] = sibling
+        }
+        siblings = current
     }
 
     package func all() -> [Receipt] {
