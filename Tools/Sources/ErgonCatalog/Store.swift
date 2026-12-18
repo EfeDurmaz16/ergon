@@ -282,8 +282,10 @@ public struct CatalogStore: Sendable {
                     description: descriptor["description"]?.stringValue ?? "")
             }.sorted { $0.name < $1.name }
             await process.stop()
+            // A hand-written server often keeps the default name "ergon", which says nothing.
+            let name = process.serverName.flatMap { $0 == "ergon" || $0.isEmpty ? nil : $0 } ?? id
             let entry = AppEntry(
-                id: id, name: process.serverName ?? id, command: command, sdk: process.sdkVersion ?? "", tools: tools)
+                id: id, name: name, command: command, sdk: process.sdkVersion ?? "", tools: tools)
             try write(entry)
             return entry
         } catch {

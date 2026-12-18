@@ -11,24 +11,42 @@ func runCatalog(_ arguments: [String]) async {
         let store = try CatalogStore.standard()
         switch command {
         case "list":
-            guard rest.isEmpty else { fail("ergon catalog list takes no arguments.", code: 64) }
+            guard rest.isEmpty || rest == ["--json"] else { fail("ergon catalog list takes only --json.", code: 64) }
             let (apps, problems) = store.entries()
+            let statuses = CatalogPolicy.status(entries: apps, list: try store.allowList())
+            let open = RunningApps.openExecutables()
+            if rest == ["--json"] {
+                print(try catalogListJSON(store: store, statuses: statuses, open: open, problems: problems))
+                break
+            }
             for problem in problems { FileHandle.standardError.write(Data("warning: \(problem)\n".utf8)) }
             print("Catalog: \(store.directory.path(percentEncoded: false))")
             if apps.isEmpty { print("No apps registered. Launch an app built with Ergon, or run `ergon catalog register <binary>`.") }
-            for status in CatalogPolicy.status(entries: apps, list: try store.allowList()) {
+            for status in statuses {
                 let state =
                     switch status.state {
                     case .allowed: "allowed"
                     case .notAllowed: "not allowed (ergon catalog allow \(status.entry.id))"
                     case .commandChanged: "re-registered with another command, not allowed until you allow it again"
                     }
-                print("\(status.entry.id)\t\(status.entry.name)\t\(state)")
+                let running = open.contains(RunningApps.resolved(status.entry.command[0])) ? ", open" : ""
+                print("\(status.entry.id)\t\(status.entry.name)\t\(state)\(running)")
                 print("\t\(status.entry.command.joined(separator: " "))")
                 for tool in status.tools {
-                    print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(tool.allowed ? "allowed" : "-")")
+                    let who = tool.allowedFor.isEmpty ? "-" : "allowed for " + tool.allowedFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", ")
+                    print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(who)")
                 }
             }
+        case "register" where rest.first == "--server":
+            guard rest.count >= 3 else {
+                fail("ergon catalog register --server <app-id> <server binary> [server arguments...]", code: 64)
+            }
+            let binary = URL(filePath: rest[2], relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
+            let entry = try await store.registerServer(
+                id: rest[1], command: [binary] + rest.dropFirst(3), environment: ProcessInfo.processInfo.environment)
+            print("Registered \(entry.id) (\(entry.name)) in \(store.directory.path(percentEncoded: false))")
+            for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
+            print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
         case "register":
             guard let given = rest.first, !given.hasPrefix("--") else {
                 fail("ergon catalog register needs the app's binary path.", code: 64)
@@ -56,13 +74,15 @@ func runCatalog(_ arguments: [String]) async {
                 .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"
             print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(id)`.")
         case "allow":
-            let options = parse(Array(rest.dropFirst()), flags: ["--writes"], values: ["--only"])
+            let options = parse(Array(rest.dropFirst()), flags: ["--writes"], values: ["--only", "--client"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
                 fail("ergon catalog allow takes one app id.", code: 64)
             }
             let grant = try store.allow(
-                id, writes: options.flags.contains("--writes"), only: Set(options.lists["--only"] ?? []))
-            print("Allowed \(id): \(grant.command.joined(separator: " "))")
+                id, writes: options.flags.contains("--writes"), only: Set(options.lists["--only"] ?? []),
+                client: options.values["--client"])
+            let who = options.values["--client"].map { "for \($0) only" } ?? "for any client"
+            print("Allowed \(id) \(who): \(grant.command.joined(separator: " "))")
             for (name, effect) in grant.tools.sorted(by: { $0.key < $1.key }) {
                 print("\t\(CatalogName.compose(app: id, tool: name) ?? name)\t\(effect.rawValue)")
             }
@@ -70,8 +90,12 @@ func runCatalog(_ arguments: [String]) async {
                 print("Writes still ask in the app before they run.")
             }
         case "deny":
-            guard rest.count == 1 else { fail("ergon catalog deny takes one app id.", code: 64) }
-            print(try store.deny(rest[0]) ? "Denied \(rest[0])." : "\(rest[0]) was not allowed.")
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog deny takes one app id.", code: 64)
+            }
+            let client = options.values["--client"]
+            print(try store.deny(id, client: client) ? "Denied \(id)\(client.map { " for \($0)" } ?? "")." : "\(id) was not allowed.")
         case "mcp":
             guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
             await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)
@@ -85,3 +109,4 @@ func runCatalog(_ arguments: [String]) async {
         fail("catalog \(command) failed: \(error)", code: 70)
     }
 }
+
