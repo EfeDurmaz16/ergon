@@ -218,6 +218,9 @@ struct CallTests {
     @Test func refusesWritesAndReportsToolErrors() async throws {
         let write = try await callDirect(command: server("ok"), tool: "write")
         #expect(write.failure?.kind == .notReadOnly && write.value == nil)
-        #expect(try await callDirect(command: server("ok"), tool: "fails").failure?.kind == .toolError)
+        let fails = try await callDirect(command: server("ok"), tool: "fails")
+        #expect(fails.failure?.kind == .toolError)
+        // The app's own error text reaches the developer.
+        #expect(fails.failure?.message == "The tool returned an error: failed")
     }
 }

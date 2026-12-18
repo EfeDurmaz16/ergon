@@ -358,3 +358,37 @@ public struct Workspace {
         }
     }
 }
+
+extension Workspace {
+    /// The hooks ergon.json asks for that no Swift file in the project names outside the
+    /// generated files, as `warning:` text. Read from sources, so it works before a build;
+    /// the built app's `mcp --check` gives the final answer.
+    public func missingHookWarnings(_ manifest: ErgonManifest) -> [String] {
+        let wanted = manifest.actions.flatMap { action -> [(String, String, Bool)] in
+            let name = action.name.prefix(1).uppercased() + action.name.dropFirst()
+            return (action.check == true ? [(action.name, "ErgonCheck\(name)", true)] : [])
+                + (action.preview == true && action.effect == .write ? [(action.name, "ErgonPreview\(name)", false)] : [])
+        }
+        guard !wanted.isEmpty else { return [] }
+        var sources = ""
+        let skipped: Set<String> = [".build", ".git", "DerivedData", ".swiftpm"]
+        let files = FileManager.default.enumerator(atPath: root)
+        while let relative = files?.nextObject() as? String {
+            let parts = relative.split(separator: "/").map(String.init)
+            if parts.contains(where: skipped.contains) {
+                if skipped.contains(parts.last ?? "") { files?.skipDescendants() }
+                continue
+            }
+            guard relative.hasSuffix(".swift"), !relative.hasSuffix(".generated.swift"), let text = read(relative) else { continue }
+            sources += text + "\n"
+        }
+        return wanted.compactMap { tool, hook, isCheck in
+            let pattern = "\\b" + NSRegularExpression.escapedPattern(for: hook) + "\\b"
+            guard sources.range(of: pattern, options: .regularExpression) == nil else { return nil }
+            let effect = isCheck
+                ? "Its check does not run, and `mcp --check` fails until it does."
+                : "The approval prompt shows the plain preview."
+            return "\(tool) asks for \(hook), but no Swift file in the project conforms ErgonActions to it. \(effect)"
+        }
+    }
+}

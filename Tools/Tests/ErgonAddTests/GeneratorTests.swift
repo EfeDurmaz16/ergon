@@ -386,6 +386,17 @@ struct SourceEditTests {
         #expect(literal("a \"quoted\"\nline \\ \u{202E}") == "\"a \\\"quoted\\\"\\nline \\\\ \\u{202e}\"")
     }
 
+    /// The app name comes from a target or folder name. It must never become code.
+    @Test func appNameCannotBreakOutOfGeneratedCode() {
+        let name = "Evil\"\n    static let pwned = 1 // \\("
+        let generator = CodeGenerator(appName: name, targetModule: nil)
+        let text = [generator.entryFile(appType: "EvilApp"), generator.entryFile(appType: "EvilApp", live: true),
+                    generator.liveServer().joined(separator: "\n")].joined(separator: "\n")
+        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(!lines.contains { $0.hasPrefix("static let pwned") })
+        #expect(!text.contains("Evil\""))
+    }
+
     @Test func diffShowsRemovalsBeforeAdditions() {
         let diff = unifiedDiff(old: "a\nb\nc\n", new: "a\nB\nc\n", path: "f")
         #expect(diff == "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n")

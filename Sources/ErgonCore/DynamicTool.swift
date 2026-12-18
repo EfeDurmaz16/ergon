@@ -45,6 +45,8 @@ public struct DynamicTool: Sendable {
     /// The app's own check of the arguments against its current state. Runs before a read and
     /// before a write is staged, and again right before an approved write runs.
     package let check: (@Sendable (ActionInputs) async throws -> Void)?
+    /// App conformances the binding asks for, and whether the app has each one.
+    public private(set) var hooks: [AppHook] = []
 
     /// - Parameters:
     ///   - preview: what the approval sheet or the undo bar shows. Defaults to
@@ -103,6 +105,15 @@ public struct DynamicTool: Sendable {
         self.prepare = prepare
         undoRun = tool.undoRun
         self.check = check
+        hooks = tool.hooks
+    }
+
+    /// The same tool, recording that its binding asks the app for `name`, such as
+    /// `ErgonCheckLogTime`, and whether the app conforms. `mcp --check` reports a missing one.
+    public func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool {
+        var copy = self
+        copy.hooks.append(AppHook(kind: kind, name: name, found: found))
+        return copy
     }
 
     /// The same tool with a check that depends on app state, such as an index that must be
@@ -152,4 +163,20 @@ public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible
     }
 
     public var description: String { reason }
+}
+
+/// An app conformance a generated binding asks for: a check that runs before the app's code, or
+/// a preview that writes the approval prompt.
+public struct AppHook: Sendable, Equatable {
+    public enum Kind: String, Sendable { case check, preview }
+    public let kind: Kind
+    /// The protocol name, such as `ErgonCheckLogTime`.
+    public let name: String
+    public let found: Bool
+
+    public init(kind: Kind, name: String, found: Bool) {
+        self.kind = kind
+        self.name = name
+        self.found = found
+    }
 }

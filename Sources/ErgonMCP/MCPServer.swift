@@ -22,6 +22,9 @@ public final class MCPServer {
     /// When set, every tool call fails with this text before anything runs. The `mcp` relay
     /// uses it when the app it fronts is not running.
     package var unavailableMessage: String?
+    /// When set, writes stay listed but every write call fails with this text before anything
+    /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
+    package var writesUnavailableMessage: String?
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
@@ -31,9 +34,10 @@ public final class MCPServer {
     private let features: JSONValue = .object(["tools": .object([:])])
 
     /// Publish selected reads. Nothing outside `names` can be listed or called.
+    /// Receipts keep SHA-256 digests of arguments and results unless `receiptContent` is `.full`.
     public convenience init(
         name: String = "ergon", actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL,
-        receiptContent: ReceiptContent = .full
+        receiptContent: ReceiptContent = .digests
     ) throws {
         try self.init(
             name: name, actions: actions, exposing: names, allowingWrites: [], receiptsURL: receiptsURL,
@@ -45,7 +49,7 @@ public final class MCPServer {
     /// `name` is reported as `serverInfo.name`, so a client can tell apps apart.
     public init(
         name: String = "ergon", actions: [DynamicTool], exposing reads: Set<String>,
-        allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .full,
+        allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .digests,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
         info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
@@ -150,6 +154,9 @@ public final class MCPServer {
             if let unavailableMessage {
                 result["isError"] = .bool(true)
                 text = unavailableMessage
+            } else if tool.effect == .irreversible, let writesUnavailableMessage {
+                result["isError"] = .bool(true)
+                text = writesUnavailableMessage
             } else if let problem = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
                 text = "Arguments do not match the tool schema: " + problem

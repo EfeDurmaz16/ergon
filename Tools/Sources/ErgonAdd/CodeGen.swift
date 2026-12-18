@@ -50,6 +50,10 @@ struct CodeGenerator {
     var appName: String
     var targetModule: String?
 
+    /// `appName` escaped as inside a Swift string literal, for comments and string literals in
+    /// generated code. A target or folder name with a quote, a backslash or a newline stays text.
+    var shownName: String { String(literal(appName).dropFirst().dropLast()) }
+
     // MARK: Files
 
     func actionsFile(_ actions: [(ErgonManifest.Action, Candidate)]) throws -> String {
@@ -70,7 +74,7 @@ struct CodeGenerator {
         lines += imports.sorted().map { "import \($0)" }
         if live { lines += ["#if canImport(AppKit)", "import AppKit", "#endif"] }
         lines.append("")
-        lines.append("/// Actions selected in ergon.json, exposed by `\(appName) mcp`.")
+        lines.append("/// Actions selected in ergon.json, exposed by `\(shownName) mcp`.")
         lines.append("enum ErgonActions {")
         lines.append("    static var all: [DynamicTool] {")
         lines.append("        var tools: [DynamicTool] = []")
@@ -117,7 +121,7 @@ struct CodeGenerator {
         if live { lines += liveServer() }
         lines.append("}")
         lines.append("")
-        lines.append("/// Optional app setup for `\(appName) mcp`, such as loading a store the actions read. Conform in your own file:")
+        lines.append("/// Optional app setup for `\(shownName) mcp`, such as loading a store the actions read. Conform in your own file:")
         lines.append("///")
         lines.append("///     extension ErgonActions: ErgonSetup {")
         lines.append("///         static func setUp() async throws { try await Store.shared.load() }")
@@ -147,7 +151,7 @@ struct CodeGenerator {
             return stamped("""
             import ErgonMCP
 
-            /// Starts the MCP server when launched as `\(appName) mcp`, otherwise the app as before.
+            /// Starts the MCP server when launched as `\(shownName) mcp`, otherwise the app as before.
             @main
             enum ErgonEntry {
                 @MainActor static func main() {
@@ -163,8 +167,8 @@ struct CodeGenerator {
         return stamped("""
         import ErgonMCP
 
-        /// `\(appName) mcp` relays to the running app, which shows each write for approval. When the app is
-        /// closed, it serves the reads itself and lists no writes. Any other launch starts the app as before.
+        /// `\(shownName) mcp` relays to the running app, which shows each write for approval. When the app is
+        /// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.
         @main
         enum ErgonEntry {
             @MainActor static func main() {
@@ -181,13 +185,13 @@ struct CodeGenerator {
     }
 
     /// Members of `ErgonActions` that serve the tools from the running app, for writes.
-    private func liveServer() -> [String] {
+    func liveServer() -> [String] {
         [
             "",
             "    /// The live server, kept while the app runs.",
             "    @MainActor private static var live: LiveSocketServer?",
             "",
-            "    /// Serves these tools to `\(appName) mcp` from the running app once it has finished launching. Each",
+            "    /// Serves these tools to `\(shownName) mcp` from the running app once it has finished launching. Each",
             "    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.",
             "    @MainActor static func serveLiveAfterLaunch() {",
             "        #if canImport(AppKit)",
@@ -207,7 +211,7 @@ struct CodeGenerator {
             "                name: \(literal(appName)), actions: all, reads: reads, writes: writes,",
             "                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })",
             "        } catch {",
-            "            FileHandle.standardError.write(Data(\"ergon: the \(appName) live server did not start. \\(error)\\n\".utf8))",
+            "            FileHandle.standardError.write(Data(\"ergon: the \(shownName) live server did not start. \\(error)\\n\".utf8))",
             "        }",
             "    }",
             "    #endif",
@@ -364,6 +368,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         lines += checkModifier(action, plans)
+        lines += hookModifiers(action)
         return lines.joined(separator: "\n")
     }
 
@@ -421,6 +426,18 @@ struct CodeGenerator {
         return lines
     }
 
+    /// `.hook(...)` after the tool for each hook the action asks for, so `mcp --check` can say
+    /// which ones the app never wrote.
+    private func hookModifiers(_ action: ErgonManifest.Action) -> [String] {
+        let name = hookName(action)
+        var hooks: [(String, String)] = []
+        if action.check == true { hooks.append(("check", "ErgonCheck" + name)) }
+        if action.preview == true, action.effect == .write { hooks.append(("preview", "ErgonPreview" + name)) }
+        return hooks.map { kind, hook in
+            ".hook(.\(kind), \(literal(hook)), found: (ErgonActions.self as Any) is \(hook).Type)"
+        }
+    }
+
     /// The `preview:` argument of a write. Pure: the tool name and arguments, or the app's
     /// `ErgonPreview<Tool>` when the action asks for it and the app conforms.
     private func previewClosure(_ action: ErgonManifest.Action, _ plans: [InputPlan], parameter: String) -> [String] {
@@ -460,8 +477,8 @@ struct CodeGenerator {
         if action.check == true {
             let when: [String] = action.effect == .write
                 ? ["/// Optional check for `\(action.name)` with its typed arguments, run before the approval sheet and again",
-                   "/// after approval, before \(appName)'s code. Conform in your own file:"]
-                : ["/// Optional check for `\(action.name)` with its typed arguments, run before \(appName)'s code. Conform in",
+                   "/// after approval, before \(shownName)'s code. Conform in your own file:"]
+                : ["/// Optional check for `\(action.name)` with its typed arguments, run before \(shownName)'s code. Conform in",
                    "/// your own file:"]
             hooks["ErgonCheck" + name] = (when + [
                 "///",
@@ -703,6 +720,7 @@ struct CodeGenerator {
         if !limits.isEmpty { expression += "\n.limited([\(limits.joined(separator: ", "))])" }
         let checked = checkModifier(action, plans)
         if !checked.isEmpty { expression += "\n" + checked.joined(separator: "\n") }
+        for line in hookModifiers(action) { expression += "\n" + line }
         var imports: Set<String> = ["AppIntents"]
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,
@@ -805,6 +823,15 @@ public func limitsLiteral(_ limit: ErgonManifest.Limit) -> String {
     if let value = limit.maxItems { parts.append("maxItems: \(value)") }
     if let value = limit.allowed { parts.append("allowed: [\(value.map(literal).joined(separator: ", "))]") }
     return "InputLimits(\(parts.joined(separator: ", ")))"
+}
+
+/// A limit as `ergon add --limit` takes it, such as `1...1000` or `Acme|Northwind`.
+public func limitsSpec(_ limit: ErgonManifest.Limit) -> String {
+    if let allowed = limit.allowed { return allowed.joined(separator: "|") }
+    if let count = limit.maxItems { return "...\(count)" }
+    let low = limit.minimum.map(numberLiteral) ?? limit.minLength.map(String.init) ?? ""
+    let high = limit.maximum.map(numberLiteral) ?? limit.maxLength.map(String.init) ?? ""
+    return "\(low)...\(high)"
 }
 
 func numberLiteral(_ value: Double) -> String {
