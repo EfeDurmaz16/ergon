@@ -12,6 +12,8 @@ First version meant for outside developers. Not tagged yet.
 - `ergon add <id> --read | --write` records the tool in `ergon.json` and generates the binding, a new entry point for `<App> mcp`, and the `ErgonMCP` dependency in `Package.swift`. Every change is printed as a diff first; `--dry-run` writes nothing. The dependency is a local checkout (`--ergon-path`) or a URL and version (`--ergon-url`, `--ergon-from`).
 - `--limit` puts value ranges, string lengths, allowed values and array sizes in the tool's input schema, and the server enforces the same schema. `--check` adds a typed hook for bounds that depend on app data.
 - `--write` generates in-app approval: `<App> mcp` relays to the running app over a per-user Unix socket, and the app asks Approve or Deny. `--preview` adds a hook for the text of that prompt.
+- `--receiver current` binds a member of a live app object, such as a document, a window or a text view, and finds the object the user is working in on every call. `--receiver hook` asks the app for it through a generated protocol.
+- `--context selection` pins a write to the document, text and selection shown in the approval prompt. If any of them changed before the write runs, nothing is written and the client gets `context_changed`.
 - `ergon call` runs one read through the built app and prints the line that records its result as the example.
 - `ergon verify` calls every read with an example through an isolated `codex app-server` and compares the result by type and value. `--direct` skips Codex. `--repeat N --json` reports timings.
 - `ergon generate`, `ergon remove` and `ergon list` keep the generated files in step with `ergon.json` and refuse to overwrite hand-edited ones without `--force`.

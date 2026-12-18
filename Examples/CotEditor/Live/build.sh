@@ -3,7 +3,7 @@
 #
 #   ./build.sh <CotEditor checkout at 7.2.1> <DerivedData dir> <receipts dir>
 #
-# The checkout is patched in place, so pass a throwaway clone. The app gets its own bundle id,
+# The checkout is patched in place and `ergon add` writes into it, so pass a throwaway clone. The app gets its own bundle id,
 # dev.ergon.demo.CotEditor, so it never shares preferences, documents or autosave with CotEditor.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -20,7 +20,20 @@ if git -C "$source_dir" apply --check "$here/CotEditor.patch" 2>/dev/null; then
     git -C "$source_dir" apply "$here/CotEditor.patch"
 fi
 mkdir -p "$source_dir/CotEditor/Sources/Ergon" "$source_dir/Packages/ErgonBridge"
-cp "$here/ErgonMain.swift" "$here/ErgonEditor.swift" "$source_dir/CotEditor/Sources/Ergon/"
+# All the hand-written code: ErgonCotEditor.swift is the binding, DemoHooks.swift is test hooks only.
+cp "$here/ErgonCotEditor.swift" "$here/DemoHooks.swift" "$source_dir/CotEditor/Sources/Ergon/"
+
+# The rest is generated. --receiver current runs each action on the editor the user is working in.
+# --context selection pins the write to the selection the user approved.
+ergon=${ERGON:-"$engine/Tools/.build/debug/ergon"}
+[[ -x $ergon ]] || swift build --package-path "$engine/Tools" --product ergon
+view='CotEditor/Sources/Document Window/Text View'
+(cd "$source_dir"
+ "$ergon" add "CotEditor/Sources/Ergon/ErgonCotEditor.swift#EditorTextView.selectionInfo" --read \
+     --receiver current --target CotEditor --ergon-path "$engine"
+ "$ergon" add "$view/EditorTextView+LineProcessing.swift#EditorTextView.deleteDuplicateLine(_:)" --write \
+     --name deleteDuplicateLines --receiver current --context selection --check --preview \
+     --description "Ask the user to delete duplicate lines in the current selection of the frontmost CotEditor document. CotEditor shows the lines before and after and runs it only if the user clicks Approve.")
 cp -R "$here/ErgonBridge/Sources" "$source_dir/Packages/ErgonBridge/"
 cat > "$source_dir/Packages/ErgonBridge/Package.swift" <<SWIFT
 // swift-tools-version: 6.1

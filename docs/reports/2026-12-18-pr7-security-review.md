@@ -18,7 +18,7 @@ No critical or high finding. Five issues fixed, each with a test that failed bef
 | F8 | Low | `ergon add` codegen | Fixed `afa2bf0` | `appNameCannotBreakOutOfGeneratedCode`: a name with a quote and newline became a code line |
 | F9 | Low | Fallback | Fixed `69bf40f` | `Entry.swift`: `.refuse` opens `$TMPDIR/ergon-refuse-<pid>.jsonl` and `.head` on every run and never removes them |
 | F10 | Low | Socket | Fixed `c404a6f`, `a74f15c` | `LiveSocketServer.acceptPending`: a second AI client gets "Another client is connected." with `id: null` |
-| F11 | Info | Examples | Warning added | `Examples/CotEditor/Live/ErgonEditor.swift` `DemoHooks`: DEBUG plus `ERGON_DEMO_HOOKS=1` lets any local process press Approve by distributed notification |
+| F11 | Info | Examples | Warning added | `Examples/CotEditor/Live/DemoHooks.swift`: DEBUG plus `ERGON_DEMO_HOOKS=1` lets any local process press Approve by distributed notification |
 
 ### F1. Invisible and bidi characters could make the prompt say something other than what runs
 
