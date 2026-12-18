@@ -260,6 +260,45 @@ struct PolicyGeneratorTests {
         #expect(actions.contains(#"preview: { inputs in ActionPreview(title: "logTime", detail: inputs.arguments.jsonString) },"#))
     }
 
+    @Test func strongApprovalAndRepeatRulesReachTheGeneratedTool() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, strong: true, repeats: .exactlyOnce))
+        var manifest = try #require(try fixture.workspace.loadManifest())
+        var log = try #require(manifest.actions.first { $0.name == "logTime" })
+        #expect(log.strong == true && log.repeats == .exactlyOnce)
+        var actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains("\n            .requiringDeviceOwner()\n            .exactlyOnce()\n"))
+        // A bare re-add keeps both.
+        #expect(try fixture.add(AddRequest(candidateID: logID, effect: .write)).isEmpty)
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, repeats: .repeatable))
+        manifest = try #require(try fixture.workspace.loadManifest())
+        log = try #require(manifest.actions.first { $0.name == "logTime" })
+        #expect(log.strong == true && log.repeats == .repeatable)
+        actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains(".repeatable()") && !actions.contains(".exactlyOnce()"))
+        // Turning them off is explicit and restores the plain file and manifest.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, strong: false, repeats: .window))
+        #expect(fixture.body("Sources/Timesheet/ErgonActions.generated.swift") == goldenWriteActions)
+        manifest = try #require(try fixture.workspace.loadManifest())
+        log = try #require(manifest.actions.first { $0.name == "logTime" })
+        #expect(log.strong == nil && log.repeats == nil)
+    }
+
+    @Test func strongApprovalAndRepeatRulesAreForWritesOnly() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, strong: true)) }
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, repeats: .exactlyOnce)) }
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, repeats: .repeatable)) }
+        // Turning a write into a read drops its write rules instead of keeping dead ones.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, strong: true, repeats: .repeatable))
+        try fixture.add(AddRequest(candidateID: logID, effect: .read, check: false, preview: false))
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        let log = try #require(manifest.actions.first { $0.name == "logTime" })
+        #expect(log.strong == nil && log.repeats == nil)
+    }
+
     @Test func removingTheLastWriteGoesBackToTheReadEntry() throws {
         let fixture = try writeFixture()
         defer { fixture.cleanUp() }

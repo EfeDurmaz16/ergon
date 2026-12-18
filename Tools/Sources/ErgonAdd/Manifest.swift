@@ -135,9 +135,22 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
             case selection
         }
 
+        /// A write that also needs Touch ID or the account password after the app's prompt.
+        public var strong: Bool?
+        /// When the same write call counts as a duplicate. Absent means the 10 minute window.
+        public var repeats: Repeats?
+
+        public enum Repeats: String, Codable, Sendable {
+            /// The same arguments never run twice.
+            case exactlyOnce
+            /// Never a duplicate: every approved call runs.
+            case repeatable
+        }
+
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
-                    receiver: LiveReceiver? = nil, context: Context? = nil) {
+                    receiver: LiveReceiver? = nil, context: Context? = nil,
+                    strong: Bool? = nil, repeats: Repeats? = nil) {
             self.receiver = receiver
             self.context = context
             self.id = id
@@ -149,6 +162,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
             self.limits = limits
             self.check = check
             self.preview = preview
+            self.strong = strong
+            self.repeats = repeats
         }
     }
 

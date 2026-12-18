@@ -58,6 +58,8 @@ public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringCo
         case wrongValue
         case timeout
         case protocolError
+        /// A write is listed, annotated or refused in a way that breaks the write contract.
+        case writeContract
     }
 
     public var kind: Kind
