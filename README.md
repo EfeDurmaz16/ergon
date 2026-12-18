@@ -4,6 +4,10 @@ Ergon is a Swift SDK for giving an agent access to actions your app defines. Des
 
 **Early alpha.** This is a Swift library and demo app, not an App Store release or a production-ready assistant. APIs and behavior can change. It does not control arbitrary apps or bypass the iOS sandbox.
 
+## Expose a function from your Swift app
+
+[Five commands](docs/quickstart.md) take a Mac app with no Ergon code to a typed result verified through Codex: `ergon scan`, `ergon add`, `swift build`, `<App> mcp --check` and `ergon verify`. You write no Swift by hand.
+
 ## Verify your first function with Codex
 
 Run this in a trusted checkout with Node 22.23 or 24.19 and Codex CLI installed. It creates a new local JavaScript project, discovers one read and checks that two words return the integer 2. No model turn is required.
