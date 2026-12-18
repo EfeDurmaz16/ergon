@@ -80,7 +80,7 @@ The catalog also sends `notifications/resources/list_changed` at the same moment
 
 ## Resources
 
-`resources/list` returns the resources of the apps your client may use, such as each app's about page at `ergon://<app-id>/about`: what the app is and what each action does. Read it with `resources/read` before you pick a tool. A read never opens an app and runs no action. An address your client cannot reach gets JSON-RPC `-32002` with `unknown_resource`; a moved app gets `app_missing`, and an app that did not answer gets `app_unreachable` (both JSON-RPC `-32603`). Details are in [the local catalog](local-catalog.md#resources).
+`resources/list` returns one resource for each app your client may use: its about page at `ergon://<app-id>/about`. The catalog writes that page for your client: what the app is, and only the actions your client was granted, under their catalog names. Read it with `resources/read` before you pick a tool. A read never opens an app and runs no action. An address your client cannot reach gets JSON-RPC `-32002` with `unknown_resource`; a moved app gets `app_missing`, and an app that did not answer gets `app_unreachable` (both JSON-RPC `-32603`). Details are in [the local catalog](local-catalog.md#resources).
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 

@@ -340,6 +340,12 @@ public actor CatalogServer {
         ],
     ]
 
+    /// What a write does while the app is closed: `none` when nothing is a write.
+    static func writesWhenClosed(_ app: AllowedApp) -> String {
+        guard app.tools.values.contains(.write) else { return "none" }
+        return app.launch != nil ? "open" : app.socket != nil ? "fail" : "run"
+    }
+
     /// Counts come from the grant, not from starting each app, so this call launches nothing.
     private func appsResult(_ id: JSON) async -> String {
         let allowed: [AllowedApp]
@@ -351,8 +357,7 @@ public actor CatalogServer {
             let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
                 CatalogName.compose(app: app.id, tool: $0)
             }
-            let whenClosed =
-                writes.isEmpty ? "none" : app.launch != nil ? "open" : app.socket != nil ? "fail" : "run"
+            let whenClosed = Self.writesWhenClosed(app)
             return [
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),

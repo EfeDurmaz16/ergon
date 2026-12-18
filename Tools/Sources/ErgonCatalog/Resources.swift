@@ -50,12 +50,24 @@ extension CatalogServer {
         return found
     }
 
-    /// Every allowed, installed app's resources. An app that fails to answer is left out and logged.
+    /// The one path the catalog serves for an app. See `CatalogAbout` for why it is not forwarded.
+    static let aboutPath = "about"
+
+    /// The app's about page as the catalog serves it: present only when the app lists one, with the
+    /// app's own descriptor fields but text the catalog writes from this client's grant.
+    private func about(of app: AllowedApp) async throws -> (catalog: String, original: String, descriptor: [String: JSON])? {
+        try await resources(of: app).first { Self.splitResource($0.original)?.path == Self.aboutPath }
+    }
+
+    /// Every allowed, installed app's about page. An app that fails to answer is left out and logged.
     func listResources() async -> [JSON] {
         var listed: [JSON] = []
         for app in (try? allowedAppsOrError()) ?? [] where FileManager.default.isExecutableFile(atPath: app.command[0]) {
             do {
-                listed += try await resources(of: app).map { .object($0.descriptor) }
+                if var about = try await about(of: app) {
+                    about.descriptor["mimeType"] = "text/markdown"
+                    listed.append(.object(about.descriptor))
+                }
             } catch {
                 logLine("ergon catalog: \(app.id) resources left out of the list. \(error)")
             }
@@ -76,27 +88,25 @@ extension CatalogServer {
                 "\(app.name) is not at \(app.command[0]) any more: it was moved or deleted. Open the app from its new place so it registers again.")
         }
         do {
-            guard let match = try await resources(of: app).first(where: { $0.catalog == uri }) else {
+            guard let match = try await about(of: app), match.catalog == uri else {
                 return Self.unknownResource(id, uri)
             }
-            let reply = try await process(for: app).request(
+            let process = try await process(for: app)
+            let reply = try await process.request(
                 "resources/read", ["uri": .string(match.original)], timeout: .seconds(30))
-            if case .object(var result)? = reply["result"] {
-                if let contents = result["contents"]?.arrayValue {
-                    result["contents"] = .array(contents.map { content in
-                        guard case .object(var fields) = content, fields["uri"]?.stringValue == match.original else {
-                            return content
-                        }
-                        fields["uri"] = .string(uri)
-                        return .object(fields)
-                    })
-                }
-                return Self.success(id, result)
-            }
             if case .object(let error)? = reply["error"] {
                 return Self.encode(["jsonrpc": "2.0", "id": id, "error": .object(error)])
             }
-            return Self.resourceFailure(id, ErrorCode.appUnreachable, "\(app.name) sent a reply without a result.")
+            guard let contents = reply["result"]?["contents"]?.arrayValue else {
+                return Self.resourceFailure(id, ErrorCode.appUnreachable, "\(app.name) sent a reply without a result.")
+            }
+            let page = contents.first { $0["uri"]?.stringValue == match.original }?["text"]?.stringValue
+            let text = CatalogAbout.text(
+                appID: app.id, appName: app.name, appPage: page, descriptors: try await process.tools(),
+                granted: app.tools, writesWhenClosed: Self.writesWhenClosed(app))
+            return Self.success(id, [
+                "contents": [["uri": .string(uri), "mimeType": "text/markdown", "text": .string(text)]]
+            ])
         } catch {
             logLine("ergon catalog: reading \(uri) failed. \(error)")
             return Self.resourceFailure(id, ErrorCode.appUnreachable, "\(app.name) did not answer. \(error)")

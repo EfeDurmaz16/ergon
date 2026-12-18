@@ -66,9 +66,11 @@ for line in sys.stdin:
                                           "description": "What Fake is.", "mimeType": "text/markdown"}]})
     elif method == "resources/read" and ABOUT is not None:
         if message["params"].get("uri") == ABOUT_URI:
-            # The log path tells two copies of this fixture apart.
-            reply(message_id, {"contents": [{"uri": ABOUT_URI, "mimeType": "text/markdown",
-                                             "text": "# Fake\n\n" + ABOUT + "\n\nlog: " + log_path}]})
+            # Like an Ergon app's page: the summary, then every action the app exposes, the
+            # catalog's ungranted ones included. The log path tells two copies apart.
+            actions = "".join("- `%s`: %s\n" % (tool["name"], tool["description"]) for tool in TOOLS)
+            text = "# Fake\n\n" + ABOUT + "\n\n## What an agent can do\n\n" + actions + "\nlog: " + log_path
+            reply(message_id, {"contents": [{"uri": ABOUT_URI, "mimeType": "text/markdown", "text": text}]})
         else:
             reply(message_id, error={"code": -32002, "message": "Resource not found"})
     elif method == "tools/call":

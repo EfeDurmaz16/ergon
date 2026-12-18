@@ -47,9 +47,11 @@ struct ResourceTests {
         return binary
     }
 
-    func server(_ box: Box = Box(), client: String = "codex-mcp-client", about: Bool = true) async throws -> CatalogServer {
+    func server(
+        _ box: Box = Box(), client: String = "codex-mcp-client", about: String? = "Echoes text for tests."
+    ) async throws -> CatalogServer {
         var environment = ["PATH": "/usr/bin:/bin", "FAKE_APP_STATE": state]
-        if about { environment["FAKE_APP_ABOUT"] = "Echoes text for tests." }
+        if let about { environment["FAKE_APP_ABOUT"] = about }
         let server = CatalogServer(
             store: catalog.store, environment: environment, callTimeout: .seconds(10), notify: { box.add($0) },
             log: { _ in }, openExecutables: { [] }, launcher: { box.launched($0) }, launchTimeout: .milliseconds(200))
@@ -128,7 +130,7 @@ struct ResourceTests {
 
         let page = try await read(server, 3, "ergon://other/about")
         #expect(page["result"]?["contents"]?[0]?["uri"] == "ergon://other/about")
-        #expect(page["result"]?["contents"]?[0]?["text"]?.stringValue?.hasSuffix("log: \(log("other"))") == true)
+        #expect(page["result"]?["contents"]?[0]?["text"]?.stringValue?.hasPrefix("# Other\n") == true)
         // The app was asked for its own address, and only the other app was asked.
         #expect(reads("other") == ["ergon://fake/about"])
         #expect(reads("fake") == [])
@@ -155,10 +157,50 @@ struct ResourceTests {
         await cleanUp(server)
     }
 
+    /// The app's own page names every action it has. Through the catalog a client reads a page
+    /// the catalog writes from its grant, so an action it was not granted is never named.
+    @Test func anUngrantedActionIsNeverNamedInTheAbout() async throws {
+        try install("fake")
+        try catalog.store.allow("fake", client: "codex")
+        try catalog.store.allow("fake", writes: true, client: "cursor")
+        func page(_ client: String, about: String = "Echoes text for tests.") async throws -> String {
+            let server = try await server(client: client, about: about)
+            let reply = try await read(server, 2, "ergon://fake/about")
+            await server.shutdown()
+            return try #require(reply["result"]?["contents"]?[0]?["text"]?.stringValue)
+        }
+        func names(_ text: String, _ tool: String) -> Bool {
+            text.contains("`\(tool)`") || text.contains("fake__\(tool)") || text.contains(" \(tool):")
+        }
+
+        let reader = try await page("codex-mcp-client")
+        #expect(reader.contains("Echoes text for tests."))
+        #expect(reader.contains("`fake__echo`: Echo text"))
+        #expect(!names(reader, "save") && !reader.contains("Save text"))
+        #expect(!names(reader, "extra") && !reader.contains("Not allowed"))
+        #expect(!reader.contains("log: "))
+
+        let writer = try await page("cursor")
+        #expect(writer.contains("`fake__save`: Save text"))
+        #expect(writer.contains("wait until the user approves them in Fake"))
+        #expect(!names(writer, "extra") && !writer.contains("Not allowed"))
+
+        // A summary that names an ungranted action is left out whole, not edited.
+        let leaky = try await page("codex-mcp-client", about: "Echoes text; `save` keeps it.")
+        #expect(!leaky.contains("keeps it") && !names(leaky, "save"))
+        #expect(leaky.contains("`fake__echo`"))
+
+        // A client with no grant gets no page at all.
+        let stranger = try await server(client: "claude-ai")
+        #expect(try await list(stranger, 2) == [])
+        #expect(code(try await read(stranger, 3, "ergon://fake/about")) == CatalogServer.ErrorCode.unknownResource)
+        await cleanUp(stranger)
+    }
+
     @Test func anAppWithoutAnAboutHasNoResources() async throws {
         try install("fake")
         try catalog.store.allow("fake")
-        let server = try await server(about: false)
+        let server = try await server(about: nil)
         #expect(try await list(server, 2) == [])
         #expect(code(try await read(server, 3, "ergon://fake/about")) == CatalogServer.ErrorCode.unknownResource)
         await cleanUp(server)

@@ -88,16 +88,19 @@ Every write still asks the user in the app. The call starts no app.
 
 ## Resources
 
-The catalog declares `capabilities.resources` with `listChanged: true` and forwards the resources of the apps a client may use. An Ergon app serves at most one, its about page (`about:` in [the about resource](mcp.md#the-about-resource)).
+The catalog declares `capabilities.resources` with `listChanged: true` and serves one resource per app a client may use: the app's about page (`about:` in [the about resource](mcp.md#the-about-resource)), written by the catalog for that client.
 
-- **Who sees them.** An app's resources are listed and readable exactly when its tools are: this client has a grant for the app with at least one tool, and the app is installed. There is no separate grant for resources. The about page is developer text that names every action the app exposes, including actions this client was not allowed, so a client that can see the app can learn those names and descriptions. Calling one still needs a grant.
+- **Who sees them.** An app's about page is listed and readable exactly when its tools are: this client has a grant for the app with at least one tool, and the app is installed. A client with no grant for an app sees no resource for it. There is no separate grant for resources.
+- **What the page says.** The app's own page is free text that names every action the app exposes, the ones this client was not granted included. Free text cannot be filtered safely, so the catalog does not pass it on. It reads the app's page only for its summary (the line under the `# <name>` heading) and writes its own page: that summary, then each granted action under its catalog name (`<app-id>__<tool>`) with the description and write rules from the app's own `tools/list`, filtered by this client's grant. A summary or description that names an action this client was not granted is left out whole, not edited. A tool whose effect changed since the grant is not listed. An action this client was not granted is never named. (`CatalogAbout` in `Tools/Sources/ErgonCatalog`.)
+- **Only the about page.** An app's other resources are not forwarded, for the same reason: their text cannot be filtered. An app that lists no `ergon://<slug>/about` has no resource through the catalog.
+- **Going back.** The rule is reversible in one place: `CatalogServer.readResource` builds the page with `CatalogAbout.text`; returning the app's `contents` there, and listing every resource in `listResources`, restores plain forwarding. The address and routing rules below do not change.
 - **Addresses.** The catalog renames each address into its own namespace, `ergon://<app-id>/<path>`, from the app's `ergon://<its own slug>/<path>`. Two apps whose own addresses look alike therefore never collide. Only `ergon://` resources are forwarded.
 - **Routing.** `resources/read` picks the app from the app id in the address, asks that app for its current list, and forwards the read only when the list names the same path, with the app's own address. An address of an app this client may not use, a path the app does not list, or any other scheme gets `unknown_resource`, and the app is never asked. No address can reach another app.
 - **Closed apps.** A read never opens an app, `--launch` included: the app's `mcp` serves its resources by itself. A moved or deleted app gets `app_missing`; an app whose `mcp` does not answer or exits gets `app_unreachable`, and the next read starts it again.
 - **Templates.** Ergon apps have none, so `resources/templates/list` is empty.
 - **Changes.** When grants or registrations change, the catalog sends `notifications/resources/list_changed` right after `notifications/tools/list_changed`. A client that does not use resources ignores it.
 
-Tests: `ResourceTests` in `Tools`, and `anAppsAboutIsListedAndReadThroughTheCatalog` against the built `ergon` in the root package.
+Tests: `ResourceTests` in `Tools` (`anUngrantedActionIsNeverNamedInTheAbout` checks a reader, a writer, a summary that names an ungranted action, and a client with no grant), and `anAppsAboutIsListedAndReadThroughTheCatalog` against the built `ergon` in the root package.
 
 ## Opening a closed app for a write
 
