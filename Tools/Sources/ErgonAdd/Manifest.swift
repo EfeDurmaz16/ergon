@@ -131,6 +131,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// The approval sheet of a write on a live object shows what it would change: the lines
         /// it would remove and add. Generated code tries the action without letting it write.
         public var showChanges: Bool?
+        /// A pinned write also gets a read, `<name>Context`: what it would act on right now, as a
+        /// bounded excerpt and a reference the write takes back as its `context` argument.
+        public var readContext: Bool?
 
         public enum LiveReceiver: String, Codable, Sendable {
             /// Ergon finds the front document, window or focused view on each call.
@@ -163,9 +166,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
-                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil,
+                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
                     acceptedEffects: [String]? = nil) {
             self.showChanges = showChanges
+            self.readContext = readContext
             self.acceptedEffects = acceptedEffects
             self.receiver = receiver
             self.context = context

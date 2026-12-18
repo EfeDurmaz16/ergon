@@ -17,7 +17,8 @@ usage:
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
-            [--context selection|none] [--show-changes | --no-show-changes] [--dry-run] [--diff] [--force]
+            [--context selection|none] [--show-changes | --no-show-changes]
+            [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
   ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
   ergon list [--project path]
@@ -85,6 +86,10 @@ usage:
             --context selection pins a write to the document, text and selection shown in the approval
             prompt. If any of them changed before the write runs, nothing is written and the client
             gets context_changed.
+            --read-context adds a read next to a write with --context selection, named <name>Context.
+            It returns the document, an excerpt of the selection and a `context` value. A client
+            passes that value to the write, which then refuses with context_changed if anything
+            moved since the read, before the user is asked.
             --show-changes makes the approval prompt of a live write show the lines it would remove
             and add. The action is tried first with every change refused, so it has to edit text the
             way AppKit expects (insertText, or shouldChangeText before the change), or be a mutating

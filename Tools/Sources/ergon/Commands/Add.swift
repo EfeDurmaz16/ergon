@@ -144,7 +144,8 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff"],
+                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
+                                           "--read-context", "--no-read-context"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
@@ -177,7 +178,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
                 receiver: options.values["--receiver"], context: options.values["--context"],
-                showChanges: toggle("--show-changes", "--no-show-changes"))
+                showChanges: toggle("--show-changes", "--no-show-changes"),
+                readContext: toggle("--read-context", "--no-read-context"))
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
             let manifest = try workspace.add(request)
@@ -206,6 +208,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 if action.showChanges == true { print("\tpreview: shows what would change") }
+                if action.readContext == true { print("\tread: \(action.name)Context returns what it is pinned to") }
                 for line in writeRuleLines(action) { print("\t" + line) }
                 if let accepted = action.acceptedEffects, action.effect == .read {
                     print("\taccepted effect hints: " + accepted.joined(separator: ", "))

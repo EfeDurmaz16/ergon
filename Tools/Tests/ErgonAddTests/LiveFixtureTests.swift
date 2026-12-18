@@ -51,7 +51,8 @@ private struct Desk {
             let workspace = try Workspace(root: root.path)
             let manifest = try workspace.add(AddRequest(
                 candidateID: tool.id, effect: tool.effect, ergonPath: ergon.path,
-                receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil))
+                receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil,
+                readContext: tool.id.contains("uppercaseSelection") || tool.id.contains("completeSelectedTasks") ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
@@ -93,6 +94,10 @@ struct LiveFixtureTests {
         #expect(code.contains("Desk has no open window that shows a Library. Open one first."))
         #expect(code.contains(".ergonLive(model)"))
         #expect(code.components(separatedBy: ".pinned {").count - 1 == 5)
+        // --read-context puts a read of the same receiver next to the write, and lists it as a read.
+        #expect(code.contains("DynamicTool.liveContext(\n                \"uppercaseSelectionContext\","))
+        #expect(code.contains(") { try ErgonActions.currentPaperTextView() }"))
+        #expect(code.contains("\"completeSelectedTasksContext\", \"lineCount\""))
         // Every live write is a named undo step, measured inside the pin.
         #expect(code.contains(".registersUndo(as: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }\n            .pinned {"))
         #expect(code.components(separatedBy: ".registersUndo(as: ").count - 1 == 6)
@@ -136,6 +141,8 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: memo, effect: .write, ergonPath: desk.ergon.path)).contains("--receiver current"))
         #expect(refusal(AddRequest(candidateID: deskTools[0].id, effect: .read, ergonPath: desk.ergon.path, receiver: "current", showChanges: true)).contains("--show-changes is for writes"))
         #expect(refusal(AddRequest(candidateID: "Sources/Desk/Draft.swift#Draft.quoteSelection()", effect: .write, ergonPath: desk.ergon.path, showChanges: true)).contains("--show-changes needs --receiver"))
+        // A read of what a write is pinned to needs the pin.
+        #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "current", readContext: true)).contains("--read-context is for writes with --context selection"))
     }
 
     @Test func aModelWithoutTheFlagKeepsItsOldBinding() throws {
@@ -171,7 +178,7 @@ struct LiveFixtureBuildTests {
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 37, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 42, "\(test.output)")
     }
 
     /// Runs a process with a deadline; one still running at the deadline is terminated.

@@ -280,6 +280,24 @@ extension Workspace {
     }
 }
 
+extension CodeGenerator {
+    /// The read `--read-context` puts next to a pinned write: what the write would act on now.
+    func contextRead(for candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode? {
+        guard action.readContext == true, action.effect == .write, let live = try liveReceiver(candidate, action: action),
+            live.context == .selection
+        else { return nil }
+        let name = action.name + "Context"
+        let description = "What \(action.name) would act on right now: the document, an excerpt of the selection, and a context value. "
+            + "Pass that value to \(action.name) as `context` and it refuses if anything changed since this read."
+        let expression = [
+            "DynamicTool.liveContext(",
+            "    \(literal(name)), description: \(literal(description))",
+            ") { try ErgonActions.\(live.accessor)() }",
+        ].joined(separator: "\n")
+        return ActionCode(name: name, effect: .read, expression: expression, isIntent: false, wrappers: [:], imports: [])
+    }
+}
+
 /// "deleteDuplicateLines" as the Edit menu would say it: "Delete Duplicate Lines".
 func undoActionName(_ tool: String) -> String {
     var words: [String] = []

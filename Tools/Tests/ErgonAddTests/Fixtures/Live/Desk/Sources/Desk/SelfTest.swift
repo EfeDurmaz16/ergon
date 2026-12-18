@@ -9,7 +9,7 @@ import SwiftUI
 enum SelfTest {
     private static var failures = 0
     /// What "the user" does while the approval prompt is up.
-    private static var whileAsking: @MainActor () -> Void = {}
+    private static var whileAsking: @MainActor () async -> Void = {}
     private static var server: MCPServer!
     private static var nextID = 1
     /// The text of the last approval prompt.
@@ -17,6 +17,8 @@ enum SelfTest {
 
     nonisolated static func start() -> Never {
         MainActor.assumeIsolated {
+            // Line by line, so a run that is cut short still says how far it got.
+            setvbuf(stdout, nil, _IOLBF, 0)
             let app = NSApplication.shared
             app.setActivationPolicy(.accessory)
             Task { @MainActor in
@@ -42,15 +44,46 @@ enum SelfTest {
         return window
     }
 
+    /// Brings `window` to the front and waits until the app's window order has said so for a
+    /// while. This process is never active, so it has no main or key window and "front" is the
+    /// order the window server reports. A report about an earlier reorder can arrive after a
+    /// later one and put the old window back on top for a moment. A real app is not exposed to
+    /// that: its main window is known to AppKit at once and is looked at first.
+    private static func front(_ window: NSWindow) async {
+        var steady = 0
+        for _ in 0..<600 {
+            if NSApp.orderedWindows.first === window {
+                steady += 1
+                if steady == 16 { return }
+            } else {
+                steady = 0
+                window.orderFrontRegardless()
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        print("note: the window order never settled on \(window.title). " + order())
+    }
+
+    /// The windows as `ErgonLiveObject.current` sees them, for a failed check.
+    private static func order() -> String {
+        func name(_ window: NSWindow?) -> String { window.map { ($0.windowController?.document as? PaperDocument)?.textView.string.prefix(8).description ?? $0.title } ?? "none" }
+        return "main \(name(NSApp.mainWindow)), key \(name(NSApp.keyWindow)), order \(NSApp.orderedWindows.prefix(4).map { name($0) })"
+    }
+
+    /// Lets the run loop finish its pass, so the undo group of the last write is closed.
+    private static func settle() async {
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
     private static func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
         print((passed ? "ok   " : "FAIL ") + name + (passed ? "" : "  " + detail().replacingOccurrences(of: "\n", with: "\\n")))
         if !passed { failures += 1 }
     }
 
     /// One `tools/call`. Returns the text and the error code, if any.
-    private static func call(_ tool: String) async -> (text: String, code: String?) {
+    private static func call(_ tool: String, arguments: String = "{}") async -> (text: String, code: String?) {
         nextID += 1
-        let line = await server.handle(#"{"jsonrpc":"2.0","id":\#(nextID),"method":"tools/call","params":{"name":"\#(tool)","arguments":{}}}"#)
+        let line = await server.handle(#"{"jsonrpc":"2.0","id":\#(nextID),"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(arguments)}}"#)
         guard case .object(let response)? = line.flatMap(JSONValue.init(jsonString:)), case .object(let result)? = response["result"],
             case .array(let content)? = result["content"], case .object(let first)? = content.first
         else { return (line ?? "", "no_result") }
@@ -60,10 +93,16 @@ enum SelfTest {
     }
 
     /// A write that is approved, after `change` happened while the prompt was open.
-    private static func write(_ tool: String, whileAsking change: @escaping @MainActor () -> Void = {}) async -> (text: String, code: String?) {
+    private static func write(_ tool: String, arguments: String = "{}", whileAsking change: @escaping @MainActor () async -> Void = {}) async -> (text: String, code: String?) {
         whileAsking = change
         defer { whileAsking = {} }
-        return await call(tool)
+        return await call(tool, arguments: arguments)
+    }
+
+    /// One string field of a read's JSON result.
+    private static func field(_ name: String, of result: (text: String, code: String?)) -> String? {
+        guard case .object(let fields)? = JSONValue(jsonString: result.text) else { return nil }
+        return fields[name]?.stringValue
     }
 
     private static func run() async {
@@ -73,7 +112,7 @@ enum SelfTest {
                 receiptsURL: URL.temporaryDirectory.appending(path: "desk-self-test-\(UUID()).jsonl")
             ) { approval in
                 asked = approval.preview.detail
-                whileAsking()
+                await whileAsking()
                 return true
             }
         } catch {
@@ -113,6 +152,9 @@ enum SelfTest {
         window.orderFrontRegardless()
 
         paper.textView.string = "hello world"
+        // Setting the string goes around undo, so the steps registered for the old text are no
+        // longer valid. Undoing one would raise, and AppKit would swallow that and end this task.
+        paper.textView.undoManager?.removeAllActions()
         paper.textView.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("uppercaseSelection")
         check("NSTextView: approved write on the selection", result.code == nil && paper.textView.string == "HELLO world", result.text)
@@ -120,6 +162,7 @@ enum SelfTest {
         // A text view with undo on: known to be undoable before the first run. The step keeps the
         // name the app gave it, and the next prompt says that name.
         let undo = paper.textView.undoManager
+        await settle()
         check("undo: the prompt of a text write says it can be undone", asked.hasSuffix("Can be undone: Edit > Undo Uppercase Selection."), asked)
         check("undo: the text write is one step with the app's name", undo?.undoMenuItemTitle == "Undo Uppercase", undo?.undoMenuItemTitle ?? "none")
         undo?.undo()
@@ -133,6 +176,19 @@ enum SelfTest {
         paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
         result = await write("uppercaseSelection") { paper.textView.string = "HELLO there" }
         check("NSTextView: text edited while asking", result.code == "context_changed" && paper.textView.string == "HELLO there", result.text)
+
+        // Read, then write to exactly what was read.
+        paper.textView.string = "read then write"
+        paper.textView.setSelectedRange(NSRange(location: 0, length: 4))
+        let read = await call("uppercaseSelectionContext")
+        let reference = field("context", of: read) ?? ""
+        check("read context: the read returns the selection and a reference", field("excerpt", of: read)?.contains("read") == true && !reference.isEmpty && field("document", of: read) == paper.displayName, read.text)
+        result = await write("uppercaseSelection", arguments: #"{"context":"\#(reference)"}"#)
+        check("read context: a write with the reference of the current state runs", result.code == nil && paper.textView.string == "READ then write", result.text)
+        // The write changed the text, so the same reference now stands for something that is gone.
+        asked = ""
+        result = await write("uppercaseSelection", arguments: #"{"context":"\#(reference)"}"#)
+        check("read context: a stale reference is refused before anyone is asked", result.code == "context_changed" && asked.isEmpty && result.text.contains("not what was read") && paper.textView.string == "READ then write", result.text + " / " + asked)
     }
 
     // Two documents: a write lands on the one that was in front when the user was asked, or nowhere.
@@ -155,22 +211,27 @@ enum SelfTest {
 
         // Another document comes to the front while the prompt is up, and stays there.
         var other: (document: PaperDocument, window: NSWindow)?
-        var result = await write("appendSignature") { other = open("second") }
+        await front(firstWindow)
+        var result = await write("appendSignature") {
+            let opened = open("second")
+            await front(opened.window)
+            other = opened
+        }
         guard let second = other else { return check("two documents: the second one opens", false) }
-        check("two documents: the other one in front at approval", result.code == "context_changed" && first.textView.string == "first" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + second.document.textView.string)
+        check("two documents: the other one in front at approval", result.code == "context_changed" && first.textView.string == "first" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + second.document.textView.string + " / " + order())
 
         // The user looks at the other document and comes back before approving.
-        firstWindow.orderFrontRegardless()
+        await front(firstWindow)
         result = await write("appendSignature") {
-            second.window.orderFrontRegardless()
-            firstWindow.orderFrontRegardless()
+            await front(second.window)
+            await front(firstWindow)
         }
-        check("two documents: back on the first one at approval", result.code == nil && first.textView.string == "first\n-- Sent from Desk" && second.document.textView.string == "second", result.text + " / " + first.textView.string)
+        check("two documents: back on the first one at approval", result.code == nil && first.textView.string == "first\n-- Sent from Desk" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + order())
         result = await call("wordCount")
         check("two documents: a read follows the front document", result.text == "5", result.text)
 
         // The same call on the other document is another write. On the same one it is a duplicate.
-        second.window.orderFrontRegardless()
+        await front(second.window)
         result = await write("appendSignature")
         check("two documents: the same call on the other document runs", result.code == nil && second.document.textView.string == "second\n-- Sent from Desk", result.text + " / " + second.document.textView.string)
         result = await write("appendSignature")
@@ -178,6 +239,7 @@ enum SelfTest {
 
         // The document the user was asked about is closed while the prompt is up.
         let third = open("third")
+        await front(third.window)
         result = await write("appendSignature") {
             third.window.orderOut(nil)
             third.document.close()
@@ -203,6 +265,7 @@ enum SelfTest {
         // The action registers an undo without a name. Ergon names the step, and says so next time.
         check("undo: before the first run of a table write the prompt does not promise", asked.hasSuffix("It may not be possible to undo this."), asked)
         check("undo: a step without a name gets a readable one", controller.undoManager?.undoMenuItemTitle == "Undo Complete Selected Tasks", controller.undoManager?.undoMenuItemTitle ?? "none")
+        await settle()
         controller.undoManager?.undo()
         check("undo: Undo takes the table write back", controller.tasks.map(\.done) == [false, false, false], "\(controller.tasks.map(\.done))")
         controller.undoManager?.redo()
@@ -219,6 +282,14 @@ enum SelfTest {
             controller.table.selectRowIndexes([1], byExtendingSelection: false)
         }
         check("table: a row added while asking", result.code == "context_changed" && !controller.tasks[1].done, result.text)
+
+        controller.table.selectRowIndexes([1], byExtendingSelection: false)
+        let read = await call("completeSelectedTasksContext")
+        check("read context: a table read returns the selected rows", field("excerpt", of: read)?.contains("Call Ada") == true, read.text)
+        controller.table.selectRowIndexes([0], byExtendingSelection: false)
+        asked = ""
+        result = await write("completeSelectedTasks", arguments: #"{"context":"\#(field("context", of: read) ?? "")"}"#)
+        check("read context: another row selected since the read", result.code == "context_changed" && asked.isEmpty && !controller.tasks[1].done, result.text)
     }
 
     // A SwiftUI window whose model keeps the selection.
