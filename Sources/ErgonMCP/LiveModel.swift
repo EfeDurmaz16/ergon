@@ -17,8 +17,43 @@ extension View {
     }
 }
 
+extension View {
+    /// Says that this view's window edits `value`, such as the `FileDocument` struct of a
+    /// `DocumentGroup` scene. A struct cannot be found again, so the window attaches a box around
+    /// the binding and an action bound with `ergon add --receiver current` reads and writes
+    /// through it.
+    ///
+    ///     DocumentGroup(newDocument: TextFile()) { file in
+    ///         TextEditor(text: file.$document.text).ergonLive(file.$document)
+    ///     }
+    public func ergonLive<Value>(_ value: Binding<Value>) -> some View {
+        background(LiveValueAttachment(binding: value))
+    }
+}
+
+/// Keeps one box per view, pointed at the newest binding.
+private struct LiveValueAttachment<Value>: NSViewRepresentable {
+    let binding: Binding<Value>
+
+    func makeNSView(context: Context) -> LiveModelAttachment.Probe {
+        let probe = LiveModelAttachment.Probe()
+        let box = ErgonLiveValue<Value>(get: { binding.wrappedValue }, set: { binding.wrappedValue = $0 })
+        probe.owned = box
+        probe.model = box
+        return probe
+    }
+
+    func updateNSView(_ probe: LiveModelAttachment.Probe, context: Context) {
+        (probe.owned as? ErgonLiveValue<Value>)?.rebind(get: { binding.wrappedValue }, set: { binding.wrappedValue = $0 })
+    }
+
+    static func dismantleNSView(_ probe: LiveModelAttachment.Probe, coordinator: ()) {
+        probe.detach()
+    }
+}
+
 /// An empty view that learns which window it is in.
-private struct LiveModelAttachment: NSViewRepresentable {
+struct LiveModelAttachment: NSViewRepresentable {
     let model: AnyObject
 
     func makeNSView(context: Context) -> Probe {
@@ -40,6 +75,8 @@ private struct LiveModelAttachment: NSViewRepresentable {
 
     final class Probe: NSView {
         weak var model: AnyObject?
+        /// A box this view made itself, which nothing else keeps alive.
+        var owned: AnyObject?
         private weak var attached: NSWindow?
 
         override func viewDidMoveToWindow() {
