@@ -7,6 +7,7 @@ import AppKit
 /// Pass it as `confirmWrite`. Deny is the default button and Escape denies. Approve has no key
 /// equivalent and never takes keyboard focus, so only a deliberate click approves. If the task is
 /// cancelled, for example because the client disconnected, the prompt closes and the answer is deny.
+/// A prompt nobody answers closes as deny after `timeout`.
 ///
 ///     confirmWrite: { approval in
 ///         await WriteAlert.confirm(approval, attachedTo: NSApp.mainWindow)
@@ -14,13 +15,19 @@ import AppKit
 public enum WriteAlert {
     @MainActor
     public static func confirm(
-        _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client"
+        _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client",
+        timeout: Duration = .seconds(300)
     ) async -> Bool {
         guard !Task.isCancelled else { return false }
         // An app launched from a terminal may have no key or main window until it is activated.
         let visible = NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
         let host = (window?.isVisible == true ? window : nil) ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visible
         let prompt = Prompt(approval, requester: requester)
+        let expiry = Task { @MainActor in
+            try? await Task.sleep(for: timeout)
+            if !Task.isCancelled { prompt.cancel() }
+        }
+        defer { expiry.cancel() }
         return await withTaskCancellationHandler {
             if let host { return await prompt.present(on: host) }
             return await prompt.presentStandalone()
