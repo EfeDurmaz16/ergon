@@ -30,6 +30,10 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     if manifest.target.kind == .swiftpm, let name = manifest.target.name {
         binary = workspace.root + "/.build/debug/" + name
         print("  swift build --package-path \(workspace.root)")
+    } else if let command = workspace.xcodeBuildCommand(manifest), let built = workspace.xcodeBinary(manifest) {
+        binary = built
+        print("  \(command)")
+        print("  (Add your usual signing flags if the target signs with a team.)")
     } else {
         binary = "<path to \(manifest.app).app>/Contents/MacOS/\(manifest.app)"
         print("  One time in Xcode: File > Add Package Dependencies..., enter \(manifest.ergon.url ?? manifest.ergon.path ?? "https://github.com/EfeDurmaz16/ergon.git"),")
@@ -40,7 +44,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  ergon call <tool> --arguments '{...}'   (shows the real result to paste into --expect)")
     print("  ergon verify")
     print("")
-    print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold digests only, never arguments or results.")
+    print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold keyed digests, not argument or result text; the key is receipts.jsonl.key in the same folder.")
     print("")
     let client = clientConfigName(manifest.app)
     print("Claude Desktop (claude_desktop_config.json, under \"mcpServers\"):")

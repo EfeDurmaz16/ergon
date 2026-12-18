@@ -23,6 +23,11 @@ usage:
   ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
+  ergon doctor [--project path] [--binary path] [--json]
+  ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
+                [--binary path] [--live-list] [--dry-run] [--yes] [--json]
+  ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
+               [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
@@ -58,6 +63,20 @@ usage:
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its
                       inputs and asks in the app before a write. Configure your client once.
             The catalog lives in ~/Library/Application Support/Ergon/Catalog, or $ERGON_CATALOG_DIR.
+
+  doctor    Check the toolchain, ergon.json, generated files, the built app (`mcp --check`), the live
+            app, the catalog and each client's config. Every problem has a name and a one-line fix.
+            Changes nothing. Exits 1 when a check fails.
+  connect   Add the MCP entry to a client's config. By default the one catalog entry
+            (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
+            app on its own instead. The file is backed up beside itself first, the diff is shown,
+            and you are asked before anything is written (--yes skips the question). Other entries
+            are left byte for byte; a second run changes nothing. With no client, shows each one.
+            --live-list also sets Codex's features.mcp_tool_list_changed, so an open Codex session
+            sees an app you allow later. Codex ships it off and marks it as in development.
+  bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
+            and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
+            (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).
 
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.
@@ -147,11 +166,13 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
             fail("`swift build --show-bin-path` failed in \(workspace.root).")
         }
         binary = bin + "/" + name
+    } else if let manifest, let built = workspace.xcodeBinary(manifest) {
+        binary = built
     } else {
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (swift build).")
+        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }
