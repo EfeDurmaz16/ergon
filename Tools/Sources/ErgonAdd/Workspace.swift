@@ -39,6 +39,7 @@ public struct AddRequest: Sendable {
     public var strong: Bool?
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
+    public var readContext: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -58,8 +59,10 @@ public struct AddRequest: Sendable {
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
-                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil) {
+                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
+                readContext: Bool? = nil) {
         self.showChanges = showChanges
+        self.readContext = readContext
         self.receiver = receiver
         self.context = context
         self.strong = strong
@@ -274,6 +277,10 @@ public struct Workspace {
         if request.showChanges == true, live.receiver == nil {
             throw AddError("--show-changes needs --receiver: the action is tried on the live object without letting it write.")
         }
+        if request.readContext == true, effect != .write || live.context != .selection {
+            throw AddError("--read-context is for writes with --context selection: it adds a read of what the write is pinned to.")
+        }
+        let readContext = effect == .write && live.context == .selection && (request.readContext ?? existing?.readContext) == true
         let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
@@ -298,7 +305,7 @@ public struct Workspace {
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
-                                          acceptedEffects: accepted)
+                                          readContext: readContext ? true : nil, acceptedEffects: accepted)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
