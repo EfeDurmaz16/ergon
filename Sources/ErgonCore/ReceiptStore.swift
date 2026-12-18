@@ -41,6 +41,8 @@ package actor ReceiptStore {
     private static func writeHead(_ head: Head, for url: URL) {
         guard let data = try? JSONEncoder().encode(head) else { return }
         try? data.write(to: headURL(for: url), options: .atomic)
+        // The head holds only a count and a hash, but keep it as private as the log.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: headURL(for: url).path)
     }
 
     /// The sidecar head anchors the chain's tail: deleting trailing COMPLETE
@@ -69,11 +71,15 @@ package actor ReceiptStore {
             if !fm.fileExists(atPath: url.path) {
                 #if canImport(UIKit)
                 fm.createFile(atPath: url.path, contents: nil,
-                              attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+                              attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication,
+                                           .posixPermissions: 0o600])
                 #else
-                fm.createFile(atPath: url.path, contents: nil)
+                fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
                 #endif
             }
+            // With `.full` the log holds arguments and results in plain text. Only this user reads it,
+            // even in a folder others can list, and even for a log an older version created.
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             let (loaded, validLength) = try Self.loadAndVerify(url: url)
             guard Self.headConsistent(loaded, url: url) else {
                 throw ErgonError.corruptReceiptLog("log disagrees with its anchored head: trailing receipts were deleted or rewritten")
