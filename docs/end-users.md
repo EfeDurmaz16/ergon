@@ -1,0 +1,87 @@
+# For the person using the app
+
+This page is for someone who uses a Mac app that was built with Ergon. It says what an AI app can do in your app, what you see, and what you control. App developers can link to it or copy from it.
+
+## The short version
+
+- An AI app such as Codex, Claude Desktop, Claude Code or Cursor can use your app only after the app was added to it on this Mac.
+- It can only use the actions the developer chose to share. It cannot click around your app or read anything else.
+- An action that only reads runs without asking. An action that changes your data asks you first, in your app, every time.
+- You can turn everything off, or one action off, in the app's settings. It takes effect at once.
+- Everything stays on your Mac. Ergon sends nothing to a server of its own. What the AI app does with an answer is up to that AI app.
+
+## Where to look
+
+Open your app's settings and find the AI access pane.
+
+![The AI access pane](images/access-pane.png)
+
+| Part of the pane | What it tells you | What you can do |
+|---|---|---|
+| Let AI apps use the app | Whether any AI app can use the app at all | Turn all access off or on |
+| AI Apps | Which AI apps on this Mac have your app added | Add your app to one, or remove it |
+| What They Can Do | Each shared action, and whether it only reads or changes data | Turn one action off |
+| Shared Catalog | Shown only if your Mac uses the Ergon catalog: which actions it passes on, and to which AI apps | Nothing here. See below |
+| Recent Activity | The last things AI apps did: the action, the time and how it ended | Nothing. It is a record |
+
+## Reads and changes
+
+| The pane says | What happens when an AI app uses it |
+|---|---|
+| Reads only. Does not ask. | The app answers. Nothing in your data changes. |
+| Changes data. Asks you every time. | Your app shows a prompt with what is about to change. Nothing happens until you approve. If you say no, close the prompt, or do not answer in time, nothing changes. |
+
+Some changes also ask for Touch ID or your password after you approve. The developer decides which.
+
+A change can only run while your app is open, because the prompt appears in the app. If the app is closed, the AI app is told to open it.
+
+## Turning things off
+
+| You want to | Do this | What the AI app sees |
+|---|---|---|
+| Stop everything now | Turn off "Let AI apps use the app" | No actions. Any call fails and says access is off. |
+| Stop one action | Turn off its switch under "What They Can Do" | That action is gone. A call to it fails. |
+| Disconnect one AI app | Press Remove next to it under "AI Apps", then restart that AI app | It no longer knows your app. |
+
+A switch works at once, also for an AI app that is already connected. The AI app may still show an action in its own list for a while. Using it fails.
+
+Turning a switch off does not remove your app from the AI app's settings. Remove does.
+
+## Adding your app to an AI app
+
+Press Add next to the AI app. Your app asks first, then adds one entry for itself to that AI app's settings file. It copies the file before changing it, and changes nothing else in it. Restart the AI app afterwards.
+
+For Claude Code, and in apps from the Mac App Store, the pane cannot change the file. It gives you "Copy Setup" instead: the text to paste yourself.
+
+"Added" means the entry is in the AI app's settings. It does not mean that AI app is running right now.
+
+## Recent Activity
+
+| Word | Meaning |
+|---|---|
+| Read | A read ran. |
+| Approved | You approved a change and it ran. |
+| Denied | You said no, or nobody answered. Nothing changed. |
+| Not run | The request was refused before it started, for example because the input was wrong. |
+| Failed | The action started and reported an error. |
+| Interrupted | A change started and the app stopped before recording how it ended. Check the app. |
+
+The list shows the action and the time. It never shows what was asked or what was answered, and it does not yet say which AI app made the call.
+
+## The shared catalog
+
+Some people set up one entry, the Ergon catalog, that lets an AI app reach several apps at once. If your Mac has it and your app is in it, the pane shows a "Shared Catalog" section:
+
+- "Every AI app" lists what any AI app gets through the catalog.
+- A row with a name, such as "Codex", lists what that one AI app gets instead.
+- "Not allowed" means the catalog passes nothing on for your app.
+
+The catalog is changed in Terminal, with `ergon catalog allow` and `ergon catalog deny`. Your switches in the pane still apply: an action you turned off is off through the catalog too.
+
+An AI app tells the catalog its own name. A per-app row is a way to keep lists short, not a lock.
+
+## What Ergon does not do
+
+- It does not decide what an AI app does with what it read. Do not share an action you would not want that AI app to see the answer of.
+- It does not stop other software on your Mac that already has access to your files.
+- It does not need a model, an account or the network.
