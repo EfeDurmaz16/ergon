@@ -165,7 +165,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  args = [\"mcp\"]")
     print("  startup_timeout_sec = 30")
     print("Or one entry for every app: configure `ergon catalog mcp` once, then")
-    print("  ergon catalog register \(binary) && ergon catalog allow \(client)")
+    print("  ergon catalog register \(binary)")
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet.")
@@ -415,12 +415,19 @@ func runCatalog(_ arguments: [String]) async {
             process.arguments = ["mcp"] + rest.dropFirst() + ["--register"]
             process.environment = environment
             process.standardInput = FileHandle.nullDevice
+            let pipe = Pipe()
+            process.standardOutput = pipe
             try process.run()
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             process.waitUntilExit()
+            print(output, terminator: "")
             guard process.terminationStatus == 0 else {
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
-            print("Not allowed yet. Review the tools above, then run `ergon catalog allow <app-id>`.")
+            // The app prints "Registered <id> in <directory>" first.
+            let id = output.split(separator: "\n").first(where: { $0.contains("egistered ") })?
+                .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"
+            print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(id)`.")
         case "allow":
             let options = parse(Array(rest.dropFirst()), flags: ["--writes"], values: ["--only"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
