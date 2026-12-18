@@ -29,6 +29,7 @@ usage:
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
+               [--tool name --arguments '<json>' --expected-error '<code or words>']
                [--direct] [--live] [--repeat N] [--json]
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
@@ -155,6 +156,8 @@ usage:
             has for every app, as <app>__<tool>. It uses your catalog folder, needs no login and
             runs no model turn. The app must be registered and allowed for every client.
             A built app that does not answer `mcp --check` in 20 seconds stops the run.
+            --expected-error is for a read whose right answer is a tool error: it passes when
+            the tool fails with that error code or with a sentence that contains those words.
             --live answers the reads from the running app, for a tool that reads what is open
             there: the check still has its own empty home, but the app's `mcp` entry relays to
             the open app. It calls reads only, approves nothing, and says to open the app when

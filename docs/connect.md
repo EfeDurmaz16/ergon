@@ -301,6 +301,12 @@ stops before any call with `app_not_running` and how to open the app, because a 
 entry may answer reads from a second process and that answer would pass for the app's. It works
 through Codex (the default) and with `--direct`.
 
+When the right answer is a tool error (a module that is off, nothing measured yet), name it
+instead of a value: `ergon verify --live --tool cpu --expected-error 'not measured yet'`. The
+case passes when the tool fails with that `dev.ergon/error` code or with a sentence that
+contains those words, and fails when the tool answers with a result. It works without `--live`
+too.
+
 A read marked `"needsApp": true` in `ergon.json` needs no flag. Plain `ergon verify`, and so
 `ergon init`, checks it against the app when the app is open, and when it is closed prints
 `not checked <tool> app_not_running` with how to open the app. A read that was not checked does
