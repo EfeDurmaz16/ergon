@@ -18,6 +18,10 @@ First version meant for outside developers. Not tagged yet.
 - App Intents with several parameters, App Entity parameters and no return value are generated. An entity parameter is a String id, found through the entity's own `EntityQuery` before `perform()` runs; an unknown id is an input error.
 - `--show-changes` makes the approval prompt of a live write show the lines it would remove and add. The action is tried first with every edit refused, or on a copy for a value type document, so no preview code is needed.
 - A live write is tied to the object it was approved for, also without `--context selection`: with two documents open it runs on the one that was in front when the prompt appeared, or the client gets `context_changed`. `DynamicTool.pinnedToReceiver` does it for handwritten tools. See [live context](docs/live-context.md).
+- A live write that leaves an undo step gets a readable name in the Edit menu when the app gave it none, and the approval prompt says whether the write can be undone. `DynamicTool.registersUndo(as:on:)` does it for handwritten tools.
+- `--read-context` adds a read of what a pinned write would act on: a bounded excerpt and a `context` value. A write that is passed a stale value is refused with `context_changed` before anyone is asked.
+- A SwiftData `@Model` class or an `NSManagedObject` subclass binds with `--receiver hook`. The write is pinned to the record the hook returned, so another row selected at approval means nothing is written.
+- Fixed: a write pinned to table rows could be refused right after the table reloaded, with nothing changed by the user.
 - `ErgonLiveObject.replace(_:in:with:)` changes text from code the way AppKit expects. `insertText` is typing, so the user's automatic substitutions rewrite it after the approval.
 - A `FileDocument` struct binds with `--receiver current` and `.ergonLive($document)`, mutating members included.
 - `--receiver current` also finds the model class of the front SwiftUI window, attached with `.ergonLive(model)`. A table, an outline or a SwiftUI `List` pins a write to its selected rows. [docs/live-writes.md](docs/live-writes.md) is the guide.

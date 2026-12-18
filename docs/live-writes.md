@@ -165,6 +165,12 @@ What the client gets in each case:
 
 The same call on another selection is a new write, and so is the same call after an undo. This means the 10 minute duplicate window does not apply to a pinned write: a client that retries one that already ran gets a new prompt, never a silent second run.
 
+A write the user can undo says so on the last line of the prompt, `Can be undone: Edit > Undo Delete Duplicate Lines.`, and one that cannot says `This cannot be undone.` Ergon reads that from your app's undo manager. It does not register undo itself. See [Undo](live-context.md#undo).
+
+## Let the client read what the write will act on
+
+Add `--read-context` to a write with `--context selection`. The client gets a read named `<tool>Context` that returns an excerpt of the selection and a `context` value, and the write refuses with `context_changed`, before anyone is asked, when that value is stale. See [Read, then write to what was read](live-context.md#read-then-write-to-what-was-read).
+
 ## Hooks get the object
 
 `--check` and `--preview` hooks of a live action take the object first:
@@ -188,4 +194,5 @@ Use the check for a selection your action must not run on. An `@IBAction` that t
 | Where | What it shows |
 |---|---|
 | [Examples/CotEditor/Live](../Examples/CotEditor/Live) | A real editor: two `ergon add` commands and 34 hand-written lines bind CotEditor's own Delete Duplicate Lines, with native Undo and a generated list of the lines it will delete |
+| [Tools/Tests/ErgonAddTests/Fixtures/Live/Pantry](../Tools/Tests/ErgonAddTests/Fixtures/Live/Pantry) | An app with a SwiftData store instead of documents: a list, a selection, a write on the selected rows and a write on the one selected record. `Pantry --self-test` runs 19 scenarios on an in-memory store |
 | [Tools/Tests/ErgonAddTests/Fixtures/Live/Desk](../Tools/Tests/ErgonAddTests/Fixtures/Live/Desk) | One file per receiver: `NSDocument`, `NSTextView`, a table in a view controller, a SwiftUI model with its own selection, a SwiftUI `TextEditor`, a `FileDocument` struct. `Desk --self-test` calls each generated tool and changes the app while the approval is open |
