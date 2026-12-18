@@ -69,8 +69,13 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
 /// peers, each through its own ``Session``; at most one write waits for a decision at a time.
 @MainActor
 public final class MCPServer {
+    /// Why a set of tools cannot be served. Thrown when the server is made.
     public enum ConfigurationError: Error, Equatable {
+        /// The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
         case invalidSelection
+        /// The tool cannot be served: its effect does not match how it was listed, its name or input
+        /// schema is not one a client can use, or its result did not match its output schema. The
+        /// value is its name.
         case unsupportedTool(String)
     }
 
@@ -90,6 +95,7 @@ public final class MCPServer {
         fileprivate var readBucket: CallBucket?
         fileprivate var writeBucket: CallBucket?
 
+        /// A peer that has not said hello yet.
         public init() {}
     }
 

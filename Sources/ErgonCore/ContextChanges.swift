@@ -13,6 +13,7 @@ public final class ErgonLiveValue<Value>: ErgonAnyLiveValue {
     private var read: () -> Value
     private var write: (Value) -> Void
 
+    /// A box that reads and writes through these two closures. `.ergonLive(_:)` makes one for you.
     public init(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
         read = get
         write = set

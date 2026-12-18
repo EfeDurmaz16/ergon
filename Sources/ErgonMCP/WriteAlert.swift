@@ -26,6 +26,9 @@ public enum WriteAlert {
         return L("An AI client that calls itself \"%@\"", String(PreviewText.visible(name).prefix(40)))
     }
 
+    /// Asks the user to approve one write, as a sheet on `window` or a panel when there is none.
+    /// Returns true only for a yes. No answer within `timeout`, a cancelled task, or no running
+    /// application all count as no.
     @MainActor
     public static func confirm(
         _ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(),
