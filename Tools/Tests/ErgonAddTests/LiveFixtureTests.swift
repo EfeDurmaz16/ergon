@@ -145,6 +145,31 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "current", readContext: true)).contains("--read-context is for writes with --context selection"))
     }
 
+    @Test func theGeneratedReadsNameIsCheckedAgainstTheOtherTools() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        func add(_ request: AddRequest) throws {
+            let workspace = try Workspace(root: desk.root.path)
+            let manifest = try workspace.add(request)
+            try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        }
+        func refusal(_ request: AddRequest) -> String {
+            do { try add(request); return "" } catch { return "\(error)" }
+        }
+        let uppercase = "Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)"
+        let complete = "Sources/Desk/TasksViewController.swift#TasksViewController.completeSelectedTasks()"
+        // A tool already has the name the read would get.
+        try add(AddRequest(candidateID: deskTools[0].id, name: "uppercaseSelectionContext", effect: .read, ergonPath: desk.ergon.path, receiver: "current"))
+        #expect(refusal(AddRequest(candidateID: uppercase, effect: .write, ergonPath: desk.ergon.path, receiver: "current", context: "selection", readContext: true))
+            .contains("--read-context would add a read named uppercaseSelectionContext"))
+        // The other way round: a new tool asks for the name of a generated read.
+        try add(AddRequest(candidateID: complete, effect: .write, ergonPath: desk.ergon.path, receiver: "current", context: "selection", readContext: true))
+        #expect(refusal(AddRequest(candidateID: deskTools[3].id, name: "completeSelectedTasksContext", effect: .read, ergonPath: desk.ergon.path, receiver: "current"))
+            .contains("already used by the read that --read-context generated for completeSelectedTasks"))
+        // Adding the same write again is not a clash with itself.
+        try add(AddRequest(candidateID: complete, effect: .write, ergonPath: desk.ergon.path, receiver: "current", context: "selection", readContext: true))
+    }
+
     @Test func aModelWithoutTheFlagKeepsItsOldBinding() throws {
         let desk = try Desk()
         defer { desk.cleanUp() }
