@@ -37,7 +37,7 @@ For your own client, point its stdio command at the absolute path to `.build/Scr
 
 ## Live: approve a write inside CotEditor
 
-[Live](Live) binds two members of CotEditor's own `EditorTextView` with `ergon add`, so the running app serves them to its `CotEditor mcp` relay over a Unix socket:
+[Live](Live) binds three members of CotEditor's own `EditorTextView` with `ergon add`, so the running app serves them to its `CotEditor mcp` relay over a Unix socket:
 
 - `selectionInfo` reads the selection in the frontmost document: its name, the number of selected lines and how many are duplicates.
 - `deleteDuplicateLines` is CotEditor's own `deleteDuplicateLine(_:)`, the action behind Text > Lines > Delete Duplicate Lines. CotEditor shows a sheet with the lines it would delete. Only a click on Approve runs it, on the same text view, so Edit > Undo Delete Duplicate Lines reverts it. A duplicate outside the selection stays.
