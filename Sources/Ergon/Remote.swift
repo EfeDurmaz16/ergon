@@ -11,6 +11,20 @@ public protocol CredentialStore: Sendable {
     /// Returns the secret for a named credential, or nil if the user has not
     /// connected that service yet.
     func credential(named name: String) async -> String?
+    /// The hosts this credential may be sent to, or nil when the store does not say. A descriptor
+    /// read from JSON gets a secret only for a host listed here, so a descriptor from somewhere
+    /// else cannot name a stored key and collect it.
+    func hosts(forCredential name: String) async -> Set<String>?
+}
+
+extension CredentialStore {
+    public func hosts(forCredential name: String) async -> Set<String>? { nil }
+}
+
+/// Credential names Ergon itself uses, with the only hosts they are ever sent to. No store
+/// and no descriptor changes these.
+enum ReservedCredentials {
+    static let hosts: [String: Set<String>] = ["anthropic-api-key": ["api.anthropic.com"]]
 }
 
 /// A credential store backed by memory. Useful for tests and for a first run;
@@ -18,9 +32,15 @@ public protocol CredentialStore: Sendable {
 public struct InMemoryCredentials: CredentialStore {
     private let values: [String: String]
 
-    public init(_ values: [String: String]) {
+    private let hosts: [String: Set<String>]
+
+    /// - Parameter hosts: for each credential name, the hosts it may be sent to.
+    public init(_ values: [String: String], hosts: [String: Set<String>] = [:]) {
         self.values = values
+        self.hosts = hosts
     }
+
+    public func hosts(forCredential name: String) async -> Set<String>? { hosts[name] }
 
     public func credential(named name: String) async -> String? {
         values[name]
@@ -153,6 +173,17 @@ public struct ServiceDescriptor: Sendable {
     public let operations: [ServiceOperation]
     /// Headers every request carries, such as an API version or a user agent.
     public let headers: [String: String]
+    /// True for a descriptor read from JSON rather than written in the host's code.
+    public internal(set) var isLoaded = false
+
+    /// HTTPS with no user name or password, or plain HTTP to this Mac for development.
+    static func isSafeBase(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let host = parts.host?.lowercased(),
+            !host.isEmpty, parts.user == nil, parts.password == nil
+        else { return false }
+        if parts.scheme == "https" { return true }
+        return parts.scheme == "http" && ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+    }
 
     public init(name: String, baseURL: URL, authentication: ServiceAuthentication = .none,
                 headers: [String: String] = [:], operations: [ServiceOperation]) {
@@ -256,6 +287,31 @@ struct HTTPExecutor: Sendable {
         }
     }
 
+    /// The secret for `name`, only when it may go to `url`. Checked before the store is asked, so
+    /// a refused request never reads the secret.
+    private func secret(named name: String, for url: URL) async throws -> String {
+        let host = url.host?.lowercased() ?? ""
+        guard ServiceDescriptor.isSafeBase(url) else {
+            throw ErgonError.generation("\(service.name) is not served over HTTPS, so no credential is sent to it")
+        }
+        let reserved = ReservedCredentials.hosts[name]
+        let bound = await credentials.hosts(forCredential: name)
+        if let reserved, !reserved.contains(host) {
+            throw ErgonError.generation("the credential \(name) is never sent to \(host)")
+        }
+        if let bound, !bound.contains(host) {
+            throw ErgonError.generation("the credential \(name) is not stored for \(host)")
+        }
+        if service.isLoaded, bound == nil, reserved == nil {
+            throw ErgonError.generation(
+                "the credential \(name) is not bound to a host. Say which hosts it is for when you create the credential store.")
+        }
+        guard let secret = await credentials.credential(named: name) else {
+            throw ErgonError.generation("\(service.name) is not connected yet")
+        }
+        return secret
+    }
+
     func buildRequest(_ arguments: ToolArguments) async throws -> URLRequest {
         let schema = ErgonSchema.object(name: operation.name, properties: operation.parameters.map(\.property))
         guard schema.accepts(.object(arguments.fields)) else {
@@ -319,15 +375,9 @@ struct HTTPExecutor: Sendable {
         case .none:
             break
         case .bearer(let name):
-            guard let secret = await credentials.credential(named: name) else {
-                throw ErgonError.generation("\(service.name) is not connected yet")
-            }
-            headers["Authorization"] = "Bearer \(secret)"
+            headers["Authorization"] = "Bearer \(try await secret(named: name, for: url))"
         case .header(let headerName, let name):
-            guard let secret = await credentials.credential(named: name) else {
-                throw ErgonError.generation("\(service.name) is not connected yet")
-            }
-            headers[headerName] = secret
+            headers[headerName] = try await secret(named: name, for: url)
         }
         for (name, value) in headers {
             request.setValue(value, forHTTPHeaderField: name)

@@ -209,6 +209,14 @@ class ApiTests(unittest.TestCase):
             ["documented or gone, so delete its line from docs/api/undocumented.txt: ErgonClient var Call.tool"],
         )
 
+    def test_a_symbol_another_module_declares_is_left_to_that_modules_page(self):
+        theirs = {"identifier": {"precise": "s:9ErgonCore7AIPauseO"}}
+        ours = {"identifier": {"precise": "s:8ErgonMCP10CallLimitsV"}, "location": {"uri": "file:///x.swift"}}
+        self.assertTrue(api.reexported(theirs, "ErgonMCP"))
+        self.assertFalse(api.reexported(theirs | {"location": {"uri": "file:///x.swift"}}, "ErgonCore"))
+        self.assertFalse(api.reexported(ours, "ErgonMCP"))
+
+
 
 class DemoTests(unittest.TestCase):
     def test_what_differs_between_runs_is_taken_out_and_results_are_kept(self):
@@ -246,3 +254,9 @@ class GuideTests(unittest.TestCase):
     def test_a_table_cell_may_hold_a_pipe_in_code_and_a_fix_is_split_off(self):
         text = "| Name | Status | Meaning |\n|---|---|---|\n| `a_b` | warn | no grant for `x | y`. Fix: `ergon allow` |\n\nafter\n"
         self.assertEqual(guides.table_rows(text, "Name"), [["`a_b`", "warn", "no grant for `x | y`. Fix: `ergon allow`"]])
+
+    def test_a_link_copied_from_a_docs_page_still_leads_to_the_same_place(self):
+        copied = "see [a](../Connect/x.json), [b](#clients), [c](mcp.md#x) and [d](https://example.com)"
+        self.assertEqual(
+            guides.relink(copied, "local-catalog.md"),
+            "see [a](../../Connect/x.json), [b](../local-catalog.md#clients), [c](../mcp.md#x) and [d](https://example.com)")

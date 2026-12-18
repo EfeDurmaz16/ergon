@@ -15,8 +15,11 @@ public enum ResultPage {
 
     /// What one call returned out of the whole collection.
     public struct Info: Sendable, Equatable {
+        /// How many items the whole collection has.
         public let total: Int
+        /// The position of the first item returned.
         public let offset: Int
+        /// How many items this call returned.
         public let returned: Int
 
         /// Where the next page starts, nil when this page reached the end.

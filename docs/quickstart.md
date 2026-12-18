@@ -21,7 +21,7 @@ export PATH="$HOME/.local/bin:$PATH"   # with --prefix DIR: export PATH="DIR/bin
 ergon --version
 ```
 
-The script builds `Tools/` in release mode and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
+The script builds `Tools/` with optimization (`-c debug -Xswiftc -O`) and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
 
 Keep this checkout. Your app's `Package.swift` will point at it until a release is tagged.
 
@@ -474,7 +474,7 @@ Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mc
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
 
-ergon refuses a target that deploys below macOS 14, builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
+ergon refuses a target that deploys below macOS 13 (or a package whose `platforms` say so), builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
 
 ## After a release is tagged
 

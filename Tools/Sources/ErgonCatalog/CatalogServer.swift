@@ -16,15 +16,15 @@ public actor CatalogServer {
     public static let serverName = "ergon-catalog"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
-    private let store: CatalogStore
+    let store: CatalogStore
     private let environment: [String: String]
-    private let notify: @Sendable (String) -> Void
+    let notify: @Sendable (String) -> Void
     private let log: @Sendable (String) -> Void
     func logLine(_ line: String) { log(line) }
     private let callTimeout: Duration
     private var processes: [String: AppProcess] = [:]
     private var starting: [String: Task<AppProcess, Error>] = [:]
-    private var initialized = false
+    var initialized = false
     private var fingerprint: Data
     /// `clientInfo.name` from `initialize`, which selects per-client grants.
     private(set) var clientName: String?
@@ -34,6 +34,10 @@ public actor CatalogServer {
     private let launcher: @Sendable (LaunchTarget) async throws -> Void
     private let socketReady: @Sendable (_ socket: String) -> Bool
     private let launchTimeout: Duration
+    /// Set by `ergon catalog mcp --lazy` or `--eager`; nil follows `exposure` in allowed.json.
+    let forcedExposure: Exposure?
+    /// Lazy mode: apps whose tools this session lists, in the order they were activated.
+    var active: [String] = []
 
     /// - Parameters:
     ///   - environment: passed to every app process. The catalog's own caller decides it.
@@ -49,8 +53,10 @@ public actor CatalogServer {
         openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables,
         launcher: @escaping @Sendable (LaunchTarget) async throws -> Void = AppLauncher.open,
         socketReady: @escaping @Sendable (String) -> Bool = AppLauncher.socketAccepts,
-        launchTimeout: Duration = .seconds(30)
+        launchTimeout: Duration = .seconds(30),
+        exposure: Exposure? = nil
     ) {
+        self.forcedExposure = exposure
         self.openExecutables = openExecutables
         self.launcher = launcher
         self.socketReady = socketReady
@@ -138,8 +144,9 @@ public actor CatalogServer {
     /// Each allowed app's allowed tools, renamed. An app that fails to start is left out and
     /// logged, so one broken app does not hide the others.
     private func listTools() async -> [JSON] {
-        var listed: [JSON] = [Self.appsDescriptor]
-        for app in allowedApps() {
+        let lazy = exposure() == .lazy
+        var listed: [JSON] = lazy ? [Self.appsDescriptor, Self.searchDescriptor, Self.activateDescriptor] : [Self.appsDescriptor]
+        for app in allowedApps() where !lazy || active.contains(app.id) {
             guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
                 log("ergon catalog: \(app.id) left out of the list. \(app.command[0]) is gone.")
                 continue
@@ -171,6 +178,10 @@ public actor CatalogServer {
 
     private func call(id: JSON, params: [String: JSON]) async -> String {
         if params["name"]?.stringValue == Self.appsTool { return await appsResult(id) }
+        if exposure() == .lazy {
+            if params["name"]?.stringValue == Self.searchTool { return search(id, params["arguments"]) }
+            if params["name"]?.stringValue == Self.activateTool { return activate(id, params["arguments"]) }
+        }
         guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed) else {
             return Self.unknownTool(id)
         }
@@ -181,6 +192,8 @@ public actor CatalogServer {
         }
         let arguments = params["arguments"] ?? .object([:])
         guard case .object = arguments else { return Self.failure(id, -32602, "Expected an arguments object") }
+        // Lazy mode lists fewer tools; it never refuses a granted one. Calling it activates its app.
+        if exposure() == .lazy { activateApps([app.id]) }
         guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
             return Self.toolError(
                 id,
@@ -205,8 +218,13 @@ public actor CatalogServer {
             var forwarded: [String: JSON] = ["name": .string(tool), "arguments": arguments]
             // The one client field an app acts on: the name a client gives one write, so its retry
             // is the same operation. Nothing else from the client's `_meta` is passed on.
-            if let key = params["_meta"]?[Self.idempotencyKeyField] {
-                forwarded["_meta"] = [Self.idempotencyKeyField: key]
+            // Only Ergon's own call fields reach the app: the idempotency key and the correlation id.
+            var meta: [String: JSON] = [:]
+            for field in [Self.idempotencyKeyField, Self.correlationField] {
+                if let value = params["_meta"]?[field] { meta[field] = value }
+            }
+            if !meta.isEmpty {
+                forwarded["_meta"] = .object(meta)
             }
             let reply = try await process.request("tools/call", .object(forwarded), timeout: callTimeout)
             if case .object(let result)? = reply["result"] { return Self.success(id, result) }
@@ -307,6 +325,8 @@ public actor CatalogServer {
     public static let appsTool = "ergon_apps"
     /// Same field as `MCPServer.idempotencyKeyField` in ErgonMCP.
     static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// Same field as `MCPServer.correlationField` in ErgonMCP.
+    static let correlationField = "dev.ergon/correlationId"
 
     /// The name an app is given for a client that reaches it through the catalog.
     public static func relayedName(_ client: String?) -> String { AppProcess.relayedName(client) }
@@ -335,6 +355,7 @@ public actor CatalogServer {
                             "id": ["type": "string"], "name": ["type": "string"],
                             "tools": ["type": "integer"], "running": ["type": "boolean"],
                             "installed": ["type": "boolean"],
+                            "active": ["type": "boolean"],
                             "writes": ["type": "array", "items": ["type": "string"]],
                             "writesWhenClosed": ["type": "string", "enum": ["fail", "open", "run", "none"]],
                         ],
@@ -357,17 +378,20 @@ public actor CatalogServer {
             return Self.toolError(id, Self.allowlistText(error), code: ErrorCode.allowlistUnreadable)
         }
         let openNow = openExecutables()
+        let lazy = exposure() == .lazy
         let apps: [JSON] = allowed.map { app in
             let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
                 CatalogName.compose(app: app.id, tool: $0)
             }
             let whenClosed = Self.writesWhenClosed(app)
-            return [
+            var fields: [String: JSON] = [
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
                 "writes": .array(writes.map(JSON.string)), "writesWhenClosed": .string(whenClosed),
                 "installed": .bool(FileManager.default.isExecutableFile(atPath: app.command[0])),
             ]
+            if lazy { fields["active"] = .bool(active.contains(app.id)) }
+            return .object(fields)
         }
         let value = JSON.array(apps)
         return Self.success(
@@ -475,6 +499,7 @@ public actor CatalogServer {
         /// Nothing ran.
         public static let effectChanged = "effect_changed"
         public static let appPaused = "app_paused"
+        public static let unknownApp = "unknown_app"
         /// `resources/read` of an address this client cannot reach: not `ergon://<app>/...`, an app
         /// it may not use, or a resource the app does not list. JSON-RPC error `-32002`. Nothing ran.
         public static let unknownResource = "unknown_resource"
@@ -486,10 +511,10 @@ public actor CatalogServer {
 
 extension CatalogServer {
     /// Serves stdin and stdout until stdin closes.
-    public static func serve(store: CatalogStore, environment: [String: String]) async {
+    public static func serve(store: CatalogStore, environment: [String: String], exposure: Exposure? = nil) async {
         signal(SIGPIPE, SIG_IGN)
         let output = LineOutput()
-        let server = CatalogServer(store: store, environment: environment, notify: { output.write($0) })
+        let server = CatalogServer(store: store, environment: environment, notify: { output.write($0) }, exposure: exposure)
         let poll = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))

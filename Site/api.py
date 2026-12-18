@@ -35,7 +35,14 @@ MODULES = {
 WITNESSES = {
     "init(from:)", "encode(to:)", "body", "description", "debugDescription", "errorDescription",
     "==(_:_:)", "!=(_:_:)", "<(_:_:)", "hash(into:)", "hashValue", "id", "rawValue", "init(rawValue:)", "allCases",
+    # ExpressibleBy...Literal: what lets a value be written as a literal.
+    "init(stringLiteral:)", "init(integerLiteral:)", "init(floatLiteral:)", "init(booleanLiteral:)",
+    "init(arrayLiteral:)", "init(dictionaryLiteral:)", "init(nilLiteral:)",
 }
+# What ActionInput and ActionOutput ask for. The requirement is documented on the protocol; a type
+# that conforms, such as String or Date, repeats it without saying anything new.
+CONFORMANCES = {"actionInputSchema", "actionOutputSchema", "actionOutputFields", "decodeActionInput(_:)"}
+PROTOCOLS = {"ActionInput", "ActionOutput", "ActionOutputObject"}
 
 TYPE_KINDS = {"swift.struct", "swift.class", "swift.enum", "swift.protocol", "swift.typealias", "swift.actor"}
 KIND_NAMES = {
@@ -59,6 +66,8 @@ class Symbol:
 
     @property
     def needs_doc(self) -> bool:
+        if self.path[-1] in CONFORMANCES and self.path[0] not in PROTOCOLS:
+            return False
         return self.kind != "swift.extension" and self.path[-1] not in WITNESSES
 
     @property
@@ -73,6 +82,17 @@ class Symbol:
         return "" if first.lstrip().startswith("- ") else " ".join(first.split())
 
 
+def reexported(raw: dict, module: str) -> bool:
+    """A symbol another module declares, listed here because this module exports that import.
+
+    ErgonMCP has `@_exported import ErgonCore`, so its symbol graph repeats ErgonCore's symbols,
+    without their doc comments and without a source location. They are documented once, on
+    their own module's page.
+    """
+    precise = raw.get("identifier", {}).get("precise", "")
+    return "location" not in raw and precise.startswith("s:") and not precise.startswith(f"s:{len(module)}{module}")
+
+
 def load(folder: Path, module: str) -> list[Symbol]:
     """Every public symbol of a module, extensions to other modules' types included."""
     symbols: dict[tuple, Symbol] = {}
@@ -82,6 +102,8 @@ def load(folder: Path, module: str) -> list[Symbol]:
     for file in files:
         extends = file.name.split("@")[1].split(".")[0] if "@" in file.name else None
         for raw in json.loads(file.read_text(encoding="utf-8"))["symbols"]:
+            if reexported(raw, module):
+                continue
             symbol = Symbol(raw, extends)
             # Overloads share a path. The declaration tells them apart.
             symbols[(symbol.name, symbol.kind, symbol.declaration)] = symbol

@@ -22,6 +22,7 @@ import SwiftUI
 ///
 /// It needs macOS 14 and no model. A sandboxed app cannot read or edit the client configs; the
 /// pane then offers the setup text to copy instead.
+@available(macOS 14, *)
 public struct ErgonAccessView: View {
     @State private var model: AccessModel
     @State private var adding: AIClient?

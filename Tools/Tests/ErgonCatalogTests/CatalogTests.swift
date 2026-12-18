@@ -229,11 +229,16 @@ struct ServerTests {
             server, 2, "tools/call",
             ["name": "fake__save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7", "progressToken": "p1"]])
         _ = try await request(server, 3, "tools/call", ["name": "fake__save", "arguments": [:]])
+        // A turn's correlation id reaches the app too, so its receipts carry it.
+        _ = try await request(
+            server, 4, "tools/call",
+            ["name": "fake__save", "arguments": [:], "_meta": ["dev.ergon/correlationId": "turn-1", "other": "x"]])
         let received = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map { try JSON.parse(String($0)) }
         let calls = received.filter { $0["method"] == "tools/call" }.map { $0["params"]! }
         #expect(calls == [
             ["name": "save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7"]],
             ["name": "save", "arguments": [:]],
+            ["name": "save", "arguments": [:], "_meta": ["dev.ergon/correlationId": "turn-1"]],
         ])
         // This client gave no name, so the app is told only that the catalog is asking.
         #expect(received.first { $0["method"] == "initialize" }?["params"]?["clientInfo"]?["name"] == "Ergon catalog")

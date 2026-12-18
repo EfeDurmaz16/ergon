@@ -37,10 +37,12 @@ For your own client, point its stdio command at the absolute path to `.build/Scr
 
 ## Live: approve a write inside CotEditor
 
-[Live](Live) binds two members of CotEditor's own `EditorTextView` with `ergon add`, so the running app serves them to its `CotEditor mcp` relay over a Unix socket:
+[Live](Live) binds three members of CotEditor's own `EditorTextView` with `ergon add`, so the running app serves them to its `CotEditor mcp` relay over a Unix socket:
 
 - `selectionInfo` reads the selection in the frontmost document: its name, the number of selected lines and how many are duplicates.
 - `deleteDuplicateLines` is CotEditor's own `deleteDuplicateLine(_:)`, the action behind Text > Lines > Delete Duplicate Lines. CotEditor shows a sheet with the lines it would delete. Only a click on Approve runs it, on the same text view, so Edit > Undo Delete Duplicate Lines reverts it. A duplicate outside the selection stays.
+
+- `sortLines` is the menu command Text > Lines > Sort, added with `--receiver menu`. No object is looked up in generated code: after Approve the action goes where the menu would send it, and while CotEditor shows the item disabled, as it does for a document that cannot be edited, the call is refused and nobody is asked. `deleteDuplicateLines` follows the same rule.
 
 ```sh
 git clone --branch 7.2.1 https://github.com/coteditor/CotEditor.git /tmp/cot
@@ -55,4 +57,4 @@ The hand-written code is [ErgonCotEditor.swift](Live/ErgonCotEditor.swift), 34 l
 
 [CotEditor.patch](Live/CotEditor.patch) adds the Ergon package through `Packages/ErgonBridge`, sets the bundle id to `dev.ergon.demo.CotEditor` with ad hoc signing, and installs the test hooks in debug builds. `ergon add` moves `@main` from `AppDelegate` to the generated entry. The app stays sandboxed. Its socket is in its container's `tmp`, and the receipts directory is added as a temporary sandbox exception. Point a client's stdio command at `/tmp/cot-derived/Build/Products/Debug/CotEditor.app/Contents/MacOS/CotEditor` with the argument `mcp`.
 
-Debug builds launched with `ERGON_DEMO_HOOKS=1` also listen for distributed notifications that select text, press a sheet button by title, choose Undo or New and dump the text ([DemoHooks.swift](Live/DemoHooks.swift), 106 lines, test only). They exist for unattended runs and are compiled out of Release builds. `python3 Live/drive.py <app> <receipts dir> <evidence dir>` runs every scenario through them and quits the app when it is done.
+Debug builds launched with `ERGON_DEMO_HOOKS=1` also listen for distributed notifications that select text, press a sheet button by title, choose Undo or New, make the document read-only and dump the text ([DemoHooks.swift](Live/DemoHooks.swift), 164 lines, test only). With `ERGON_DEMO_HIDDEN=1` as well, the app stays out of the Dock and its windows are transparent, so [drive.py](Live/drive.py) shows nothing on screen. They exist for unattended runs and are compiled out of Release builds. `python3 Live/drive.py <app> <receipts dir> <evidence dir>` runs every scenario through them and quits the app when it is done.
