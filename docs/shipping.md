@@ -1,0 +1,109 @@
+# Shipping a Mac app with Ergon
+
+What a real Mac app needs after `ergon add`, checked on this Mac (macOS 27.2, Xcode 27.3) on
+2026-12-18 with signed builds of the XcodeGen fixtures in
+`Tools/Tests/ErgonAddTests/Fixtures/Xcode` and a copy of LocalizationEditor. Every cell below comes
+from a run. What could not be run is listed at the end.
+
+## Short version
+
+- Ergon adds no nested code. ErgonMCP links statically into the app executable, so the bundle has
+  nothing extra to sign and no helper outside it.
+- Hardened runtime needs no exception entitlement. Reads, the `mcp` relay and the live socket all
+  ran under `--options runtime`.
+- The App Sandbox needs no extra entitlement for Ergon. No network client or server entitlement and
+  no app group: the live socket is a Unix socket in the app's own container, and the app's own
+  binary, started as `<App> mcp`, runs in the same sandbox and reaches it.
+- A signed, sandboxed app keeps its socket and its receipt log in its container,
+  `~/Library/Containers/<bundle id>/Data`. Tools outside the sandbox find them there.
+- A sandboxed app cannot register itself in the shared catalog. `ergon catalog register` does it.
+
+## What works, by kind of app
+
+Each build was Release, signed ad hoc with hardened runtime
+(`codesign --force --options runtime --sign - --entitlements <file>`). "Socket" is the live socket
+started by the running app. "Relay" is `<App> mcp` relaying a read to the running app. "Catalog" is
+`ergon catalog register` then a read through `ergon catalog mcp`. "Receipts" is the receipt log and
+`ergon log`. "Verify" is `codesign --verify --deep --strict`. "Notarization readiness" is what the
+local tools can see; nothing was sent to Apple.
+
+| App kind | Socket | Relay | Catalog | Receipts and `ergon log` | Verify | Notarization readiness |
+|---|---|---|---|---|---|---|
+| Unsandboxed, hardened (Developer ID style; Sandboxed fixture re-signed without entitlements) | Works, `$TMPDIR/ergon-501/Sandboxed.sock` | Works | Works (the app registers itself on launch) | `~/Library/Application Support/Sandboxed/Ergon`; `ergon log Sandboxed` finds it | Passes | Hardened runtime on, no nested code. Needs a Developer ID signature with a secure timestamp |
+| Sandboxed, hardened (Sandboxed fixture, LocalizationEditor) | Works after the fix below. Before it the app logged "live server did not start. Socket path is longer than 103 bytes" | Works after the fix; before it `mcp` refused to start at all | Works after the fix; before it `ergon catalog register` failed with "permission to save the file apps" | In the container; `ergon log --dir "$HOME/Library/Containers/<id>/Data/Library/Application Support/<App>/Ergon"` verifies the chain | Passes | Same as above. The sandbox entitlement is allowed |
+| Sandboxed with an app group (`com.apple.security.application-groups`) | Works, still in the app container | Works | Not run again; Ergon does not use the group container | In the app container | Passes | The group must carry your team prefix or a profile, which ad hoc signing cannot show |
+| Mac App Store style (sandboxed, app group, nothing outside the bundle) | Works (run with the group) | Works (run with the group). Codex starting `mcp` was run on the sandboxed build without the group: `ergon verify` through `codex app-server` 0.172.0 verified it | As sandboxed: `ergon catalog register` (run without the group) | In the container | Passes | Not tested against App Review. See the limits |
+| Menu bar app (`LSUIElement`, MenuBar fixture with one read and one write) | Works, `$TMPDIR/ergon-501/MenuBar.sock` | Works | Works (registers itself on launch) | Written to `~/Library/Application Support/MenuBar/Ergon`; `ergon log` not run | Passes | Same as unsandboxed |
+| App with helpers (Helpers fixture: a share extension and a login item) | Not run (the fixture has reads only, so no socket) | Reads served by `mcp` | Not run | Not run | Passes; `Share.appex` and `Launcher.app` are each signed with hardened runtime | Nested helpers are your own and signed by Xcode; Ergon adds none |
+
+`spctl --assess --type execute -vv` printed `rejected` (exit 3) for every ad hoc build, as expected:
+Gatekeeper accepts only a Developer ID signature that Apple notarized, and an ad hoc signature has
+no identity. It printed no `source=` line for these builds.
+
+## What was wrong and is fixed
+
+- **Socket path longer than `sun_path`.** `sun_path` holds 104 bytes. A container path is longer:
+  `/Users/<user>/Library/Containers/dev.ergon.fixture.Sandboxed.ergon-ship/Data/tmp/ergon-501/Sandboxed.sock`
+  is 113 bytes, LocalizationEditor's is 123. The app now binds, and `mcp` and `ergon catalog`
+  connect, by the socket's file name from inside its directory. Darwin has no public `bindat` or
+  `connectat`, so the process working directory moves there for that one call, under a lock, and
+  moves back. Only a path that does not fit takes this route.
+- **`ergon catalog register` for a sandboxed app.** The app may not write the shared catalog, even
+  when the caller sets `ERGON_CATALOG_DIR`: it reads the variable and is denied
+  (`NSCocoaErrorDomain Code=513`). `register` now sets `ERGON_CATALOG_PRINT=1`; the app prints its
+  entry and `ergon` writes it, byte for byte. An app built with an older Ergon still writes its own.
+- **Where a sandboxed app registers on its own.** On a normal launch it writes its entry inside its
+  container, `~/Library/Containers/<id>/Data/Library/Application Support/Ergon/Catalog/apps`, which
+  no client reads. Register it with `ergon catalog register` after each install.
+- **`ergon verify` and `ergon call` on a signed sandboxed binary.** They gave the app a throwaway
+  receipt folder in the temporary directory, which the sandbox forbids, so `mcp` exited before it
+  answered (Codex: "handshaking with MCP server failed"). The folder now goes in the app's container
+  when the signature turns the sandbox on, and is removed after the run.
+- **`ergon add` said nothing true about the sandbox.** It now prints where the container is, the
+  `ergon log --dir` line and the `ergon catalog register` step for a sandboxed target. `ergon
+  remove` still restores the project file byte for byte.
+- **`--launch` opens the copy that registered.** It ran `open -b <bundle id>`. LaunchServices
+  resolves no bundle id for an app under `/tmp` (`open -b` failed with
+  `LSCopyApplicationURLsForBundleIdentifier() failed`), and every `ergon build` copy of an app
+  shares one `.ergon-test` id. It now runs `open <app path>` while that bundle is there.
+
+## Test builds and the installed app
+
+`ergon build` gives the app target a test bundle id, `<id>.ergon-test`, and xcodebuild registers
+the built app with LaunchServices. `lsregister -dump` listed four Maccy builds, all
+`org.p0deje.Maccy.ergon-test`, and none with `org.p0deje.Maccy`. LaunchServices matches the whole
+identifier: `NSWorkspace.urlsForApplications(withBundleIdentifier: "org.p0deje.Maccy")` returned
+nothing while those four were registered, so `open -b org.p0deje.Maccy` can never start a test
+build. The real Maccy is not installed on this Mac, so a lookup with it present was not run. The
+builds under `/tmp` do not resolve even by their own test id, which is why `--launch` now uses the
+path.
+
+## Signing notes for release
+
+- `codesign --force --sign -` without `--entitlements` drops every entitlement, the sandbox
+  included. Pass the entitlements file again, or let Xcode sign.
+- Xcode's "Sign to Run Locally" adds `com.apple.security.get-task-allow`, also in Release. The
+  notary service refuses it. An Archive exported for Developer ID removes it.
+- A Developer ID build needs `--timestamp`; an ad hoc signature has none.
+
+## Codex, Claude Code and nested sandboxes
+
+`<App> mcp` from a sandboxed binary sets up its own sandbox when it starts. If the client that
+starts it is itself inside a seatbelt sandbox, that set up crashes: under
+`sandbox-exec -p '(version 1)(allow default)'` the binary stopped with SIGTRAP in
+`_libsecinit_appsandbox` (exit 133). `codex app-server` 0.172.0 starts MCP servers outside its
+sandbox: `ergon verify` through it verified the sandboxed fixture. Claude Code and Claude Desktop
+were not run.
+
+## What could not be tested
+
+- Real notarization (`notarytool submit`) and Gatekeeper with a Developer ID signature. No
+  identity was created or used.
+- Mac App Store review. Apple may question an app that is started as a command line server; that
+  is a review question, not something a local run can answer.
+- An app group container that macOS accepts: ad hoc signing has no team, so macOS 15 and later may
+  ask the user before a group container is used. Ergon never opens one.
+- Write approval in any of these apps. That shows the approval sheet on screen, so no write was
+  called.
+- A menu bar app's approval sheet when it has no key window.
+- Claude Code and Claude Desktop starting a sandboxed `mcp`.
