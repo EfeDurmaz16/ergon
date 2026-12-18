@@ -216,8 +216,15 @@ An error from the app's own code reaches the client as a sentence and a `dev.erg
 - One connection may use both: a client can probe `server/discover` and then still `initialize`.
   A version the server does not speak gets `-32022` with `data.supported` and `data.requested`.
   Modern per-request fields without the version get `-32602`. `ping` and the handshake exist
-  only in 2025-11-25. Not there in either revision: `subscriptions/listen` and list-changed
-  notifications, so a client learns of a changed tool list at its next `tools/list`.
+  only in 2025-11-25.
+- No push of list changes. The app's server declares no `listChanged`, answers
+  `subscriptions/listen` with `-32601`, and marks its lists `ttlMs: 0`, so a client asks again
+  before it relies on a list. A switch the person flips is enforced at the next call whether or
+  not the client has asked again. Why not `subscriptions/listen`: the revision makes it optional,
+  it would have this server write to the client while a request is still open, and the server
+  answers one message at a time on purpose, since that order is what the approval queue and the
+  receipt log rely on. The catalog (`ergon catalog mcp`) does send
+  `notifications/tools/list_changed` to 2025-11-25 clients when an app is allowed or denied.
 - Both support `tools/list` (one page) and `tools/call` (text results). Tool
   arguments are flat objects containing strings, booleans, numbers, or integers.
   Unknown fields are rejected. Use string IDs for large values. Numeric request IDs
