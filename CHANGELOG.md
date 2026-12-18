@@ -23,6 +23,9 @@ First version meant for outside developers. Not tagged yet.
 - A live write that leaves an undo step gets a readable name in the Edit menu when the app gave it none, and the approval prompt says whether the write can be undone. `DynamicTool.registersUndo(as:on:)` does it for handwritten tools.
 - `--read-context` adds a read of what a pinned write would act on: a bounded excerpt and a `context` value. A write that is passed a stale value is refused with `context_changed` before anyone is asked.
 - A SwiftData `@Model` class or an `NSManagedObject` subclass binds with `--receiver hook`. The write is pinned to the record the hook returned, so another row selected at approval means nothing is written.
+- `ergon menus` lists the commands of the main menu that a storyboard, a xib or SwiftUI `Commands` declare. `ergon add "menu:Text > Lines > Sort" --write` exposes one by its titles, and `--receiver menu` exposes an `@IBAction` as the menu command it is. The call is refused with `command_unavailable`, before anyone is asked, while the menu item is disabled, and the action gets the real menu item as its sender.
+- An action bound with `--receiver current` or `--receiver hook` that a menu item can also send is refused while the app would show that item disabled.
+- A member of the app delegate binds with `--receiver current` and runs on `NSApp.delegate`. Before, the only way in was a new delegate for every call.
 - Fixed: a write on a newly opened document could be refused as a duplicate of the same write on a document that was closed before it, because the new object was allocated at the old one's address.
 - Fixed: a write pinned to table rows could be refused right after the table reloaded, with nothing changed by the user.
 - `ErgonLiveObject.replace(_:in:with:)` changes text from code the way AppKit expects. `insertText` is typing, so the user's automatic substitutions rewrite it after the approval.
