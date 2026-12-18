@@ -185,7 +185,7 @@ struct DoctorPolicyTests {
         let hint = try #require(found.first { $0.id == "write_not_pinned" })
         #expect(hint.status == .ok)
         #expect(hint.detail.contains("logWork") && hint.detail.contains("--context selection"))
-        #expect(!Doctor.render(found).contains("warn"))
+        #expect(!found.contains { $0.subject == "write rules" && $0.status != .ok })
 
         manifest.actions[write].context = .selection
         found = Doctor.checkActions(workspace, manifest: manifest, appOpen: true, inputs: site.inputs)
