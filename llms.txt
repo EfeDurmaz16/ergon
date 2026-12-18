@@ -20,6 +20,7 @@ The `ergon` CLI scans a SwiftPM or Xcode app (`ergon scan`), records chosen acti
 - [Marking actions in code](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/action-marker.md): `// @ErgonAction` and `ergon add --marked`
 - [The AI access pane](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/access-pane.md): the in-app settings pane
 - [Keep the integration verified in CI](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/ci.md): `ergon ci init`
+- [Shipping a Mac app](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/shipping.md): hardened runtime, App Sandbox, app groups, menu bar apps and helpers, tested
 - [Use an existing App Intent](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/intent-adapter.md)
 - [What Ergon protects, and what it does not](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/security.md)
 
