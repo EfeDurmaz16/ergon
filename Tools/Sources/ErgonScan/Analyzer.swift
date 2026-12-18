@@ -270,6 +270,10 @@ struct TypeMapper {
             return .fail(issue(.genericParameter, context, "`\(name)` is generic", "add a wrapper that uses a concrete, non-generic Codable type"))
         }
         if !index.conformances(of: entry, in: appEntityProtocols).isEmpty {
+            if context.direction == .input, !index.conformances(of: entry, in: ["TransientAppEntity"]).isEmpty {
+                return .fail(issue(.unsupportedType, context, "`\(name)` is a TransientAppEntity, which has no identifier to look up",
+                                   "take the values the entity carries as separate parameters"))
+            }
             // Entities are passed by identifier. Their simple stored properties describe results.
             var properties: [ObjectProperty] = []
             if !visiting.contains(name) {
@@ -297,8 +301,30 @@ struct TypeMapper {
             return mapEnum(entry, context)
         case .struct, .class:
             if visiting.contains(name) { return .ok(.reference(name: name)) }
+            let isInput = context.direction == .input
+            if isInput, entry.container.inits.contains(where: { $0.labels == ["from"] }) {
+                return .fail(issue(.customDecoding, context, "`\(name)` writes its own `init(from:)`, so its JSON shape cannot be read from its stored properties",
+                                   "take a small Codable struct with synthesized conformance and convert it inside the function"))
+            }
+            // `CodingKeys` names the JSON keys and leaves out the properties that are not coded.
+            var codingKeys: [String: String]?
+            if case let .found(keys) = index.lookup(path: entry.container.path + ["CodingKeys"], from: [], file: entry.container.file, module: entry.container.moduleHint),
+               keys.kind == .enum {
+                codingKeys = Dictionary(keys.container.enumCases.map { ($0.name, $0.rawValue ?? $0.name) }, uniquingKeysWith: { first, _ in first })
+            }
             var properties: [ObjectProperty] = []
             for property in entry.container.storedProperties {
+                // Synthesized decoding never reads a `let` that already has a value.
+                if isInput, property.isLet, property.hasInitializer { continue }
+                var key = property.name
+                if let codingKeys {
+                    guard let coded = codingKeys[property.name] else { continue }
+                    key = coded
+                }
+                if isInput, property.hasWrapper {
+                    return .fail(issue(.customDecoding, context, "stored property `\(name).\(property.name)` has a property wrapper or macro, so how it decodes cannot be read from source",
+                                       "take a small Codable struct with plain stored properties and convert it inside the function"))
+                }
                 guard let type = property.type else {
                     return .fail(issue(.unsupportedType, context, "stored property `\(name).\(property.name)` has no written type",
                                        "add a type annotation to `\(property.name)`"))
@@ -309,7 +335,7 @@ struct TypeMapper {
                 inner.module = entry.container.moduleHint
                 inner.genericNames = []
                 switch map(type, inner, visiting: visiting.union([name]), depth: depth + 1) {
-                case let .ok(mapped): properties.append(ObjectProperty(name: property.name, type: mapped))
+                case let .ok(mapped): properties.append(ObjectProperty(name: key, type: mapped, swiftName: key == property.name ? nil : property.name))
                 case let .fail(nested):
                     var wrapped = nested
                     wrapped.subject = context.subject
@@ -460,6 +486,7 @@ struct TypeMapper {
             return receiver
         }
 
+        if entry.kind == .actor { receiver.isActor = true }
         let simple = entry.container.path.last ?? ""
         let shared = entry.container.staticInstances.first { instance in
             if let type = instance.typeText { return type == simple || type == entry.qualifiedName || type == "Self" }
@@ -487,7 +514,14 @@ struct TypeMapper {
         let liveObject = entry.kind == .class && index.inheritsLiveObject(entry)
         if !liveObject, entry.kind != .enum {
             let explicit = entry.container.inits
-            let hasNoArgInit = explicit.contains { $0.requiredParameterCount == 0 && !$0.isPrivate && !$0.isFailable }
+            // Prefer an init that neither suspends nor throws.
+            let usable = explicit.filter { $0.requiredParameterCount == 0 && !$0.isPrivate && !$0.isFailable }
+                .min { ($0.isAsync ? 1 : 0) + ($0.isThrowing ? 1 : 0) < ($1.isAsync ? 1 : 0) + ($1.isThrowing ? 1 : 0) }
+            let hasNoArgInit = usable != nil
+            if let usable, usable.isAsync || usable.isThrowing {
+                receiver.initializer = FactoryCall(name: "init", isFunction: true, isAsync: usable.isAsync,
+                                                   isThrowing: usable.isThrowing, isMainActor: false)
+            }
             let synthesized = explicit.isEmpty && entry.container.storedProperties.allSatisfy { $0.hasInitializer || ($0.type?.isOptional == true && !$0.isLet) }
             if hasNoArgInit || synthesized {
                 receiver.strategies.append(.defaultInit)

@@ -218,6 +218,10 @@ public struct Receiver: Codable, Sendable, Equatable {
     public var factory: FactoryCall?
     /// A warning about the chosen strategy, for example that `defaultInit` makes a fresh object.
     public var caveat: String?
+    /// True when the receiver is an actor, so an instance member is reached with `await`.
+    public var isActor: Bool?
+    /// Present with `defaultInit` when the `init()` is `async` or `throws`.
+    public var initializer: FactoryCall?
 }
 
 /// A static member that produces a receiver: `Type.name()` when `isFunction`, else `Type.name`.
@@ -251,6 +255,8 @@ public struct BindingIssue: Codable, Sendable, Equatable {
         case intentWithoutPerform
         case configurationIntent
         case crossModuleAccess
+        /// The type writes its own `init(from:)`, so its JSON shape cannot be read from source.
+        case customDecoding
     }
 
     public var code: Code
@@ -341,8 +347,17 @@ public struct EnumCaseValue: Codable, Sendable, Equatable, Hashable {
 }
 
 public struct ObjectProperty: Codable, Sendable, Equatable, Hashable {
+    /// The JSON key: the `CodingKeys` raw value when the type declares one, else the Swift name.
     public var name: String
     public var type: ErgonType
+    /// The Swift property name, when `CodingKeys` gives it a different JSON key.
+    public var swiftName: String?
+
+    public init(name: String, type: ErgonType, swiftName: String? = nil) {
+        self.name = name
+        self.type = type
+        self.swiftName = swiftName
+    }
 }
 
 extension ErgonType: Codable {
