@@ -162,6 +162,7 @@ let shapes: [(name: String, id: String, tool: String)] = [
     ("Tuisted", "App/Sources/Initials.swift#initials(of:)", "initials"),     // Tuist shape: App/Sources, Derived/, Info.plist file
     ("Reader", "ReaderKit/Summary.swift#summary(of:)", "summary"),           // the action is in a framework target the app embeds
     ("Signed", "Signed/Totals.swift#total(of:)", "total"),                   // a team, Developer ID, a profile, paid entitlements
+    ("Synced", "Kit/plugins/Store.swift#Store.exist(key:)", "exist"),        // Xcode 16 folders, the action in an embedded framework
 ]
 
 /// Every Xcode fixture, with what the first `ergon add` needs for it. Suite is a workspace of two
@@ -435,6 +436,26 @@ struct XcodeProjectTests {
         #expect { try fixture.plan("Recorder/Takes.swift#takeName(_:)") } throws: {
             ($0 as? AddError)?.description.hasPrefix("Recorder/Takes.swift is not compiled by the app target Studio") == true
         }
+    }
+
+    @Test func aFrameworkFolderTargetIsImportedAndItsOneLineGroupsStayAsTheyWere() throws {
+        let fixture = try XcodeFixture("Synced")
+        defer { fixture.cleanUp() }
+        // Kit compiles every file under Kit/ (a PBXFileSystemSynchronizedRootGroup), so plugins/Store.swift is in Kit.
+        let changes = try fixture.add("Kit/plugins/Store.swift#Store.exist(key:)")
+        #expect(fixture.read("Synced/" + Workspace.actionsFile)?.contains("import Kit\n") == true)
+        let diff = try #require(changes.first { $0.path == "Synced.xcodeproj/project.pbxproj" }).diff
+        #expect(!diff.contains("PBXFileSystemSynchronizedRootGroup"), "\(diff)")
+        // Kit and Disk are built by the project and signed with the app: no vendor, no unsigned build.
+        let workspace = try fixture.workspace
+        #expect(try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes.isEmpty)
+        // Also when the product's reference is not in the build products folder, as in Stats.
+        let path = "Synced.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(path))
+        let relocated = text.replacingOccurrences(of: "path = Disk.framework; sourceTree = BUILT_PRODUCTS_DIR;", with: "path = Disk.framework; sourceTree = \"<group>\";")
+        #expect(relocated != text)
+        try fixture.write(path, relocated)
+        #expect(try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes.isEmpty)
     }
 
     @Test func anActionInAFrameworkIsImportedAndMustBePublic() throws {

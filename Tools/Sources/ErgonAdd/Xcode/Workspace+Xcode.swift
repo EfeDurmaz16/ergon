@@ -411,7 +411,10 @@ extension Workspace {
         let folder = xcodeProjectFolder(project)
         guard let text = read(project + "/project.pbxproj"),
               let modules = try? XcodeProjectEditor.libraryModules(text, projectFolder: folder) else { return [:] }
-        return Dictionary(modules.map { (relative(folder + "/" + $0.key, to: root), $0.value) }, uniquingKeysWith: { first, _ in first })
+        return Dictionary(modules.map { key, module in
+            let path = relative(folder + "/" + key, to: root)
+            return (key.hasSuffix("/") && !path.hasSuffix("/") ? path + "/" : path, module)
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.

@@ -252,7 +252,9 @@ public struct Workspace {
         // a file of a framework target is in that framework, every other file in the app.
         let modules = xcodeLibraryModules(project)
         for index in report.candidates.indices {
-            report.candidates[index].moduleHint = modules[report.candidates[index].file]
+            let file = report.candidates[index].file
+            report.candidates[index].moduleHint = modules[file]
+                ?? modules.filter { $0.key.hasSuffix("/") && file.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }?.value
         }
         return report
     }

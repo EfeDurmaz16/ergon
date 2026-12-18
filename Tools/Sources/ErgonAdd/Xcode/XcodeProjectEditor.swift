@@ -114,6 +114,11 @@ enum XcodeProjectEditor {
                       full.extension == "swift" else { continue }
                 modules[relative(full.string, to: projectFolder)] = module
             }
+            // An Xcode 16 folder target compiles every file below the folder: the key ends in "/".
+            for group in native.fileSystemSynchronizedGroups ?? [] {
+                guard let full = try group.fullPath(sourceRoot: sourceRoot) else { continue }
+                modules[relative(full.string, to: projectFolder) + "/"] = module
+            }
         }
         return modules
     }
@@ -172,13 +177,19 @@ enum XcodeProjectEditor {
             return nil
         }
         var embedded: [String] = []
+        // Products the project builds itself, such as Stats' Disk.framework.
+        let built = Set(root.targets.compactMap { ($0 as? PBXNativeTarget)?.product?.path })
         for phase in target.buildPhases {
             guard let copy = phase as? PBXCopyFilesBuildPhase, copy.dstSubfolderSpec == .frameworks else { continue }
             for file in copy.files ?? [] {
-                // A framework this project or workspace builds is signed with the app, so it loads.
-                if file.file?.sourceTree == .buildProductsDir { continue }
-                if let product = file.product { embedded.append(product.productName) }
-                if let path = file.file?.path ?? file.file?.name { embedded.append((path as NSString).lastPathComponent) }
+                // A framework this project, the workspace or a package builds from source is signed
+                // with the app, so it loads. Only a binary that someone else signed does not: a
+                // .framework or .xcframework file in the repository. Package binary targets are
+                // found once resolved (remotePackages).
+                guard file.product == nil, let element = file.file, !(element is PBXReferenceProxy),
+                      element.sourceTree != .buildProductsDir, let path = element.path ?? element.name else { continue }
+                let name = (path as NSString).lastPathComponent
+                if !built.contains(name) { embedded.append(name) }
             }
         }
         let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
@@ -308,8 +319,64 @@ enum XcodeProjectEditor {
                 project.delete(object: reference)
             }
         }
-        return XcodeProjectEdited(text: try render(project), ownsFrameworksPhase: ownsFrameworksPhase)
+        return XcodeProjectEdited(text: keepUntouched(text, in: try render(project)), ownsFrameworksPhase: ownsFrameworksPhase)
     }
+
+    /// `rendered` with every object that ergon did not change written as `original` had it.
+    /// XcodeProj writes some objects in another layout than Xcode (Xcode 16 writes a
+    /// PBXFileSystemSynchronizedRootGroup on one line), and an object that only moved to another
+    /// layout must stay byte for byte the developer's.
+    static func keepUntouched(_ original: String, in rendered: String) -> String {
+        let before = objects(original)
+        guard !before.isEmpty else { return rendered }
+        var lines: [Substring] = []
+        var pending: [Substring] = []
+        var id: Substring?
+        func flush() {
+            let block = pending.joined(separator: "\n")
+            if let id, let old = before[id], squeezed(old) == squeezed(block) { lines.append(Substring(old)) } else { lines += pending }
+            pending = []
+        }
+        for line in rendered.split(separator: "\n", omittingEmptySubsequences: false) {
+            if id == nil, let start = objectStart(line) {
+                id = start
+                pending = [line]
+                if line.hasSuffix("};") { flush(); id = nil }
+            } else if id != nil {
+                pending.append(line)
+                if line == "\t\t};" { flush(); id = nil }
+            } else {
+                lines.append(line)
+            }
+        }
+        if id != nil { lines += pending }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Object blocks at the top level of `objects`, by id: `\t\t<id> /* ... */ = {` to its `\t\t};`, or one line.
+    private static func objects(_ text: String) -> [Substring: String] {
+        var result: [Substring: String] = [:]
+        var pending: [Substring] = []
+        var id: Substring?
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if id == nil, let start = objectStart(line) {
+                if line.hasSuffix("};") { result[start] = String(line) } else { id = start; pending = [line] }
+            } else if let current = id {
+                pending.append(line)
+                if line == "\t\t};" { result[current] = pending.joined(separator: "\n"); id = nil }
+            }
+        }
+        return result
+    }
+
+    /// The id of a line that starts an object, such as `\t\tAB12 /* Kit */ = {`.
+    private static func objectStart(_ line: Substring) -> Substring? {
+        guard line.hasPrefix("\t\t"), !line.hasPrefix("\t\t\t"), line.contains(" = {") else { return nil }
+        let id = line.dropFirst(2).prefix { $0.isLetter || $0.isNumber }
+        return id.count >= 8 ? id : nil
+    }
+
+    private static func squeezed(_ text: some StringProtocol) -> String { String(text.filter { !$0.isWhitespace }) }
 
     /// Makes the project's ergon package reference the one ergon.json names, in place where it
     /// can (so ids stay), and attaches the ErgonMCP product to it. A local package's product has
