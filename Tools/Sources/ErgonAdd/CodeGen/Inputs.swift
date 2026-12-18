@@ -72,6 +72,10 @@ extension CodeGenerator {
             return ("Double", swift, .total { "\(swift)(\($0))" }, nil)
         case let .enumeration(name, "string", cases):
             return ("String", name, .failable { "\(name)(rawValue: \($0))" }, cases.map(\.rawValue))
+        case let .enumeration(name, "case", cases):
+            // A plain enum has no `init(rawValue:)`, so the case is picked by its name.
+            let arms = cases.map { "case \(literal($0.name)): return .\($0.name)" }.joined(separator: "; ")
+            return ("String", name, .failable { "({ (name: String) -> \(name)? in switch name { \(arms); default: return nil } })(\($0))" }, cases.map(\.name))
         case let .entity(name, _): return ("String", name, .entity(type: name), nil)
         case let .object(name, _) where Self.shapes[name] != nil:
             return (Self.shapes[name] ?? name, name, .shape, nil)
@@ -165,7 +169,7 @@ extension CodeGenerator {
         }
         if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(flag)\(limits))" }
         switch bare {
-        case let .enumeration(_, "string", cases):
+        case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases):
             return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(flag)\(limits))"
         case .object("NSRange", _):
             let zero = ", limits: InputLimits(minimum: 0)"
@@ -175,7 +179,7 @@ extension CodeGenerator {
         case let .array(.object(typeName, properties)):
             return ".objects(\(literal(name)), type: \(literal(typeName)), [\n"
                 + (try objectFields(.object(name: typeName, properties: properties), subject: name, depth: depth)) + "\n]\(flag)\(limits))"
-        case let .array(.enumeration(_, "string", cases)):
+        case let .array(.enumeration(_, "string", cases)), let .array(.enumeration(_, "case", cases)):
             let choices = cases.map { literal($0.rawValue) }.joined(separator: ", ")
             return "SchemaProperty(name: \(literal(name)), description: \(literal(name)), schema: .array(of: .string(oneOf: [\(choices)])), isOptional: \(optional)\(limits))"
         default:

@@ -98,11 +98,34 @@ extension Library {
 
     func size(of data: Data) -> Int { data.count }
 
+    func turn(_ heading: Heading, then others: [Heading]?) -> Heading {
+        switch others?.last ?? heading {
+        case .north: return .east
+        case .east: return .south
+        case .south: return .north
+        }
+    }
+
+    func route() -> Route { Route() }
+
     func end(of range: NSRange) -> Int { range.location + range.length }
 
     func area(of size: CGSize, from point: CGPoint?) -> Double { Double(size.width * size.height + (point?.x ?? 0)) }
 
     func widths(of frames: [CGRect]) -> [Double] { frames.map { Double($0.width) } }
+}
+
+/// An enum with no raw value, sent by case name. Its description is not its name.
+enum Heading: Encodable, CustomStringConvertible {
+    case north, east
+    case south
+
+    var description: String { "heading" }
+}
+
+struct Route: Encodable, Sendable {
+    var start: Heading = .north
+    var legs: [Heading] = [.east, .south]
 }
 
 actor Counter {

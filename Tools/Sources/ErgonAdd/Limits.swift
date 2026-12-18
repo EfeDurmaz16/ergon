@@ -30,7 +30,7 @@ public func parseLimit(_ item: String, inputs: [BoundInput]) throws -> (String, 
     case .integer: swiftType = "Int"
     case .number: swiftType = "Double"
     case .string: swiftType = "String"
-    case let .enumeration(_, "string", cases): swiftType = "String"; choices = cases.map(\.rawValue)
+    case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases): swiftType = "String"; choices = cases.map(\.rawValue)
     case .array: swiftType = "[]"
     default: throw AddError("--limit \(name): \(type.shortDescription) inputs take no limits.")
     }
