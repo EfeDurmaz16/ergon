@@ -61,6 +61,16 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         let name = action.name.prefix(1).uppercased() + action.name.dropFirst()
         return (action.check == true ? ["ErgonCheck\(name)"] : []) + (action.preview == true ? ["ErgonPreview\(name)"] : [])
     }
+    if manifest.actions.contains(where: { $0.receiver != nil }) {
+        print("")
+        print("Actions with --receiver run on the live object the user is working in, found again on every call. With no document or window open, the call fails with a message to open one.")
+        if manifest.actions.contains(where: { $0.receiver == .hook }) {
+            print("--receiver hook: conform ErgonActions to the ErgonReceiver<Type> protocol in \(Workspace.actionsFile). Until then every such call fails, and `mcp --check` says so.")
+        }
+    }
+    if manifest.actions.contains(where: { $0.context != nil }) {
+        print("Writes with --context selection are pinned to the document, text and selection shown in the approval prompt. If any of them changed before the write runs, nothing is written and the client gets context_changed.")
+    }
     if !hooks.isEmpty {
         print("")
         print("Optional hooks declared in \(Workspace.actionsFile): \(hooks.joined(separator: ", ")).")
@@ -75,7 +85,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect", "--limit"])
+                                 "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -100,7 +110,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
-                check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview")))
+                check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
+                receiver: options.values["--receiver"], context: options.values["--context"]))
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -121,6 +132,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 let hook = action.name.prefix(1).uppercased() + action.name.dropFirst()
                 if action.check == true { print("\tcheck: ErgonCheck\(hook)") }
                 if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
+                if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
+                if let context = action.context { print("\tcontext: \(context.rawValue)") }
             }
         default:
             fail(usage, code: 64)

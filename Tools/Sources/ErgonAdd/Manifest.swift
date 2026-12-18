@@ -90,9 +90,30 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// A write's approval sheet uses the app's `ErgonPreview<Tool>` conformance, when there is
         /// one, instead of the tool name and arguments.
         public var preview: Bool?
+        /// How a member of a live app object, such as a document or a text view, finds the
+        /// instance to run on. Needed when that is the candidate's only receiver.
+        public var receiver: LiveReceiver?
+        /// What a write is pinned to between the approval prompt and the run.
+        public var context: Context?
+
+        public enum LiveReceiver: String, Codable, Sendable {
+            /// Ergon finds the front document, window or focused view on each call.
+            case current
+            /// The app's `ErgonReceiver<Type>` conformance finds it.
+            case hook
+        }
+
+        public enum Context: String, Codable, Sendable {
+            /// The receiver's document, text and selection. If any changed after the prompt was
+            /// shown, the write is refused with `context_changed`.
+            case selection
+        }
 
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
-                    verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil) {
+                    verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
+                    receiver: LiveReceiver? = nil, context: Context? = nil) {
+            self.receiver = receiver
+            self.context = context
             self.id = id
             self.name = name
             self.effect = effect

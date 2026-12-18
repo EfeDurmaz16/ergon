@@ -10,7 +10,8 @@ usage:
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
-            [--check | --no-check] [--preview | --no-preview] [--dry-run] [--force]
+            [--check | --no-check] [--preview | --no-preview] [--receiver current|hook|none]
+            [--context selection|none] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
@@ -34,6 +35,12 @@ usage:
               number=none                                removes the limit
             --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
             app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+            --receiver binds a member of a live app object, such as a document, a window or a text view:
+              current   Ergon finds the front one, or the one with focus, on every call
+              hook      your ErgonReceiver<Type> conformance finds it
+            --context selection pins a write to the document, text and selection shown in the approval
+            prompt. If any of them changed before the write runs, nothing is written and the client
+            gets context_changed.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.

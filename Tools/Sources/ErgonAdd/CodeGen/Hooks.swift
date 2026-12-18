@@ -9,22 +9,24 @@ extension CodeGenerator {
         action.name.prefix(1).uppercased() + action.name.dropFirst()
     }
 
-    func hookParameters(_ plans: [InputPlan]) -> String {
-        plans.map { "\($0.variable): \($0.hookType)" }.joined(separator: ", ")
+    /// With a live receiver, the object comes first as `receiver`.
+    func hookParameters(_ plans: [InputPlan], live: LiveReceiver? = nil) -> String {
+        ((live.map { ["receiver: \($0.type)"] } ?? []) + plans.map { "\($0.variable): \($0.hookType)" }).joined(separator: ", ")
     }
 
-    func hookArguments(_ plans: [InputPlan]) -> String {
-        plans.map { "\($0.variable): \($0.variable)" }.joined(separator: ", ")
+    func hookArguments(_ plans: [InputPlan], live: LiveReceiver? = nil) -> String {
+        ((live == nil ? [] : ["receiver: receiver"]) + plans.map { "\($0.variable): \($0.variable)" }).joined(separator: ", ")
     }
 
     /// `.checked { ... }` after the tool, when the action asks for the app's check.
-    func checkModifier(_ action: ErgonManifest.Action, _ plans: [InputPlan]) -> [String] {
+    func checkModifier(_ action: ErgonManifest.Action, _ plans: [InputPlan], live: LiveReceiver? = nil) -> [String] {
         guard action.check == true else { return [] }
         let name = hookName(action)
         var lines = [".checked { @MainActor (inputs: ActionInputs) async throws in"]
         lines.append("    guard let check = (ErgonActions.self as Any) as? ErgonCheck\(name).Type else { return }")
+        if let live { lines.append("    " + live.lookup) }
         lines += plans.flatMap(decode).map { "    " + $0 }
-        lines.append("    try await check.check\(name)(\(hookArguments(plans)))")
+        lines.append("    try await check.check\(name)(\(hookArguments(plans, live: live)))")
         lines.append("}")
         return lines
     }
@@ -73,9 +75,9 @@ extension CodeGenerator {
     }
 
     /// Protocol declarations for the hooks an action asks for.
-    func hooks(_ action: ErgonManifest.Action, _ plans: [InputPlan]) -> [String: String] {
+    func hooks(_ action: ErgonManifest.Action, _ plans: [InputPlan], live: LiveReceiver? = nil) -> [String: String] {
         let name = hookName(action)
-        let parameters = hookParameters(plans)
+        let parameters = hookParameters(plans, live: live)
         var hooks: [String: String] = [:]
         if action.check == true {
             let when: [String] = action.effect == .write
@@ -112,6 +114,7 @@ extension CodeGenerator {
                 "}",
             ].joined(separator: "\n")
         }
+        if let live, let hook = liveHook(live) { hooks[hook.name] = hook.text }
         return hooks
     }
 }

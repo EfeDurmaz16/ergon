@@ -44,6 +44,8 @@ struct ActionCode {
     var checksBackground = false
     /// Hook protocols by name, for the app's optional check and preview conformances.
     var hooks: [String: String] = [:]
+    /// Extra members of `ErgonActions` by name, such as the lookup of a live receiver.
+    var members: [String: String] = [:]
 }
 
 struct CodeGenerator {
@@ -118,6 +120,12 @@ struct CodeGenerator {
         lines.append("    @MainActor static func prepare() async throws {")
         lines.append("        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }")
         lines.append("    }")
+        var members: [String: String] = [:]
+        for code in codes { members.merge(code.members) { first, _ in first } }
+        for name in members.keys.sorted() {
+            lines.append("")
+            lines.append(members[name]!)
+        }
         if live { lines += liveServer() }
         lines.append("}")
         lines.append("")
@@ -171,8 +179,14 @@ struct CodeGenerator {
             inputs = inputs.dropFirst()
         }
         var used: Set<String> = ["inputs", "receiver", "value"]
+        // Call arguments in declaration order: an input by its variable, or a literal.
+        var slots: [(variable: String?, text: String)] = []
         for parameter in candidate.signature.parameters {
-            if binding.omittedParameters.contains(parameter.name) { continue }
+            if binding.omittedParameters.contains(parameter.name) {
+                // No default to fall back on, as in `@IBAction func run(_ sender: Any?)`.
+                if parameter.defaultValue == nil { slots.append((nil, (parameter.label.map { "\($0): " } ?? "") + "nil")) }
+                continue
+            }
             guard let input = inputs.popFirst() else { throw NotGeneratable(description: "inputs do not match the parameters") }
             let type = try inputType(input.type, subject: "parameter \(parameter.name)")
             let isOptional: Bool
@@ -186,6 +200,7 @@ struct CodeGenerator {
             used.insert(variable)
             plans.append(InputPlan(json: input.name, variable: variable, label: parameter.label, swiftType: type.swift,
                                    choices: type.choices, enumType: type.enumType, mode: mode))
+            slots.append((mode == .defaulted ? variable : nil, (parameter.label.map { "\($0): " } ?? "") + variable))
         }
         let defaulted = plans.filter { $0.mode == .defaulted }
         if defaulted.count > 3 {
@@ -198,7 +213,13 @@ struct CodeGenerator {
         // Body
         var body: [String] = []
         for plan in [receiverValue].compactMap({ $0 }) + plans { body += decode(plan) }
-        let receiver = try receiverExpression(candidate)
+        let live = try liveReceiver(candidate, action: action)
+        let receiver = try live.map { _ in ReceiverExpression(text: "receiver", prefixTry: "") } ?? receiverExpression(candidate)
+        if let live {
+            body.append(live.lookup)
+            // Last check, with no suspension point before a synchronous change.
+            if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
+        }
         let effects = candidate.signature
         let prefix = (effects.throwsKind != .none ? "try " : "") + (effects.isAsync ? "await " : "")
 
@@ -206,10 +227,7 @@ struct CodeGenerator {
             let member = identifier(candidate.signature.name)
             let target = receiver.isEmpty ? member : "\(receiver.text).\(member)"
             if candidate.kind == .computedProperty { return prefix + receiver.prefixTry + target }
-            var arguments: [String] = []
-            for plan in plans where plan.mode != .defaulted || present.contains(plan.variable) {
-                arguments.append((plan.label.map { "\($0): " } ?? "") + plan.variable)
-            }
+            let arguments = slots.filter { $0.variable.map(present.contains) ?? true }.map(\.text)
             return prefix + receiver.prefixTry + "\(target)(\(arguments.joined(separator: ", ")))"
         }
         func result(_ expression: String) -> [String] {
@@ -243,12 +261,14 @@ struct CodeGenerator {
         let all = try withLimits([receiverValue].compactMap { $0 } + plans, action: action)
         var imports: Set<String> = []
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
-        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body)
+        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live)
+        var members: [String: String] = [:]
+        if let live { let accessor = liveAccessor(live); members[accessor.name] = accessor.text }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: false,
-                          wrappers: wrappers, imports: imports, hooks: hooks(action, all))
+                          wrappers: wrappers, imports: imports, hooks: hooks(action, all, live: live), members: members)
     }
 
-    func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String]) -> String {
+    func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String], live: LiveReceiver? = nil) -> String {
         var lines: [String] = []
         let schema = plans.map(schemaEntry)
         let head = action.effect == .read ? "DynamicTool.read(" : "DynamicTool.approvalRequired("
@@ -260,14 +280,17 @@ struct CodeGenerator {
             lines.append("    ],")
         }
         if action.effect == .write {
-            lines += previewClosure(action, plans, parameter: "inputs").map { "    " + $0 }
+            lines += (live.map { livePreviewClosure(action, plans, live: $0) } ?? previewClosure(action, plans, parameter: "inputs")).map { "    " + $0 }
         }
         lines.append("    run: { @MainActor (inputs: ActionInputs) async throws -> \(outputType) in")
         lines += body.map { "        " + $0 }
         lines.append("    }")
         lines.append(")")
-        lines += checkModifier(action, plans)
+        // Pinned first, so after approval a changed context is named before the app's own check runs.
+        lines += pinnedModifier(live)
+        lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
+        lines += liveHookModifier(live)
         return lines.joined(separator: "\n")
     }
 
