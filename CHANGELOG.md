@@ -41,6 +41,11 @@ First version meant for outside developers. Not tagged yet.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
 - The live socket holds back a client that does not read its answers instead of buffering for it, reads a long line in linear time, and no longer dies of SIGPIPE when a client resets its connection.
 - Optional `about:` text turns on one MCP resource, `ergon://<app>/about`, that describes the app and its exposed actions for a model. Off by default. `ergon add --about` and `ergon generate --about` record it in `ergon.json` and generate the argument.
+- `ergon log --export <file>` writes an app's receipts to one signed file, and `ergon log verify <file> [--key fingerprint]` checks it from the file alone. `ergon log --export-key` prints the signing key's fingerprint.
+- Fixed: `ergon log --limit` was ignored.
+- Call limits: each client gets a burst and a steady rate for reads and for writes (`MCPServer.limits`, standard 60 reads then 10 a second, 5 writes then one every two seconds), and all clients together four times that. Over the limit a call fails with `rate_limited` and `retryAfterSeconds`.
+- Writes that arrive while a prompt is open now wait in line (up to eight) instead of failing with `write_pending`. The sheet shows how many are waiting and has Deny All. `PendingWrites.current` gives a custom prompt the same count and `denyAll()`.
+- `AIPause`: a switch the app can bind to a menu item. While set, every call fails with `paused`.
 - Fixed: the duplicate rules were kept per log file. An app that got `receipts-<pid>.jsonl` because a client's own process held `receipts.jsonl` forgot its `exactlyOnce` writes and its 10 minute window at the next launch. The rules now read every receipt log in the app's folder, the logs share one key, and two processes reserve under a lock.
 - A `receipts.jsonl` over 4 MiB is set aside as `receipts-archive-<time>.jsonl` at the next start. Nothing is deleted and its writes still count as duplicates.
 - `docs/security.md` has a threat model that ties each claim to a test.

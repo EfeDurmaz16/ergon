@@ -35,6 +35,9 @@ usage:
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when]
+  ergon log [app] [--dir folder] --export <file>
+  ergon log verify <file> [--key fingerprint]
+  ergon log --export-key
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
@@ -159,6 +162,11 @@ usage:
               --reads, --writes              one kind
               --since 2h, --until 2026-12-18 a time ago (30m, 2h, 7d) or a local date, with a time if you like
             The chain is always checked over the whole log, whatever the filters.
+            --export <file> writes every receipt of the app to one signed file for someone else to
+            check, and prints the key's fingerprint. ergon log verify <file> checks such a file from
+            the file alone: the signature, each log's digest and every chain. Pass --key with the
+            fingerprint the exporter gave you, or the check cannot tell who signed. --export-key
+            prints this Mac's fingerprint. The file holds the receipts as the app stored them.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
