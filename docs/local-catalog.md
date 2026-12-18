@@ -86,6 +86,19 @@ A read with no arguments. `structuredContent.value` is an array, one item per ap
 
 Every write still asks the user in the app. The call starts no app.
 
+## Resources
+
+The catalog declares `capabilities.resources` with `listChanged: true` and forwards the resources of the apps a client may use. An Ergon app serves at most one, its about page (`about:` in [the about resource](mcp.md#the-about-resource)).
+
+- **Who sees them.** An app's resources are listed and readable exactly when its tools are: this client has a grant for the app with at least one tool, and the app is installed. There is no separate grant for resources. The about page is developer text that names every action the app exposes, including actions this client was not allowed, so a client that can see the app can learn those names and descriptions. Calling one still needs a grant.
+- **Addresses.** The catalog renames each address into its own namespace, `ergon://<app-id>/<path>`, from the app's `ergon://<its own slug>/<path>`. Two apps whose own addresses look alike therefore never collide. Only `ergon://` resources are forwarded.
+- **Routing.** `resources/read` picks the app from the app id in the address, asks that app for its current list, and forwards the read only when the list names the same path, with the app's own address. An address of an app this client may not use, a path the app does not list, or any other scheme gets `unknown_resource`, and the app is never asked. No address can reach another app.
+- **Closed apps.** A read never opens an app, `--launch` included: the app's `mcp` serves its resources by itself. A moved or deleted app gets `app_missing`; an app whose `mcp` does not answer or exits gets `app_unreachable`, and the next read starts it again.
+- **Templates.** Ergon apps have none, so `resources/templates/list` is empty.
+- **Changes.** When grants or registrations change, the catalog sends `notifications/resources/list_changed` right after `notifications/tools/list_changed`. A client that does not use resources ignores it.
+
+Tests: `ResourceTests` in `Tools`, and `anAppsAboutIsListedAndReadThroughTheCatalog` against the built `ergon` in the root package.
+
 ## Opening a closed app for a write
 
 `ergon catalog allow <app-id> --writes --launch` lets a write reach a closed app. On such a write the catalog:
@@ -144,10 +157,11 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `command_changed` | JSON-RPC error `-32602`, in `error.data` | This client's grant is for another command: the app moved, or another copy registered | No |
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
 | `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
-| `app_missing` | `_meta`, with `isError` | The registered executable is gone: moved or deleted | No |
+| `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
+| `unknown_resource` | JSON-RPC error `-32002`, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
 | `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
 | `launch_timeout` | `_meta`, with `isError` | `--launch`: the app was not ready in time | No |
-| `app_unreachable` | `_meta`, with `isError` | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
+| `app_unreachable` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
 
 ## `ergon catalog list --json`
 
