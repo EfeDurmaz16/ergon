@@ -113,6 +113,22 @@ struct MemberRaw: Sendable {
     var isOverride = false
     /// Parameters whose name appears in the body. nil when there is no body to read.
     var parametersRead: Set<String>? = nil
+    /// The calls the body makes, for following effects through the module.
+    var calls: [CallRaw] = []
+}
+
+/// One call in a body.
+struct CallRaw: Sendable {
+    enum Receiver: Sendable, Equatable { case own, type(String), local, other }
+    var name: String
+    var argumentCount: Int
+    var receiver: Receiver
+    /// The first name of the receiver expression, as in `store` for `store.items.removeAll()`.
+    var root: String?
+    var callee: String
+    var line: Int
+    /// The result is not used.
+    var discarded: Bool
 }
 
 struct FileRecords: Sendable {
@@ -351,7 +367,10 @@ final class Collector: SyntaxVisitor {
             effectiveAccessLevel: effectiveAccess(access, scope: scope),
             isStatic: isStatic, isMutating: isMutating, hasSetter: nil)
 
-        var hints = HintScanner.scan(body: node.body.map(Syntax.init), parameterNames: parameters.map(\.model.name), converter: converter)
+        let isVoid = returnType == nil || returnType.map({ TypeRef.from($0) }) == .named(["Void"], [])
+        let facts = HintScanner.facts(body: node.body.map(Syntax.init), parameterNames: parameters.map(\.model.name), converter: converter,
+                                      returnsValue: !isVoid)
+        var hints = facts.hints
         if isMutating { hints.insert(EffectHint(code: .mutating, evidence: "mutating func", line: nil), at: 0) }
         if let verb = writeVerb(name) { hints.insert(EffectHint(code: .nameSuggestsWrite, evidence: verb, line: nil), at: 0) }
         if returnType == nil || returnType.map({ TypeRef.from($0) }) == .named(["Void"], []) {
@@ -377,7 +396,8 @@ final class Collector: SyntaxVisitor {
                     if case let .identifier(text) = token.tokenKind, names.contains(stripTicks(text)) { read.insert(stripTicks(text)) }
                 }
                 return read
-            }))
+            },
+            calls: facts.calls))
         return .skipChildren
     }
 
@@ -481,7 +501,8 @@ final class Collector: SyntaxVisitor {
                 effectiveAccessLevel: effectiveAccess(access, scope: scope),
                 isStatic: isStatic, isMutating: getter?.modifiers.contains { $0.name.tokenKind == .keyword(.mutating) } ?? false,
                 hasSetter: hasSetter)
-            var hints = HintScanner.scan(body: getterBody, parameterNames: [], converter: converter)
+            let facts = HintScanner.facts(body: getterBody, parameterNames: [], converter: converter)
+            var hints = facts.hints
             if signature.isMutating { hints.insert(EffectHint(code: .mutating, evidence: "mutating get", line: nil), at: 0) }
             let location = converter.location(for: pattern.identifier.positionAfterSkippingLeadingTrivia)
             let doc = docComment(Syntax(node))
@@ -493,7 +514,7 @@ final class Collector: SyntaxVisitor {
                 enclosingHasWhereClause: scope?.hasWhereClause ?? false,
                 parameters: [], returnType: TypeRef.from(annotation), signature: signature,
                 isUnavailable: isUnavailable(attributes), hints: dedupe(hints),
-                docComment: doc.text, docTruncated: doc.truncated))
+                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls))
         }
         return .skipChildren
     }

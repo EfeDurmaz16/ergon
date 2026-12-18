@@ -319,6 +319,19 @@ public struct EffectHint: Codable, Sendable, Equatable, Hashable {
         case opensApp
         case requiresAuthentication
         case destructiveIntentProtocol
+        /// Reads or changes other apps' windows and controls through Accessibility.
+        case accessibility
+        /// Shows, moves or closes a window, panel, alert or menu.
+        case presentsUI
+        /// Asks the user for access, which shows a system prompt.
+        case requestsPermission
+        /// Sends keyboard or mouse events to the system.
+        case postsEvents
+        /// Touches the running app, other apps, the window server, hardware or a system service.
+        /// Evidence that the effect is not known, not that there is one.
+        case systemService
+        /// Calls something for what it does (the result is not used) and scan cannot see what.
+        case callsForEffect
     }
 
     public var code: Code

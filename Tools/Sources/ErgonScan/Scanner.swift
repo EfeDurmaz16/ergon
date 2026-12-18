@@ -83,7 +83,8 @@ public enum ErgonScanner {
                                     detail: "test files are excluded; pass --include-tests to scan them"))
         }
 
-        let records = parseAll(kept)
+        var records = parseAll(kept)
+        CallEffects.follow(&records)
         let assessor = Assessor(files: records, targetModule: options.targetModule)
         var (candidates, skipped) = assessor.assess(files: records)
         for (reason, count) in skipped.sorted(by: { $0.key < $1.key }) {
