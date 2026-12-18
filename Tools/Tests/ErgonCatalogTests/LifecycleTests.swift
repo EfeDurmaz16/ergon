@@ -344,7 +344,10 @@ struct LifecycleTests {
 
         try catalog.register(entry(binary: binary, socket: folder + "/b.sock"))
         await server.checkForChanges()
-        #expect(box.notifications == [#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#])
+        #expect(box.notifications == [
+            #"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/resources/list_changed"}"#,
+        ])
         #expect(try await apps(server, 4)["result"]?["structuredContent"]?["value"]?[0]?["writesWhenClosed"] == "fail")
         #expect(try await echo(server, 5)["result"] != nil)
         #expect(received("initialize").count == 2)

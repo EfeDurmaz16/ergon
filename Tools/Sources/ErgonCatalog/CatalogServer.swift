@@ -20,6 +20,7 @@ public actor CatalogServer {
     private let environment: [String: String]
     private let notify: @Sendable (String) -> Void
     private let log: @Sendable (String) -> Void
+    func logLine(_ line: String) { log(line) }
     private let callTimeout: Duration
     private var processes: [String: AppProcess] = [:]
     private var starting: [String: Task<AppProcess, Error>] = [:]
@@ -89,12 +90,13 @@ public actor CatalogServer {
                 id,
                 [
                     "protocolVersion": .string(Self.versions.contains(requested) ? requested : Self.versions[0]),
-                    "capabilities": ["tools": ["listChanged": true]],
+                    "capabilities": ["tools": ["listChanged": true], "resources": ["listChanged": true]],
                     "serverInfo": ["name": .string(Self.serverName), "version": "0.1.0"],
                     "instructions": .string("""
                         Actions of local Mac apps the user allowed with `ergon catalog allow`. Each tool is named \
                         <app>__<tool>. Each app checks its own inputs and asks the user in the app before any write. \
-                        `\(Self.appsTool)` lists the apps and whether each is open.
+                        `\(Self.appsTool)` lists the apps and whether each is open. Resources are \
+                        `ergon://<app>/...`, such as an app's `about` page; reading one never opens or changes the app.
                         """),
                 ])
         case "ping":
@@ -103,6 +105,15 @@ public actor CatalogServer {
             return Self.success(id, ["tools": .array(await listTools())])
         case "tools/call":
             return await call(id: id, params: params)
+        case "resources/list":
+            guard params["cursor"] == nil else { return Self.failure(id, -32602, "Invalid cursor") }
+            return Self.success(id, ["resources": .array(await listResources())])
+        case "resources/templates/list":
+            // Ergon apps serve fixed resources only, so the catalog lists no templates.
+            guard params["cursor"] == nil else { return Self.failure(id, -32602, "Invalid cursor") }
+            return Self.success(id, ["resourceTemplates": []])
+        case "resources/read":
+            return await readResource(id: id, params: params)
         default:
             return Self.failure(id, -32601, "Method not found")
         }
@@ -115,7 +126,7 @@ public actor CatalogServer {
     }
 
     /// Throws when `allowed.json` cannot be read: then nothing is served, and the catalog says why.
-    private func allowedAppsOrError() throws -> [AllowedApp] {
+    func allowedAppsOrError() throws -> [AllowedApp] {
         do {
             return CatalogPolicy.allowed(entries: store.entries().apps, list: try store.allowList(), client: clientName)
         } catch {
@@ -255,7 +266,7 @@ public actor CatalogServer {
         }
     }
 
-    private func process(for app: AllowedApp) async throws -> AppProcess {
+    func process(for app: AllowedApp) async throws -> AppProcess {
         if let running = processes[app.id] {
             // A process started from an older copy of the executable runs old code: restart it.
             if running.isAlive, running.app.command == app.command,
@@ -329,6 +340,12 @@ public actor CatalogServer {
         ],
     ]
 
+    /// What a write does while the app is closed: `none` when nothing is a write.
+    static func writesWhenClosed(_ app: AllowedApp) -> String {
+        guard app.tools.values.contains(.write) else { return "none" }
+        return app.launch != nil ? "open" : app.socket != nil ? "fail" : "run"
+    }
+
     /// Counts come from the grant, not from starting each app, so this call launches nothing.
     private func appsResult(_ id: JSON) async -> String {
         let allowed: [AllowedApp]
@@ -340,8 +357,7 @@ public actor CatalogServer {
             let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
                 CatalogName.compose(app: app.id, tool: $0)
             }
-            let whenClosed =
-                writes.isEmpty ? "none" : app.launch != nil ? "open" : app.socket != nil ? "fail" : "run"
+            let whenClosed = Self.writesWhenClosed(app)
             return [
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
@@ -378,7 +394,10 @@ public actor CatalogServer {
             processes[id] = nil
             await process.stop()
         }
-        if initialized { notify(Self.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"])) }
+        if initialized {
+            notify(Self.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]))
+            notify(Self.encode(["jsonrpc": "2.0", "method": "notifications/resources/list_changed"]))
+        }
     }
 
     public func shutdown() async {
@@ -451,6 +470,9 @@ public actor CatalogServer {
         /// The tool was allowed as a read and is now a write, or the reverse. A JSON-RPC error.
         /// Nothing ran.
         public static let effectChanged = "effect_changed"
+        /// `resources/read` of an address this client cannot reach: not `ergon://<app>/...`, an app
+        /// it may not use, or a resource the app does not list. JSON-RPC error `-32002`. Nothing ran.
+        public static let unknownResource = "unknown_resource"
         /// `allowed.json` cannot be read, so nothing is served. A JSON-RPC error on an app tool,
         /// `isError` on `ergon_apps`. Nothing ran.
         public static let allowlistUnreadable = "allowlist_unreadable"

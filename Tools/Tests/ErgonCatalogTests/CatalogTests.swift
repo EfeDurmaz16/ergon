@@ -280,9 +280,12 @@ struct ServerTests {
         let call = try await request(server, 3, "tools/call", ["name": "fake__echo", "arguments": ["text": "hi"]])
         #expect(call["error"]?["message"] == "Unknown tool")
         await server.checkForChanges()
-        #expect(sink.all == [#"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#])
+        #expect(sink.all == [
+            #"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/resources/list_changed"}"#,
+        ])
         await server.checkForChanges()
-        #expect(sink.all.count == 1)
+        #expect(sink.all.count == 2)
         #expect(names(try await request(server, 4, "tools/list")) == [])
         await server.shutdown()
     }

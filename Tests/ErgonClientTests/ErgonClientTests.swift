@@ -37,6 +37,7 @@ struct ErgonClientSourceTests {
         #expect(ErgonErrorCode("unknown_tool").rawValue == "unknown_tool")
         #expect(ErgonErrorCode("effect_changed") == .effectChanged)
         #expect(ErgonErrorCode("allowlist_unreadable").rawValue == "allowlist_unreadable")
+        #expect(ErgonErrorCode("unknown_resource") == .unknownResource)
         #expect(ErgonErrorCode("brand_new_code") == .unknown("brand_new_code"))
         #expect(ErgonErrorCode("brand_new_code").rawValue == "brand_new_code")
     }
@@ -56,6 +57,7 @@ struct ErgonCatalogClientTests {
             "PATH": "/usr/bin:/bin", "ERGON_CATALOG_DIR": root.path(percentEncoded: false),
             "ERGON_RECEIPTS_DIR": root.appending(path: "receipts").path(percentEncoded: false), "ERGON_CATALOG_REGISTER": "0",
             "FAKE_APP_SOCKET": root.appending(path: "none.sock").path(percentEncoded: false),
+            "FAKE_APP_ABOUT": "Echoes text for tests.",
         ]
     }
 
@@ -115,6 +117,27 @@ struct ErgonCatalogClientTests {
         // The app's own policy refuses without a code.
         await #expect(throws: ErgonClientError.failed(message: "text is too long")) {
             try await client.call("fake__echo", arguments: ["text": "too long"])
+        }
+        await client.close()
+    }
+
+    @Test func anAppsAboutIsListedAndReadThroughTheCatalog() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try registered()
+        let client = try await ErgonCatalogClient.connect(command: ergon, environment: environment, clientName: "ergon-client-test")
+        #expect(try await client.resources() == [
+            ErgonResource(
+                uri: "ergon://fake/about", name: "about", title: "About Fake", description: "[fake] What Fake is.",
+                mimeType: "text/markdown")
+        ])
+        let page = try #require(try await client.readResource("ergon://fake/about").first)
+        #expect(page.uri == "ergon://fake/about" && page.mimeType == "text/markdown")
+        #expect(page.text?.contains("Echoes text for tests.") == true)
+        await #expect {
+            try await client.readResource("ergon://fake/secret")
+        } throws: { error in
+            guard case .refused(.unknownResource, _, _) = error as? ErgonClientError else { return false }
+            return true
         }
         await client.close()
     }
