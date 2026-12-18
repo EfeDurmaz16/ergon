@@ -74,7 +74,7 @@ extension ActionPreview {
                 }
             }
         }
-        return ActionPreview(title: title, detail: head + (parts.isEmpty ? "This would change nothing." : parts.joined(separator: "\n\n")))
+        return ActionPreview(title: title, detail: head + (parts.isEmpty ? L("This would change nothing.") : parts.joined(separator: "\n\n")))
     }
 
     private static func clip(_ text: String) -> String {
@@ -141,15 +141,29 @@ package struct TextChanges {
 
     package var isEmpty: Bool { removed == 0 && added == 0 }
 
+    // One whole sentence per case, so each language can order and inflect it its own way.
+    private var lineSummary: String {
+        if added == 0 {
+            return removed == 1 ? L("1 line removed, from line %lld.", firstLine) : L("%1$lld lines removed, from line %2$lld.", removed, firstLine)
+        }
+        if removed == 0 {
+            return added == 1 ? L("1 line added, from line %lld.", firstLine) : L("%1$lld lines added, from line %2$lld.", added, firstLine)
+        }
+        return removed == 1
+            ? L("1 line removed, %1$lld added, from line %2$lld.", added, firstLine)
+            : L("%1$lld lines removed, %2$lld added, from line %3$lld.", removed, added, firstLine)
+    }
+
+    private var itemSummary: String {
+        if added == 0 { return removed == 1 ? L("1 item removed.") : L("%lld items removed.", removed) }
+        if removed == 0 { return added == 1 ? L("1 item added.") : L("%lld items added.", added) }
+        return removed == 1 ? L("1 item removed, %lld added.", added) : L("%1$lld items removed, %2$lld added.", removed, added)
+    }
+
     /// "3 lines removed, 1 added." and the lines, removed ones marked `-` and added ones `+`.
     package func text(limit: Int = 60) -> String {
-        guard !isEmpty else { return "This would change nothing." }
-        func count(_ n: Int) -> String { "\(n) \(n == 1 ? unit.0 : unit.1)" }
-        var summary: String
-        if added == 0 { summary = "\(count(removed)) removed" }
-        else if removed == 0 { summary = "\(count(added)) added" }
-        else { summary = "\(count(removed)) removed, \(added) added" }
-        summary += unit.0 == "line" ? ", from line \(firstLine)." : "."
+        guard !isEmpty else { return L("This would change nothing.") }
+        let summary = unit.0 == "line" ? lineSummary : itemSummary
         func isChange(_ index: Int) -> Bool {
             guard lines.indices.contains(index) else { return false }
             if case .same = lines[index] { return false }
@@ -166,7 +180,7 @@ package struct TextChanges {
                 else if shown.last != "  ..." { shown.append("  ...") }
             }
         }
-        if shown.count > limit { shown = Array(shown.prefix(limit)) + ["[\(shown.count - limit) more]"] }
+        if shown.count > limit { shown = Array(shown.prefix(limit)) + [L("[%lld more]", shown.count - limit)] }
         return summary + "\n\n" + shown.joined(separator: "\n")
     }
 }

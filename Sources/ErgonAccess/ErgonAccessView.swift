@@ -26,6 +26,8 @@ import SwiftUI
 public struct ErgonAccessView: View {
     @State private var model: AccessModel
     @State private var adding: AIClient?
+    /// The history groups that are open, by the name the AI app gave ("" for none).
+    @State private var expanded: Set<String>
     private let live: Bool
 
     /// - Parameters:
@@ -51,7 +53,8 @@ public struct ErgonAccessView: View {
     }
 
     /// For tests and previews: a model that is already loaded, and no refresh loop.
-    init(model: AccessModel, live: Bool) {
+    init(model: AccessModel, live: Bool, expanded: Set<String> = []) {
+        _expanded = State(initialValue: expanded)
         _model = State(initialValue: model)
         self.live = live
     }
@@ -60,17 +63,17 @@ public struct ErgonAccessView: View {
         Form {
             Section {
                 Toggle(isOn: Binding(get: { model.isEnabled }, set: { model.setEnabled($0) })) {
-                    Text("Let AI apps use \(model.appName)")
+                    Text(L("Let AI apps use %@", model.appName))
                     Text(
-                        "AI apps you add can read from \(model.appName). Anything that changes your data asks you first, here in \(model.appName)."
+                        L("AI apps you add can read from %1$@. Anything that changes your data asks you first, here in %1$@.", model.appName)
                     )
                 }
                 if model.settingsUnreadable {
                     Text(
-                        "\(model.appName) cannot read the choices you saved here, so everything is off. Turn this on to start again with every action on."
+                        L("%@ cannot read the choices you saved here, so everything is off. Turn this on to start again with every action on.", model.appName)
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Problem: \(model.appName) cannot read the choices you saved here, so everything is off.")
+                    .accessibilityLabel(L("Problem: %@", L("%@ cannot read the choices you saved here, so everything is off.", model.appName)))
                 }
             }
 
@@ -84,21 +87,21 @@ public struct ErgonAccessView: View {
                     }
                 }
             } header: {
-                Text("AI Apps")
+                Text(L("AI Apps"))
             } footer: {
                 if model.neverConnected {
-                    Text("No AI app can reach \(model.appName) yet. Add it to one above, then restart that app.")
+                    Text(L("No AI app can reach %@ yet. Add it to one above, then restart that app.", model.appName))
                 }
             }
 
-            Section("What They Can Do") {
+            Section(L("What They Can Do")) {
                 if model.actions.isEmpty {
-                    Text("Nothing is shared yet.").foregroundStyle(.secondary)
+                    Text(L("Nothing is shared yet.")).foregroundStyle(.secondary)
                 }
                 ForEach(model.actions) { action in
                     Toggle(isOn: Binding(get: { action.isOn }, set: { model.setAction(action.name, on: $0) })) {
                         Text(action.title)
-                        Text(action.isWrite ? "Changes data. Asks you every time." : "Reads only. Does not ask.")
+                        Text(action.isWrite ? L("Changes data. Asks you every time.") : L("Reads only. Does not ask."))
                     }
                     .help(action.detail)
                     .accessibilityHint(action.detail)
@@ -114,33 +117,33 @@ public struct ErgonAccessView: View {
                             LabeledContent {
                                 Text(grantText(grant))
                             } label: {
-                                Text(grant.client.map(AccessModel.title) ?? "Every AI app")
+                                Text(grant.client.map(AccessModel.title) ?? L("Every AI app"))
                                 if grant.opensApp {
-                                    Text("Opens \(model.appName) when a change is asked for while it is closed, so you can approve it.")
+                                    Text(L("Opens %@ when a change is asked for while it is closed, so you can approve it.", model.appName))
                                 }
                             }
                         }
                     case .notAllowed:
-                        Text("Not allowed. Nothing is shared this way.").foregroundStyle(.secondary)
+                        Text(L("Not allowed. Nothing is shared this way.")).foregroundStyle(.secondary)
                     case .commandChanged:
-                        Text("Allowed for another copy of \(model.appName). Nothing is shared this way until it is allowed again.")
+                        Text(L("Allowed for another copy of %@. Nothing is shared this way until it is allowed again.", model.appName))
                     case .unreadable:
-                        Text("The catalog's files cannot be read, so nothing is shared this way.")
+                        Text(L("The catalog's files cannot be read, so nothing is shared this way."))
                     case .notRegistered:
                         EmptyView()
                     }
                 } header: {
-                    Text("Shared Catalog")
+                    Text(L("Shared Catalog"))
                 } footer: {
                     Text(
-                        "One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with \u{201C}ergon catalog allow\u{201D} and \u{201C}ergon catalog deny\u{201D}. The switches above apply here too."
+                        L("One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with “ergon catalog allow” and “ergon catalog deny”. The switches above apply here too.")
                     )
                 }
             }
 
-            Section("Recent Activity") {
+            Section(L("Recent Activity")) {
                 if model.activity.isEmpty {
-                    Text(model.neverConnected ? "Nothing yet. No AI app has asked \(model.appName) for anything." : "Nothing yet.")
+                    Text(model.neverConnected ? L("Nothing yet. No AI app has asked %@ for anything.", model.appName) : L("Nothing yet."))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(model.activity) { item in
@@ -150,14 +153,18 @@ public struct ErgonAccessView: View {
                     Text(problem)
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Problem: \(problem)")
+                        .accessibilityLabel(L("Problem: %@", problem))
                 }
             }
 
             if !model.histories.isEmpty {
                 Section {
                     ForEach(model.histories) { history in
-                        DisclosureGroup {
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { expanded.contains(history.id) },
+                                set: { if $0 { expanded.insert(history.id) } else { expanded.remove(history.id) } })
+                        ) {
                             ForEach(history.items) { item in
                                 activityRow(item, showsClient: false)
                             }
@@ -170,13 +177,13 @@ public struct ErgonAccessView: View {
                             }
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("\(AccessModel.historyName(history.client)): \(history.summary)")
-                            .accessibilityValue(Text("Last active ") + Text(history.last, format: timeFormat(history.last)))
+                            .accessibilityValue(L("Last active %@", history.last.formatted(timeFormat(history.last))))
                         }
                     }
                 } header: {
-                    Text("By AI App")
+                    Text(L("By AI App"))
                 } footer: {
-                    Text("Each name is what the AI app calls itself. \(model.appName) cannot check it.")
+                    Text(L("Each name is what the AI app calls itself. %@ cannot check it.", model.appName))
                 }
             }
 
@@ -186,7 +193,7 @@ public struct ErgonAccessView: View {
                         .font(.callout)
                         .foregroundStyle(model.problem == nil ? .secondary : .primary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(model.problem == nil ? text : "Problem: \(text)")
+                        .accessibilityLabel(model.problem == nil ? text : L("Problem: %@", text))
                 }
             }
         }
@@ -194,14 +201,14 @@ public struct ErgonAccessView: View {
         // A settings window opens at its default size clamped to these bounds, so the bounds are the design.
         .frame(minWidth: 480, idealWidth: 520, maxWidth: 560, minHeight: 560, idealHeight: 640, maxHeight: .infinity)
         .confirmationDialog(
-            "Add \(model.appName) to \(adding?.displayName ?? "")?", isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } }),
+            L("Add %1$@ to %2$@?", model.appName, adding?.displayName ?? ""), isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } }),
             presenting: adding
         ) { client in
-            Button("Add") { model.add(client) }
-            Button("Cancel", role: .cancel) {}
+            Button(L("Add")) { model.add(client) }
+            Button(L("Cancel"), role: .cancel) {}
         } message: { client in
             Text(
-                "This adds one entry for \(model.appName) to \(model.configPath(client)). The file is copied first and nothing else in it changes. Restart \(client.displayName) afterwards."
+                L("This adds one entry for %1$@ to %2$@. The file is copied first and nothing else in it changes. Restart %3$@ afterwards.", model.appName, model.configPath(client), client.displayName)
             )
         }
         // A change the user made, or a failure, is spoken: it appears at the bottom of the pane,
@@ -227,7 +234,7 @@ public struct ErgonAccessView: View {
         } label: {
             Text(AccessModel.title(item.tool))
             // The name is whatever the AI app called itself, so it is shown as a quote of that.
-            if showsClient, let client = item.client { Text("Asked by \(String(client.prefix(40)))") }
+            if showsClient, let client = item.client { Text(L("Asked by %@", String(client.prefix(40)))) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AccessModel.spoken(item))
@@ -241,52 +248,52 @@ public struct ErgonAccessView: View {
             EmptyView()
         case .added:
             if row.editable {
-                Button("Remove") { model.remove(row.client) }
-                    .accessibilityLabel("Remove \(model.appName) from \(row.client.displayName)")
+                Button(L("Remove")) { model.remove(row.client) }
+                    .accessibilityLabel(L("Remove %1$@ from %2$@", model.appName, row.client.displayName))
             }
         case .notAdded, .outdated, .unreadable:
             if row.editable, row.status == .notAdded {
-                Button("Add…") { adding = row.client }
-                    .accessibilityLabel("Add \(model.appName) to \(row.client.displayName)")
+                Button(L("Add…")) { adding = row.client }
+                    .accessibilityLabel(L("Add %1$@ to %2$@", model.appName, row.client.displayName))
             } else if row.editable, case .outdated = row.status {
-                Button("Update…") { adding = row.client }
-                    .accessibilityLabel("Update \(model.appName) in \(row.client.displayName)")
+                Button(L("Update…")) { adding = row.client }
+                    .accessibilityLabel(L("Update %1$@ in %2$@", model.appName, row.client.displayName))
             } else {
-                Button("Copy Setup") {
+                Button(L("Copy Setup")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.setupText(row.client), forType: .string)
                 }
-                .help("Copies what to add to \(row.client.displayName) for \(model.appName).")
-                .accessibilityLabel("Copy setup for \(row.client.displayName)")
+                .help(L("Copies what to add to %1$@ for %2$@.", row.client.displayName, model.appName))
+                .accessibilityLabel(L("Copy setup for %@", row.client.displayName))
             }
         }
     }
 
     private func statusText(_ row: AccessModel.Client) -> String {
         switch row.status {
-        case .notInstalled: "Not found on this Mac"
-        case .notAdded: "Not added"
-        case .added: "Added"
-        case .outdated: "Added, but it opens another copy of \(model.appName)"
+        case .notInstalled: L("Not found on this Mac")
+        case .notAdded: L("Not added")
+        case .added: L("Added")
+        case .outdated: L("Added, but it opens another copy of %@", model.appName)
         case .unreadable(let reason): reason
         }
     }
 
     private func grantText(_ grant: CatalogAccess.Grant) -> String {
-        if grant.paused { return "Paused" }
-        if grant.tools.isEmpty { return "Nothing" }
-        if grant.coversAll { return "Everything shared above" }
+        if grant.paused { return L("Paused") }
+        if grant.tools.isEmpty { return L("Nothing") }
+        if grant.coversAll { return L("Everything shared above") }
         return grant.tools.map(AccessModel.title).joined(separator: ", ")
     }
 
     private func resultText(_ result: ActivityItem.Result) -> String {
         switch result {
-        case .read: "Read"
-        case .approved: "Approved"
-        case .denied: "Denied"
-        case .notRun: "Not run"
-        case .failed: "Failed"
-        case .interrupted: "Interrupted"
+        case .read: L("Read")
+        case .approved: L("Approved")
+        case .denied: L("Denied")
+        case .notRun: L("Not run")
+        case .failed: L("Failed")
+        case .interrupted: L("Interrupted")
         }
     }
 

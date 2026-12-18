@@ -45,6 +45,11 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var scheme: String?
         /// For an Xcode app target: the build configuration `--configuration` picked. nil: Debug.
         public var configuration: String?
+        /// For a Swift package: what `ergon add` wrote in Package.swift besides its two elements,
+        /// so `remove --all` takes exactly that back out: "package-comma", "product-comma" (a comma
+        /// after the element before its own), "package-argument", "product-argument" (a whole
+        /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
+        public var addedCommas: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
@@ -136,6 +141,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// The approval sheet of a write on a live object shows what it would change: the lines
         /// it would remove and add. Generated code tries the action without letting it write.
         public var showChanges: Bool?
+        /// A pinned write also gets a read, `<name>Context`: what it would act on right now, as a
+        /// bounded excerpt and a reference the write takes back as its `context` argument.
+        public var readContext: Bool?
 
         public enum LiveReceiver: String, Codable, Sendable {
             /// Ergon finds the front document, window or focused view on each call.
@@ -168,9 +176,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
-                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil,
+                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
                     acceptedEffects: [String]? = nil) {
             self.showChanges = showChanges
+            self.readContext = readContext
             self.acceptedEffects = acceptedEffects
             self.receiver = receiver
             self.context = context

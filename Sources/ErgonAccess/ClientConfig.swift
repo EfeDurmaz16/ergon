@@ -1,3 +1,4 @@
+import ErgonCore
 import Foundation
 
 /// An AI client whose config file can hold an entry for this app.
@@ -136,14 +137,14 @@ struct ClientConfigStore: Sendable {
         else { return .notInstalled }
         guard FileManager.default.fileExists(atPath: file.path) else { return .notAdded }
         guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-            return .unreadable("\(file.lastPathComponent) cannot be read.")
+            return .unreadable(L("%@ cannot be read.", file.lastPathComponent))
         }
         let servers: [String: (command: String?, args: [String])]
         if client == .codex {
             servers = TOMLEdit.servers(in: text).mapValues { ($0.command, $0.args) }
         } else {
             guard let parsed = try? JSONEdit.servers(in: text) else {
-                return .unreadable("\(file.lastPathComponent) is not valid JSON.")
+                return .unreadable(L("%@ is not valid JSON.", file.lastPathComponent))
             }
             servers = parsed
         }
@@ -162,7 +163,7 @@ struct ClientConfigStore: Sendable {
                     return try TOMLEdit.setting(entryName, command: executable, args: Self.arguments, in: text)
                 } catch TOMLEdit.Failure.unsupportedLayout {
                     throw Failure.unsupportedLayout(
-                        "config.toml lists its MCP servers in a form this panel does not edit. Use the setup text instead.")
+                        L("config.toml lists its MCP servers in a form this panel does not edit. Use the setup text instead."))
                 }
             }
             return try JSONEdit.setting(entryName, command: executable, args: Self.arguments, in: text)
@@ -219,12 +220,12 @@ struct ClientConfigStore: Sendable {
 
     private func edit(_ client: AIClient, _ change: (String) throws -> String) throws -> URL? {
         guard client.editable, !sandboxed else {
-            throw Failure.notEditable("\(client.displayName) is set up with the setup text, not from this panel.")
+            throw Failure.notEditable(L("%@ is set up with the setup text, not from this panel.", client.displayName))
         }
         let (folder, link) = location(client)
         let manager = FileManager.default
         guard manager.fileExists(atPath: folder.path) else {
-            throw Failure.cannotWrite("\(client.displayName) is not installed on this Mac.")
+            throw Failure.cannotWrite(L("%@ is not installed on this Mac.", client.displayName))
         }
         // A config kept in a dotfiles folder is a symlink. Edit its target, keep the link.
         let file = link.resolvingSymlinksInPath()
@@ -232,7 +233,7 @@ struct ClientConfigStore: Sendable {
         let original: String
         if existed {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-                throw Failure.cannotWrite("\(file.lastPathComponent) cannot be read.")
+                throw Failure.cannotWrite(L("%@ cannot be read.", file.lastPathComponent))
             }
             original = text
         } else {
@@ -245,7 +246,7 @@ struct ClientConfigStore: Sendable {
             throw failure
         } catch {
             throw Failure.cannotWrite(
-                "\(file.lastPathComponent) could not be changed safely, so it was left as it is.")
+                L("%@ could not be changed safely, so it was left as it is.", file.lastPathComponent))
         }
         guard updated != original else { return nil }
         var backup: URL?
@@ -264,7 +265,7 @@ struct ClientConfigStore: Sendable {
             try Data(updated.utf8).write(to: file, options: .atomic)
             try? manager.setAttributes([.posixPermissions: permissions ?? 0o600], ofItemAtPath: file.path)
         } catch {
-            throw Failure.cannotWrite("\(file.lastPathComponent) could not be written. \(error.localizedDescription)")
+            throw Failure.cannotWrite(L("%1$@ could not be written. %2$@", file.lastPathComponent, error.localizedDescription))
         }
         return backup
     }

@@ -4,6 +4,8 @@
 
 It needs macOS 14 and no model; in an app that deploys to macOS 13, show it inside `if #available(macOS 14, *)`. It is in the `ErgonAccess` library.
 
+The pictures on this page are drawn from the code by `scripts/render-doc-images.sh`, off screen. Run it after changing the pane.
+
 ![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, three recent calls, and the calls grouped by AI app](images/access-pane.png)
 
 ## Add it
@@ -42,6 +44,8 @@ If you pass `receiptsDirectory` to the server, pass the same folder to the view.
 | Shared Catalog | Only when the app is in the [local catalog](local-catalog.md): what `ergon catalog mcp` serves of it, for every client and for each client with its own grant | Nothing. `ergon catalog allow` and `deny` change it |
 | Recent Activity | The last calls: action, time, and Read, Approved, Denied, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
 | By AI App | One group for each name an AI app gave for itself: how many reads, changes and denials, when it was last active, and its last 20 calls | Open a group to see its calls |
+
+![The pane with one group under By AI App open, showing that AI app's calls](images/access-history.png)
 
 ## When something is missing or wrong
 
@@ -113,6 +117,10 @@ Every write:
 A file that is not valid JSON, or a `config.toml` that lists its servers as an inline table or dotted keys, is never edited. The pane says so and offers "Copy Setup".
 
 The entry holds the path the app is running from. If the user moves the app, the row reads "Added, but it opens another copy" and "Update..." repoints it.
+
+## Languages
+
+The pane is in English and Turkish. It follows your app's language by default. See [languages](localization.md).
 
 ## Limits
 

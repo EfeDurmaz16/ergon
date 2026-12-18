@@ -1,5 +1,6 @@
 #if canImport(AppKit)
 import AppKit
+import ErgonCore
 
 /// The app's own approval prompt for a staged write: an `NSAlert` sheet on the app's window, or a
 /// standalone panel when the app has no visible window, as a menu bar app often has none.
@@ -21,8 +22,8 @@ public enum WriteAlert {
     /// one this is: the name the client gave in `initialize`, shown as its own claim, with
     /// invisible characters escaped and at most 40 characters. "An AI client" when it gave none.
     public static func requester(named name: String? = MCPCaller.name) -> String {
-        guard let name, !name.isEmpty else { return "An AI client" }
-        return "An AI client that calls itself \"\(PreviewText.visible(name).prefix(40))\""
+        guard let name, !name.isEmpty else { return L("An AI client") }
+        return L("An AI client that calls itself \"%@\"", String(PreviewText.visible(name).prefix(40)))
     }
 
     @MainActor
@@ -67,11 +68,10 @@ public enum WriteAlert {
             super.init()
             alert.alertStyle = .warning
             alert.messageText = PreviewText.visible(approval.preview.title)
-            alert.informativeText = "\(requester) asked \(ProcessInfo.processInfo.processName) to do this. "
-                + "Nothing changes unless you approve."
-            let deny = alert.addButton(withTitle: "Deny")
+            alert.informativeText = L("%1$@ asked %2$@ to do this. Nothing changes unless you approve.", requester, ProcessInfo.processInfo.processName)
+            let deny = alert.addButton(withTitle: L("Deny"))
             deny.keyEquivalent = "\r"
-            let approve = alert.addButton(withTitle: "Approve")
+            let approve = alert.addButton(withTitle: L("Approve"))
             approve.keyEquivalent = ""
             // Tab cannot reach Approve, so Space cannot approve by accident.
             approve.refusesFirstResponder = true
@@ -137,7 +137,7 @@ public enum WriteAlert {
         /// Let Approve be clicked. Called once the prompt has been on screen for ``armDelay``.
         func arm() {
             guard !finished else { return }
-            alert.buttons.first { $0.title == "Approve" }?.isEnabled = true
+            alert.buttons.first { $0.accessibilityIdentifier() == "ergon.approve" }?.isEnabled = true
         }
 
         func cancel() {

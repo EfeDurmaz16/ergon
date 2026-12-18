@@ -1,4 +1,4 @@
-// ergon:generated sha256:6b0a26225430f39d86e8163f90069f805c92c980bcaae03917818b05dcfdc6a9. Do not edit; run `ergon generate`.
+// ergon:generated sha256:7af787da5d8e00a9aa5191797e84a38f101855a08249a47037c71c113d0b1621. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -24,9 +24,12 @@ enum ErgonActions {
                     let title: String = try inputs.required("title")
                     let body: String = try inputs.required("body")
                     let receiver = try ErgonActions.currentNotebook()
+                    try ErgonPinnedContext.verify()
                     return receiver.addNote(title: title, body: body)
                 }
             )
+            .registersUndo(as: "Add Note") { try ErgonActions.currentNotebook() }
+            .pinnedToReceiver { try ErgonActions.currentNotebook() }
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -53,6 +56,7 @@ enum ErgonActions {
                     return receiver.archiveSelectedNotes()
                 }
             )
+            .registersUndo(as: "Archive Selected Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewArchiveSelectedNotes", found: (ErgonActions.self as Any) is ErgonPreviewArchiveSelectedNotes.Type)
         )
@@ -81,6 +85,7 @@ enum ErgonActions {
                     return receiver.deleteArchivedNotes()
                 }
             )
+            .registersUndo(as: "Delete Archived Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewDeleteArchivedNotes", found: (ErgonActions.self as Any) is ErgonPreviewDeleteArchivedNotes.Type)
             .requiringDeviceOwner()
@@ -88,10 +93,15 @@ enum ErgonActions {
         tools.append(
             DynamicTool.read(
                 "noteTitles", description: "The titles of the notes in the notebook, without archived ones.",
-                inputs: [],
+                inputs: [
+                    .input("limit", Int.self, description: "limit: most items to return, 50 unless given", optional: true, limits: InputLimits(minimum: 1, maximum: 200)),
+                    .input("offset", Int.self, description: "offset: items to skip, to get the next page", optional: true, limits: InputLimits(minimum: 0)),
+                ],
                 run: { @MainActor (inputs: ActionInputs) async throws -> [String] in
+                    let pageLimit: Int? = try inputs.optional("limit")
+                    let pageOffset: Int? = try inputs.optional("offset")
                     let receiver = try ErgonActions.currentNotebook()
-                    return receiver.noteTitles
+                    return ResultPage.page(receiver.noteTitles, limit: pageLimit, offset: pageOffset)
                 }
             )
         )
@@ -99,12 +109,16 @@ enum ErgonActions {
             DynamicTool.read(
                 "search", description: "The titles of the notes whose title or text contains the given words.",
                 inputs: [
-                    .input("text", String.self),
+                    .input("text", String.self, description: "text: search for text."),
+                    .input("limit", Int.self, description: "limit: most items to return, 50 unless given", optional: true, limits: InputLimits(minimum: 1, maximum: 200)),
+                    .input("offset", Int.self, description: "offset: items to skip, to get the next page", optional: true, limits: InputLimits(minimum: 0)),
                 ],
                 run: { @MainActor (inputs: ActionInputs) async throws -> [String] in
                     let text: String = try inputs.required("text")
+                    let pageLimit: Int? = try inputs.optional("limit")
+                    let pageOffset: Int? = try inputs.optional("offset")
                     let receiver = try ErgonActions.currentNotebook()
-                    return receiver.search(for: text)
+                    return ResultPage.page(receiver.search(for: text), limit: pageLimit, offset: pageOffset)
                 }
             )
         )

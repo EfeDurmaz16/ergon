@@ -3,6 +3,8 @@ import PackageDescription
 
 let package = Package(
     name: "Ergon",
+    // The text Ergon shows a person is in Sources/ErgonCore/Resources/Localizable.xcstrings.
+    defaultLocalization: "en",
     // The model-free core and the MCP server run on macOS 13. The settings pane
     // (ErgonAccess) is marked available from macOS 14, for Observation. Everything
     // that drives FoundationModels is marked available from macOS 26 and iOS 26.1.
@@ -21,7 +23,7 @@ let package = Package(
     ],
     targets: [
         // No FoundationModels here. ErgonCoreTests fails if one is imported.
-        .target(name: "ErgonCore"),
+        .target(name: "ErgonCore", resources: [.process("Resources")]),
         .target(name: "Ergon", dependencies: ["ErgonCore"]),
         // Service descriptors ship as JSON, not as Swift: a remote service is
         // data, and bundling it as a resource is the first step toward one
@@ -43,7 +45,7 @@ let package = Package(
         .testTarget(name: "ErgonCoreTests", dependencies: ["ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
         .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
-        .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonMCP"]),
+        .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonClientTests", dependencies: ["ErgonClient"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]

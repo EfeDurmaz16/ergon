@@ -95,8 +95,8 @@ final class AccessModel {
     func add(_ client: AIClient) {
         perform {
             let backup = try store.add(client)
-            return "Added to \(client.displayName). Restart \(client.displayName) to see \(appName)."
-                + (backup.map { " The previous settings file was kept as \($0.lastPathComponent)." } ?? "")
+            return L("Added to %1$@. Restart %1$@ to see %2$@.", client.displayName, appName)
+                + (backup.map { " " + L("The previous settings file was kept as %@.", $0.lastPathComponent) } ?? "")
         }
     }
 
@@ -104,7 +104,7 @@ final class AccessModel {
         perform {
             try store.remove(client)
             // A client that is running keeps the connection it already has.
-            return "Removed from \(client.displayName). If \(client.displayName) is open, it can still reach \(appName) until you quit it. To stop it now, turn off the switch at the top."
+            return L("Removed from %1$@. If %1$@ is open, it can still reach %2$@ until you quit it. To stop it now, turn off the switch at the top.", client.displayName, appName)
         }
     }
 
@@ -135,11 +135,12 @@ final class AccessModel {
 
     nonisolated static func activityProblem(_ read: ActivityRead) -> String? {
         if read.unreadableLogs > 0 {
-            return "The activity log cannot be opened, so some activity is missing here. What AI apps can do is not affected."
+            return L("The activity log cannot be opened, so some activity is missing here. What AI apps can do is not affected.")
         }
         if read.skippedLines > 0 {
-            let entries = read.skippedLines == 1 ? "1 entry" : "\(read.skippedLines) entries"
-            return "\(entries) in the activity log cannot be read and \(read.skippedLines == 1 ? "is" : "are") not shown."
+            return read.skippedLines == 1
+                ? L("1 entry in the activity log cannot be read and is not shown.")
+                : L("%lld entries in the activity log cannot be read and are not shown.", read.skippedLines)
         }
         return nil
     }
@@ -148,19 +149,19 @@ final class AccessModel {
     nonisolated static func spoken(_ item: ActivityItem) -> String {
         let ending: String
         switch item.result {
-        case .read: ending = "read"
-        case .approved: ending = "approved by you"
-        case .denied: ending = "denied by you"
-        case .notRun: ending = "not run"
-        case .failed: ending = "failed"
-        case .interrupted: ending = "interrupted"
+        case .read: ending = L("read")
+        case .approved: ending = L("approved by you")
+        case .denied: ending = L("denied by you")
+        case .notRun: ending = L("not run")
+        case .failed: ending = L("failed")
+        case .interrupted: ending = L("interrupted")
         }
-        return ([title(item.tool), ending] + (item.client.map { ["asked by \(String($0.prefix(40)))"] } ?? [])).joined(separator: ", ")
+        return ([title(item.tool), ending] + (item.client.map { [L("asked by %@", String($0.prefix(40)))] } ?? [])).joined(separator: ", ")
     }
 
     /// The name on a history group. The name is the AI app's own claim, so it is shown as given.
     nonisolated static func historyName(_ client: String?) -> String {
-        client.map { String($0.prefix(40)) } ?? "AI apps that gave no name"
+        client.map { String($0.prefix(40)) } ?? L("AI apps that gave no name")
     }
 
     nonisolated static func title(_ name: String) -> String {
@@ -193,7 +194,7 @@ final class AccessModel {
             try settings.save(to: directory)
             problem = nil
         } catch {
-            problem = "The change could not be saved. \(error.localizedDescription)"
+            problem = L("The change could not be saved. %@", error.localizedDescription)
         }
         note = nil
         refresh()

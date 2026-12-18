@@ -36,6 +36,13 @@ public enum ReportRenderer {
                 if !receiver.isEmpty { line += "   receiver: \(receiver)" }
                 out.append(line)
                 out.append("           add        \(addCommand(candidate))")
+                if let thin = candidate.thinDescription {
+                    out.append("           describe   \(thin)")
+                    if let proposed = candidate.proposedDescription {
+                        out.append("                      ergon add would use: \(proposed)")
+                    }
+                    out.append("                      fix: \(Descriptions.fix)")
+                }
                 if let caveat = binding.receiver.caveat {
                     out.append("                      note: \(caveat)")
                 }
