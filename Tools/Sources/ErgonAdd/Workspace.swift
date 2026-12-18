@@ -39,6 +39,8 @@ public struct AddRequest: Sendable {
     public var strong: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
+    /// `--accept-effect`: add a read although the scan found signs that it changes something.
+    public var acceptEffect = false
 
     public enum RepeatRule: Sendable {
         /// The default: the same call within 10 minutes of a success is a duplicate.
@@ -249,6 +251,8 @@ public struct Workspace {
         if let rule = request.repeats, rule != .window, effect != .write {
             throw AddError("--exactly-once and --repeatable are for writes: they say when the same call is a duplicate. Reads always run.")
         }
+        let accepted = try EffectGate.accepted(
+            candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
         let repeats: ErgonManifest.Action.Repeats?
         switch request.repeats {
         case .window?: repeats = nil
@@ -263,7 +267,8 @@ public struct Workspace {
                                           preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
-                                          repeats: effect == .write ? repeats : nil)
+                                          repeats: effect == .write ? repeats : nil,
+                                          acceptedEffects: accepted)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }

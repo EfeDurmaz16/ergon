@@ -33,7 +33,10 @@ struct TypeCoverageTests {
         do {
             let workspace = try Workspace(root: root.path)
             for id in candidates {
-                let manifest = try workspace.add(AddRequest(candidateID: id, effect: .read, ergonPath: checkout.path))
+                // The fixture is about types, so some reads here change state on purpose.
+                var request = AddRequest(candidateID: id, effect: .read, ergonPath: checkout.path)
+                request.acceptEffect = true
+                let manifest = try workspace.add(request)
                 try workspace.apply(try workspace.plan(manifest), manifest: manifest)
             }
         } catch {

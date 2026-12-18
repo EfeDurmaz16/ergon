@@ -100,7 +100,16 @@ public final class MCPServer {
     /// The name given at init, also `serverInfo.name`.
     package let name: String
     private let sdk: JSONValue = .object(["version": .string(MCPServer.sdkVersion)])
-    private let features: JSONValue = .object(["tools": .object([:])])
+    /// What this app is, in a sentence or two, for a model that has never seen it. Setting it
+    /// turns on one MCP resource, `ergon://<app>/about`, that holds this text and the list of
+    /// exposed actions with their rules. nil, the default, leaves resources off. Developer text
+    /// only: never put user data here, because any connected client can read it with nobody asked.
+    public var about: String?
+    private var features: JSONValue {
+        var features: [String: JSONValue] = ["tools": .object([:])]
+        if AboutResource.summary(about) != nil { features["resources"] = .object([:]) }
+        return .object(features)
+    }
 
     /// Publish selected reads. Nothing outside `names` can be listed or called.
     /// Receipts keep keyed digests of arguments and results unless `receiptContent` is `.full`.
@@ -204,7 +213,7 @@ public final class MCPServer {
             }
             result["resultType"] = .string("complete")
             result["_meta"] = .object(["io.modelcontextprotocol/serverInfo": info, "dev.ergon/sdk": sdk])
-            if method == "server/discover" || method == "tools/list" {
+            if ["server/discover", "tools/list", "resources/list", "resources/templates/list", "resources/read"].contains(method) {
                 result["ttlMs"] = .number(0)
                 result["cacheScope"] = .string("private")
             }
@@ -306,6 +315,37 @@ public final class MCPServer {
                 result["_meta"] = .object(resultMeta)
             }
             result["content"] = .array([.object(["type": .string("text"), "text": .string(text)])])
+        case "resources/list", "resources/templates/list", "resources/read":
+            // Off unless the developer wrote a summary. Then exactly one resource exists.
+            guard let summary = AboutResource.summary(about) else { return failure(id, -32601, "Method not found") }
+            let uri = AboutResource.uri(app: appName)
+            if method == "resources/read" {
+                guard params["uri"] == .string(uri) else {
+                    // The newer revision names Invalid Params for this; the older one has its own code.
+                    return failure(
+                        id, version == nil ? -32002 : -32602, "Resource not found",
+                        data: params["uri"]?.stringValue.map { .object(["uri": .string(String($0.prefix(200)))]) })
+                }
+                let text = AboutResource.text(
+                    app: appName, summary: summary, tools: tools, access: access,
+                    writesClosed: unavailableMessage != nil || writesUnavailableMessage != nil)
+                result["contents"] = .array([
+                    .object(["uri": .string(uri), "mimeType": .string(AboutResource.mimeType), "text": .string(text)])
+                ])
+            } else {
+                guard params["cursor"] == nil else { return failure(id, -32602, "Invalid cursor") }
+                if method == "resources/templates/list" {
+                    result["resourceTemplates"] = .array([])
+                } else {
+                    result["resources"] = .array([
+                        .object([
+                            "uri": .string(uri), "name": .string("about"), "title": .string("About \(appName)"),
+                            "description": .string("What \(appName) is and what it lets an agent do."),
+                            "mimeType": .string(AboutResource.mimeType),
+                        ])
+                    ])
+                }
+            }
         default: return failure(id, -32601, "Method not found")
         }
         return success(id, result)

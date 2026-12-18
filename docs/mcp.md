@@ -128,7 +128,20 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 
 The key is 1 to 128 visible ASCII characters. The same key with the same tool and arguments is the same operation: a retry is a `duplicate` for as long as the receipt log lives. A new key is a new operation, so the same arguments can run again inside the window, after the user approves again. Without a key the window decides. `exactlyOnce` tools ignore the key.
 
-**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
+**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. A client that sends requests faster than it reads the answers is held back: the app stops reading from it until its answers have left, and other clients are served meanwhile. A line longer than 8 MiB closes that connection. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
+
+## The about resource
+
+Off by default. Pass `about:` to `MCPServer.serveIfRequested` and `serveOverSocket`, or set `MCPServer.about`, with a sentence or two on what the app is:
+
+```swift
+MCPServer.serveIfRequested(name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads,
+                           about: "Tracks hours per project for freelancers.")
+```
+
+The server then declares the `resources` capability and serves one resource, `ergon://<app>/about` (the app's name in lowercase letters, digits and hyphens), as `text/markdown`: the app's name, your summary, and every exposed action with its description and rules. `resources/list` returns that one entry, `resources/templates/list` is empty, and `resources/read` of any other address is an error (`-32602`, or `-32002` for a 2025-11-25 client).
+
+The text holds nothing `tools/list` does not: it follows the user's access switches and says when the app is closed. It is read with nobody asked, so write only what you would put on the app's website. The summary is cut to 2000 characters and stripped of control and format characters. There are no subscriptions and no other resources. `ergon catalog mcp` does not forward it yet, and `ergon add` does not generate the `about:` argument; add it to the generated call by hand.
 
 ## Typed read results
 
