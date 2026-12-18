@@ -43,7 +43,7 @@ After Approve, the system asks for Touch ID or the account password. Accessibili
 
 ## What the receipt log holds
 
-Every call adds one line to a local JSON Lines file. Each line carries the hash of the line before it, so a removed or edited line in the middle is detected when the log is opened.
+Every call adds one line to a local JSON Lines file. Each line carries the hash of the line before it, so a removed or edited line in the middle is detected when the log is opened. An app can have several such files in its folder: `receipts.jsonl`, `receipts-<pid>.jsonl` for a process that started while another held the first, and `receipts-archive-<time>.jsonl` for a log set aside when it passed 4 MiB. The duplicate rules read all of them.
 
 | Field | In the default log |
 |---|---|
@@ -52,13 +52,135 @@ Every call adds one line to a local JSON Lines file. Each line carries the hash 
 | Arguments, result text, failure text | HMAC-SHA256 digest |
 | Duplicate key | HMAC-SHA256 digest |
 
-The HMAC key is 32 random bytes in `<log>.key`, mode 0600, next to the log. What this gives you:
+The HMAC key is 32 random bytes in `receipts.jsonl.key`, mode 0600, in the same folder. All of the app's logs use it. What this gives you:
 
 - Someone with the log alone cannot test a guess of a short value such as an id or an amount.
 - Someone with the log **and** the key file can. Both sit in the user's own folder, so this is the same boundary as the rest of the user's files.
 - The chain detects edits. It does not stop someone who can write the file from truncating the end or replacing the whole log, and nothing is sent off the Mac. It is a local record, not proof for a third party.
 
 `receiptContent: .full` stores arguments and results as text. Use it while developing, not for user data.
+
+## Threat model, claim by claim
+
+Who is assumed hostile: text a model reads (a page, a file, a message), a client that misbehaves or is broken, and another user of the Mac. Who is not defended against: a program that already runs as the user and sets out to attack the app. It can read the user's files, start your binary and write the receipt folder.
+
+Each row is a claim and the test that holds it. `Suite.test` names a Swift Testing case under `Tests/` or `Tools/Tests/`; a test checks that every name on this page exists. Tests are headless: they inject the answer a person or the system would give, and say so below where that matters.
+
+### The approval sheet
+
+| Claim | Test |
+|---|---|
+| A write runs only after the app says yes. A client cannot approve its own call. | `MCPServerTests.writesRequireHostConsentAndRejectClientApproval` |
+| Approve starts disabled, so a click or key already on its way cannot approve. | `PreviewTextTests.approveStartsDisabledSoAClickAlreadyInFlightCannotApprove` |
+| Invisible and text-reordering characters in the preview are shown as escapes. | `PreviewTextTests.thePromptNeverRendersAReorderingCharacter` |
+| The client's name is shown as its own claim and cannot pose as the prompt's text. | `PreviewTextTests.thePromptNamesTheClientAsAClaimAndCannotBeSpoofedByItsName` |
+| Nobody answers: denied after the timeout, even if the app's own code never returns. | `WriteContractTests.aHostThatNeverAnswersIsDeniedAfterTheTimeout` |
+| The client disconnects while the prompt is open: denied, never run. | `LiveSocketTests.droppedConnectionDuringApprovalDeniesAndNeverRuns` |
+| One prompt at a time. A second write is told to come back, whoever sent it. | `WriteContractTests.aSecondWriteWhileOneWaitsIsWritePendingForAnyPeer` |
+| A process with no app running (plain `<App> mcp`) denies every write. | `PreviewTextTests.withNoApplicationTheWriteIsDeniedWithoutTouchingNSApp` |
+| A closed app serves reads and refuses writes with `app_not_running`. | `LiveSocketTests.closedAppServesReadsAndRefusesWritesWithAClearMessage` |
+
+Not guaranteed: that the user read the sheet, that your preview text describes what your code does, or that the click came from a person. A program with Accessibility permission can press Approve. The on-screen sheet itself is covered only by `WriteAlertTests`, which run with `ERGON_UI_TESTS=1`, and by `scripts/live-write-check.sh`, which needs a person.
+
+### Pinning a write to what the user saw
+
+| Claim | Test |
+|---|---|
+| The selection moved after the request was shown: nothing is written. | `ContextPinningTests.aSelectionMovedAfterTheRequestWasShownWritesNothing` |
+| The text was edited after the request was shown: nothing is written. | `ContextPinningTests.anEditAfterTheRequestWasShownWritesNothing` |
+| The document was closed, or another document or window came to the front: nothing is written. | `ContextPinningTests.aClosedDocumentWritesNothing`, `ContextPinningTests.anotherDocumentInFrontWritesNothing`, `ContextPinningTests.anotherWindowInFrontWritesNothing` |
+| A handler that forgets to verify is still refused. | `ContextPinningTests.aHandlerThatNeverVerifiesIsStillRefused` |
+| A change between the last check and the write still writes nothing. | `ContextPinningTests.aChangeAfterTheLastRuntimeCheckStillWritesNothing` |
+| The app's own check runs again after Approve; a failure then is `context_changed`. | `WriteContractTests.stateThatChangesWhileTheUserDecidesIsContextChanged` |
+
+Not guaranteed: state your app does not put in the token. Pinning covers the document, the selection and the text version of the object the write acts on. Reads are not pinned (`ContextPinningTests.aReadIsNotPinned`).
+
+### Strong writes (`--strong`)
+
+| Claim | Test |
+|---|---|
+| A strong write runs only when the sheet and the device owner check both say yes. | `DeviceOwnerApprovalTests.aStrongWriteRunsOnlyWhenTheHostAndTheOwnerBothSayYes` |
+| The owner is not asked when the sheet was denied, or for a tool that does not need it. | `DeviceOwnerApprovalTests.theOwnerIsNotAskedWhenTheHostDeniesOrTheToolDoesNotNeedIt` |
+| A failed owner check has its own code, `strong_auth_failed`, and nothing runs. | `WriteContractTests.aDenialAndAFailedOwnerCheckHaveTheirOwnCodes` |
+
+Not guaranteed: anything against someone who knows the account password. Not covered by an automated test: the system's Touch ID prompt itself. Tests inject its answer; the real prompt is part of the live check a person runs.
+
+### Running once
+
+| Claim | Test |
+|---|---|
+| The same call inside the window is a `duplicate`; after the window it can run again. | `DuplicateWindowTests.theSameWriteRunsAgainAfterTheWindow` |
+| An `exactlyOnce` write never runs twice, and ignores a client key. | `DuplicateWindowTests.anExactlyOnceWriteNeverRunsTwice`, `WriteContractTests.anExactlyOnceToolIgnoresTheClientKey` |
+| Two approvals of the same call that race run it once. | `DuplicateWindowTests.aRaceInsideTheWindowStillRunsOnce` |
+| A client key makes one operation out of retries. | `WriteContractTests.aClientKeyMakesOneOperationOutOfRetriesAndTwoOutOfTwoKeys` |
+| A finished write is not run again after the app restarts. | `MCPServerTests.completedWriteIsNotReplayedAfterReopeningTheLog` |
+| The same holds when the app's receipts are split over several files, and for two processes open at once. | `SplitLogTests.aWriteDoneUnderAnotherLogFileIsStillADuplicateAfterARelaunch`, `SplitLogTests.twoProcessesOpenAtOnceSeeEachOthersWrites` |
+| A write interrupted before its ending was recorded is refused as `unresolved`, not repeated. | `ActionRuntimeTests.anInterruptedWriteIsNotOfferedAgain` |
+| A log the app cannot trust stops writes and leaves reads. | `SplitLogTests.aDamagedLogFileOfTheAppStopsWritesAndLeavesReads` |
+
+Not guaranteed: anything once the receipt folder is deleted, because the folder is the memory. The same intent sent with different arguments is a different write. A handler that changes something and then throws has broken the contract; Ergon cannot undo it.
+
+### Receipts
+
+| Claim | Test |
+|---|---|
+| The default log holds no argument, result or failure text. | `ReceiptContentTests.digestReceiptsNeverHoldTheUsersData` |
+| A guessed short value cannot be matched against the log without the key. | `KeyedDigestTests.aGuessedShortValueDoesNotMatchAnythingInTheLog` |
+| The key, the log and its head are readable only by the user; a key file that is a link, or someone else's, is refused. | `KeyedDigestTests.theKeyFileIsPrivateAndStableAcrossOpens`, `KeyedDigestTests.aKeyFileThatIsNotAPrivateRegularFileIsRefused`, `ReceiptPermissionTests.theLogAndItsHeadAreReadableOnlyByTheUser` |
+| Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled` |
+| `ergon log` never prints arguments or results. | `ReceiptLogTests.outputNeverHoldsArgumentsOrResults` |
+| A changed byte or a deleted line is reported at that line, and the lines before it are kept. | `ReceiptLogTests.aChangedByteOrDeletedLineBreaksTheChainThereAndKeepsTheLinesBefore` |
+| Lines in another order, a repeated line and a line from another log are reported. | `TamperTests.linesInAnotherOrderAreCaughtAtTheFirstMovedLine`, `TamperTests.aRepeatedLineIsCaught`, `TamperTests.aLineFromAnotherLogIsCaught` |
+| A removed ending is reported while the head file is there, also when the cut is inside the last line. | `TamperTests.removedEndingsAreCaughtWhileTheHeadIsThere` |
+| A half line left by a crash is ignored, not called tampering. | `ReceiptLogTests.anUnfinishedLastLineIsIgnored` |
+| A file that is not a log is reported, not a crash. | `TamperTests.aLogThatIsNotALogIsReportedNotThrown` |
+| Damage in an archived log fails the report and names the file. | `TamperTests.damageInAnArchivedLogFailsTheWholeReportAndNamesTheFile` |
+| A log over 4 MiB is set aside at the next start, nothing is deleted, and its writes still count. | `ReceiptRotationTests.aLargeLogIsSetAsideAtOpenAndItsWritesStillCount` |
+
+Not guaranteed, and tested as such in `TamperTests.aPersonWhoRedoesTheHashesIsNotCaught`: the chain is plain SHA-256 and its head sits next to the log. Someone who can write the folder can add a receipt with a correct hash, remove the ending together with the head, or write the whole log again. The log shows damage and careless edits. It is not evidence against the user, or against a program running as the user.
+
+Size: a receipt is about 0.5 KB. Nothing is deleted automatically; `receipts-archive-<time>.jsonl` files are yours to keep or remove. Removing one forgets the writes in it, so an `exactlyOnce` write recorded there could run again.
+
+### The access switches
+
+| Claim | Test |
+|---|---|
+| With access off, every tool is hidden and nothing runs, also on a server that is already running. | `AccessGateTests.turningAccessOffHidesEveryToolAndRunsNothingOnALiveServer` |
+| One tool turned off is hidden and refused; the others still run. | `AccessGateTests.oneActionTurnedOffIsHiddenAndRefusedWhileTheOthersStillRun` |
+| Settings that cannot be read turn everything off. | `AccessGateTests.settingsThatCannotBeReadTurnEverythingOff` |
+| The about resource follows the same switches. | `AboutResourceTests.theTextFollowsTheUsersSwitchesAndTheAppBeingClosed` |
+
+Not guaranteed: the switches are a file in the user's own folder. They express what the user wants. A program running as the user can change the file.
+
+### The socket and the protocol
+
+| Claim | Test |
+|---|---|
+| A peer with another user id is dropped. The test injects the peer's id; it does not log in a second user. | `LiveSocketTests.peersFromAnotherUserAreDropped` |
+| The socket folder must be the user's own, not a link, and closed to others; a name cannot leave it. | `SocketDirectoryTests.aSymlinkedDirectoryIsRefused`, `SocketDirectoryTests.aDirectoryOthersCanEnterIsRefused`, `SocketDirectoryTests.aNameCannotLeaveTheDirectory` |
+| Only the tools the developer selected exist, and a read is never a write. | `MCPServerTests.onlyExplicitReadsCanBePublished`, `ActionRuntimeTests.aRunningServerRefusesActionsItDidNotExpose` |
+| The published schema is the enforced one; a rejected write is never shown for approval. | `InputPolicyTests.advertisedSchemaIsTheEnforcedSchema`, `InputPolicyTests.aRejectedWriteIsNeverOfferedAndARecheckStopsAnApprovedOne` |
+| Ten thousand damaged requests never crash the server or run a write. | `MalformedInputTests.tenThousandDamagedRequestsNeverBreakTheServerOrRunAWrite` |
+| A client that sends without reading is held back, not buffered without limit. | `LiveSocketRobustnessTests.aClientThatSendsWithoutReadingIsHeldBackNotBuffered` |
+| A line that never ends is cut off and other clients are still served. | `LiveSocketRobustnessTests.aLineThatNeverEndsIsCutOffAndOthersAreServed` |
+| A client that leaves at any point, also by resetting the connection, frees its slot and does not end the app. | `LiveSocketRobustnessTests.aClientThatLeavesMidRequestOrMidAnswerFreesItsSlot` |
+| Clients past the limit are refused with a reason. | `LiveSocketRobustnessTests.clientsPastTheLimitAreRefusedAndASlotFreedIsUsable` |
+
+Not guaranteed: any limit on a program running as the user. It can connect, call every read, and fill the client slots; there is no idle timeout.
+
+### `ergon add`
+
+| Claim | Test |
+|---|---|
+| A function whose own body shows a write is refused as a read until the developer accepts it. | `PolicyGeneratorTests.aReadThatWritesAFileIsRefusedUntilTheDeveloperAcceptsIt` |
+| A new side effect in an accepted read is flagged and refused again. | `PolicyGeneratorTests.aNewSideEffectInAnAcceptedReadIsFlaggedAndRefusedAgain` |
+| `ergon doctor` names such a read. | `DoctorTests.namesAReadWhoseFunctionChangesSomething` |
+
+Not guaranteed: the scan reads one function body and follows no calls.
+
+### Not yet shown by a person
+
+The path with a real sheet, a real click and a real Touch ID prompt is scripted in `scripts/live-write-check.sh`. It needs someone at the Mac for about three minutes. Until it has been run, the rows above rest on tests that inject those answers.
 
 ## What Ergon does not do
 
