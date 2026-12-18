@@ -268,6 +268,7 @@ struct CodeGenerator {
         lines.append(")")
         lines += checkModifier(action, plans)
         lines += hookModifiers(action)
+        lines += writeRuleModifiers(action)
         return lines.joined(separator: "\n")
     }
 
@@ -352,7 +353,7 @@ struct CodeGenerator {
         if !limits.isEmpty { expression += "\n.limited([\(limits.joined(separator: ", "))])" }
         let checked = checkModifier(action, plans)
         if !checked.isEmpty { expression += "\n" + checked.joined(separator: "\n") }
-        for line in hookModifiers(action) { expression += "\n" + line }
+        for line in hookModifiers(action) + writeRuleModifiers(action) { expression += "\n" + line }
         var imports: Set<String> = ["AppIntents"]
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,

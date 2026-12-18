@@ -90,9 +90,21 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// A write's approval sheet uses the app's `ErgonPreview<Tool>` conformance, when there is
         /// one, instead of the tool name and arguments.
         public var preview: Bool?
+        /// A write that also needs Touch ID or the account password after the app's prompt.
+        public var strong: Bool?
+        /// When the same write call counts as a duplicate. Absent means the 10 minute window.
+        public var repeats: Repeats?
+
+        public enum Repeats: String, Codable, Sendable {
+            /// The same arguments never run twice.
+            case exactlyOnce
+            /// Never a duplicate: every approved call runs.
+            case repeatable
+        }
 
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
-                    verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil) {
+                    verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
+                    strong: Bool? = nil, repeats: Repeats? = nil) {
             self.id = id
             self.name = name
             self.effect = effect
@@ -102,6 +114,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
             self.limits = limits
             self.check = check
             self.preview = preview
+            self.strong = strong
+            self.repeats = repeats
         }
     }
 

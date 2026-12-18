@@ -10,7 +10,8 @@ usage:
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
-            [--check | --no-check] [--preview | --no-preview] [--dry-run] [--force]
+            [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
+            [--exactly-once | --repeatable | --window] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
@@ -34,6 +35,10 @@ usage:
               number=none                                removes the limit
             --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
             app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+            --strong also asks for Touch ID or the account password after the app's prompt, which a
+            process pressing buttons through Accessibility cannot answer.
+            A write with the same arguments within 10 minutes of a success is refused as a duplicate
+            (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.

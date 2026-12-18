@@ -29,11 +29,25 @@ public struct AddRequest: Sendable {
     public var check: Bool?
     /// `--preview` (true), `--no-preview` (false), or neither.
     public var preview: Bool?
+    /// `--strong` (true), `--no-strong` (false), or neither.
+    public var strong: Bool?
+    /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
+    public var repeats: RepeatRule?
+
+    public enum RepeatRule: Sendable {
+        /// The default: the same call within 10 minutes of a success is a duplicate.
+        case window
+        case exactlyOnce
+        case repeatable
+    }
 
     public init(candidateID: String, name: String? = nil, effect: ErgonManifest.Action.Effect? = nil,
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil,
-                limits: [String] = [], check: Bool? = nil, preview: Bool? = nil) {
+                limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
+                repeats: RepeatRule? = nil) {
+        self.strong = strong
+        self.repeats = repeats
         self.example = example
         self.limits = limits
         self.check = check
@@ -189,11 +203,26 @@ public struct Workspace {
         if request.preview == true, effect != .write {
             throw AddError("--preview is for writes: it sets the text of the approval sheet.")
         }
+        if request.strong == true, effect != .write {
+            throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
+        }
+        if let rule = request.repeats, rule != .window, effect != .write {
+            throw AddError("--exactly-once and --repeatable are for writes: they say when the same call is a duplicate. Reads always run.")
+        }
+        let repeats: ErgonManifest.Action.Repeats?
+        switch request.repeats {
+        case .window?: repeats = nil
+        case .exactlyOnce?: repeats = .exactlyOnce
+        case .repeatable?: repeats = .repeatable
+        case nil: repeats = existing?.repeats
+        }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
                                           snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
                                           limits: limits.isEmpty ? nil : limits,
                                           check: (request.check ?? existing?.check) == true ? true : nil,
-                                          preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil)
+                                          preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
+                                          strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
+                                          repeats: effect == .write ? repeats : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
