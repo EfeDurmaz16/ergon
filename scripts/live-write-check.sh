@@ -10,12 +10,14 @@
 #   logWork   plain prompt, 10 minute duplicate window
 #   clearLog  --strong (Touch ID or password after the prompt), --repeatable
 # The copy stores its entries in ~/Library/Application Support/Timesheet/entries.json. If that
-# file exists, this script sets it aside first and puts it back at the end. Nothing else on the
-# Mac is changed.
+# file exists, this script sets it aside first and puts it back at the end. Its catalog entry and
+# receipts go to the temporary folder. Nothing else on the Mac is changed.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ergon-live.XXXXXX")
+# The copy's catalog entry and receipts stay in the temporary folder, never the real ones.
+export ERGON_CATALOG_DIR="$WORK/catalog" ERGON_RECEIPTS_DIR="$WORK/receipts"
 DATA="$HOME/Library/Application Support/Timesheet/entries.json"
 APP_PID=""
 cleanup() {
@@ -74,9 +76,8 @@ rm -f "$DATA"
 step "1/4 App closed: every write is listed with its rules and refused"
 "$ERGON" verify --writes --binary "$APP"
 
-# The same through the one catalog entry, with a catalog of its own in the temporary folder.
+# The same through the one catalog entry, with the catalog of its own set above.
 # ERGON_LOCAL=1 keeps this step away from any Timesheet that happens to be open.
-export ERGON_CATALOG_DIR="$WORK/catalog"
 "$ERGON" catalog register "$APP" >/dev/null
 "$ERGON" catalog allow timesheet --writes >/dev/null
 ERGON_LOCAL=1 /usr/bin/python3 -I "$ROOT/scripts/live-catalog.py" "$ERGON" closed

@@ -111,11 +111,16 @@ public actor CatalogServer {
     // MARK: - Listing
 
     private func allowedApps() -> [AllowedApp] {
+        (try? allowedAppsOrError()) ?? []
+    }
+
+    /// Throws when `allowed.json` cannot be read: then nothing is served, and the catalog says why.
+    private func allowedAppsOrError() throws -> [AllowedApp] {
         do {
             return CatalogPolicy.allowed(entries: store.entries().apps, list: try store.allowList(), client: clientName)
         } catch {
             log("ergon catalog: \(error). Serving no apps.")
-            return []
+            throw error
         }
     }
 
@@ -124,6 +129,10 @@ public actor CatalogServer {
     private func listTools() async -> [JSON] {
         var listed: [JSON] = [Self.appsDescriptor]
         for app in allowedApps() {
+            guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
+                log("ergon catalog: \(app.id) left out of the list. \(app.command[0]) is gone.")
+                continue
+            }
             do {
                 let tools = try await process(for: app).listTools()
                 for (name, descriptor) in tools.sorted(by: { $0.key < $1.key }) {
@@ -150,14 +159,23 @@ public actor CatalogServer {
     // MARK: - Calling
 
     private func call(id: JSON, params: [String: JSON]) async -> String {
-        if params["name"]?.stringValue == Self.appsTool { return Self.success(id, await appsResult()) }
-        guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed),
-            let app = allowedApps().first(where: { $0.id == appID }), let effect = app.tools[tool]
-        else {
+        if params["name"]?.stringValue == Self.appsTool { return await appsResult(id) }
+        guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed) else {
             return Self.unknownTool(id)
+        }
+        let apps: [AllowedApp]
+        do { apps = try allowedAppsOrError() } catch { return Self.allowlistUnreadable(id, error) }
+        guard let app = apps.first(where: { $0.id == appID }), let effect = app.tools[tool] else {
+            return refusal(id, appID: appID, tool: tool)
         }
         let arguments = params["arguments"] ?? .object([:])
         guard case .object = arguments else { return Self.failure(id, -32602, "Expected an arguments object") }
+        guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
+            return Self.toolError(
+                id,
+                "\(app.name) is not at \(app.command[0]) any more: it was moved or deleted. Nothing ran. Open the app from its new place so it registers again, then allow it with `ergon catalog allow \(app.id)`.",
+                code: ErrorCode.appMissing)
+        }
         let executable = RunningApps.resolved(app.command[0])
         if effect == .write, let launch = app.launch, !openExecutables().contains(executable) {
             if let refusal = await openApp(app, launch, executable: executable) {
@@ -167,8 +185,11 @@ public actor CatalogServer {
         do {
             let process = try await process(for: app)
             // The app's own list decides the effect; a tool that changed effect since it was allowed is refused.
-            guard let descriptor = try await process.tools()[tool], Self.effect(of: descriptor) == effect else {
-                return Self.unknownTool(id)
+            guard let descriptor = try await process.tools()[tool] else { return Self.unknownTool(id) }
+            guard Self.effect(of: descriptor) == effect else {
+                return Self.refused(
+                    id, ErrorCode.effectChanged,
+                    "\(exposed) was allowed as a \(effect.rawValue), and the app now serves it as a \(Self.effect(of: descriptor).rawValue). Nothing ran. Run `ergon catalog list`, then `ergon catalog allow \(app.id)` to allow it again.")
             }
             var forwarded: [String: JSON] = ["name": .string(tool), "arguments": arguments]
             // The one client field an app acts on: the name a client gives one write, so its retry
@@ -213,9 +234,35 @@ public actor CatalogServer {
         return nil
     }
 
+    /// When this client may not call the tool, the most useful reason. Details only go to a
+    /// client that has a grant for the app; any other client sees `unknown_tool`.
+    private func refusal(_ id: JSON, appID: String, tool: String) -> String {
+        let entries = store.entries().apps
+        guard let list = try? store.allowList() else { return Self.unknownTool(id) }
+        switch CatalogPolicy.refusal(app: appID, tool: tool, entries: entries, list: list, client: clientName) {
+        case .unknownTool:
+            return Self.unknownTool(id)
+        case .commandChanged:
+            let command = entries.first { $0.id == appID }?.command.joined(separator: " ") ?? ""
+            return Self.refused(
+                id, ErrorCode.commandChanged,
+                "\(appID) registered again from another place (\(command)), so its grant no longer applies. Nothing ran. Run `ergon catalog allow \(appID)` to allow this copy.")
+        case .effectChanged:
+            let now = entries.first { $0.id == appID }?.tools.first { $0.name == tool }?.effect.rawValue ?? "write"
+            return Self.refused(
+                id, ErrorCode.effectChanged,
+                "\(appID)__\(tool) is now a \(now), which this client was not allowed. Nothing ran. Run `ergon catalog allow \(appID)` (with --writes for a write) to allow it again.")
+        }
+    }
+
     private func process(for app: AllowedApp) async throws -> AppProcess {
         if let running = processes[app.id] {
-            if running.isAlive, running.app.command == app.command { return running }
+            // A process started from an older copy of the executable runs old code: restart it.
+            if running.isAlive, running.app.command == app.command,
+                running.stamp == ExecutableStamp(path: app.command[0])
+            {
+                return running
+            }
             processes[app.id] = nil
             await running.stop()
         }
@@ -256,7 +303,8 @@ public actor CatalogServer {
             the app is open, which tools are writes, and what a write does while the app is closed: \
             "fail" (the user must open the app first), "open" (Ergon opens the app, then the app asks the user), \
             "run" (the app's server handles it without the open app), or "none" (no writes allowed). \
-            Every write still asks the user in the app.
+            "installed" is false when the app was moved or deleted since it registered: its calls fail \
+            until the user opens it again. Every write still asks the user in the app.
             """,
         "inputSchema": ["type": "object", "properties": [:], "additionalProperties": false],
         "annotations": ["readOnlyHint": true],
@@ -267,10 +315,11 @@ public actor CatalogServer {
                     "type": "array",
                     "items": [
                         "type": "object", "additionalProperties": false,
-                        "required": ["id", "name", "tools", "running", "writes", "writesWhenClosed"],
+                        "required": ["id", "name", "tools", "running", "writes", "writesWhenClosed", "installed"],
                         "properties": [
                             "id": ["type": "string"], "name": ["type": "string"],
                             "tools": ["type": "integer"], "running": ["type": "boolean"],
+                            "installed": ["type": "boolean"],
                             "writes": ["type": "array", "items": ["type": "string"]],
                             "writesWhenClosed": ["type": "string", "enum": ["fail", "open", "run", "none"]],
                         ],
@@ -281,9 +330,13 @@ public actor CatalogServer {
     ]
 
     /// Counts come from the grant, not from starting each app, so this call launches nothing.
-    private func appsResult() async -> [String: JSON] {
+    private func appsResult(_ id: JSON) async -> String {
+        let allowed: [AllowedApp]
+        do { allowed = try allowedAppsOrError() } catch {
+            return Self.toolError(id, Self.allowlistText(error), code: ErrorCode.allowlistUnreadable)
+        }
         let openNow = openExecutables()
-        let apps: [JSON] = allowedApps().map { app in
+        let apps: [JSON] = allowed.map { app in
             let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
                 CatalogName.compose(app: app.id, tool: $0)
             }
@@ -293,10 +346,12 @@ public actor CatalogServer {
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
                 "writes": .array(writes.map(JSON.string)), "writesWhenClosed": .string(whenClosed),
+                "installed": .bool(FileManager.default.isExecutableFile(atPath: app.command[0])),
             ]
         }
         let value = JSON.array(apps)
-        return ["structuredContent": ["value": value], "content": [["type": "text", "text": .string(value.compactText)]]]
+        return Self.success(
+            id, ["structuredContent": ["value": value], "content": [["type": "text", "text": .string(value.compactText)]]])
     }
 
     // MARK: - Changes
@@ -348,6 +403,23 @@ public actor CatalogServer {
         ])
     }
 
+    /// A tool this client had allowed but may not reach now. Same shape as `unknown_tool`, with
+    /// its own code and a message that says what to do. Nothing ran.
+    static func refused(_ id: JSON, _ code: String, _ message: String) -> String {
+        encode([
+            "jsonrpc": "2.0", "id": id,
+            "error": ["code": -32602, "message": .string(message), "data": ["dev.ergon/error": ["code": .string(code)]]],
+        ])
+    }
+
+    static func allowlistText(_ error: Error) -> String {
+        "The catalog serves nothing: \(error) Run `ergon catalog list` to see the problem."
+    }
+
+    static func allowlistUnreadable(_ id: JSON, _ error: Error) -> String {
+        refused(id, ErrorCode.allowlistUnreadable, allowlistText(error))
+    }
+
     static func failure(_ id: JSON, _ code: Int64, _ message: String) -> String {
         encode(["jsonrpc": "2.0", "id": id, "error": ["code": .integer(code), "message": .string(message)]])
     }
@@ -371,6 +443,17 @@ public actor CatalogServer {
         public static let launchTimeout = "launch_timeout"
         /// The app's server did not answer or exited. A write may or may not have run: check the app.
         public static let appUnreachable = "app_unreachable"
+        /// The registered executable is gone: the app was moved or deleted. Nothing ran.
+        public static let appMissing = "app_missing"
+        /// This client's grant is for another command: the app moved, or another copy of it
+        /// registered. A JSON-RPC error, like `unknown_tool`. Nothing ran.
+        public static let commandChanged = "command_changed"
+        /// The tool was allowed as a read and is now a write, or the reverse. A JSON-RPC error.
+        /// Nothing ran.
+        public static let effectChanged = "effect_changed"
+        /// `allowed.json` cannot be read, so nothing is served. A JSON-RPC error on an app tool,
+        /// `isError` on `ergon_apps`. Nothing ran.
+        public static let allowlistUnreadable = "allowlist_unreadable"
     }
 }
 

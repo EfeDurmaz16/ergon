@@ -28,6 +28,7 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved
     case writePending, clientClosed, contextChanged, toolFailed, unverified
     case unknownTool, launchFailed, launchTimeout, appUnreachable
+    case appMissing, commandChanged, effectChanged, allowlistUnreadable
     case unknown(String)
 
     private static let known: [String: ErgonErrorCode] = [
@@ -36,7 +37,8 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
         "unresolved": .unresolved, "write_pending": .writePending, "client_closed": .clientClosed,
         "context_changed": .contextChanged, "tool_failed": .toolFailed, "unverified": .unverified,
         "unknown_tool": .unknownTool, "launch_failed": .launchFailed, "launch_timeout": .launchTimeout,
-        "app_unreachable": .appUnreachable,
+        "app_unreachable": .appUnreachable, "app_missing": .appMissing, "command_changed": .commandChanged,
+        "effect_changed": .effectChanged, "allowlist_unreadable": .allowlistUnreadable,
     ]
 
     public init(_ raw: String) { self = Self.known[raw] ?? .unknown(raw) }

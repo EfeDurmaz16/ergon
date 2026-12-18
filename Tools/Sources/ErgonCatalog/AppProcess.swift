@@ -1,6 +1,24 @@
 import ErgonVerify
 import Foundation
 
+/// Which file an executable path names, and its version: device, inode, size and modification
+/// time. An app update that replaces the bundle, or rewrites the binary, changes it.
+struct ExecutableStamp: Equatable, Sendable {
+    var device: Int64
+    var inode: UInt64
+    var size: Int64
+    var modified: Double
+
+    init?(path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        device = Int64(info.st_dev)
+        inode = UInt64(info.st_ino)
+        size = Int64(info.st_size)
+        modified = Double(info.st_mtimespec.tv_sec) + Double(info.st_mtimespec.tv_nsec) / 1e9
+    }
+}
+
 struct AppProcessError: Error, CustomStringConvertible {
     var description: String
     init(_ description: String) { self.description = description }
@@ -41,8 +59,13 @@ final class AppProcess: @unchecked Sendable {
         return String(visible.prefix(20)).trimmingCharacters(in: .whitespaces) + " via Ergon catalog"
     }
 
+    /// The executable's file identity when this process started. A different one later means the
+    /// app was updated or replaced in place, so this process runs the old code.
+    let stamp: ExecutableStamp?
+
     init(app: AllowedApp, environment: [String: String], client: String? = nil) {
         self.app = app
+        stamp = ExecutableStamp(path: app.command[0])
         clientName = Self.relayedName(client)
         process = LineProcess(
             executable: URL(filePath: app.command[0]), arguments: Array(app.command.dropFirst()),

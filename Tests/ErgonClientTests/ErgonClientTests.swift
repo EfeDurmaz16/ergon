@@ -35,6 +35,8 @@ struct ErgonClientSourceTests {
     @Test func unknownCodesNeverBreakAClient() {
         #expect(ErgonErrorCode("app_not_running") == .appNotRunning)
         #expect(ErgonErrorCode("unknown_tool").rawValue == "unknown_tool")
+        #expect(ErgonErrorCode("effect_changed") == .effectChanged)
+        #expect(ErgonErrorCode("allowlist_unreadable").rawValue == "allowlist_unreadable")
         #expect(ErgonErrorCode("brand_new_code") == .unknown("brand_new_code"))
         #expect(ErgonErrorCode("brand_new_code").rawValue == "brand_new_code")
     }
@@ -46,12 +48,13 @@ struct ErgonClientSourceTests {
     "Catalog client against ergon",
     .enabled(if: required || FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
     .enabled(if: required || ergon != nil, "needs ergon: build Tools (swift build in Tools) or set ERGON_BIN"),
-    .timeLimit(.minutes(1)))
+    .timeLimit(.minutes(1)), .realFoldersUntouched)
 struct ErgonCatalogClientTests {
     let root = FileManager.default.temporaryDirectory.appending(path: "ergon-client-test-\(UUID())")
     var environment: [String: String] {
         [
             "PATH": "/usr/bin:/bin", "ERGON_CATALOG_DIR": root.path(percentEncoded: false),
+            "ERGON_RECEIPTS_DIR": root.appending(path: "receipts").path(percentEncoded: false), "ERGON_CATALOG_REGISTER": "0",
             "FAKE_APP_SOCKET": root.appending(path: "none.sock").path(percentEncoded: false),
         ]
     }
