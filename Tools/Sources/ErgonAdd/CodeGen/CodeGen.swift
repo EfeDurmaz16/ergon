@@ -266,12 +266,14 @@ struct CodeGenerator {
             body.append("}")
         }
 
-        // The same call as statements, for `--show-changes` to try before the prompt.
+        // The same call as statements, for `--show-changes` to try before the prompt. `_ =` on a
+        // call that returns nothing warns in Swift 6.
+        func discard(_ expression: String) -> String { output.isVoid ? expression : "_ = " + expression }
         var dry: [String] = []
         if action.showChanges == true, live != nil {
             dry += plans.flatMap(decode)
             if defaulted.isEmpty {
-                dry.append("_ = \(call([]))")
+                dry.append(discard(call([])))
             } else {
                 let subjects = defaulted.map(\.variable)
                 dry.append("switch (\(subjects.joined(separator: ", "))\(subjects.count == 1 ? ", ()" : "")) {")
@@ -284,7 +286,7 @@ struct CodeGenerator {
                     }
                     if subjects.count == 1 { patterns.append("_") }
                     dry.append("case (\(patterns.joined(separator: ", "))):")
-                    dry.append("    _ = \(call(present))")
+                    dry.append("    " + discard(call(present)))
                 }
                 dry.append("}")
             }

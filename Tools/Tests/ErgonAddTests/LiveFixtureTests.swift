@@ -118,7 +118,7 @@ struct LiveFixtureTests {
         #expect(code.contains("var receiver = box.value\n                    try ErgonPinnedContext.verify()\n                    receiver.removeEmptyLines()\n                    box.value = receiver"))
         // The prompt tries a value on a copy, and a text view on itself with every edit refused.
         #expect(code.contains("ActionPreview.changes(\"removeEmptyLines\", from: receiver, to: after, name: ErgonLiveObject.name(of: box))"))
-        #expect(code.contains("return ActionPreview.changes(\"uppercaseSelection\", in: receiver) {\n                            _ = receiver.uppercaseSelection(nil)"))
+        #expect(code.contains("return ActionPreview.changes(\"uppercaseSelection\", in: receiver) {\n                            receiver.uppercaseSelection(nil)"))
     }
 
     @Test func showChangesAndValueHooksAreRefusedWhereTheyCannotWork() throws {
@@ -152,17 +152,31 @@ struct LiveFixtureTests {
 /// ERGON_LIVE_BUILD_TESTS=1 (CI sets it).
 @Suite("Desk fixture builds and passes its self-test", .enabled(if: ProcessInfo.processInfo.environment["ERGON_LIVE_BUILD_TESTS"] == "1"))
 struct LiveFixtureBuildTests {
-    @Test func generatedToolsRunOnTheLiveObjects() throws {
+    /// Desk is in Swift 6 language mode; the same tools in Swift 5 mode build too. Either way no
+    /// generated file warns: the app's own code is the developer's, ours must be clean.
+    @Test(arguments: [6, 5])
+    func generatedToolsRunOnTheLiveObjects(languageMode: Int) throws {
         let desk = try Desk(realErgon: true)
         defer { desk.cleanUp() }
+        if languageMode == 5 {
+            let package = desk.root.appendingPathComponent("Package.swift")
+            let text = try String(contentsOf: package, encoding: .utf8)
+            try text.replacingOccurrences(of: "    ]\n)", with: "    ],\n    swiftLanguageModes: [.v5]\n)").write(to: package, atomically: true, encoding: .utf8)
+            #expect(try String(contentsOf: package, encoding: .utf8).contains("swiftLanguageModes: [.v5]"))
+        }
         _ = try desk.addAll()
         let build = try run("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
-        #expect(build.status == 0, "\(build.output.suffix(4000))")
+        let errors = build.output.split(separator: "\n").filter { $0.contains("error:") }.prefix(20)
+        #expect(build.status == 0, "\(errors.joined(separator: "\n"))")
+        let generated = build.output.split(separator: "\n").filter { $0.contains(".generated.swift:") && $0.contains("warning:") }
+        #expect(generated.isEmpty, "\(generated.joined(separator: "\n"))")
         // A plain launch registers the app in the user's Ergon catalog and writes receipts. Both
         // go to this run's own folder, so the test leaves nothing on the machine it runs on.
         let test = try run(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
             "ERGON_CATALOG_DIR": desk.base.appendingPathComponent("catalog").path,
             "ERGON_RECEIPTS_DIR": desk.base.appendingPathComponent("receipts").path,
+            // The job turns registration off for every run; this one checks it, in its own folder.
+            "ERGON_CATALOG_REGISTER": "1",
         ])
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
