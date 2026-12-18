@@ -155,7 +155,7 @@ Writers (`allow`, `deny`, `pause` and `resume`) hold an exclusive `flock` on `al
 
 Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`. `aPausedGrantIsByteForByteStableAndAdditive` pins a paused grant's bytes and checks the same for `paused`.
 
-`paused` is additive under the compatibility rule, so the format stays `1`. Its one cost: a reader that predates it ignores the key and treats the grant as active. Every reader in this repository knows it. Pausing is a visibility preference like per-client grants: each write still asks in the app.
+`paused` is additive under the compatibility rule, so the format stays `1`. Known cost: it fails open for an old reader. A reader that predates it ignores the key and treats the grant as active, so this is acceptable only because every reader of `allowed.json` is in this repository, and each one knows the key: `ergon catalog mcp` serves nothing from a paused grant and refuses calls with `app_paused`; the in-app access pane (`ErgonAccess.CatalogAccess`) shows it as Paused; `ergon doctor` warns `catalog_paused`; `ergon catalog list`, `status`, `doctor` and Ergon Bar show it. ErgonClient reads no file; it gets `app_paused` from the catalog. A new reader must handle `paused` before it ships. Pausing is a visibility preference like per-client grants: each write still asks in the app.
 
 ## Error codes
 
