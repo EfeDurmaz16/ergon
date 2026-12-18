@@ -66,8 +66,8 @@ A fresh copy of `Examples/Timesheet` in a scratch git repository.
 
 The URL was the real one in every file. git rewrote it to this checkout for the run, because the
 branch is not on GitHub's `main`. Five unit tests cover both directions byte for byte, a
-repository with another name, a `Package.swift` edited by hand, the format steps and the Xcode
-refusal.
+repository with another name, a `Package.swift` edited by hand, the format steps and an Xcode
+project in both directions.
 
 ### `ergon upgrade` on an Xcode project
 
