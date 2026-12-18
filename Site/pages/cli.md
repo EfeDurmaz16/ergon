@@ -121,6 +121,16 @@ ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
 
 Show what AI clients did through an app: time, tool, read or write, result and duration, and the client's own name for itself when it gave one. Arguments and results are never printed. The app is the one named, else the one in this project's `ergon.json`, else the only app with a log. `--dir` reads a folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a log's hash chain does not verify.
 
+The first line sums up the calls shown: how many, by how many clients, how many changes were made and denied, and when the last call was. Filters choose the calls, and all that are given must match. The chain is always checked over the whole log.
+
+| Option | What it shows |
+| --- | --- |
+| `--client codex` | Calls by the client with that name, any case. `-` shows calls that gave no name. |
+| `--tool logWork,invoiceTotal` | One tool or several. |
+| `--result denied,failed` | `ran`, `approved`, `denied`, `not-run`, `failed`, `interrupted` or `undone`. |
+| `--reads`, `--writes` | One kind. |
+| `--since 2h`, `--until 2026-12-18` | A time ago (`30m`, `2h`, `7d`) or a local date, with a time if you like. `--since` includes its moment, `--until` does not. |
+
 ## The catalog
 
 ```usage
