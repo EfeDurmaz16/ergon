@@ -409,7 +409,7 @@ ergon verify --catalog                           # calls each example as timeshe
 
 `ergon verify --catalog` speaks to the same `ergon catalog mcp` entry a client starts, so it is the check that a client using that entry will reach the app. It uses your catalog folder, needs no login and runs no model turn. The app must be registered and allowed.
 
-For an Xcode app the binary is `.build/xcode/Debug/<App>.app/Contents/MacOS/<App>`. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
+For an Xcode app the binary is `~/Library/Caches/Ergon/Build/<project>-<hash>/Debug/<App>.app/Contents/MacOS/<App>`; `ergon add` and `ergon build` print the exact path. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
 
 A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `timesheet__invoiceTotal`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
 
@@ -445,11 +445,13 @@ The first `ergon build` also fetches Maccy's own packages, such as Sparkle; it t
 
 ```sh
 xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
-  -derivedDataPath .build/xcode/DerivedData -clonedSourcePackagesDirPath .build/xcode/SourcePackages \
+  -derivedDataPath $CACHE/DerivedData -clonedSourcePackagesDirPath $CACHE/SourcePackages \
   'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))' \
   'ERGON_BUNDLE_ID_Maccy=org.p0deje.Maccy.ergon-test' CODE_SIGNING_ALLOWED=NO \
-  COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=.build/xcode build
+  COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=$CACHE build
 ```
+
+`$CACHE` stands for the project's build cache, `~/Library/Caches/Ergon/Build/<folder name>-<hash of its path>`.
 
 (`ergon add` prints it with absolute paths; `ergon build --print` shows it without running it.) What decides the line:
 
@@ -457,9 +459,10 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 - **Configuration.** Debug, unless `--configuration Release` (or any configuration the project has, such as a custom Beta) picks another. ergon.json keeps the scheme and the configuration, and a later `ergon add --configuration <name>` changes it.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
 - **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), with a certificate identity such as "Developer ID Application" (`CODE_SIGN_IDENTITY`), with a provisioning profile, has entitlements only a team's profile allows (iCloud, push, keychain sharing, any `com.apple.developer` key), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a signed sandboxed app keeps its receipt log in its container, where `ergon call` and `ergon log` do not look (see [shipping.md](shipping.md)). The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` and `ergon build` print which of these applies, and list every entitlement the unsigned build leaves out and why. The project's signing settings are never changed on disk: the difference is only on the xcodebuild command line, and the keychain is not used.
-- **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
+- **Build cache.** Everything the build writes (the app, derived data, intermediates, logs, resolved packages) goes to the project's own folder in `~/Library/Caches/Ergon/Build`. It is outside the source tree, so the project's SwiftLint, SwiftGen or file scans never see it, and apart from Xcode's `~/Library/Developer/Xcode/DerivedData`, so it never collides with your own Xcode builds. The next `ergon build` reuses it. `ergon build` prints its place and size after each build; `ergon build --clean` removes it, and `ERGON_BUILD_CACHE=<folder>` moves the whole cache. A `-target` line (no shared scheme) cannot take `-derivedDataPath`, so it gets `-IDECustomDerivedDataLocation=$CACHE/DerivedData` and `OBJROOT=$CACHE/Intermediates` instead. Earlier versions built into `.build/xcode` inside the project; `ergon build` says so when that folder is still there, with the command that removes it. Every generated Swift file starts with `// swiftlint:disable all` under its stamp line.
+- **Packages.** Swift packages resolve into `$CACHE/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
-The app lands in `.build/xcode/<configuration>/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
+The app lands in `$CACHE/<configuration>/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
 
 Where the project is:
 

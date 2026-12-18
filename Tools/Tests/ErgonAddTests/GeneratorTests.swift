@@ -106,6 +106,7 @@ struct Fixture {
 }
 
 private let goldenActions = """
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 

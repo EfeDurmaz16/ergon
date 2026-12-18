@@ -98,7 +98,8 @@ usage:
             say --read or --write.
             --scheme picks the shared scheme that builds an Xcode app target, when several run it
             and none is named after it. --configuration builds another configuration than Debug,
-            such as Release; the app lands in .build/xcode/<configuration>. ergon.json keeps both.
+            such as Release; the app lands in the project's build cache under <configuration>
+            (see ergon build). ergon.json keeps both.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)
@@ -142,7 +143,10 @@ usage:
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
             Xcode project (unsigned, under a test bundle id when the target signs). --print shows
-            the command and runs nothing.
+            the command and runs nothing. An Xcode build goes to the project's own cache folder in
+            ~/Library/Caches/Ergon/Build (ERGON_BUILD_CACHE moves it), outside the source tree and
+            apart from Xcode's DerivedData, reused by the next build; its place and size are printed.
+            --clean removes that folder and builds nothing.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare

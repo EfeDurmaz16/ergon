@@ -231,7 +231,7 @@ flag set by `--live-list` stays.
 your app's tools through it, without a Codex login or a model turn:
 
 ```sh
-ergon catalog register .build/debug/Timesheet   # an Xcode app: .build/xcode/Debug/<App>.app/Contents/MacOS/<App>
+ergon catalog register .build/debug/Timesheet   # an Xcode app: the path ergon build prints, in ~/Library/Caches/Ergon/Build
 ergon catalog allow timesheet
 ergon verify --catalog
 ```
