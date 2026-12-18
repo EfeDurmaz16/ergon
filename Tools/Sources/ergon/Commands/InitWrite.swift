@@ -71,9 +71,17 @@ func initOfferWrite(workspace: Workspace, manifest: ErgonManifest, report: ScanR
                     confirm: (String) -> Bool) throws -> ErgonManifest? {
     let yes = options.flags.contains("--yes")
     let existing = Set(manifest.actions.map(\.id))
-    let marks = MarkedCandidates.find(in: report, files: MarkedCandidates.swiftFiles(under: workspace.root)) { file in
+    let marked = MarkedCandidates.find(in: report, files: MarkedCandidates.swiftFiles(under: workspace.root)) { file in
         try? String(contentsOfFile: workspace.root + "/" + file, encoding: .utf8)
-    }.matches
+    }
+    // A mark with a typo is not read as no mark: its function would be offered without what the
+    // mark asks for, such as `strong: true`.
+    guard marked.problems.isEmpty else {
+        print("No write is offered until these marks are fixed:")
+        for problem in marked.problems { print("  " + problem.description) }
+        return nil
+    }
+    let marks = marked.matches
     let offered = InitPlan.writes(report, marks: marks, existing: existing)
 
     var chosen: InitWrite

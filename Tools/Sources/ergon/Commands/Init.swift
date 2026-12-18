@@ -284,8 +284,13 @@ func runInit(_ arguments: [String]) async {
                     if runSelf(["verify", "--writes", "--project", workspace.root, "--binary", binary]) != 0 {
                         print("The write is added, but the closed check failed. `ergon doctor` names what is wrong.")
                     }
-                    let name = manifest.actions.first { action in !before.actions.contains { $0.id == action.id } }?.name ?? "the write"
-                    print("To see the approval sheet yourself: open \(manifest.app), then run `ergon verify --writes --live` and press Deny, then Approve, for \(name).")
+                    if let added = manifest.actions.first(where: { action in !before.actions.contains { $0.id == action.id } }) {
+                        // The live check calls the write, so it needs the arguments to call it with.
+                        let arguments = report.candidates.first { $0.id == added.id }.flatMap(InteractiveAdd.suggestedArguments(for:)) ?? "{}"
+                        print("To see the approval sheet yourself, first record what to call it with and what it answers:")
+                        print("  ergon add \(ReportRenderer.shellQuoted(added.id)) --write --example '\(arguments)' --expect '<what it returns, as JSON>'")
+                        print("Then open \(manifest.app), run `ergon verify --writes --live`, and press Deny, then Approve, for \(added.name).")
+                    }
                 }
             }
         }
