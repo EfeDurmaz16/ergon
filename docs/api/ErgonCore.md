@@ -43,8 +43,10 @@ protocol ActionInput : ActionOutput
 
 One required field. Decoding must be pure and reject values outside the advertised schema.
 
-- `static var actionInputSchema: ErgonSchema { get }`
-- `static func decodeActionInput(_ value: JSONValue) -> Self?`
+- `static var actionInputSchema: ErgonSchema { get }`  
+  What kind of argument this type is, published in the tool's input schema.
+- `static func decodeActionInput(_ value: JSONValue) -> Self?`  
+  The value for an argument a client sent, or nil when it is not one this type accepts.
 
 ## ActionInputs
 
@@ -74,7 +76,8 @@ protocol ActionOutput : Encodable, Sendable
 
 A result whose JSON representation can be described before running the action.
 
-- `static var actionOutputSchema: JSONValue { get }`
+- `static var actionOutputSchema: JSONValue { get }`  
+  The JSON Schema of the encoded value, published as the tool's output schema.
 
 ## ActionOutputObject
 
@@ -110,9 +113,12 @@ struct ActionPoint
 
 `{"x": 1, "y": 2}` for a `CGPoint` parameter.
 
-- `var value: CGPoint { get }`
-- `let x: Double`
-- `let y: Double`
+- `var value: CGPoint { get }`  
+  The same point as a `CGPoint`.
+- `let x: Double`  
+  The horizontal position.
+- `let y: Double`  
+  The vertical position.
 
 ## ActionPreview
 
@@ -142,9 +148,12 @@ struct ActionRange
 
 `{"location": 3, "length": 5}` for an `NSRange` parameter.
 
-- `let length: Int`
-- `let location: Int`
-- `var value: NSRange { get }`
+- `let length: Int`  
+  How many units it covers.
+- `let location: Int`  
+  Where the range starts.
+- `var value: NSRange { get }`  
+  The same range as an `NSRange`.
 
 ## ActionRect
 
@@ -154,9 +163,12 @@ struct ActionRect
 
 `{"origin": {"x": 1, "y": 2}, "size": {"width": 30, "height": 40}}` for a `CGRect` parameter.
 
-- `let origin: ActionPoint`
-- `let size: ActionSize`
-- `var value: CGRect { get }`
+- `let origin: ActionPoint`  
+  The corner the rectangle starts from.
+- `let size: ActionSize`  
+  Its width and height.
+- `var value: CGRect { get }`  
+  The same rectangle as a `CGRect`.
 
 ## ActionRuntime
 
@@ -267,9 +279,12 @@ struct ActionSize
 
 `{"width": 30, "height": 40}` for a `CGSize` parameter.
 
-- `let height: Double`
-- `var value: CGSize { get }`
-- `let width: Double`
+- `let height: Double`  
+  The height.
+- `var value: CGSize { get }`  
+  The same size as a `CGSize`.
+- `let width: Double`  
+  The width.
 
 ## ActionValue
 
@@ -392,9 +407,12 @@ unless `Ergon.approve(_:)` is called with its id.
   Derived from (intent, tool, arguments). Re-running a confirmed intent produces the same key, and a key that already succeeded is never executed again.
 - `let intent: String`  
   The natural-language intent this call was resolved from, frozen at staging time. Receipts use this, not whatever the user typed later.
-- `let isReversible: Bool`
-- `let preview: ActionPreview`
-- `let toolName: String`
+- `let isReversible: Bool`  
+  Whether the change can be undone after it ran.
+- `let preview: ActionPreview`  
+  What to show the user before they decide.
+- `let toolName: String`  
+  The tool that would run.
 
 ## DynamicTool
 
@@ -770,13 +788,18 @@ build, and only on a platform that has Swift macros. Expressed as a value,
 the same tool can arrive from a descriptor at runtime and be rendered for
 whatever the model backend happens to be.
 
-- `case array(of: ErgonSchema)`
-- `case boolean`
+- `case array(of: ErgonSchema)`  
+  A list whose elements all have this schema.
+- `case boolean`  
+  `true` or `false`.
 - `case formatted(StringFormat)`  
   A string in one fixed format, such as an ISO 8601 date. Published as the JSON Schema `format` keyword and checked with the same parser that decodes the value.
-- `case integer(minimum: Int?, maximum: Int?)`
-- `case number(minimum: Double?, maximum: Double?)`
-- `case object(name: String, properties: [SchemaProperty])`
+- `case integer(minimum: Int?, maximum: Int?)`  
+  A whole number, within the bounds that are set.
+- `case number(minimum: Double?, maximum: Double?)`  
+  A number, within the bounds that are set.
+- `case object(name: String, properties: [SchemaProperty])`  
+  An object with these named fields.
 - `case string(oneOf: [String])`  
   Free text, or a closed set of allowed strings when `oneOf` is non-empty.
 
@@ -838,15 +861,24 @@ A limit on the wrong kind of field, or an empty or inverted range, makes the sch
 so the action is refused at registration instead of publishing a bound nobody enforces.
 String lengths count Unicode scalars, as JSON Schema does.
 
-- `var allowed: [String]?`
-- `init(minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil, maxItems: Int? = nil, allowed: [String]? = nil)`
-- `var isEmpty: Bool { get }`
-- `var maximum: Double?`
-- `var maxItems: Int?`
-- `var maxLength: Int?`
-- `var minimum: Double?`
-- `var minLength: Int?`
-- `static let none: InputLimits`
+- `var allowed: [String]?`  
+  The only strings allowed.
+- `init(minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil, maxItems: Int? = nil, allowed: [String]? = nil)`  
+  Limits with the bounds you name. Anything left out is not limited.
+- `var isEmpty: Bool { get }`  
+  Whether nothing is limited.
+- `var maximum: Double?`  
+  The largest number allowed.
+- `var maxItems: Int?`  
+  The most elements a list may have.
+- `var maxLength: Int?`  
+  The longest string allowed.
+- `var minimum: Double?`  
+  The smallest number allowed.
+- `var minLength: Int?`  
+  The shortest string allowed.
+- `static let none: InputLimits`  
+  No limit at all.
 
 ## InputRejected
 
@@ -875,19 +907,30 @@ One numeric case, not two: JSON has one number type, and carrying the
 integer/float distinction here only creates two ways to be wrong about the
 same value.
 
-- `case array([JSONValue])`
-- `case bool(Bool)`
-- `var boolValue: Bool? { get }`
-- `var doubleValue: Double? { get }`
+- `case array([JSONValue])`  
+  An array.
+- `case bool(Bool)`  
+  `true` or `false`.
+- `var boolValue: Bool? { get }`  
+  The boolean, or nil when this is not a boolean.
+- `var doubleValue: Double? { get }`  
+  The number, or nil when this is not a number.
 - `init?(jsonString: String)`  
   Decodes JSON text. Returns nil rather than throwing: every caller here is handling untrusted model output and has a sensible fallback.
-- `var intValue: Int? { get }`
-- `var jsonString: String { get }`
-- `case null`
-- `case number(Double)`
-- `case object([String : JSONValue])`
-- `case string(String)`
-- `var stringValue: String? { get }`
+- `var intValue: Int? { get }`  
+  The number with its fraction dropped, or nil when this is not a number or does not fit.
+- `var jsonString: String { get }`  
+  The value as JSON text with sorted keys, so equal values give equal text.
+- `case null`  
+  JSON `null`.
+- `case number(Double)`  
+  A number. Whole numbers are kept as doubles too.
+- `case object([String : JSONValue])`  
+  An object. The order of its keys is not kept.
+- `case string(String)`  
+  A string.
+- `var stringValue: String? { get }`  
+  The string, or nil when this is not a string.
 
 ## OutputField
 
@@ -1028,9 +1071,12 @@ What one call returned out of the whole collection.
   Where the next page starts, nil when this page reached the end.
 - `var note: String? { get }`  
   A sentence for the client when items were left out, nil when the result is complete.
-- `let offset: Int`
-- `let returned: Int`
-- `let total: Int`
+- `let offset: Int`  
+  The position of the first item returned.
+- `let returned: Int`  
+  How many items this call returned.
+- `let total: Int`  
+  How many items the whole collection has.
 
 ## ResultPage.Recorder
 
@@ -1049,22 +1095,28 @@ Collects the ``Info`` of the call running in this task.
 struct SchemaProperty
 ```
 
+One named field of a tool's arguments or of an object result.
+
 - `static func choice(_ name: String, _ values: [String], description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty`  
   A string field limited to a closed set, for enums with String raw values.
-- `init(name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none)`
+- `init(name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none)`  
+  A field. It is required and has no limits unless you say otherwise.
 - `static func input<T>(_ name: String, _ type: T.Type, description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty where T : ActionInput`  
   One input field for a generated binding.
-- `let isOptional: Bool`
+- `let isOptional: Bool`  
+  Whether the client may leave the field out.
 - `func limited(_ limits: InputLimits) -> SchemaProperty`  
   The same field with other limits.
 - `let limits: InputLimits`  
   Bounds a client must stay within. Advertised in the JSON Schema and enforced before the action runs, from that same document.
-- `let name: String`
+- `let name: String`  
+  The field name, as the client sends it.
 - `static func object(_ name: String, type: String, _ properties: [SchemaProperty], description: String? = nil, optional: Bool = false) -> SchemaProperty`  
   An object field, such as a Codable struct, described by its properties. Read it with ``ActionInputs/decoded(_:as:)``.
 - `static func objects(_ name: String, type: String, _ properties: [SchemaProperty], description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty`  
   A list of objects of one type.
-- `let schema: ErgonSchema`
+- `let schema: ErgonSchema`  
+  What kind of value the field holds.
 
 ## StringFormat
 
@@ -1081,7 +1133,8 @@ parser, used both to check an argument and to decode it, so the two cannot drift
   An ISO 8601 date and time with a time zone, such as `2026-12-18T09:30:00Z`.
 - `case uriReference`  
   A URL with a scheme, such as `https://example.com/a`, or an absolute file path such as `/Users/me/a.txt`, which is read as a file URL.
-- `case uuid`
+- `case uuid`  
+  A UUID, such as `8E2B1C4A-0D7F-4B6E-9A3C-5F1D2E7B8C90`.
 
 ## TestFolders
 
@@ -1114,15 +1167,24 @@ The arguments a tool was called with, already decoded. Accessors return
 optionals because the values came from a model: a missing or mistyped
 field is an ordinary Tuesday, not an exceptional condition.
 
-- `func bool(_ key: String) -> Bool?`
-- `let fields: [String : JSONValue]`
-- `init(_ fields: [String : JSONValue])`
-- `init(jsonString: String)`
-- `func integer(_ key: String) -> Int?`
-- `var jsonString: String { get }`
-- `func number(_ key: String) -> Double?`
-- `func string(_ key: String) -> String?`
-- `subscript(key: String) -> JSONValue? { get }`
+- `func bool(_ key: String) -> Bool?`  
+  The argument as a boolean, or nil when it is missing or not a boolean.
+- `let fields: [String : JSONValue]`  
+  The arguments by name.
+- `init(_ fields: [String : JSONValue])`  
+  Arguments from values you already have.
+- `init(jsonString: String)`  
+  Arguments from JSON text. Text that is not a JSON object gives no arguments.
+- `func integer(_ key: String) -> Int?`  
+  The argument as a whole number, or nil when it is missing or not a number.
+- `var jsonString: String { get }`  
+  All arguments as JSON text with sorted keys.
+- `func number(_ key: String) -> Double?`  
+  The argument as a number, or nil when it is missing or not a number.
+- `func string(_ key: String) -> String?`  
+  The argument as a string, or nil when it is missing or not a string.
+- `subscript(key: String) -> JSONValue? { get }`  
+  The argument of that name, or nil when it was not sent.
 
 ## ToolFailure
 
