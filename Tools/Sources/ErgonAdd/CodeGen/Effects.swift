@@ -25,4 +25,10 @@ extension CodeGenerator {
         }
         return (needsTry ? "try " : "") + (needsAwait ? "await " : "")
     }
+
+    /// Wraps the statements that call the app's code, so an error it throws reaches the client
+    /// as a sentence and a code where one is safe to give. See `ToolFailure.report`.
+    func reportingFailures(_ statements: [String]) -> [String] {
+        ["do {"] + statements.map { "    " + $0 } + ["} catch {", "    throw ToolFailure.report(error)", "}"]
+    }
 }
