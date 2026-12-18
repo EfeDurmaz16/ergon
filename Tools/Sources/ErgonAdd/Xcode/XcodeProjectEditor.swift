@@ -1,0 +1,256 @@
+import Foundation
+import PathKit
+import XcodeProj
+
+// Edits to an Xcode project's project.pbxproj, done with tuist/XcodeProj. XcodeProj reads and
+// writes the whole file; a project it did not change comes back byte for byte (checked on Maccy
+// and LocalizationEditor), so the diff shows only what ergon adds. Only project.pbxproj is
+// written: schemes and user data are left alone.
+
+/// One application target of an Xcode project, as `ergon add` needs it.
+struct XcodeAppTarget: Equatable {
+    var name: String
+    /// The executable inside `<productName>.app/Contents/MacOS`.
+    var productName: String
+    /// The lowest `MACOSX_DEPLOYMENT_TARGET` over the target's configurations, or the project's.
+    var deploymentTarget: String?
+    var swiftVersion: String?
+    var sdk: String?
+    /// Swift files in the target's Sources phase, relative to the project's folder.
+    var sourceFiles: [String]
+    /// Folders Xcode keeps in sync with the target (Xcode 16 folders), relative to the project's folder.
+    var synchronizedFolders: [String]
+}
+
+/// What ergon wants in the project: the ErgonMCP product on one target, and the generated files
+/// in its Sources phase. `files` empty means "take everything ergon added out again".
+struct XcodeProjectEdit {
+    var targetName: String
+    var dependency: ErgonManifest.Dependency
+    /// Generated Swift files, relative to the project's folder.
+    var files: [String]
+    /// Generated files that may exist from an earlier run and must go when they are not in `files`.
+    var allGenerated: [String]
+}
+
+enum XcodeProjectEditor {
+    static let product = "ErgonMCP"
+
+    static func parse(_ text: String) throws -> PBXProj {
+        do { return try PBXProj(data: Data(text.utf8)) } catch {
+            throw AddError("project.pbxproj could not be read: \(error). Open the project in Xcode once and save it, then run ergon again.")
+        }
+    }
+
+    static func render(_ project: PBXProj) throws -> String {
+        guard let data = try project.dataRepresentation() else { throw AddError("project.pbxproj could not be written.") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Application targets, in project order.
+    static func appTargets(_ text: String, projectFolder: String) throws -> [XcodeAppTarget] {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        let sourceRoot = Path(projectFolder)
+        return try root.targets.compactMap { target -> XcodeAppTarget? in
+            guard let native = target as? PBXNativeTarget, native.productType == .application else { return nil }
+            func setting(_ key: String) -> [String] {
+                let own = (native.buildConfigurationList?.buildConfigurations ?? []).compactMap { $0.buildSettings[key]?.stringValue }
+                if !own.isEmpty { return own }
+                return (root.buildConfigurationList.buildConfigurations).compactMap { $0.buildSettings[key]?.stringValue }
+            }
+            let deployment = setting("MACOSX_DEPLOYMENT_TARGET").filter { !$0.contains("$") }.min { versionLess($0, $1) }
+            let swift = setting("SWIFT_VERSION").filter { !$0.contains("$") }.min { versionLess($0, $1) }
+            var files: [String] = []
+            for file in try native.sourcesBuildPhase()?.files ?? [] {
+                guard let element = file.file, let full = try element.fullPath(sourceRoot: sourceRoot) else { continue }
+                if full.extension == "swift" { files.append(relative(full.string, to: projectFolder)) }
+            }
+            let folders = try (native.fileSystemSynchronizedGroups ?? []).compactMap {
+                try $0.fullPath(sourceRoot: sourceRoot).map { relative($0.string, to: projectFolder) }
+            }
+            let productName = setting("PRODUCT_NAME").first { !$0.contains("$") } ?? native.name
+            return XcodeAppTarget(
+                name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
+                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders)
+        }
+    }
+
+    /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
+    /// returns the same text.
+    static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> String {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        // XcodeProj takes the name from the .xcodeproj folder; it appears in comments only.
+        root.name = projectName
+        guard let target = root.targets.first(where: { $0.name == edit.targetName }) as? PBXNativeTarget else {
+            throw AddError("The Xcode project has no app target named \(edit.targetName).")
+        }
+        let sourceRoot = Path(projectFolder)
+        let active = !edit.files.isEmpty
+
+        // 1. The package and the ErgonMCP product on the target.
+        let existing = (target.packageProductDependencies ?? []).filter { $0.productName == product }
+        if active, existing.isEmpty {
+            let dependency: XCSwiftPackageProductDependency
+            if let path = edit.dependency.path {
+                let relativePath = relative(path, to: projectFolder)
+                if !root.localPackages.contains(where: { isErgonCheckout($0, path: path, projectFolder: projectFolder) }) {
+                    let reference = XCLocalSwiftPackageReference(relativePath: relativePath)
+                    project.add(object: reference)
+                    root.localPackages.append(reference)
+                }
+                // Xcode writes a local package's product without `package`: it resolves by name.
+                dependency = XCSwiftPackageProductDependency(productName: product)
+            } else if let url = edit.dependency.url {
+                let reference: XCRemoteSwiftPackageReference
+                if let found = root.remotePackages.first(where: { $0.repositoryURL == url }) {
+                    reference = found
+                } else {
+                    reference = XCRemoteSwiftPackageReference(
+                        repositoryURL: url, versionRequirement: .upToNextMajorVersion(edit.dependency.from ?? "0.1.0"))
+                    project.add(object: reference)
+                    root.remotePackages.append(reference)
+                }
+                dependency = XCSwiftPackageProductDependency(productName: product, package: reference)
+            } else {
+                throw AddError("ergon.json has no ergon path or URL.")
+            }
+            project.add(object: dependency)
+            if target.packageProductDependencies == nil { target.packageProductDependencies = [] }
+            target.packageProductDependencies?.append(dependency)
+            let buildFile = PBXBuildFile(product: dependency)
+            project.add(object: buildFile)
+            guard let frameworks = try target.frameworksBuildPhase() else {
+                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
+            }
+            if frameworks.files == nil { frameworks.files = [] }
+            frameworks.files?.append(buildFile)
+        } else if active {
+            // Already declared: make sure it is still linked, in case the line was removed by hand.
+            let dependency = existing[0]
+            guard let frameworks = try target.frameworksBuildPhase() else {
+                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
+            }
+            if !(frameworks.files ?? []).contains(where: { $0.product === dependency }) {
+                // Reuse the unlinked build file when it is still in the project, so its id stays.
+                let buildFile = project.buildFiles.first { $0.product === dependency } ?? PBXBuildFile(product: dependency)
+                if !project.buildFiles.contains(where: { $0 === buildFile }) { project.add(object: buildFile) }
+                if frameworks.files == nil { frameworks.files = [] }
+                frameworks.files?.append(buildFile)
+            }
+        } else {
+            for dependency in existing {
+                target.packageProductDependencies?.removeAll { $0 === dependency }
+                for phase in target.buildPhases {
+                    for file in phase.files ?? [] where file.product === dependency {
+                        phase.files?.removeAll { $0 === file }
+                        project.delete(object: file)
+                    }
+                }
+                project.delete(object: dependency)
+            }
+            if !existing.isEmpty { removeUnusedPackages(project, root, path: edit.dependency.path, url: edit.dependency.url, projectFolder: projectFolder) }
+        }
+
+        // 2. Generated files in the Sources phase, next to the file they replace @main in.
+        let synchronized = try (target.fileSystemSynchronizedGroups ?? []).compactMap { try $0.fullPath(sourceRoot: sourceRoot)?.string }
+        guard let sources = try target.sourcesBuildPhase() else {
+            throw AddError("\(edit.targetName) has no Sources build phase.")
+        }
+        for file in edit.allGenerated {
+            let full = (sourceRoot + Path(file)).string
+            let inSync = synchronized.contains { full.hasPrefix($0 + "/") }
+            let reference = try project.fileReferences.first { try $0.fullPath(sourceRoot: sourceRoot)?.string == full }
+            let wanted = edit.files.contains(file)
+            if wanted, !inSync {
+                let fileReference: PBXFileReference
+                if let reference {
+                    fileReference = reference
+                } else {
+                    let folder = (full as NSString).deletingLastPathComponent
+                    guard let group = try groupFor(folder: folder, project: project, sourceRoot: sourceRoot) else {
+                        throw AddError("No group in the Xcode project holds \(relative(folder, to: projectFolder)). Add the folder to the project in Xcode first.")
+                    }
+                    // The group's folder is the file's folder, so the path is the file name.
+                    fileReference = PBXFileReference(
+                        sourceTree: .group, lastKnownFileType: "sourcecode.swift", path: (full as NSString).lastPathComponent)
+                    project.add(object: fileReference)
+                    group.children.append(fileReference)
+                }
+                if !(sources.files ?? []).contains(where: { $0.file === fileReference }) {
+                    let buildFile = PBXBuildFile(file: fileReference)
+                    project.add(object: buildFile)
+                    if sources.files == nil { sources.files = [] }
+                    sources.files?.append(buildFile)
+                }
+            } else if !wanted, let reference {
+                for buildFile in sources.files ?? [] where buildFile.file === reference {
+                    sources.files?.removeAll { $0 === buildFile }
+                    project.delete(object: buildFile)
+                }
+                for group in project.groups where group.children.contains(where: { $0 === reference }) {
+                    group.children.removeAll { $0 === reference }
+                }
+                project.delete(object: reference)
+            }
+        }
+        return try render(project)
+    }
+
+    /// Drops the Ergon package reference when no target uses one of its products any more.
+    private static func removeUnusedPackages(_ project: PBXProj, _ root: PBXProject, path: String?, url: String?, projectFolder: String) {
+        let stillUsed = project.nativeTargets.contains { ($0.packageProductDependencies ?? []).contains { $0.productName == product } }
+        guard !stillUsed else { return }
+        if let path {
+            for reference in root.localPackages where isErgonCheckout(reference, path: path, projectFolder: projectFolder) {
+                root.localPackages.removeAll { $0 === reference }
+                project.delete(object: reference)
+            }
+        }
+        if let url {
+            for reference in root.remotePackages where reference.repositoryURL == url {
+                root.remotePackages.removeAll { $0 === reference }
+                project.delete(object: reference)
+            }
+        }
+    }
+
+    /// Whether a local package is the ergon checkout: the recorded path, or, after the project or
+    /// the checkout moved, any folder that holds `Sources/ErgonMCP`.
+    private static func isErgonCheckout(_ reference: XCLocalSwiftPackageReference, path: String, projectFolder: String) -> Bool {
+        if reference.relativePath == relative(path, to: projectFolder) { return true }
+        let resolved = reference.relativePath.hasPrefix("/") ? reference.relativePath
+            : (projectFolder as NSString).appendingPathComponent(reference.relativePath)
+        return FileManager.default.fileExists(atPath: (resolved as NSString).standardizingPath + "/Sources/ErgonMCP")
+    }
+
+    /// The group whose folder is `folder`, preferring the deepest match.
+    private static func groupFor(folder: String, project: PBXProj, sourceRoot: Path) throws -> PBXGroup? {
+        try project.groups.first { try $0.fullPath(sourceRoot: sourceRoot)?.string == folder && $0.path != nil }
+            ?? project.groups.first { try $0.fullPath(sourceRoot: sourceRoot)?.string == folder }
+    }
+}
+
+/// `a < b` for dotted versions such as 10.13 and 14.0.
+func versionLess(_ a: String, _ b: String) -> Bool {
+    let left = a.split(separator: ".").map { Int($0) ?? 0 }
+    let right = b.split(separator: ".").map { Int($0) ?? 0 }
+    for index in 0..<max(left.count, right.count) {
+        let l = index < left.count ? left[index] : 0
+        let r = index < right.count ? right[index] : 0
+        if l != r { return l < r }
+    }
+    return false
+}
+
+/// `path` relative to the folder `base`. Both must be absolute or both relative to the same folder.
+func relative(_ path: String, to base: String) -> String {
+    let target = (path as NSString).standardizingPath.split(separator: "/")
+    let from = (base as NSString).standardizingPath.split(separator: "/")
+    var common = 0
+    while common < target.count, common < from.count, target[common] == from[common] { common += 1 }
+    let up = Array(repeating: "..", count: from.count - common)
+    let parts = up + target[common...].map(String.init)
+    return parts.isEmpty ? "." : parts.joined(separator: "/")
+}

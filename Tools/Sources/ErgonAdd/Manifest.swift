@@ -26,10 +26,26 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     public struct TargetInfo: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case swiftpm, xcode }
         public var kind: Kind
-        /// SwiftPM target name. nil for Xcode folders.
+        /// SwiftPM target name, or the Xcode app target ergon edits. nil for Xcode folders.
         public var name: String?
         /// Folder that receives generated files, relative to the project root.
         public var path: String
+        /// For an Xcode app: the `.xcodeproj`, relative to the project root, that `ergon add` edits.
+        /// nil for SwiftPM, and for Xcode folders added before ergon edited projects (manual step).
+        public var project: String?
+        /// For an Xcode app target: its executable name (`PRODUCT_NAME`). `name` is the target.
+        public var product: String?
+
+        /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
+        var module: String? { kind == .swiftpm ? name : nil }
+
+        public init(kind: Kind, name: String?, path: String, project: String? = nil, product: String? = nil) {
+            self.kind = kind
+            self.name = name
+            self.path = path
+            self.project = project
+            self.product = product
+        }
     }
 
     public struct Dependency: Codable, Sendable, Equatable {

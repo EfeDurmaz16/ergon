@@ -141,11 +141,13 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
             fail("`swift build --show-bin-path` failed in \(workspace.root).")
         }
         binary = bin + "/" + name
+    } else if let manifest, let built = workspace.xcodeBinary(manifest) {
+        binary = built
     } else {
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (swift build).")
+        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }
