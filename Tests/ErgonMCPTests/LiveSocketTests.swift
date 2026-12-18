@@ -183,6 +183,28 @@ struct LiveSocketTests {
         close(again)
         #expect(response?.contains("2025-11-25") == true)
     }
+
+    @Test func halfClosedClientStillGetsReadsButStartsNoWrite() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let host = Host()
+        let live = try server(host).serveOverSocket(named: "Test", in: base)
+        defer { live.stop() }
+        let fd = try LiveSocket.connect(to: live.path)
+        let read = call("lookup", id: 1, arguments: #"{"text":"after-eof"}"#)
+        let write = call("save", id: 2)
+        let lines = await Task.detached { () -> [String] in
+            // A one-shot client: send everything, close its side, then read the answers.
+            Client.send(fd, read)
+            Client.send(fd, write)
+            shutdown(fd, SHUT_WR)
+            return [Client.readLine(fd), Client.readLine(fd)].compactMap { $0 }
+        }.value
+        close(fd)
+        #expect(lines.count == 2)
+        #expect(lines.first?.contains("after-eof") == true)
+        #expect(lines.last?.contains("Write not run") == true && lines.last?.contains("isError") == true)
+        #expect(host.executions == 0 && !host.prompted)
+    }
 }
 
 /// Pipes for the relay's stdin and stdout, read and written off the main actor.

@@ -241,11 +241,14 @@ private final class LiveConnection {
     private var buffer: [UInt8] = []
     private var task: Task<Void, Never>?
     private var closed = false
+    private var suspended = false
+    private let server: MCPServer
     /// Larger lines are a broken or hostile peer, not a request.
     private let maximumLine = 8 << 20
 
     init(fd: Int32, server: MCPServer, ended: @escaping @MainActor () -> Void) {
         self.fd = fd
+        self.server = server
         let (lines, continuation) = AsyncStream.makeStream(of: String.self)
         self.continuation = continuation
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
@@ -259,7 +262,7 @@ private final class LiveConnection {
                 guard let response = await server.handle(line) else { continue }
                 self?.send(response)
             }
-            self?.source.cancel()
+            self?.finish()
             ended()
         }
     }
@@ -272,6 +275,25 @@ private final class LiveConnection {
         task?.cancel()
         shutdown(fd, SHUT_RDWR)
         // Stop reading now. An EOF stays readable and would spin the main queue.
+        finish()
+    }
+
+    /// The peer half-closed: it sent everything it will send. Answer what is queued, but a
+    /// write waiting for approval is denied, and no new write starts.
+    private func inputEnded() {
+        server.inputClosed = true
+        if server.writing { return drop() }
+        continuation.finish()
+        // An EOF stays readable; suspend so it does not spin the main queue.
+        source.suspend()
+        suspended = true
+    }
+
+    private func finish() {
+        if suspended {
+            suspended = false
+            source.resume()
+        }
         source.cancel()
     }
 
@@ -279,6 +301,7 @@ private final class LiveConnection {
         var chunk = [UInt8](repeating: 0, count: 65_536)
         let count = read(fd, &chunk, chunk.count)
         if count < 0, errno == EINTR || errno == EAGAIN { return }
+        if count == 0, !closed { return inputEnded() }
         guard count > 0, !closed else { return drop() }
         buffer.append(contentsOf: chunk[0..<count])
         while let newline = buffer.firstIndex(of: 0x0A) {

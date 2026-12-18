@@ -14,7 +14,11 @@ public final class MCPServer {
     private let runtime: ActionRuntime
     private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
-    private var writing = false
+    /// True while a write waits for its decision or runs.
+    package private(set) var writing = false
+    /// Set when the peer stops sending. Queued reads are still answered, but no new write starts,
+    /// because nobody may be left to receive its result.
+    package var inputClosed = false
     /// When set, every tool call fails with this text before anything runs. The `mcp` relay
     /// uses it when the app it fronts is not running.
     package var unavailableMessage: String?
@@ -65,6 +69,7 @@ public final class MCPServer {
     /// Forget the legacy handshake, for a new peer on the same server.
     func resetSession() {
         handshake = .new
+        inputClosed = false
     }
 
     /// Pass one JSON-RPC line at a time. Notifications do not produce responses.
@@ -263,6 +268,7 @@ public final class MCPServer {
 
     private func write(_ name: String, arguments: JSONValue) async -> (text: String, isError: Bool) {
         // MainActor can be reentered while the host is presenting its confirmation UI.
+        guard !inputClosed else { return ("The client closed its input. Write not run.", true) }
         guard !writing else { return ("Another write is pending.", true) }
         writing = true
         defer { writing = false }

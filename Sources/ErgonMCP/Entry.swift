@@ -64,21 +64,31 @@ extension MCPServer {
         if let liveSocket, options.isEmpty {
             do {
                 let path = try LiveSocket.path(for: liveSocket)
-                if let fd = try? LiveSocket.connect(to: path) {
+                var reason = "\(name) is not running. Open it and try again."
+                do {
+                    let fd = try LiveSocket.connect(to: path)
                     note("Relaying to the running \(name) app at \(path).")
                     try LiveSocket.relay(socket: fd, input: STDIN_FILENO, output: STDOUT_FILENO)
                     exit(0)
+                } catch LiveSocket.Failure.system(_, ECONNREFUSED) {
+                    // The socket file exists but nothing accepts: the app quit without cleaning up,
+                    // or it is open and its live server failed to start.
+                    reason =
+                        "No \(name) server is listening. If \(name) is open, its Ergon live server "
+                        + "failed to start; quit and reopen it, and check its log for the reason."
+                } catch LiveSocket.Failure.system(_, ENOENT) {
+                } catch LiveSocket.Failure.system(_, ENOTDIR) {
+                }
+                switch whenAppIsClosed {
+                case .refuse:
+                    unavailable = reason
+                    note(reason + " Listing its tools; every call fails until it is reachable.")
+                case .readsOnly:
+                    writes = []
+                    note(reason + " Serving reads only from this process.")
                 }
             } catch {
                 fail("Cannot reach the running \(name) app. \(error)")
-            }
-            switch whenAppIsClosed {
-            case .refuse:
-                unavailable = "\(name) is not running. Open it and try again."
-                note("\(name) is not running. Listing its tools; every call fails until it is open.")
-            case .readsOnly:
-                writes = []
-                note("\(name) is not running. Serving reads only from this process.")
             }
         }
         #endif
@@ -90,7 +100,11 @@ extension MCPServer {
         }
         let receipts: URL
         do {
-            receipts = try receiptsURL(for: name, in: receiptsDirectory)
+            // A refusing stand-in runs nothing, so it keeps no log and cannot fail on one.
+            receipts =
+                unavailable == nil
+                ? try receiptsURL(for: name, in: receiptsDirectory)
+                : URL.temporaryDirectory.appending(path: "ergon-refuse-\(getpid()).jsonl")
         } catch {
             fail("Cannot prepare the receipt log. \(error.localizedDescription)")
         }
