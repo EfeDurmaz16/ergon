@@ -60,10 +60,11 @@ usage:
             what is already done is not done twice.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
-            The table shows at most 50 candidates, bindable ones first, and says how many it hid.
-            --filter keeps candidates whose file or name contains the text. --bindable keeps the
-            ones `ergon add` can bind. --max N changes the cap and --all removes it. --json is
-            never capped.
+            By default it shows the 20 most likely to be useful tools, best first, each with
+            the reason and the `ergon add` line. --max N shows more. --all lists every candidate
+            in source order with the reason it can or cannot be bound; --filter does the same for
+            the candidates whose file or name contains the text, and --bindable keeps the ones
+            `ergon add` can bind. --json is never capped.
   add       Without an id: list the candidates, pick by number, and answer read or write for each.
             --marked: add every declaration with a `// @ErgonAction(.read)` or `(.write)` comment on
             the line above it. See docs/action-marker.md.

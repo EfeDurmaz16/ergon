@@ -16,27 +16,24 @@ enum InitPlan {
     static let shown = 8
     static let repository = "https://github.com/EfeDurmaz16/ergon.git"
 
-    /// Lower is a better first tool: nothing hints that it changes anything, it needs no live
-    /// object, and it takes few inputs, so the first call is likely to answer.
-    static func score(_ candidate: Candidate) -> Int {
-        candidate.effectHints.count * 20
-            + (candidate.binding.receiver.kind == .instance ? 6 : 0)
-            + (candidate.kind == .appIntent ? 4 : 0)
+    /// Lower is easier to call for the first time: it needs no live object, its inputs have
+    /// simple example values, and there are few of them.
+    static func callCost(_ candidate: Candidate) -> Int {
+        (candidate.binding.receiver.kind == .instance ? 6 : 0)
             + (InteractiveAdd.suggestedArguments(for: candidate) == nil ? 8 : 0)
             + min(candidate.binding.inputs.count, 5)
     }
 
-    /// Bindable candidates that are not tools yet, best first. Ties keep the order of the sources.
+    /// Bindable candidates that are not tools yet, most useful first (the scan's own ranking).
     static func ranked(_ report: ScanReport, existing: Set<String>) -> [Candidate] {
-        report.candidates.enumerated()
-            .filter { $0.element.binding.status == .bindable && !existing.contains($0.element.id) }
-            .sorted { (score($0.element), $0.offset) < (score($1.element), $1.offset) }
-            .map(\.element)
+        Relevance.ranked(report).map(\.candidate).filter { !existing.contains($0.id) }
     }
 
-    /// The candidate `--yes` takes when no `--pick` names one: the best that shows no effect hint.
+    /// The candidates `--yes` tries, in order, when no `--pick` names one.
     static func unattended(_ ranked: [Candidate]) -> [Candidate] {
-        Array(ranked.filter { $0.effectHints.isEmpty }.prefix(unattendedTries))
+        // Among those with no sign of writing, the easiest to call first; ties keep the ranking.
+        let safe = ranked.enumerated().filter { $0.element.effectHints.isEmpty }
+        return Array(safe.sorted { (callCost($0.element), $0.offset) < (callCost($1.element), $1.offset) }.map(\.element).prefix(unattendedTries))
     }
 
     /// How many candidates `--yes` tries before it gives up. Each try is an add and a build.
