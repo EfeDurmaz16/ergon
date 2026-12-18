@@ -66,6 +66,13 @@ struct XcodeFixture {
     func cleanUp() { try? FileManager.default.removeItem(at: base) }
 }
 
+/// Gives every target of the fixture's project a team, as a shipping app has.
+func teamUp(_ fixture: XcodeFixture, _ project: String) throws {
+    let path = project + ".xcodeproj/project.pbxproj"
+    try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(
+        of: "PRODUCT_BUNDLE_IDENTIFIER = ", with: "DEVELOPMENT_TEAM = ABCDE12345;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = "))
+}
+
 /// Compares the project.pbxproj diff of `changes` with Fixtures/Xcode/<golden>.
 private func expectGolden(_ changes: [FileChange], project: String, golden: String) throws {
     let change = try #require(changes.first { $0.path == project + "/project.pbxproj" })
@@ -82,6 +89,18 @@ private let wordsID = "Editor/Words.swift#wordCount(of:)"
 private let titleID = "Notes/Titles.swift#title(of:)"
 private let shoutID = "Mac/Nested/Shout.swift#shout(_:)"
 private let dollarsID = "Shop/Prices.swift#dollars(cents:)"
+
+/// Project shapes beyond the hand-made five. Gen, Mixed, MenuBar, Sandboxed and Helpers were
+/// written by XcodeGen 2.45.4 from the project.yml next to each. Tuisted is shaped by hand like
+/// `tuist generate` output (Project.swift next to it); tuist itself was not run.
+let shapes: [(name: String, id: String, tool: String)] = [
+    ("Gen", "Sources/Twice.swift#twice(_:)", "twice"),                       // XcodeGen, SwiftUI @main
+    ("Mixed", "Mixed/Loud.swift#loud(_:)", "loud"),                          // Objective-C and Swift, bridging header, @NSApplicationMain
+    ("MenuBar", "MenuBar/Length.swift#length(of:)", "length"),               // LSUIElement, MenuBarExtra
+    ("Sandboxed", "Sandboxed/Reverse.swift#reversed(_:)", "reversed"),       // App Sandbox and hardened runtime
+    ("Helpers", "Helpers/Lines.swift#lineCount(of:)", "lineCount"),          // a share extension and a login item app
+    ("Tuisted", "App/Sources/Initials.swift#initials(of:)", "initials"),     // Tuist shape: App/Sources, Derived/, Info.plist file
+]
 
 @Suite("ergon add on Xcode projects")
 struct XcodeProjectTests {
@@ -140,6 +159,36 @@ struct XcodeProjectTests {
         #expect(fixture.read(project + "/project.pbxproj") == before)
         #expect(fixture.read(folder + "/ErgonActions.generated.swift") == nil)
         #expect(fixture.read(folder + "/ErgonEntry.generated.swift") == nil)
+    }
+
+    @Test(arguments: shapes)
+    func projectShapeGetsOnlyAdditionsAndRemoveRestoresIt(name: String, id: String, tool: String) throws {
+        let fixture = try XcodeFixture(name)
+        defer { fixture.cleanUp() }
+        let project = name + ".xcodeproj/project.pbxproj"
+        let before = try #require(fixture.read(project))
+        let changes = try fixture.add(id)
+        try expectGolden(changes, project: name + ".xcodeproj", golden: name + ".add.diff")
+        let diff = try #require(changes.first { $0.path == project }).diff
+        #expect(!diff.split(separator: "\n").contains { $0.hasPrefix("-") && !$0.hasPrefix("---") }, "\(diff)")
+        #expect(try fixture.add(id).isEmpty)
+        try fixture.remove(tool)
+        #expect(fixture.read(project) == before)
+    }
+
+    @Test func extensionAndLoginItemMoveUnderTheTestBundleID() throws {
+        let fixture = try XcodeFixture("Helpers")
+        defer { fixture.cleanUp() }
+        try teamUp(fixture, "Helpers")
+        let changes = try fixture.add(shapes[4].id)
+        // Only the app target is edited, chosen without --target: Launcher is its login item.
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.target.name == "Helpers")
+        let diff = try #require(changes.first { $0.path == "Helpers.xcodeproj/project.pbxproj" }).diff
+        let added = diff.split(separator: "\n").filter { $0.hasPrefix("+") && !$0.hasPrefix("+++") }
+        #expect(!added.isEmpty && !added.contains { $0.contains("Share") || $0.contains("Launcher") }, "\(diff)")
+        let command = try #require(try fixture.workspace.xcodeBuildCommand(manifest))
+        #expect(command.contains(" 'ERGON_BUNDLE_ID_Helpers=dev.ergon.fixture.Helpers.ergon-test' 'ERGON_BUNDLE_ID_Launcher=dev.ergon.fixture.Helpers.ergon-test.Launcher' 'ERGON_BUNDLE_ID_Share=dev.ergon.fixture.Helpers.ergon-test.Share' CODE_SIGNING_ALLOWED=NO "), "\(command)")
     }
 
     @Test func severalAppTargetsNeedTarget() throws {
@@ -281,7 +330,7 @@ struct XcodeProjectTests {
         #expect(manifest.target.project == "Shop.xcodeproj")
         let root = workspace.root
         #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
-            command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(root)/.build/xcode/DerivedData' -clonedSourcePackagesDirPath '\(root)/.build/xcode/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER=$(inherited)$(ERGON_BUNDLE_SUFFIX_$(TARGET_NAME:c99extidentifier))' ERGON_BUNDLE_SUFFIX_Shop=.ergon-test CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build",
+            command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(root)/.build/xcode/DerivedData' -clonedSourcePackagesDirPath '\(root)/.build/xcode/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))' 'ERGON_BUNDLE_ID_Shop=dev.ergon.fixture.Shop.ergon-test' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build",
             notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), which needs that team's certificate. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
     }
 
@@ -293,7 +342,7 @@ struct XcodeProjectTests {
         let workspace = try fixture.workspace
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.hasPrefix("xcodebuild -project '\(workspace.root)/Shop.xcodeproj' -target 'Shop' -configuration Debug -clonedSourcePackagesDirPath '\(workspace.root)/.build/xcode/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER="))
+        #expect(plan.command.hasPrefix("xcodebuild -project '\(workspace.root)/Shop.xcodeproj' -target 'Shop' -configuration Debug -clonedSourcePackagesDirPath '\(workspace.root)/.build/xcode/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_"))
         #expect(plan.notes.first == "Shop.xcworkspace builds with a shared scheme, and no shared scheme builds Shop. In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
     }
 
@@ -336,7 +385,7 @@ struct XcodeProjectTests {
         let workspace = try fixture.workspace
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.contains(" ERGON_BUNDLE_SUFFIX_Plain=.ergon-test CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.command.contains( " 'ERGON_BUNDLE_ID_Plain=dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
         #expect(plan.notes == ["Plain embeds Sparkle.framework, signed by its vendor, which an ad hoc signed app cannot load. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
     }
 
@@ -361,7 +410,7 @@ struct XcodeProjectTests {
         let workspace = try fixture.workspace
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.contains(" ERGON_BUNDLE_SUFFIX_Plain=.ergon-test CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.command.contains( " 'ERGON_BUNDLE_ID_Plain=dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
         #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), which keeps `mcp` from writing receipts outside its container. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
         // Sandbox off: the plain line again.
         try fixture.write("Plain/Plain.entitlements", "<plist><dict><key>com.apple.security.app-sandbox</key><false/></dict></plist>\n")
@@ -395,7 +444,7 @@ struct XcodeProjectTests {
                                                 withIntermediateDirectories: true)
         #expect(workspace.xcodeResolveCommand(manifest) == nil)
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.contains(" ERGON_BUNDLE_SUFFIX_Plain=.ergon-test CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.command.contains( " 'ERGON_BUNDLE_ID_Plain=dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
         #expect(plan.notes == ["Plain links Sparkle.xcframework from the sparkle package, a binary framework signed by its vendor, which an ad hoc signed app cannot load. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
     }
 
@@ -452,7 +501,8 @@ struct XcodeProjectTests {
 @Suite("xcodebuild on Xcode fixtures", .enabled(if: ProcessInfo.processInfo.environment["ERGON_XCODEBUILD_TESTS"] == "1"))
 struct XcodeBuildTests {
     @Test(arguments: [("Plain", greetingID, "greeting", nil as String?), ("Multi", wordsID, "wordCount", "Editor"),
-                      ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)])
+                      ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)]
+                     + shapes.map { ($0.name, $0.id, $0.tool, nil) })
     func generatedProjectBuildsAndServesItsTool(name: String, id: String, tool: String, target: String?) throws {
         let fixture = try XcodeFixture(name, realErgon: true)
         defer { fixture.cleanUp() }
@@ -475,6 +525,22 @@ struct XcodeBuildTests {
             let pod = NSDictionary(contentsOfFile: products + "PodKit.framework/Resources/Info.plist")?["CFBundleIdentifier"] as? String
             #expect(shop == "dev.ergon.fixture.Shop.ergon-test" && pod == "dev.ergon.fixture.PodKit", "\(shop ?? "-") \(pod ?? "-")")
         }
+    }
+
+    @Test func appWithAnExtensionAndALoginItemBuildsUnderTheTestBundleID() throws {
+        let fixture = try XcodeFixture("Helpers", realErgon: true)
+        defer { fixture.cleanUp() }
+        try teamUp(fixture, "Helpers")
+        try fixture.add(shapes[4].id)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let build = try run("/bin/sh", ["-c", try #require(workspace.xcodeBuildCommand(manifest))], timeout: 900)
+        #expect(build.status == 0, "\(build.output.suffix(4000))")
+        let app = workspace.root + "/" + Workspace.xcodeBuildFolder + "/Debug/Helpers.app/Contents/"
+        func id(_ plist: String) -> String? { NSDictionary(contentsOfFile: app + plist)?["CFBundleIdentifier"] as? String }
+        #expect(id("Info.plist") == "dev.ergon.fixture.Helpers.ergon-test")
+        #expect(id("PlugIns/Share.appex/Contents/Info.plist") == "dev.ergon.fixture.Helpers.ergon-test.Share")
+        #expect(id("Library/LoginItems/Launcher.app/Contents/Info.plist") == "dev.ergon.fixture.Helpers.ergon-test.Launcher")
     }
 
     /// Runs a process with a deadline; a process still running at the deadline is terminated.

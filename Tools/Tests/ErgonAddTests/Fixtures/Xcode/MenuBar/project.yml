@@ -1,0 +1,17 @@
+name: MenuBar
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  MenuBar:
+    type: application
+    platform: macOS
+    sources: [MenuBar]
+    settings:
+      base:
+        INFOPLIST_KEY_LSUIElement: YES

@@ -1,0 +1,17 @@
+name: Mixed
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Mixed:
+    type: application
+    platform: macOS
+    sources: [Mixed]
+    settings:
+      base:
+        SWIFT_OBJC_BRIDGING_HEADER: Mixed/Mixed-Bridging-Header.h
