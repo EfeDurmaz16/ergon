@@ -231,19 +231,27 @@ public struct Workspace {
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
         var report = try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
-        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return report }
+        // A menu command has no declaration to scan: its id is its place in the menu.
+        let menus = manifest.actions.compactMap { MenuCommands.path(ofID: $0.id).map(MenuCommands.candidate) }
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else {
+            report.candidates += menus
+            return report
+        }
         // In an Xcode project the module is the target that compiles the file, not a path guess:
         // a file of a framework target is in that framework, every other file in the app.
         let modules = xcodeLibraryModules(project)
         for index in report.candidates.indices {
             report.candidates[index].moduleHint = modules[report.candidates[index].file]
         }
+        report.candidates += menus
         return report
     }
 
     /// A declaration in a framework of the Xcode project must be public for the app to call it.
     func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
         guard manifest.target.kind == .xcode, let project = manifest.target.project else { return }
+        // A menu command is no declaration: the generated code names no symbol of the app.
+        guard MenuCommands.path(ofID: candidate.id) == nil else { return }
         guard let module = candidate.moduleHint else {
             // Not in a framework: then it must be one of the app target's own files.
             guard let name = manifest.target.name, let app = try xcodeTargets(project).first(where: { $0.name == name }) else { return }
@@ -304,7 +312,14 @@ public struct Workspace {
         }
         try checkInside(manifest.target.path)
         let report = try scan(manifest)
-        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
+        let menuPath = MenuCommands.path(ofID: request.candidateID)
+        if request.candidateID.hasPrefix(MenuCommands.idPrefix), menuPath == nil {
+            throw AddError("A menu command is named by its titles from the menu bar down, such as \"menu:File > Export\". Run `ergon menus` to list the ones this project declares.")
+        }
+        if menuPath != nil, effect != .write {
+            throw AddError("A menu command returns nothing to read and may change anything, so it is a write: pass --write. The app asks Approve or Deny before it runs.")
+        }
+        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) ?? menuPath.map(MenuCommands.candidate) else {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
@@ -420,6 +435,9 @@ public struct Workspace {
         // The same text scan judges: an intent's description, title and summary, or the doc
         // comment's first paragraph and what it says is returned.
         // Thin text is filled out with what the declaration shows.
+        if MenuCommands.path(ofID: candidate.id) != nil {
+            return "Ask the user to run the menu command \(candidate.qualifiedName) in \(app). It runs only if the user clicks Approve, and not while the menu item is disabled."
+        }
         if let proposed = candidate.proposedDescription { return proposed }
         if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."

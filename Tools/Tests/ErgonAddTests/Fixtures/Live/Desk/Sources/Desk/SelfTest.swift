@@ -127,11 +127,29 @@ enum SelfTest {
         result = await write("completeSelectedTasks")
         check("nothing open: a write says so", result.code != nil && result.text.contains("Open"), result.text)
 
+        await delegate()
         await document()
         await tasks()
         await library()
         await draft()
         await memo()
+    }
+
+    // The app delegate: the app's own object, not one made for the call.
+    private static func delegate() async {
+        var result = await call("openedFileCount")
+        check("app delegate: without one a read says so", result.code != nil && result.text.contains("as its app delegate"), result.text)
+        let own = DeskDelegate()
+        own.openedFiles = ["a.txt", "b.txt"]
+        NSApp.delegate = own
+        defer { NSApp.delegate = nil }
+        result = await call("openedFileCount")
+        check("app delegate: a read sees the app's own state", result.text == "2", result.text)
+        result = await write("clearOpenedFiles") { NSApp.delegate = DeskDelegate() }
+        check("app delegate: replaced while asking, nothing is written", result.code == "context_changed" && own.openedFiles.count == 2, result.text)
+        NSApp.delegate = own
+        result = await write("clearOpenedFiles")
+        check("app delegate: an approved write changes the app's own object", result.code == nil && own.openedFiles.isEmpty, result.text)
     }
 
     // An NSDocument and the NSTextView subclass in its window.
@@ -249,6 +267,22 @@ enum SelfTest {
         result = await write("reverseLines") { paper.textView.isEditable = false }
         check("menu: a command disabled while asking does not run", result.code == "command_unavailable" && !asked.isEmpty && paper.textView.string == "one\ntwo\nthree", result.text)
         paper.textView.isEditable = true
+
+        // A command found by its titles, as `ergon add "menu:Text > Make Uppercase"` names it.
+        paper.textView.setSelectedRange(NSRange(location: 0, length: 3))
+        result = await write("makeUppercase")
+        check("menu: a command named by its titles runs", result.code == nil && paper.textView.string == "ONE\ntwo\nthree", result.text + " / " + paper.textView.string)
+        paper.textView.undoManager?.undo()
+        text.item(withTitle: "Make Uppercase")?.title = "Capitalize"
+        asked = ""
+        result = await write("makeUppercase")
+        check("menu: a renamed menu item is reported, not guessed", result.code == "command_unavailable" && asked.isEmpty && result.text.contains("has no command"), result.text)
+        text.item(withTitle: "Capitalize")?.title = "Make Uppercase"
+        text.item(withTitle: "Make Uppercase")?.action = nil
+        asked = ""
+        result = await write("makeUppercase")
+        check("menu: a command SwiftUI turned off in the background says the app must be in front", result.code == "command_unavailable" && asked.isEmpty && result.text.contains("not the one in front"), result.text)
+        text.item(withTitle: "Make Uppercase")?.action = #selector(PaperTextView.uppercaseSelection(_:))
 
         // Another document in front at approval: the command would go there, so it does not run.
         var other: (document: PaperDocument, window: NSWindow)?

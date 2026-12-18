@@ -135,7 +135,8 @@ extension CodeGenerator {
     /// `--receiver menu`: the action runs as the app's own menu command. No object is looked up
     /// in generated code, so it also binds an action whose target only the responder chain knows.
     func menuCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
-        guard let selector = menuSelector(candidate) else {
+        let path = MenuCommands.path(ofID: candidate.id)
+        guard path != nil || menuSelector(candidate) != nil else {
             throw NotGeneratable(description: "--receiver menu is for an action a menu item can send: an @IBAction or @objc method that takes nothing or one sender. \(candidate.qualifiedName) is not one. Pass --receiver current or --receiver hook")
         }
         guard action.effect == .write else {
@@ -144,12 +145,13 @@ extension CodeGenerator {
         if action.context != nil || action.showChanges == true || action.check == true || action.preview == true {
             throw NotGeneratable(description: "--receiver menu takes no --context, --show-changes, --check or --preview: Ergon does not hold the object the command runs on, the app's responder chain does. The write is pinned to the front window and follows the menu item's enabled state. Pass --receiver current for the others")
         }
-        var lines = [
-            "DynamicTool.menuCommand(",
-            "    \(literal(action.name)), description: \(literal(action.description)),",
-            "    action: \(literal(selector)), title: \(literal(undoActionName(candidate.signature.name)))",
-            ")",
-        ]
+        var lines = ["DynamicTool.menuCommand(", "    \(literal(action.name)), description: \(literal(action.description)),"]
+        if let path {
+            lines.append("    path: [\(path.map(literal).joined(separator: ", "))]")
+        } else if let selector = menuSelector(candidate) {
+            lines.append("    action: \(literal(selector)), title: \(literal(undoActionName(candidate.signature.name)))")
+        }
+        lines.append(")")
         lines += writeRuleModifiers(action)
         return ActionCode(name: action.name, effect: action.effect, expression: lines.joined(separator: "\n"), isIntent: false,
                           wrappers: [:], imports: [])
@@ -158,6 +160,7 @@ extension CodeGenerator {
     /// What the client is told when there is no object to act on.
     private func nothingOpen(_ live: LiveReceiver) -> String {
         let simple = live.type.split(separator: ".").last.map(String.init) ?? live.type
+        if live.base == "NSApplicationDelegate" { return "\(appName) has no \(simple) as its app delegate, so there is nothing to run this on." }
         if let base = live.base, documentBases.contains(base) { return "No document is open in \(appName). Open one first." }
         if let base = live.base, recordBases.contains(base) { return "No \(simple) is selected in \(appName). Select one first." }
         if let base = live.base, windowBases.contains(base) { return "\(appName) has no open window. Open one first." }
@@ -175,6 +178,12 @@ extension CodeGenerator {
                     "/// The \(live.type) of the window the user is working in, found again on every call. It is a",
                     "/// value, so the window hands out a box around its binding: put `.ergonLive($document)` on",
                     "/// the view that edits it. Throws when no window shows one.",
+                ]
+            } else if live.base == "NSApplicationDelegate" {
+                lines += [
+                    "/// The app's own \(live.type): `NSApp.delegate`, not a new one. With SwiftUI's",
+                    "/// `@NSApplicationDelegateAdaptor` the delegate is not reachable that way: pass",
+                    "/// `--receiver hook` and return the adaptor's object.",
                 ]
             } else if let base = live.base, modelBases.contains(base) {
                 lines += [
@@ -322,7 +331,13 @@ extension Workspace {
                     effect: ErgonManifest.Action.Effect) throws
         -> (receiver: ErgonManifest.Action.LiveReceiver?, context: ErgonManifest.Action.Context?) {
         var receiver = existing?.receiver
-        if let flag = request.receiver {
+        if MenuCommands.path(ofID: candidate.id) != nil {
+            // Its only way in is the menu item.
+            guard request.receiver == nil || request.receiver == "menu" else {
+                throw AddError("\(candidate.qualifiedName) is a menu command, so it runs through its menu item. Leave --receiver out.")
+            }
+            receiver = .menu
+        } else if let flag = request.receiver {
             if flag == "none" { receiver = nil }
             else if let mode = ErgonManifest.Action.LiveReceiver(rawValue: flag) { receiver = mode }
             else { throw AddError("--receiver takes current, hook, menu or none, not \(flag).") }
