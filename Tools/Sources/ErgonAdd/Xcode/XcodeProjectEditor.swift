@@ -20,6 +20,8 @@ struct XcodeAppTarget: Equatable {
     var sourceFiles: [String]
     /// Folders Xcode keeps in sync with the target (Xcode 16 folders), relative to the project's folder.
     var synchronizedFolders: [String]
+    /// Another app target depends on this one: a login item or helper app it embeds.
+    var isHelper = false
 }
 
 /// What ergon wants in the project: the ErgonMCP product on one target, and the generated files
@@ -61,6 +63,8 @@ enum XcodeProjectEditor {
         let project = try parse(text)
         guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
         let sourceRoot = Path(projectFolder)
+        let apps = root.targets.filter { ($0 as? PBXNativeTarget)?.productType == .application }
+        let helpers = Set(apps.flatMap { $0.dependencies.compactMap { $0.target?.name } })
         return try root.targets.compactMap { target -> XcodeAppTarget? in
             guard let native = target as? PBXNativeTarget, native.productType == .application else { return nil }
             func setting(_ key: String) -> [String] {
@@ -81,7 +85,7 @@ enum XcodeProjectEditor {
             let productName = setting("PRODUCT_NAME").first { !$0.contains("$") } ?? native.name
             return XcodeAppTarget(
                 name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
-                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders)
+                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name))
         }
     }
 

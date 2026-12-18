@@ -268,11 +268,13 @@ extension Workspace {
             }
             chosen = match
         } else {
-            guard targets.count == 1 else {
+            // A login item or helper app that another app target embeds is never the one meant.
+            let main = targets.filter { !$0.isHelper }
+            guard main.count == 1 else {
                 throw AddError(targets.isEmpty ? "\(project) has no macOS app target."
                     : "Pass --target <name>. App targets in \(project): \(targets.map(\.name).joined(separator: ", "))")
             }
-            chosen = targets[0]
+            chosen = main[0]
         }
         if let sdk = chosen.sdk, sdk != "macosx" {
             throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
