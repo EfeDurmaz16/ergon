@@ -1,0 +1,40 @@
+diff --git a/CotEditor.xcodeproj/project.xcproj b/CotEditor.xcodeproj/project.xcproj
+index 0473241..74a05a7 100644
+--- a/CotEditor.xcodeproj/project.xcproj
++++ b/CotEditor.xcodeproj/project.xcproj
+@@ -177,6 +177,9 @@
+           "package": "WFColorCode",
+           "product-name": "ColorCode",
+           "build-phase": { "build-phase": "frameworks" },
++        }, {
++          "product-name": "ErgonBridge",
++          "build-phase": { "build-phase": "frameworks" },
+         },
+       ],
+       "build-settings": {
+@@ -194,7 +197,11 @@
+         "INFOPLIST_KEY_NSHumanReadableCopyright": "© 2005-2009 nakamuxu\n© 2011, 2014 usami-k\n© 2013-2026 1024jp",
+         "INFOPLIST_KEY_NSMainStoryboardFile": "Main",
+         "MARKETING_VERSION": "7.2.1",
+-        "PRODUCT_BUNDLE_IDENTIFIER": "com.coteditor.CotEditor",
++        "PRODUCT_BUNDLE_IDENTIFIER": "dev.ergon.demo.CotEditor",
++        "CODE_SIGN_ENTITLEMENTS": "CotEditor/CotEditor-Ergon.entitlements",
++        "CODE_SIGN_IDENTITY": "-",
++        "CODE_SIGN_STYLE": "Manual",
++        "DEVELOPMENT_TEAM": "",
+         "PRODUCT_NAME": "CotEditor",
+         "SWIFT_STRICT_CONCURRENCY": "complete",
+         "SWIFT_UPCOMING_FEATURE_CONCISE_MAGIC_FILE": "YES",
+diff --git a/CotEditor/Sources/Application/AppDelegate.swift b/CotEditor/Sources/Application/AppDelegate.swift
+index b2caec1..76e1ae9 100644
+--- a/CotEditor/Sources/Application/AppDelegate.swift
++++ b/CotEditor/Sources/Application/AppDelegate.swift
+@@ -65,7 +65,7 @@ extension Logger {
+ }
+ 
+ 
+-@main
++// Ergon demo: the entry point is ErgonMain, so `CotEditor mcp` can relay before AppKit starts.
+ @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+     
+     // MARK: Enums
