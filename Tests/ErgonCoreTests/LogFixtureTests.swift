@@ -49,7 +49,7 @@ struct LogFixtureTests {
         #expect(log.lastPathComponent == "receipts.jsonl")
     }
 
-    /// Six receipts: a read that ran, a read that failed, an approved write (its pending marker,
+    /// Six receipts: a read that ran (with a correlation id), a read that failed, an approved write (its pending marker,
     /// then its result), a denied write, and a pending marker that never resolved, as when the
     /// process dies mid-call. Arguments and results are kept in full and carry the secrets.
     static func writeLog(in directory: URL) async throws -> URL {
@@ -70,7 +70,10 @@ struct LogFixtureTests {
                     run: { (_: String) in "saved \(LogFixtureTests.secretResult)" }),
             ]
             let runtime = try ActionRuntime(actions: actions, receiptsURL: log, content: .full)
-            _ = try await runtime.invoke(named: "lookupNote", argumentsJSON: #"{"query":"\#(secretArgument)"}"#)
+            // The first read belongs to a client turn, so the fixture also holds the optional `correlation`.
+            _ = try await ReceiptCorrelation.$id.withValue("turn-7") {
+                try await runtime.invoke(named: "lookupNote", argumentsJSON: #"{"query":"\#(secretArgument)"}"#)
+            }
             _ = try? await runtime.invoke(named: "lookupNote", argumentsJSON: #"{"query":"missing \#(secretArgument)"}"#)
             // One call comes from a named client, so the fixture also holds the optional `client` field.
             try await ReceiptClient.$name.withValue("Codex") {

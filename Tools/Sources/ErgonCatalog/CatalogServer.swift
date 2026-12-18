@@ -218,8 +218,13 @@ public actor CatalogServer {
             var forwarded: [String: JSON] = ["name": .string(tool), "arguments": arguments]
             // The one client field an app acts on: the name a client gives one write, so its retry
             // is the same operation. Nothing else from the client's `_meta` is passed on.
-            if let key = params["_meta"]?[Self.idempotencyKeyField] {
-                forwarded["_meta"] = [Self.idempotencyKeyField: key]
+            // Only Ergon's own call fields reach the app: the idempotency key and the correlation id.
+            var meta: [String: JSON] = [:]
+            for field in [Self.idempotencyKeyField, Self.correlationField] {
+                if let value = params["_meta"]?[field] { meta[field] = value }
+            }
+            if !meta.isEmpty {
+                forwarded["_meta"] = .object(meta)
             }
             let reply = try await process.request("tools/call", .object(forwarded), timeout: callTimeout)
             if case .object(let result)? = reply["result"] { return Self.success(id, result) }
@@ -320,6 +325,8 @@ public actor CatalogServer {
     public static let appsTool = "ergon_apps"
     /// Same field as `MCPServer.idempotencyKeyField` in ErgonMCP.
     static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// Same field as `MCPServer.correlationField` in ErgonMCP.
+    static let correlationField = "dev.ergon/correlationId"
 
     /// The name an app is given for a client that reaches it through the catalog.
     public static func relayedName(_ client: String?) -> String { AppProcess.relayedName(client) }

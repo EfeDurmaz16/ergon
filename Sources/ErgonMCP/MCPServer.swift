@@ -169,9 +169,22 @@ public final class MCPServer {
     /// Like ``handle(_:)`` for one of several peers. Give each connection its own session.
     public func handle(_ line: String, session: Session) async -> String? {
         // Every receipt this request writes names the client, as the client named itself.
+        // and, for a call that carries one, its correlation id.
         await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await respond(line, session: session)
+            await ReceiptCorrelation.$id.withValue(Self.correlation(in: line)) {
+                await respond(line, session: session)
+            }
         }
+    }
+
+    /// A valid `_meta["dev.ergon/correlationId"]` of a `tools/call`, or nil. An invalid one is
+    /// refused in ``respond(_:session:)`` before anything runs.
+    static func correlation(in line: String) -> String? {
+        guard case .object(let request)? = JSONValue(jsonString: line), request["method"] == .string("tools/call"),
+            case .object(let params)? = request["params"], case .object(let meta)? = params["_meta"],
+            let id = meta[correlationField]?.stringValue, ReceiptCorrelation.isValid(id)
+        else { return nil }
+        return id
     }
 
     /// One line, no invisible characters, at most 64 characters, or nil when there is no name.
@@ -256,6 +269,9 @@ public final class MCPServer {
             }
             guard case .object(let arguments) = params["arguments"] ?? .object([:]) else {
                 return failure(id, -32602, "Expected an arguments object")
+            }
+            if let sent = meta[Self.correlationField], !(sent.stringValue.map(ReceiptCorrelation.isValid) ?? false) {
+                return failure(id, -32602, "Invalid \(Self.correlationField): send 1 to 128 visible ASCII characters")
             }
             let text: String
             var problem: Problem?
@@ -371,6 +387,9 @@ public final class MCPServer {
 
     /// `_meta` key of a write call's optional client key. See ``ActionRuntime/stage(named:argumentsJSON:clientKey:)``.
     public nonisolated static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// `_meta` key of a call's optional correlation id: one id for every call of one client turn,
+    /// written into each receipt the call produces, in whichever app it runs.
+    public nonisolated static let correlationField = "dev.ergon/correlationId"
     /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
     /// remain, `nextOffset`. See ``ResultPage``.
     public nonisolated static let pageField = "dev.ergon/page"
