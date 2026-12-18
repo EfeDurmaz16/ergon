@@ -30,7 +30,7 @@ let package = Package(
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
         .target(name: "ErgonMCP", dependencies: ["ErgonCore"]),
         // The settings pane for the person using the app. SwiftUI, macOS 14, no model.
-        .target(name: "ErgonAccess", dependencies: ["ErgonCore"]),
+        .target(name: "ErgonAccess", dependencies: ["ErgonCore", "ErgonMCP"]),
         .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
         .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
