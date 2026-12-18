@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 private func entry(_ id: String, command: [String] = ["/Apps/X", "mcp"], tools: [(String, Effect)]) -> AppEntry {
@@ -83,7 +82,7 @@ struct ClientGrantTests {
     }
 }
 
-@Suite("Apps tool, open apps and plain servers", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Apps tool, open apps and plain servers", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct AppsToolTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()

@@ -3,7 +3,6 @@ import Testing
 
 @testable import ErgonVerify
 
-private let python = "/usr/bin/python3"
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
 
 private func server(_ scenario: String) -> [String] {

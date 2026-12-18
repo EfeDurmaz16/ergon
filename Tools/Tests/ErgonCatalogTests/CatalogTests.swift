@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// A temporary catalog directory with helpers to register apps as the app itself would.
@@ -137,7 +136,7 @@ struct StoreTests {
     }
 }
 
-@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Aggregator forwarding", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct ServerTests {
     final class Sink: @unchecked Sendable {
         private let lock = NSLock()
