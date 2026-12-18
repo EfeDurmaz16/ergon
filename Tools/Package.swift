@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "ErgonScan", targets: ["ErgonScan"]),
         .library(name: "ErgonAdd", targets: ["ErgonAdd"]),
         .library(name: "ErgonVerify", targets: ["ErgonVerify"]),
+        .library(name: "ErgonCatalog", targets: ["ErgonCatalog"]),
     ],
     dependencies: [
         // 604.x is the swift-syntax line for the Swift 6.4 toolchain.
@@ -34,9 +35,12 @@ let package = Package(
             ]
         ),
         .target(name: "ErgonVerify"),
-        .executableTarget(name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify"]),
+        // The local catalog and its MCP aggregator. No swift-syntax.
+        .target(name: "ErgonCatalog", dependencies: ["ErgonVerify"]),
+        .executableTarget(name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
+        .testTarget(name: "ErgonCatalogTests", dependencies: ["ErgonCatalog", "ErgonVerify"], exclude: ["Fixtures"]),
     ]
 )

@@ -1,0 +1,151 @@
+import ErgonAdd
+import ErgonCatalog
+import ErgonScan
+import ErgonVerify
+import Foundation
+
+let usage = """
+usage:
+  ergon scan [path] [--json] [--include-tests]
+  ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
+            [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
+            [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
+            [--check | --no-check] [--preview | --no-preview] [--dry-run] [--force]
+  ergon remove <tool-name> [--project path] [--dry-run] [--force]
+  ergon generate [--project path] [--dry-run] [--force]
+  ergon list [--project path]
+  ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
+  ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
+               [--direct] [--repeat N] [--json]
+  ergon catalog list
+  ergon catalog register <app binary> [app arguments...]
+  ergon catalog allow <app-id> [--writes] [--only tool]...
+  ergon catalog deny <app-id>
+  ergon catalog mcp
+
+  scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
+            methods, computed properties, and App Intents that could become MCP tools.
+  add       Select a candidate in ergon.json and regenerate the binding. You must say --read or --write.
+            --limit bounds one input, advertised in its schema and checked before the app's code runs:
+              number=1...10, number=1..., number=...10  value range (Int, Double)
+              title=1...80                               length in characters (String)
+              unit='hours|minutes'                       allowed values (String, String enum)
+              tags=...10                                 most items (arrays)
+              number=none                                removes the limit
+            --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
+            app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+  remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
+  generate  Rebuild generated files from ergon.json and the current sources.
+  list      Show the selected tools.
+  call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
+            with the `ergon add ... --expect` command that records it as the example.
+  verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
+            the result with the expected JSON. --direct speaks MCP to the app itself instead.
+
+  catalog   The apps on this Mac that a client may reach through one MCP entry.
+            register  runs `<binary> mcp [app arguments] --register`; the app writes its own entry.
+                      Apps built with Ergon also register themselves when they launch.
+            allow     lets `catalog mcp` serve the app's registered reads (and writes with --writes),
+                      or only the named tools. New apps are not allowed until you run this.
+            deny      removes the app's grant. Its next call fails.
+            mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>.
+                      Each call goes to that app's own `mcp`, which checks its inputs and asks in
+                      the app before a write. Configure your client with this one entry.
+            The catalog lives in ~/Library/Application Support/Ergon/Catalog, or $ERGON_CATALOG_DIR.
+
+Every change is printed as a diff before it is written. --dry-run stops after the diff.
+Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.
+"""
+
+func fail(_ message: String, code: Int32 = 1) -> Never {
+    fflush(stdout)  // Notes printed before the failure stay above it when both streams are piped.
+    FileHandle.standardError.write(Data((message + "\n").utf8))
+    exit(code)
+}
+
+struct Options {
+    var positional: [String] = []
+    var flags: Set<String> = []
+    var values: [String: String] = [:]
+    /// Options that may repeat, in order.
+    var lists: [String: [String]] = [:]
+}
+
+/// Options that may be given more than once.
+let repeatable: Set<String> = ["--limit", "--only"]
+
+func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
+    var options = Options()
+    var index = 0
+    while index < arguments.count {
+        let argument = arguments[index]
+        if flags.contains(argument) {
+            options.flags.insert(argument)
+        } else if values.contains(argument) {
+            guard index + 1 < arguments.count else { fail("\(argument) needs a value\n\n" + usage, code: 64) }
+            if repeatable.contains(argument) { options.lists[argument, default: []].append(arguments[index + 1]) }
+            else { options.values[argument] = arguments[index + 1] }
+            index += 1
+        } else if argument.hasPrefix("--") {
+            fail("unknown option \(argument)\n\n" + usage, code: 64)
+        } else {
+            options.positional.append(argument)
+        }
+        index += 1
+    }
+    return options
+}
+
+func builtHookWarnings(_ binary: String) -> (lines: [String], missingCheck: Bool) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: binary)
+    process.arguments = ["mcp", "--check"]
+    var environment = ProcessInfo.processInfo.environment
+    environment["ERGON_LOCAL"] = "1"
+    process.environment = environment
+    let pipe = Pipe()
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = pipe
+    do { try process.run() } catch { return ([], false) }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init).filter { $0.hasPrefix("warning: ") }
+    return (lines, process.terminationStatus == 65)
+}
+
+func parseJSON(_ text: String, _ flag: String) throws -> JSON {
+    do { return try JSON.parse(text) } catch { throw AddError("\(flag) is not valid JSON: \(text)") }
+}
+
+func shell(_ executable: String, _ arguments: [String]) -> String? {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    let pipe = Pipe()
+    process.standardOutput = pipe
+    process.standardError = FileHandle.nullDevice
+    do { try process.run() } catch { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { return nil }
+    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// The built app executable: --binary, or the SwiftPM product named in ergon.json.
+func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonManifest?) -> String {
+    let binary: String
+    if let explicit = options.values["--binary"] {
+        binary = explicit
+    } else if let manifest, manifest.target.kind == .swiftpm, let name = manifest.target.name {
+        guard let bin = shell("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root]) else {
+            fail("`swift build --show-bin-path` failed in \(workspace.root).")
+        }
+        binary = bin + "/" + name
+    } else {
+        fail("Pass --binary <path to the built app executable>.", code: 64)
+    }
+    guard FileManager.default.isExecutableFile(atPath: binary) else {
+        fail("No built app at \(binary). Build it first (swift build).")
+    }
+    return binary
+}
