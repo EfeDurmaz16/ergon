@@ -63,7 +63,9 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     /// line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
     /// know the field ignores it and sees a valid chain.
     public struct Correlation: Codable, Sendable, Equatable {
+        /// The correlation id the client sent.
         public let id: String
+        /// Random hex chosen when the receipt was written; with `id` it determines the receipt's `id`.
         public let seal: String
 
         /// A version 8 UUID from SHA-256 over a fixed label, the correlation id and the seal.

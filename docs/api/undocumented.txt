@@ -308,6 +308,7 @@ ErgonMCP	class ActionRuntime
 ErgonMCP	class ErgonLiveValue
 ErgonMCP	class ErgonUndoStep
 ErgonMCP	class ResultPage.Recorder
+ErgonMCP	enum AIPause
 ErgonMCP	enum ActionRuntime.ConfigurationError
 ErgonMCP	enum ActionRuntime.InvocationError
 ErgonMCP	enum ActionValue
@@ -392,6 +393,10 @@ ErgonMCP	protocol ActionOutput
 ErgonMCP	protocol ActionOutputObject
 ErgonMCP	protocol ErgonContextProviding
 ErgonMCP	protocol ToolRefusal
+ErgonMCP	static func AIPause.isPaused(app:receiptsDirectory:)
+ErgonMCP	static func AIPause.isPaused(in:)
+ErgonMCP	static func AIPause.set(_:app:receiptsDirectory:)
+ErgonMCP	static func AIPause.set(_:in:)
 ErgonMCP	static func AccessSettings.directory(for:override:environment:testRun:)
 ErgonMCP	static func AccessSettings.load(from:)
 ErgonMCP	static func ActionInput.decodeActionInput(_:)
@@ -455,6 +460,7 @@ ErgonMCP	static func ToolFailure.report(_:)
 ErgonMCP	static func URL.decodeActionInput(_:)
 ErgonMCP	static func UUID.decodeActionInput(_:)
 ErgonMCP	static func WriteAlert.confirm(_:attachedTo:requester:timeout:)
+ErgonMCP	static var AIPause.fileName
 ErgonMCP	static var AccessSettings.fileName
 ErgonMCP	static var ActionInput.actionInputSchema
 ErgonMCP	static var ActionOutput.actionOutputSchema
@@ -518,6 +524,7 @@ ErgonMCP	struct InputLimits
 ErgonMCP	struct InputRejected
 ErgonMCP	struct OutputField
 ErgonMCP	struct Receipt
+ErgonMCP	struct Receipt.Correlation
 ErgonMCP	struct ResultPage.Info
 ErgonMCP	struct SchemaProperty
 ErgonMCP	struct ToolArguments
@@ -606,8 +613,11 @@ ErgonMCP	var LiveSocketServer.path
 ErgonMCP	var OutputField.isOptional
 ErgonMCP	var OutputField.name
 ErgonMCP	var OutputField.schema
+ErgonMCP	var Receipt.Correlation.seal
 ErgonMCP	var Receipt.argumentsJSON
 ErgonMCP	var Receipt.client
+ErgonMCP	var Receipt.correlation
+ErgonMCP	var Receipt.correlationIntact
 ErgonMCP	var Receipt.decision
 ErgonMCP	var Receipt.hash
 ErgonMCP	var Receipt.idempotencyKey

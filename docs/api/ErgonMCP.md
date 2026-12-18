@@ -255,13 +255,16 @@ All clients together have four times one client's, so a client that reconnects t
 new allowance soon runs into the app's total. A call over the limit fails with the code
 `rate_limited` and `retryAfterSeconds`; it does not run and, for a write, nobody is asked.
 
-- `init(reads: Rate?, writes: Rate?)`
+- `init(reads: Rate?, writes: Rate?)`  
+  Limits for reads and writes; pass nil for a kind that is not limited.
 - `var reads: Rate?`  
   nil means not limited.
 - `static let standard: CallLimits`  
   60 reads at once and 10 a second after that; 5 writes at once and one every two seconds. Every write still waits for a person, so the write limit is about how often they are asked.
-- `static let unlimited: CallLimits`
-- `var writes: Rate?`
+- `static let unlimited: CallLimits`  
+  No limit on either kind, for tests and self-checks that call back to back.
+- `var writes: Rate?`  
+  The allowance for writes; nil means not limited.
 
 ## CallLimits.Rate
 
@@ -269,9 +272,14 @@ new allowance soon runs into the app's total. A call over the limit fails with t
 struct Rate
 ```
 
-- `var burst: Int`
-- `init(burst: Int, perMinute: Int)`
-- `var perMinute: Int`
+One kind of call's allowance.
+
+- `var burst: Int`  
+  Calls allowed at once. At least 1.
+- `init(burst: Int, perMinute: Int)`  
+  Values below 1 are raised to 1.
+- `var perMinute: Int`  
+  Calls added back per minute after the burst. At least 1.
 
 ## CatalogEntry
 
@@ -724,6 +732,8 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   What this app is, in a sentence or two, for a model that has never seen it. Setting it turns on one MCP resource, `ergon://<app>/about`, that holds this text and the list of exposed actions with their rules. nil, the default, leaves resources off. Developer text only: never put user data here, because any connected client can read it with nobody asked.
 - `@MainActor var approvalTimeout: Duration`  
   How long a write waits for the host's answer, and then for the device owner, before it is denied. This holds even when the host's `confirmWrite` never returns.
+- `nonisolated static let correlationField: String`  
+  `_meta` key of a call's optional correlation id: one id for every call of one client turn, written into each receipt the call produces, in whichever app it runs.
 - `nonisolated static let errorField: String`  
   `_meta` key of a failed call's ``ToolErrorCode``.
 - `@MainActor func handle(_ line: String) async -> String?`  
@@ -842,6 +852,8 @@ struct Receipt
 
 - `let argumentsJSON: String`
 - `let client: String?`
+- `let correlation: Receipt.Correlation?`
+- `var correlationIntact: Bool { get }`
 - `let decision: Receipt.Decision`
 - `let hash: String`
 - `let idempotencyKey: String?`
@@ -851,6 +863,14 @@ struct Receipt
 - `let prevHash: String`
 - `let timestamp: Date`
 - `let toolName: String`
+
+## Receipt.Correlation
+
+```swift
+struct Correlation
+```
+
+- `let seal: String`
 
 ## Receipt.Decision
 

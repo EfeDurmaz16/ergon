@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// Lazy exposure: a client sees the catalog's three tools and the tools of the apps it activated.

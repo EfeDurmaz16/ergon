@@ -28,7 +28,9 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved
     case writePending, clientClosed, contextChanged, toolFailed, unverified
     case unknownTool, launchFailed, launchTimeout, appUnreachable
-    case appMissing, commandChanged, effectChanged, allowlistUnreadable, unknownResource, appPaused, unknownApp
+    case appMissing, commandChanged, effectChanged, allowlistUnreadable, unknownResource, appPaused
+    /// `unknown_app`: `ergon_activate` named an app this client may not use.
+    case unknownApp
     case unknown(String)
 
     private static let known: [String: ErgonErrorCode] = [

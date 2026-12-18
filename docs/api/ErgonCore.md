@@ -293,12 +293,16 @@ the app quits. While it is set, each call fails with the code `paused` and a sen
 says where to resume. Tools stay listed. It is the user's quick stop, not a security
 boundary: a program running as the user can remove the file.
 
-- `static let fileName: String`
+- `static let fileName: String`  
+  The name of the switch file in the app's receipts folder.
 - `static func isPaused(app name: String, receiptsDirectory: URL? = nil) -> Bool`  
   The same switch, found by the app's name as `MCPServer.serveIfRequested(name:)` got it.
-- `static func isPaused(in directory: URL) -> Bool`
-- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`
-- `static func set(_ paused: Bool, in directory: URL) throws`
+- `static func isPaused(in directory: URL) -> Bool`  
+  True when the switch file exists in `directory`, the app's receipts folder.
+- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`  
+  Turns the same switch on or off, found by the app's name.
+- `static func set(_ paused: Bool, in directory: URL) throws`  
+  Turns the switch on (creates the file) or off (removes it) in `directory`.
 
 ## AppHook
 
@@ -894,6 +898,10 @@ that needs a key or anchor outside the file system (planned, not in v0.1).
 - `let argumentsJSON: String`
 - `let client: String?`  
   The name the calling client gave for itself (`clientInfo.name` over MCP), cleaned and capped. It is the client's own claim, not proof. Absent when the client gave none, for a call made by the in-app model, and in every receipt written before this field existed; an absent value is left out of the line, so those receipts keep their hash.
+- `let correlation: Correlation?`  
+  The id a client gave to every call of one turn (`_meta["dev.ergon/correlationId"]`), so receipts in several apps' logs can be matched. Not part of `hash`, so a reader that does not know this field still verifies the chain. It is bound to the line through `id` instead: see ``Correlation``. Absent when the client sent none.
+- `var correlationIntact: Bool { get }`  
+  False when the line's correlation does not determine its `id`, or when an `id` made from a correlation has lost it. Ids without a correlation are random version 4 UUIDs.
 - `let decision: Decision`
 - `let hash: String`
 - `let idempotencyKey: String?`
@@ -903,6 +911,20 @@ that needs a key or anchor outside the file system (planned, not in v0.1).
 - `let prevHash: String`
 - `let timestamp: Date`
 - `let toolName: String`
+
+## Receipt.Correlation
+
+```swift
+struct Correlation
+```
+
+A correlation id and the random seal that, with it, determines the receipt's `id`.
+`id` is in the hash chain, so changing, adding or removing a correlation breaks the
+line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
+know the field ignores it and sees a valid chain.
+
+- `let seal: String`  
+  Random hex chosen when the receipt was written; with `id` it determines the receipt's `id`.
 
 ## Receipt.Decision
 
