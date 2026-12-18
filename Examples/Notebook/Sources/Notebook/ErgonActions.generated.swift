@@ -1,0 +1,192 @@
+// ergon:generated sha256:6b0a26225430f39d86e8163f90069f805c92c980bcaae03917818b05dcfdc6a9. Do not edit; run `ergon generate`.
+import ErgonMCP
+import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// Actions selected in ergon.json, exposed by `Notebook mcp`.
+enum ErgonActions {
+    static var all: [DynamicTool] {
+        var tools: [DynamicTool] = []
+        tools.append(
+            DynamicTool.approvalRequired(
+                "addNote", description: "Add a note with a title and text. Returns the new note's title.",
+                inputs: [
+                    .input("title", String.self),
+                    .input("body", String.self),
+                ],
+                preview: { inputs in
+                    let plain = ActionPreview(title: "addNote", detail: inputs.arguments.jsonString)
+                    return plain
+                },
+                run: { @MainActor (inputs: ActionInputs) async throws -> String in
+                    let title: String = try inputs.required("title")
+                    let body: String = try inputs.required("body")
+                    let receiver = try ErgonActions.currentNotebook()
+                    return receiver.addNote(title: title, body: body)
+                }
+            )
+        )
+        tools.append(
+            DynamicTool.approvalRequired(
+                "archiveSelectedNotes", description: "Archive the notes selected in the notebook window. Returns how many were archived.",
+                inputs: [],
+                preview: { inputs in
+                    let plain = ActionPreview(title: "archiveSelectedNotes", detail: inputs.arguments.jsonString)
+                    // The runtime asks for a preview on the main thread. Anywhere else, use the plain one.
+                    guard Thread.isMainThread else { return plain }
+                    return MainActor.assumeIsolated {
+                        guard let receiver = try? ErgonActions.currentNotebook() else { return plain }
+                        if let custom = (ErgonActions.self as Any) as? ErgonPreviewArchiveSelectedNotes.Type {
+                            let make = { () throws -> ActionPreview in
+                                return custom.previewArchiveSelectedNotes(receiver: receiver)
+                            }
+                            if let made = try? make() { return made }
+                        }
+                        return ActionPreview.selection("archiveSelectedNotes", of: receiver)
+                    }
+                },
+                run: { @MainActor (inputs: ActionInputs) async throws -> Int in
+                    let receiver = try ErgonActions.currentNotebook()
+                    try ErgonPinnedContext.verify()
+                    return receiver.archiveSelectedNotes()
+                }
+            )
+            .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
+            .hook(.preview, "ErgonPreviewArchiveSelectedNotes", found: (ErgonActions.self as Any) is ErgonPreviewArchiveSelectedNotes.Type)
+        )
+        tools.append(
+            DynamicTool.approvalRequired(
+                "deleteArchivedNotes", description: "Delete every archived note for good. Returns how many were deleted.",
+                inputs: [],
+                preview: { inputs in
+                    let plain = ActionPreview(title: "deleteArchivedNotes", detail: inputs.arguments.jsonString)
+                    // The runtime asks for a preview on the main thread. Anywhere else, use the plain one.
+                    guard Thread.isMainThread else { return plain }
+                    return MainActor.assumeIsolated {
+                        guard let receiver = try? ErgonActions.currentNotebook() else { return plain }
+                        if let custom = (ErgonActions.self as Any) as? ErgonPreviewDeleteArchivedNotes.Type {
+                            let make = { () throws -> ActionPreview in
+                                return custom.previewDeleteArchivedNotes(receiver: receiver)
+                            }
+                            if let made = try? make() { return made }
+                        }
+                        return ActionPreview.selection("deleteArchivedNotes", of: receiver)
+                    }
+                },
+                run: { @MainActor (inputs: ActionInputs) async throws -> Int in
+                    let receiver = try ErgonActions.currentNotebook()
+                    try ErgonPinnedContext.verify()
+                    return receiver.deleteArchivedNotes()
+                }
+            )
+            .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
+            .hook(.preview, "ErgonPreviewDeleteArchivedNotes", found: (ErgonActions.self as Any) is ErgonPreviewDeleteArchivedNotes.Type)
+            .requiringDeviceOwner()
+        )
+        tools.append(
+            DynamicTool.read(
+                "noteTitles", description: "The titles of the notes in the notebook, without archived ones.",
+                inputs: [],
+                run: { @MainActor (inputs: ActionInputs) async throws -> [String] in
+                    let receiver = try ErgonActions.currentNotebook()
+                    return receiver.noteTitles
+                }
+            )
+        )
+        tools.append(
+            DynamicTool.read(
+                "search", description: "The titles of the notes whose title or text contains the given words.",
+                inputs: [
+                    .input("text", String.self),
+                ],
+                run: { @MainActor (inputs: ActionInputs) async throws -> [String] in
+                    let text: String = try inputs.required("text")
+                    let receiver = try ErgonActions.currentNotebook()
+                    return receiver.search(for: text)
+                }
+            )
+        )
+        return tools
+    }
+
+    static let reads: Set<String> = ["noteTitles", "search"]
+    static let writes: Set<String> = ["addNote", "archiveSelectedNotes", "deleteArchivedNotes"]
+
+    /// Runs `ErgonSetup.setUp()` when the app conforms `ErgonActions` to it, once, before the first request.
+    @MainActor static func prepare() async throws {
+        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
+    }
+
+    /// The Notebook of the window the user is working in, found again on every call. A window
+    /// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with
+    /// `ErgonLiveObject.attach(model, to: window)`. Throws when no window shows one.
+    @MainActor static func currentNotebook() throws -> Notebook {
+        guard let object = ErgonLiveObject.current(Notebook.self) else { throw InputRejected("Notebook has no open window that shows a Notebook. Open one first.") }
+        return object
+    }
+
+    /// The live server, kept while the app runs.
+    @MainActor private static var live: LiveSocketServer?
+
+    /// Serves these tools to `Notebook mcp` from the running app once it has finished launching. Each
+    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
+    @MainActor static func serveLiveAfterLaunch() {
+        #if canImport(AppKit)
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { startLive() }
+        }
+        #endif
+    }
+
+    #if canImport(AppKit)
+    @MainActor private static func startLive() {
+        guard live == nil else { return }
+        do {
+            live = try MCPServer.serveOverSocket(
+                name: "Notebook", actions: all, reads: reads, writes: writes,
+                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+        } catch {
+            FileHandle.standardError.write(Data("ergon: the Notebook live server did not start. \(error)\n".utf8))
+        }
+    }
+    #endif
+}
+
+/// Optional app setup for `Notebook mcp`, such as loading a store the actions read. Conform in your own file:
+///
+///     extension ErgonActions: ErgonSetup {
+///         static func setUp() async throws { try await Store.shared.load() }
+///     }
+///
+/// If it throws, the server exits with the error on stderr before answering anything.
+protocol ErgonSetup {
+    @MainActor static func setUp() async throws
+}
+
+/// Optional approval sheet text for `archiveSelectedNotes`. Keep it pure: it runs before the user decides.
+/// Conform in your own file:
+///
+///     extension ErgonActions: ErgonPreviewArchiveSelectedNotes {
+///         static func previewArchiveSelectedNotes(receiver: Notebook) -> ActionPreview {
+///             ActionPreview(title: "...", detail: "...")
+///         }
+///     }
+protocol ErgonPreviewArchiveSelectedNotes {
+    @MainActor static func previewArchiveSelectedNotes(receiver: Notebook) -> ActionPreview
+}
+
+/// Optional approval sheet text for `deleteArchivedNotes`. Keep it pure: it runs before the user decides.
+/// Conform in your own file:
+///
+///     extension ErgonActions: ErgonPreviewDeleteArchivedNotes {
+///         static func previewDeleteArchivedNotes(receiver: Notebook) -> ActionPreview {
+///             ActionPreview(title: "...", detail: "...")
+///         }
+///     }
+protocol ErgonPreviewDeleteArchivedNotes {
+    @MainActor static func previewDeleteArchivedNotes(receiver: Notebook) -> ActionPreview
+}
