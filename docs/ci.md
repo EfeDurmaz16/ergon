@@ -18,7 +18,7 @@ The file goes to `.github/workflows` at the repository root, also when the app i
 | --- | --- | --- |
 | Install ergon | clones this repository at `--ergon-ref` and runs `scripts/install.sh` | the ref does not exist or the CLI does not build |
 | Check the generated files | `ergon generate`, then `git diff --exit-code` | `ergon.json` or a selected function changed and the generated files were not rebuilt and committed |
-| Build the app | `swift build --product <name>`, or `xcodebuild` for the app target with signing off | the app does not compile |
+| Build the app | `ergon build`: `swift build` for a package, the `xcodebuild` line `ergon add` printed for an Xcode app (unsigned under a test bundle id when the target signs) | the app does not compile |
 | Verify | `ergon verify --direct` | a read returns something other than its example, or no read has an example |
 
 `--direct` speaks MCP to the built app over stdio. No AI client runs and no account or secret is
@@ -40,9 +40,8 @@ updates the file. With nothing to change it says so and writes nothing.
 
 ## What it tells you before the first run
 
-- `ergon.json` points at a local Ergon checkout. CI has no such folder. Change the `ergon` entry of
-  `ergon.json` and the `.package` line of `Package.swift` to the repository URL; no command does
-  that for an existing project yet.
+- `ergon.json` points at a local Ergon checkout. CI has no such folder; it prints the
+  `ergon upgrade` command that fixes it (see below).
 - No read has an example. `ergon verify` then has nothing to check and fails.
 - The ref is `main`. That follows ergon as it changes.
 
@@ -50,5 +49,20 @@ updates the file. With nothing to change it says so and writes nothing.
 
 - The first step builds the ergon CLI from source, swift-syntax included. Expect a few minutes per run.
 - A write is never called in CI. Writes need the open app and an approval from a person.
-- An Xcode app builds with `CODE_SIGNING_ALLOWED=NO`. If the target needs entitlements at launch to
-  answer a read, build it in your own step and call `ergon verify --direct --binary <path>`.
+- An Xcode app that signs with a team, embeds frameworks or runs in the App Sandbox is built
+  unsigned under a test bundle id, as `ergon build` does locally. If it needs entitlements at
+  launch to answer a read, build it in your own step and call `ergon verify --direct --binary <path>`.
+
+## A project that uses a local Ergon checkout
+
+`ergon add --ergon-path <checkout>` writes that folder into `Package.swift`. CI has no such folder.
+Move the project to the repository before the first run:
+
+```sh
+ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main
+```
+
+It prints the diff first: one `.package` line in `Package.swift` and the `ergon` entry of
+`ergon.json`. `--ergon-from 0.1.0` pins a tagged version instead of a branch, once one exists.
+`ergon upgrade --ergon-path <checkout>` goes back. Xcode project apps are not covered yet: change
+the package in Xcode.

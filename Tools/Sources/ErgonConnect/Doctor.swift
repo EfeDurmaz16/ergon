@@ -60,10 +60,13 @@ public struct DoctorInputs: Sendable {
     public var userID: UInt32
     /// Runs a program with a hard timeout. Injected so tests never start real tools.
     public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) -> ProcessOutput?
+    /// Whether this Mac can ask for Touch ID or the account password. nil means it was not asked.
+    public var deviceOwnerAvailable: (@Sendable () -> Bool)?
 
     public init(project: String, environment: ClientEnvironment, ergon: String, ergonVersion: String, binary: String? = nil,
                 catalog: URL, temporaryDirectory: String, userID: UInt32,
-                run: @escaping @Sendable (String, [String], [String: String]) -> ProcessOutput?) {
+                run: @escaping @Sendable (String, [String], [String: String]) -> ProcessOutput?,
+                deviceOwnerAvailable: (@Sendable () -> Bool)? = nil) {
         self.project = project
         self.environment = environment
         self.ergon = ergon
@@ -73,6 +76,7 @@ public struct DoctorInputs: Sendable {
         self.temporaryDirectory = temporaryDirectory
         self.userID = userID
         self.run = run
+        self.deviceOwnerAvailable = deviceOwnerAvailable
     }
 }
 
@@ -87,7 +91,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
-    ] + xcodeIDs
+    ] + xcodeIDs + policyIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
         var findings: [Finding] = []
@@ -161,6 +165,7 @@ public enum Doctor {
                                         fix: "ergon generate shows the details; ergon add <id> confirms a changed function again."))
             }
 
+            findings += checkDependency(workspace, manifest: manifest)
             findings += checkXcode(workspace, manifest: manifest)
 
             // Built app.
@@ -184,7 +189,10 @@ public enum Doctor {
                                         "An Xcode build can be anywhere, so the app was not checked.",
                                         fix: "Pass --binary <\(manifest.app).app/Contents/MacOS/\(manifest.app)>"))
             }
-            findings += checkSocket(manifest: manifest, inputs: inputs)
+            let socket = checkSocket(manifest: manifest, inputs: inputs)
+            findings += socket
+            findings += checkAccess(manifest: manifest, inputs: inputs)
+            findings += checkActions(workspace, manifest: manifest, appOpen: socket.contains { $0.id == "live_app" }, inputs: inputs)
         }
 
         findings += checkCatalog(manifest: manifest, binary: binary, inputs: inputs)
@@ -290,6 +298,7 @@ public enum Doctor {
         case .allowed:
             let allowed = status.tools.filter { !$0.allowedFor.isEmpty }.count
             findings.append(Finding("catalog", .ok, "catalog", "\(status.entry.id) allowed: \(allowed) of \(status.tools.count) tool(s)"))
+            findings += checkGrants(status, manifest: manifest)
         case .notAllowed:
             findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
                                     fix: "ergon catalog allow \(status.entry.id)"))

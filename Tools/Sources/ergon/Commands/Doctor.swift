@@ -2,6 +2,7 @@ import ErgonCatalog
 import ErgonConnect
 import ErgonScan
 import Foundation
+import LocalAuthentication
 
 /// Runs a program and waits at most `timeout` seconds. On a timeout the child is killed and
 /// nil is returned, so `ergon doctor` can never hang on an app that opened a window.
@@ -51,7 +52,9 @@ func runDoctor(_ arguments: [String]) {
         project: options.values["--project"] ?? FileManager.default.currentDirectoryPath,
         environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
         binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
-        run: { runWithTimeout($0, $1, environment: $2) })
+        run: { runWithTimeout($0, $1, environment: $2) },
+        // Asks whether a prompt could be shown. It shows none.
+        deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) })
     let findings = Doctor.run(inputs)
     if options.flags.contains("--json") { printJSON(findings) } else { print(Doctor.render(findings)) }
     exit(findings.contains { $0.status == .failure } ? 1 : 0)

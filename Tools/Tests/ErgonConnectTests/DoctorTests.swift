@@ -7,7 +7,7 @@ import Testing
 /// A throwaway Swift package app with one read and one write selected, a fake home, a
 /// catalog folder and a temporary folder for the live socket. No real tool is started:
 /// the runner is a closure the test supplies.
-private final class Site: @unchecked Sendable {
+final class Site: @unchecked Sendable {
     let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
         .appending(path: "ergon-doctor-\(UUID().uuidString)", directoryHint: .isDirectory)
     var project: URL { base.appending(path: "Timesheet", directoryHint: .isDirectory) }
@@ -102,8 +102,25 @@ private final class Site: @unchecked Sendable {
         try executable(binary)
     }
 
+    /// The project as it is once it is ready for CI: the read has an example and the Ergon
+    /// package comes from the repository, not from a folder on this Mac.
+    func finish() throws {
+        let workspace = try Workspace(root: project.path(percentEncoded: false))
+        var manifest = try #require(try workspace.loadManifest())
+        let read = try #require(manifest.actions.firstIndex { $0.name == "hoursLogged" })
+        manifest.actions[read].verify = .init(arguments: .object(["project": .string("Acme")]), expected: .double(5.083333333333333))
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        let upgrade = try workspace.upgrade(to: .remote(url: "https://github.com/EfeDurmaz16/ergon.git", branch: "main"))
+        try workspace.apply(upgrade.changes, manifest: upgrade.manifest)
+    }
+
+    /// Whether this Mac can ask for Touch ID or a password, as a test sets it. nil: not asked.
+    var deviceOwner: Bool?
+
     var inputs: DoctorInputs {
-        DoctorInputs(
+        var owner: (@Sendable () -> Bool)?
+        if let value = deviceOwner { owner = { value } }
+        return DoctorInputs(
             project: project.path(percentEncoded: false), environment: ClientEnvironment(home: home),
             ergon: ergon.path(percentEncoded: false), ergonVersion: "ergon 0.1.0", binary: nil, catalog: catalog,
             temporaryDirectory: tmp.path(percentEncoded: false), userID: getuid(),
@@ -114,7 +131,7 @@ private final class Site: @unchecked Sendable {
                 }
                 if arguments == ["mcp", "--check"], executable == binary.path(percentEncoded: false) { return check }
                 return nil
-            })
+            }, deviceOwnerAvailable: owner)
     }
 
     func findings() -> [String: Finding] {
@@ -148,6 +165,7 @@ struct DoctorTests {
         let site = try Site()
         defer { site.remove() }
         try site.select()
+        try site.finish()
         try site.register()
         _ = try CatalogStore(directory: site.catalog).allow("timesheet", writes: true)
         let socketFolder = site.tmp.appending(path: "ergon-\(getuid())")
@@ -159,8 +177,8 @@ struct DoctorTests {
         }
         let all = Doctor.run(site.inputs)
         #expect(all.allSatisfy { $0.status == .ok }, "\(all.filter { $0.status != .ok })")
-        #expect(all.map(\.id) == ["swift", "ergon", "project", "manifest", "generated", "app", "mcp_check", "live_app", "catalog",
-                                  "client", "client", "client", "client"])
+        #expect(all.map(\.id) == ["swift", "ergon", "project", "manifest", "generated", "dependency", "app", "mcp_check", "live_app",
+                                  "access", "write_rules", "catalog", "client", "client", "client", "client"])
         #expect(Doctor.render(all).hasSuffix("Everything checked is fine."))
     }
 

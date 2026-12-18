@@ -10,26 +10,17 @@ public struct CIError: Error, CustomStringConvertible, Equatable {
 /// What the generated workflow needs to know about one app. Everything in it comes from
 /// `ergon.json` and the folder layout: nothing is read from the network or from git history.
 public struct CISpec: Equatable, Sendable {
-    public enum Build: Equatable, Sendable {
-        /// `swift build --product <product>`.
-        case swiftpm(product: String)
-        /// `xcodebuild` for one app target, into the folder `ergon verify` reads.
-        case xcode(project: String, target: String)
-    }
-
     /// The project folder relative to the repository root. Empty when they are the same folder.
     public var folder: String
-    public var build: Build
     /// Branches whose pushes run the workflow. Pull requests always do.
     public var branches: [String]
     public var runner: String
     /// Branch, tag or commit of the ergon repository that CI builds the CLI from.
     public var ergonRef: String
 
-    public init(folder: String, build: Build, branches: [String] = ["main"], runner: String = CIWorkflow.defaultRunner,
+    public init(folder: String, branches: [String] = ["main"], runner: String = CIWorkflow.defaultRunner,
                 ergonRef: String = CIWorkflow.defaultErgonRef) {
         self.folder = folder
-        self.build = build
         self.branches = branches
         self.runner = runner
         self.ergonRef = ergonRef
@@ -50,16 +41,6 @@ public enum CIWorkflow {
     /// The workflow text. A pure function of the spec, so a second run writes the same bytes.
     public static func render(_ spec: CISpec) -> String {
         let inFolder = spec.folder.isEmpty ? "" : "        working-directory: \(scalar(spec.folder))\n"
-        let build: String
-        switch spec.build {
-        case .swiftpm(let product):
-            build = "swift build --product \(ReportRenderer.shellQuoted(product))"
-        case .xcode(let project, let target):
-            // The same command `ergon add` prints, relative to the project folder. CI has no signing identity.
-            build = "xcodebuild -project \(ReportRenderer.shellQuoted(project)) -target \(ReportRenderer.shellQuoted(target))"
-                + " -configuration Debug COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=\(ReportRenderer.shellQuoted(Workspace.xcodeBuildFolder))"
-                + " CODE_SIGNING_ALLOWED=NO build"
-        }
         return """
         \(marker) Run it again to update this file; edits made here are overwritten.
         # It builds the app and calls every read that has an example in ergon.json, so a change that
@@ -99,8 +80,10 @@ public enum CIWorkflow {
         \(inFolder)        run: |
                   ergon generate
                   git diff --exit-code
+              # The same build `ergon build` runs on your Mac: swift build for a package, xcodebuild
+              # without signing for an Xcode app, into the folder `ergon verify` reads.
               - name: Build the app
-        \(inFolder)        run: \(build)
+        \(inFolder)        run: ergon build
               # --direct speaks MCP to the built app. No AI client and no account is involved.
               - name: Verify every read that has an example
         \(inFolder)        run: ergon verify --direct
@@ -151,21 +134,22 @@ public enum CIInit {
         let prefix = repository.path.hasSuffix("/") ? repository.path : repository.path + "/"
         let folder = root.path == repository.path ? "" : String(root.path.dropFirst(prefix.count))
 
-        let build: CISpec.Build
         switch manifest.target.kind {
         case .swiftpm:
-            guard let name = manifest.target.name else { throw CIError("ergon.json has no target name. Run ergon generate.") }
-            build = .swiftpm(product: name)
+            guard manifest.target.name != nil else { throw CIError("ergon.json has no target name. Run ergon generate.") }
         case .xcode:
-            guard let project = manifest.target.project, let name = manifest.target.name, manifest.target.product != nil else {
-                throw CIError("ergon.json does not name an .xcodeproj and an app target, so there is no build command to put in CI. Run ergon generate to record them, or build the app in your own workflow and call `ergon verify --direct --binary <path>` there.")
+            guard workspace.xcodeBuild(manifest) != nil, manifest.target.product != nil else {
+                throw CIError("ergon.json does not name an .xcodeproj and an app target, so `ergon build` has nothing to build in CI. Run ergon generate to record them, or build the app in your own workflow and call `ergon verify --direct --binary <path>` there.")
             }
-            build = .xcode(project: project, target: name)
         }
 
         var notes: [String] = []
         if let path = manifest.ergon.path {
-            notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder: the build step fails until the `ergon` entry of ergon.json and the .package line of Package.swift name \(CIWorkflow.repository) instead.")
+            // ergon upgrade edits Package.swift only. An Xcode project keeps its package reference in the project file.
+            let fix = manifest.target.kind == .xcode
+                ? "In Xcode, replace the local ergon package under Package Dependencies with \(CIWorkflow.repository), then set \"ergon\" in ergon.json to that url."
+                : "Fix it with: ergon upgrade --ergon-url \(CIWorkflow.repository) --ergon-branch main"
+            notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder, so the build step fails there. " + fix)
         }
         let examples = manifest.actions.filter { $0.effect == .read && $0.verify != nil }.count
         if examples == 0 {
@@ -176,7 +160,7 @@ public enum CIInit {
             notes.append("CI builds ergon from the \(ref) branch. Pass --ergon-ref <tag or commit> to pin it.")
         }
 
-        let spec = CISpec(folder: folder, build: build, branches: branches ?? ["main"],
+        let spec = CISpec(folder: folder, branches: branches ?? ["main"],
                           runner: runner ?? CIWorkflow.defaultRunner, ergonRef: ref)
         let file = repository.appending(path: CIWorkflow.path)
         let old = try? String(contentsOf: file, encoding: .utf8)

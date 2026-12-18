@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+@testable import ErgonAdd
+
+private let repository = "https://github.com/EfeDurmaz16/ergon.git"
+
+@Suite("Upgrade")
+struct UpgradeTests {
+    @Test func localCheckoutBecomesTheRepositoryAndBack() throws {
+        // A checkout folder that is not called `ergon`, as a contributor's often is not.
+        let fixture = try Fixture(ergonFolder: "ergon-clients")
+        defer { fixture.cleanUp() }
+        try fixture.add(hoursID, .read)
+        let before = try #require(fixture.read("Package.swift"))
+        let workspace = try fixture.workspace
+        // ergon.json holds the path as `ergon add` resolved it.
+        let checkout = try #require(try workspace.loadManifest()?.ergon.path)
+        let local = ".package(name: \"ergon\", path: \"\(checkout)\")"
+        #expect(before.contains(local))
+
+        let plan = try workspace.upgrade(to: .remote(url: repository, branch: "main"))
+        #expect(plan.changes.map(\.path) == ["Package.swift", "ergon.json"])
+        #expect(plan.steps.count == 1)
+        try workspace.apply(plan.changes, manifest: plan.manifest)
+
+        // One line of Package.swift differs, and nothing else in it.
+        let after = try #require(fixture.read("Package.swift"))
+        #expect(after == before.replacingOccurrences(of: local, with: ".package(url: \"\(repository)\", branch: \"main\")"))
+        #expect(try workspace.loadManifest()?.ergon == .remote(url: repository, branch: "main"))
+        #expect(try workspace.upgrade(to: .remote(url: repository, branch: "main")).changes.isEmpty)
+        #expect(try workspace.upgrade().changes.isEmpty)
+
+        // A tagged version in place of the branch touches the same line again.
+        let tagged = try workspace.upgrade(to: .remote(url: repository, from: "0.2.0"))
+        #expect(tagged.changes.first?.new?.contains(".package(url: \"\(repository)\", from: \"0.2.0\")") == true)
+
+        // Back to the checkout: the file is byte for byte what `ergon add` wrote.
+        let back = try workspace.upgrade(to: .local(path: checkout))
+        try workspace.apply(back.changes, manifest: back.manifest)
+        #expect(fixture.read("Package.swift") == before)
+    }
+
+    @Test func productFollowsARepositoryWithAnotherName() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.add(hoursID, .read)
+        let plan = try fixture.workspace.upgrade(to: .remote(url: "https://example.com/me/ergon-fork.git", branch: "main"))
+        let package = try #require(plan.changes.first { $0.path == "Package.swift" }?.new)
+        // SwiftPM names a URL package after the last path component, so the product line must follow.
+        #expect(package.contains(".product(name: \"ErgonMCP\", package: \"ergon-fork\")"))
+        #expect(!package.contains("package: \"ergon\")"))
+    }
+
+    @Test func aPackageFileThatLostTheErgonLineIsNotGuessedAt() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.add(hoursID, .read)
+        let package = try #require(fixture.read("Package.swift"))
+        let checkout = try #require(try fixture.workspace.loadManifest()?.ergon.path)
+        let local = ".package(name: \"ergon\", path: \"\(checkout)\")"
+        #expect(package.contains(local))
+
+        // Already edited by hand to the new source: only ergon.json is behind.
+        try fixture.write("Package.swift", package.replacingOccurrences(of: local, with: ".package(url: \"\(repository)\", branch: \"main\")"))
+        #expect(try fixture.workspace.upgrade(to: .remote(url: repository, branch: "main")).changes.map(\.path) == ["ergon.json"])
+
+        // Pointing somewhere ergon.json does not know about: no line to replace, so nothing is written.
+        try fixture.write("Package.swift", package.replacingOccurrences(of: local, with: ".package(path: \"../elsewhere\")"))
+        #expect(throws: AddError.self) { try fixture.workspace.upgrade(to: .remote(url: repository, branch: "main")) }
+        #expect(fixture.read("Package.swift")?.contains("../elsewhere") == true)
+    }
+
+    @Test func manifestFormatStepsRunInOrderAndANewerFileIsRefused() throws {
+        let old = #"{ "version": 1, "app": "Timesheet" }"#
+        #expect(try Workspace.migrateManifest(old).steps.isEmpty)
+        #expect(try Workspace.migrateManifest(old).text == old)
+
+        let rename = ManifestMigration(from: 1, summary: "app is now name") { object in
+            object["name"] = object.removeValue(forKey: "app")
+        }
+        let stamp = ManifestMigration(from: 2, summary: "adds a stamp") { $0["stamp"] = true }
+        let moved = try Workspace.migrateManifest(old, migrations: [stamp, rename], current: 3)
+        #expect(moved.steps == ["ergon.json version 1 to 2: app is now name", "ergon.json version 2 to 3: adds a stamp"])
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(moved.text.utf8)) as? [String: Any])
+        #expect(object["version"] as? Int == 3)
+        #expect(object["name"] as? String == "Timesheet")
+        #expect(object["app"] == nil)
+        #expect(object["stamp"] as? Bool == true)
+
+        // A file from a newer ergon: say so and name the fix; never rewrite it downwards.
+        #expect(throws: AddError.self) { try Workspace.migrateManifest(#"{ "version": 2 }"#) }
+        // A gap in the chain stops before anything is changed.
+        #expect(throws: AddError.self) { try Workspace.migrateManifest(old, migrations: [stamp], current: 3) }
+    }
+
+    @Test func anXcodeProjectIsToldWhatToDoByHand() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.add(hoursID, .read)
+        let text = try #require(fixture.read("ergon.json"))
+        try fixture.write("ergon.json", text.replacingOccurrences(of: "\"swiftpm\"", with: "\"xcode\""))
+        let before = fixture.read("Package.swift")
+        #expect(throws: AddError.self) { try fixture.workspace.upgrade(to: .remote(url: repository, branch: "main")) }
+        #expect(fixture.read("Package.swift") == before)
+    }
+}
