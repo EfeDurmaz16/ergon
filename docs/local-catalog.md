@@ -172,7 +172,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
 | `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
-| `unknown_resource` | JSON-RPC error `-32002`, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
+| `unknown_resource` | JSON-RPC error `-32002` on 2025-11-25, `-32602` on 2026-07-28, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
 | `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
 | `launch_timeout` | `_meta`, with `isError` | `--launch`: the app was not ready in time | No |
 | `app_unreachable` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
@@ -287,7 +287,24 @@ With many apps, listing every tool floods a client's context. In lazy mode `tool
 | Claude Code 2.1.340 | Works | Documented to re-list tools on `list_changed`, in interactive and `-p` sessions; not observed here |
 | Cursor | Works | Assumed not to re-list; use eager |
 
-Tests: `LazyTests` and `ExposureFileTests` in `Tools`.
+On 2026-07-28 a lazy list does not grow: that revision says `tools/list` must not change as a side effect of other requests, and keeps no state between requests. There `tools/list` is always the three catalog tools (for the client named in the request), `ergon_activate` returns `active: []` plus `descriptors`, the app's tools with their schemas, and sends no `list_changed`, and `ergon_apps` and `ergon_search` leave `active` out. Each returned tool is called by name as usual. On 2025-11-25 the active set works as above, per connection.
+
+Tests: `LazyTests` and `ExposureFileTests` in `Tools`, and the lazy case in `ModernTests`.
+
+## MCP revisions
+
+`ergon catalog mcp` speaks MCP 2026-07-28 and 2025-11-25 to the client, chosen per request, and 2025-11-25 to every app.
+
+- **2026-07-28.** A request whose `_meta` has `io.modelcontextprotocol/protocolVersion` `2026-07-28` is served on its own, with no `initialize`. It must also carry `io.modelcontextprotocol/clientCapabilities`, or it gets `-32602`. Any other version there gets `-32022` with `data: {supported: ["2026-07-28", "2025-11-25"], requested}`; a client must not fall back after it. Capabilities or `clientInfo` without the version is `-32602` too.
+- **Results.** Every result carries `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover`, `tools/list`, `resources/list`, `resources/templates/list` and `resources/read` also carry `ttlMs: 0` and `cacheScope: "private"`: grants, the exposure mode and open apps change at any time and differ by client. `server/discover` returns `supportedVersions`, `capabilities` (`tools` and `resources`, both `listChanged`) and `instructions`.
+- **Client name.** Each request names its client in `_meta["io.modelcontextprotocol/clientInfo"].name`; per-client grants, the label the app is told, and the exposure mode follow that name, and nothing carries over from an earlier request. A request without it is served as a client with no name. The revision says such names are for display and should not change behavior; the catalog uses them the same way it uses `initialize`'s name on 2025-11-25, as a label the user grants to, not as proof.
+- **`list_changed`.** Only to a `subscriptions/listen` stream that asked for `toolsListChanged` or `resourcesListChanged`, after its `notifications/subscriptions/acknowledged`, with `io.modelcontextprotocol/subscriptionId` in `_meta`. Prompts and per-resource updates are not offered, so the acknowledgment leaves them out. `notifications/cancelled` for the stream's request id ends it with no reply; when the catalog stops, each open stream gets its completion result.
+- **Removed there.** `ping` and `initialize` sent with 2026-07-28 `_meta` get `-32601`. An unknown resource is `-32602`, with `unknown_resource` in `data` as before.
+- **2025-11-25.** Unchanged: `initialize`, `ping`, plain `list_changed` after `notifications/initialized`, `-32002` for an unknown resource. `server/discover` without a version is `-32601`.
+- **One connection, both.** A client may probe with `server/discover` and stay on 2026-07-28, or run `initialize` after the probe; a 2026-07-28 request on a connection that ran `initialize` is still served the 2026-07-28 way.
+- **Toward apps.** The catalog starts each app's `mcp` with `initialize` on 2025-11-25 and forwards only `dev.ergon/idempotencyKey` and `dev.ergon/correlationId` from `_meta`.
+
+Tests: `ModernTests` in `Tools`.
 
 ## Clients
 
@@ -295,7 +312,7 @@ Tests: `LazyTests` and `ExposureFileTests` in `Tools`.
 
 | Client | File | Entry `ergon connect` writes | Verified with the real CLI | `list_changed` |
 | --- | --- | --- | --- | --- |
-| Claude Code 2.1.340 | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR`) | `"mcpServers": {"ergon": {"type": "stdio", "command": "<ergon>", "args": ["catalog", "mcp"]}}` | `claude mcp add --scope user ergon -- <ergon> catalog mcp` writes the same entry plus `"env": {}`; `ergon connect` reads it as already configured. `claude mcp list` and `mcp get` show it Connected. Each health check first sends `server/discover` (protocol `2026-07-28`), gets `-32601`, then runs `initialize` (`clientInfo.name` `claude-code`, capabilities `roots.listChanged`, `elicitation`) and `tools/list`. | Not observed here: a session needs a model turn. Claude Code documents that an interactive session re-fetches tools, prompts and resources on `list_changed`, and `-p` re-fetches tools only ([docs](https://code.claude.com/docs/en/mcp)). |
+| Claude Code 2.1.340 | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR`) | `"mcpServers": {"ergon": {"type": "stdio", "command": "<ergon>", "args": ["catalog", "mcp"]}}` | `claude mcp add --scope user ergon -- <ergon> catalog mcp` writes the same entry plus `"env": {}`; `ergon connect` reads it as already configured. `claude mcp list` and `mcp get` show it Connected. Each health check first sends `server/discover` (protocol `2026-07-28`). The catalog now answers it, and Claude Code stays on 2026-07-28: `subscriptions/listen` (tools and resources), `server/discover` again, then `tools/list`, each naming `claude-code` in `_meta`; no `initialize` ([transcript](../Connect/examples/clients/evidence-catalog/claude-modern-transcript.jsonl)). Before, the catalog answered `-32601` and Claude Code fell back to `initialize`. | Not observed here: a session needs a model turn. Claude Code documents that an interactive session re-fetches tools, prompts and resources on `list_changed`, and `-p` re-fetches tools only ([docs](https://code.claude.com/docs/en/mcp)). |
 | Cursor CLI (cursor-agent 2026.11.22) | `~/.cursor/mcp.json` | `"mcpServers": {"ergon": {"command": "<ergon>", "args": ["catalog", "mcp"]}}` (no `type`) | `cursor-agent mcp list` reads it (`not loaded (needs approval)` until `mcp enable ergon`, which writes `~/.cursor/cli-config.json`), then `ready`. `mcp list-tools ergon` lists `ergon_apps`, `fake__echo`, `fake__extra`. It sends `initialize` (`clientInfo.name` `Cursor` 1.0.0, protocol `2025-11-25`), `tools/list` and `resources/list`. It also fetched feature flags over the network (`statsig-cache.json`). | Not observed: each CLI command is one short session. Cursor's forum reports that the editor and CLI do not reliably re-list on `tools/list_changed`; restarting or editing the entry does ([thread](https://forum.cursor.com/t/mcp-notifications-tools-list-changed-not-acted-on-mid-session/161459)). Assume a new session is needed. |
 | Codex 0.172 | `~/.codex/config.toml` (or `$CODEX_HOME`) | `[mcp_servers.ergon]` with `command`, `args = ["catalog", "mcp"]`, `startup_timeout_sec = 30` | `codex mcp list` and `mcp get ergon` read it (`enabled`, stdio); these do not start the server. Live sessions were recorded earlier ([evidence](../Connect/examples/clients/evidence-catalog/README.md)). | Verified earlier: only with `features.mcp_tool_list_changed = true` ([below](#codex-and-toolslist_changed)). |
 
