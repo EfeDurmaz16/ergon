@@ -65,6 +65,21 @@ or opaque signatures) had to be solved; the facade goes around them.
 | 8 | Results that are the app's own JSON text have no output schema; a typed result means redeclaring the fields | AeroSpace |
 | 9 | Still needed from round one: the macOS 14 floor and the script sandbox edit | Stats |
 
+## Proven at run time, on stand-ins
+
+The four real apps were never launched. `Tools/Tests/ErgonAddTests/Fixtures/Shapes` has four small invented
+apps, one per pattern above, with the same facade shape. `ShapeFixtureTests` builds each, launches it with
+nothing on screen and calls every tool through `<App> mcp`. That run found three more things:
+
+| # | What happened |
+|---|---|
+| 10 | `ergon verify` cannot check a tool against a running app. It gives the server `ERGON_LOCAL=1` and its own `TMPDIR` on purpose, so through Codex a live read answers from a second process. The fixtures are driven by a plain MCP client until verify has a mode for live tools |
+| 11 | A thrown error that is only `CustomStringConvertible` reaches the client as "Write failed." and its text is lost. `LocalizedError` comes through. The four patches here use `CustomStringConvertible` and should not be copied as they are; the fixtures use `LocalizedError` |
+| 12 | The argument a client sends is named after the inner parameter name, not the label. `moveFrontWindow(action name: String)` in the Rectangle patch takes `{"name": ...}`, not `{"action": ...}`. The patch is left as it was built and checked; write a facade function with one name per parameter, as the Tiler fixture does (`placeFrontWindow(placement:)`) |
+
+Also seen: a write with a free-text name asks the user to approve a value the app then refuses. With
+`--limit placement='leftHalf|rightHalf|fill'` the call is refused from the schema and nobody is asked.
+
 ## What a guided facade command would need to know
 
 - Which long-lived object answers the question, and how to reach it without opening private members: a
