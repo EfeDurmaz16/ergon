@@ -16,6 +16,7 @@ usage:
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
+  ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
@@ -191,7 +192,7 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
+        fail("No built app at \(binary). Build it first: ergon build (runs \(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }

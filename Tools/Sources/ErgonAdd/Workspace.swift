@@ -70,11 +70,21 @@ public struct Workspace {
     public static let entryFile = "ErgonEntry.generated.swift"
 
     public let root: String
+    /// The `.xcodeproj` named by `--project path/App.xcodeproj`. The root is then its folder.
+    let projectHint: String?
 
+    /// `root` is the folder that holds ergon.json, or an `.xcodeproj`, whose folder is then the root.
     public init(root: String) throws {
         guard let resolved = realpath(root, nil) else { throw AddError("No such folder: \(root)") }
-        self.root = String(cString: resolved)
+        let path = String(cString: resolved)
         free(resolved)
+        if path.hasSuffix(".xcodeproj") {
+            self.root = (path as NSString).deletingLastPathComponent
+            projectHint = (path as NSString).lastPathComponent
+        } else {
+            self.root = path
+            projectHint = nil
+        }
     }
 
     var isSwiftPM: Bool { FileManager.default.fileExists(atPath: root + "/Package.swift") }
