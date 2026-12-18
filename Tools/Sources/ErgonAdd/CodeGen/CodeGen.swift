@@ -174,6 +174,7 @@ struct CodeGenerator {
 
 
     func memberCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
+        if action.receiver == .menu { return try menuCode(candidate, action: action) }
         let binding = candidate.binding
         var inputs = binding.inputs[...]
         var plans: [InputPlan] = []

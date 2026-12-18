@@ -43,6 +43,9 @@ struct LiveReceiver {
     var context: ErgonManifest.Action.Context?
     /// The member is `mutating`, so the changed value has to be written back.
     var mutates = false
+    /// The member is an action a menu item can send, such as an `@IBAction`: its selector and
+    /// the title for a refusal.
+    var menuAction: (selector: String, title: String)?
 
     /// A value type document, reached through the `ErgonLiveValue` box its window attached.
     var isValue: Bool { base == "FileDocument" }
@@ -53,7 +56,7 @@ struct LiveReceiver {
 
     private var typeID: String { type.replacingOccurrences(of: ".", with: "") }
     /// The generated member of `ErgonActions` that returns the object or throws `InputRejected`.
-    var accessor: String { (mode == .current ? "current" : "provided") + typeID }
+    var accessor: String { (mode == .hook ? "provided" : "current") + typeID }
     /// The protocol the app conforms `ErgonActions` to, with `--receiver hook`.
     var hookProtocol: String { "ErgonReceiver" + typeID }
     var hookMethod: String { "receiver" + typeID }
@@ -109,7 +112,47 @@ extension CodeGenerator {
             throw NotGeneratable(description: "--show-changes tries the action before the prompt, and an async action cannot be tried in place. Pass --no-show-changes, or --preview to write the text yourself")
         }
         return LiveReceiver(type: type, base: receiver.liveBase, mode: mode, context: action.context,
-                            mutates: candidate.signature.isMutating)
+                            mutates: candidate.signature.isMutating,
+                            menuAction: menuSelector(candidate).map { ($0, undoActionName(candidate.signature.name)) })
+    }
+
+    /// The Objective-C selector of a member a menu item can send: an `@IBAction` or `@objc`
+    /// instance method that takes nothing or one unlabeled sender. Nil for anything else.
+    func menuSelector(_ candidate: Candidate) -> String? {
+        let signature = candidate.signature
+        guard candidate.kind == .method, !signature.isStatic, !signature.isAsync, !signature.isMutating else { return nil }
+        let exposed = signature.attributes.first { $0 == "@IBAction" || $0 == "@objc" || $0.hasPrefix("@objc(") }
+        guard let exposed else { return nil }
+        if exposed.hasPrefix("@objc("), exposed.hasSuffix(")") { return String(exposed.dropFirst(6).dropLast()) }
+        switch signature.parameters.count {
+        case 0: return signature.name
+        case 1 where signature.parameters[0].label == nil && candidate.binding.omittedParameters.contains(signature.parameters[0].name):
+            return signature.name + ":"
+        default: return nil
+        }
+    }
+
+    /// `--receiver menu`: the action runs as the app's own menu command. No object is looked up
+    /// in generated code, so it also binds an action whose target only the responder chain knows.
+    func menuCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
+        guard let selector = menuSelector(candidate) else {
+            throw NotGeneratable(description: "--receiver menu is for an action a menu item can send: an @IBAction or @objc method that takes nothing or one sender. \(candidate.qualifiedName) is not one. Pass --receiver current or --receiver hook")
+        }
+        guard action.effect == .write else {
+            throw NotGeneratable(description: "--receiver menu runs a menu command, and a menu command returns nothing to read. Pass --write")
+        }
+        if action.context != nil || action.showChanges == true || action.check == true || action.preview == true {
+            throw NotGeneratable(description: "--receiver menu takes no --context, --show-changes, --check or --preview: Ergon does not hold the object the command runs on, the app's responder chain does. The write is pinned to the front window and follows the menu item's enabled state. Pass --receiver current for the others")
+        }
+        var lines = [
+            "DynamicTool.menuCommand(",
+            "    \(literal(action.name)), description: \(literal(action.description)),",
+            "    action: \(literal(selector)), title: \(literal(undoActionName(candidate.signature.name)))",
+            ")",
+        ]
+        lines += writeRuleModifiers(action)
+        return ActionCode(name: action.name, effect: action.effect, expression: lines.joined(separator: "\n"), isIntent: false,
+                          wrappers: [:], imports: [])
     }
 
     /// What the client is told when there is no object to act on.
@@ -151,6 +194,9 @@ extension CodeGenerator {
                 "    return object",
                 "}",
             ]
+        case .menu:
+            // Never asked for: a menu command has no accessor.
+            break
         case .hook:
             lines += [
                 "/// The \(live.type) your `\(live.hookProtocol)` conformance returns. Throws when there is none.",
@@ -189,7 +235,11 @@ extension CodeGenerator {
     /// lands on another document than the one that was in front when the user was asked.
     func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect, undoName: String) -> [String] {
         guard let live, effect == .write else { return [] }
-        return [".registersUndo(as: \(literal(undoName))) { try ErgonActions.\(live.accessor)() }"] + pin(live)
+        // An action that is also a menu command is refused while the app would show it disabled.
+        let enabled = live.menuAction.map {
+            [".enabledLikeItsMenuItem(\(literal($0.selector)), title: \(literal($0.title))) { try ErgonActions.\(live.accessor)() }"]
+        } ?? []
+        return [".registersUndo(as: \(literal(undoName))) { try ErgonActions.\(live.accessor)() }"] + pin(live) + enabled
     }
 
     private func pin(_ live: LiveReceiver) -> [String] {
@@ -275,7 +325,7 @@ extension Workspace {
         if let flag = request.receiver {
             if flag == "none" { receiver = nil }
             else if let mode = ErgonManifest.Action.LiveReceiver(rawValue: flag) { receiver = mode }
-            else { throw AddError("--receiver takes current, hook or none, not \(flag).") }
+            else { throw AddError("--receiver takes current, hook, menu or none, not \(flag).") }
         }
         var context = existing?.context
         if let flag = request.context {

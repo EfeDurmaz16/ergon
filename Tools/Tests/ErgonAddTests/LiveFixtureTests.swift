@@ -25,6 +25,9 @@ private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned
     ("Sources/Desk/MemoFile.swift#MemoFile.removeEmptyLines()", .write, true, true),
 ]
 
+/// An `@IBAction` exposed as the menu command it is, with no object looked up in generated code.
+private let reverseID = "Sources/Desk/PaperTextView.swift#PaperTextView.reverseLines(_:)"
+
 /// A copy of the Desk fixture in a temporary folder, next to a stub ergon checkout or the real one.
 private struct Desk {
     let base: URL
@@ -55,6 +58,9 @@ private struct Desk {
                 readContext: tool.id.contains("uppercaseSelection") || tool.id.contains("completeSelectedTasks") ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
+        let workspace = try Workspace(root: root.path)
+        let manifest = try workspace.add(AddRequest(candidateID: reverseID, effect: .write, ergonPath: ergon.path, repeats: .repeatable, receiver: "menu"))
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
     }
 
@@ -145,6 +151,40 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "current", readContext: true)).contains("--read-context is for writes with --context selection"))
     }
 
+    @Test func anActionAMenuItemSendsBindsAsThatMenuCommand() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let code = try desk.addAll()
+        // No object is looked up: the app's responder chain has it.
+        #expect(code.contains("DynamicTool.menuCommand(\n                \"reverseLines\", description:"))
+        #expect(code.contains("action: \"reverseLines:\", title: \"Reverse Lines\""))
+        // Reversing twice is the point, so the fixture adds it with --repeatable.
+        #expect(code.contains(")\n            .repeatable()"))
+        // An action bound to its object that is also a menu command follows the menu item's state.
+        #expect(code.contains(".enabledLikeItsMenuItem(\"uppercaseSelection:\", title: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }"))
+        // A method no menu item can send gets no such rule.
+        #expect(!code.contains(".enabledLikeItsMenuItem(\"appendSignature"))
+
+        func refusal(_ request: AddRequest) -> String {
+            do {
+                let workspace = try Workspace(root: desk.root.path)
+                _ = try workspace.add(request)
+                return ""
+            } catch { return "\(error)" }
+        }
+        #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "menu", context: "none"))
+            .contains("--receiver menu is for an action a menu item can send"))
+        // As a read it is stopped twice: the effect gate sees it change text, and past the gate
+        // a menu command has nothing to return.
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .read, ergonPath: desk.ergon.path, receiver: "menu")).contains("add it with --write"))
+        var accepted = AddRequest(candidateID: reverseID, effect: .read, ergonPath: desk.ergon.path, receiver: "menu")
+        accepted.acceptEffect = true
+        #expect(refusal(accepted).contains("Pass --write"))
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .write, ergonPath: desk.ergon.path, receiver: "menu", context: "selection"))
+            .contains("--receiver menu takes no --context"))
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .write, ergonPath: desk.ergon.path, receiver: "front")).contains("takes current, hook, menu or none"))
+    }
+
     @Test func theGeneratedReadsNameIsCheckedAgainstTheOtherTools() throws {
         let desk = try Desk()
         defer { desk.cleanUp() }
@@ -203,7 +243,7 @@ struct LiveFixtureBuildTests {
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 42, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 51, "\(test.output)")
     }
 }
 

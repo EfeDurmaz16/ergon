@@ -150,6 +150,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
             case current
             /// The app's `ErgonReceiver<Type>` conformance finds it.
             case hook
+            /// The action is a menu command: it is sent the way its menu item sends it, to the
+            /// front window's responder chain, and refused while the menu item is disabled.
+            case menu
         }
 
         public enum Context: String, Codable, Sendable {

@@ -149,6 +149,7 @@ enum SelfTest {
         check("NSDocument: approved write", result.code == nil && paper.textView.string.hasSuffix("-- Sent from Desk"), result.text + " / " + paper.textView.string.debugDescription)
 
         await twoDocuments()
+        await menuCommands()
         window.orderFrontRegardless()
 
         paper.textView.string = "hello world"
@@ -189,6 +190,76 @@ enum SelfTest {
         asked = ""
         result = await write("uppercaseSelection", arguments: #"{"context":"\#(reference)"}"#)
         check("read context: a stale reference is refused before anyone is asked", result.code == "context_changed" && asked.isEmpty && result.text.contains("not what was read") && paper.textView.string == "READ then write", result.text + " / " + asked)
+    }
+
+    // A menu command as a tool: `reverseLines` is bound with `--receiver menu`, so generated code
+    // looks up no object. It goes where the Text menu would send it and follows its enabled state.
+    private static func menuCommands() async {
+        let before = NSApp.mainMenu
+        let main = NSMenu()
+        let text = NSMenu(title: "Text")
+        text.addItem(withTitle: "Make Uppercase", action: #selector(PaperTextView.uppercaseSelection(_:)), keyEquivalent: "")
+        text.addItem(withTitle: "Reverse Lines", action: #selector(PaperTextView.reverseLines(_:)), keyEquivalent: "")
+        main.addItem(withTitle: "Text", action: nil, keyEquivalent: "").submenu = text
+        NSApp.mainMenu = main
+        defer { NSApp.mainMenu = before }
+
+        // No window: nothing in the app handles the command, as the gray menu item says.
+        // Windows the scenarios above left open would be a place for it to go.
+        for window in NSApp.windows { window.orderOut(nil) }
+        asked = ""
+        var result = await write("reverseLines")
+        check("menu: with no window the command is unavailable and nobody is asked", result.code == "command_unavailable" && asked.isEmpty, result.text)
+
+        func open(_ text: String) -> (document: PaperDocument, window: NSWindow) {
+            let document = PaperDocument()
+            document.textView.string = text
+            let window = self.window(document.textView)
+            document.addWindowController(NSWindowController(window: window))
+            window.makeFirstResponder(document.textView)
+            return (document, window)
+        }
+        let (paper, window) = open("one\ntwo\nthree")
+        defer {
+            window.orderOut(nil)
+            paper.close()
+        }
+        await front(window)
+
+        result = await write("reverseLines")
+        check("menu: an approved command runs on the front document", result.code == nil && paper.textView.string == "three\ntwo\none", result.text + " / " + paper.textView.string)
+        check("menu: the prompt names the command", asked.contains("Runs the menu command Reverse Lines"), asked)
+        await settle()
+        let undo = paper.textView.undoManager
+        check("menu: the command is a named undo step", undo?.undoMenuItemTitle == "Undo Reverse Lines", undo?.undoMenuItemTitle ?? "none")
+        undo?.undo()
+        check("menu: Undo puts the lines back", paper.textView.string == "one\ntwo\nthree", paper.textView.string)
+
+        // The app's own rule: a document that cannot be edited has the command gray.
+        paper.textView.isEditable = false
+        asked = ""
+        result = await write("reverseLines")
+        check("menu: a disabled command is refused before anyone is asked", result.code == "command_unavailable" && asked.isEmpty && result.text.contains("disabled in the menu") && paper.textView.string == "one\ntwo\nthree", result.text + " / " + asked)
+        // The same rule for an action bound with --receiver current that is also a menu command.
+        paper.textView.setSelectedRange(NSRange(location: 0, length: 3))
+        result = await write("uppercaseSelection")
+        check("menu: a bound action follows its menu item's state", result.code == "command_unavailable" && asked.isEmpty && paper.textView.string == "one\ntwo\nthree", result.text + " / " + asked)
+        paper.textView.isEditable = true
+
+        result = await write("reverseLines") { paper.textView.isEditable = false }
+        check("menu: a command disabled while asking does not run", result.code == "command_unavailable" && !asked.isEmpty && paper.textView.string == "one\ntwo\nthree", result.text)
+        paper.textView.isEditable = true
+
+        // Another document in front at approval: the command would go there, so it does not run.
+        var other: (document: PaperDocument, window: NSWindow)?
+        result = await write("reverseLines") {
+            let opened = open("a\nb")
+            await front(opened.window)
+            other = opened
+        }
+        check("menu: another document in front at approval", result.code == "context_changed" && paper.textView.string == "one\ntwo\nthree" && other?.document.textView.string == "a\nb", result.text + " / " + order())
+        other?.window.orderOut(nil)
+        other?.document.close()
     }
 
     // Two documents: a write lands on the one that was in front when the user was asked, or nowhere.
