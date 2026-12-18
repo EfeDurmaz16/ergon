@@ -14,6 +14,7 @@ sys.path.insert(0, str(SITE))
 import api  # noqa: E402
 import build  # noqa: E402
 import demo  # noqa: E402
+import guides  # noqa: E402
 import check_links  # noqa: E402
 
 REPO_URL = "https://example.test/ergon"
@@ -227,3 +228,19 @@ class DemoTests(unittest.TestCase):
         self.assertIn('<text class="cmd"', picture)
         self.assertIn("== Scan &lt;here&gt;", picture)
         self.assertIn('class="ok"', picture)
+
+
+class GuideTests(unittest.TestCase):
+    def test_the_committed_guides_are_what_their_sources_give(self):
+        self.assertEqual(guides.main(["write", "--check"]), 0)
+
+    def test_every_doctor_state_in_the_sources_has_a_section(self):
+        page = guides.troubleshooting_page()
+        ids = guides.known_ids()
+        self.assertGreater(len(ids), 40)
+        for state in ids:
+            self.assertIn(f"### {state}\n", page)
+
+    def test_a_table_cell_may_hold_a_pipe_in_code_and_a_fix_is_split_off(self):
+        text = "| Name | Status | Meaning |\n|---|---|---|\n| `a_b` | warn | no grant for `x | y`. Fix: `ergon allow` |\n\nafter\n"
+        self.assertEqual(guides.table_rows(text, "Name"), [["`a_b`", "warn", "no grant for `x | y`. Fix: `ergon allow`"]])
