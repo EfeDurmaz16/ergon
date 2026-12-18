@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a28a99-6707-7ac3-a177-0c407b6fffd6"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll check the ergon-catalog tools and look up Acme’s logged hours."}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"ergon-catalog","tool":"timesheet__hoursLogged","arguments":{"project":"Acme"},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"ergon-catalog","tool":"timesheet__hoursLogged","arguments":{"project":"Acme"},"result":{"content":[{"type":"text","text":"5"}],"structured_content":{"value":5}},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Acme: 5 hours\nTools: `mcp__ergon_catalog__timesheet__hoursLogged`"}}
+{"type":"turn.completed","usage":{"input_tokens":39119,"cached_input_tokens":37087,"cache_write_input_tokens":0,"output_tokens":110,"reasoning_output_tokens":0}}
