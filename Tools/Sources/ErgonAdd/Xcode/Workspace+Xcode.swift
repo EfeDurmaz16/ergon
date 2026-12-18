@@ -40,6 +40,7 @@ extension Workspace {
             parts.append("CODE_SIGNING_ALLOWED=NO")
             let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
             notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
+            if let dropped = xcodeDroppedEntitlements(project: project, target: name) { notes.append(dropped) }
         }
         parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(root + "/" + Self.xcodeBuildFolder), "build"]
         return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
@@ -240,6 +241,16 @@ extension Workspace {
               let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
         var reasons: [String] = []
         if let team = info.team { reasons.append("signs with team \(team) (DEVELOPMENT_TEAM), which needs that team's certificate") }
+        if let identity = info.identity, !Self.localIdentities.contains(identity), !identity.contains("$") {
+            reasons.append("signs as \"\(identity)\" (CODE_SIGN_IDENTITY), which needs that certificate in your keychain")
+        }
+        if let profile = info.profile, !profile.contains("$") {
+            reasons.append("uses the provisioning profile \(profile), which is installed only on its author's Macs")
+        }
+        let restricted = xcodeEntitlements(info, project: project).filter(Self.needsProfile)
+        if info.team == nil, !restricted.isEmpty {
+            reasons.append("has entitlements that need a team's provisioning profile (\(restricted.joined(separator: ", ")))")
+        }
         if let framework = info.embeddedFrameworks.first {
             reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
@@ -253,6 +264,43 @@ extension Workspace {
         }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID, info.otherBundleIDs)
+    }
+
+    /// Identities that sign without a certificate from Apple.
+    static let localIdentities: Set<String> = ["", "-", "Sign to Run Locally"]
+
+    /// Whether macOS lets only a binary signed with a team's provisioning profile carry `key`:
+    /// iCloud, push, associated domains, keychain sharing and the other `com.apple.developer` ones.
+    static func needsProfile(_ key: String) -> Bool {
+        key.hasPrefix("com.apple.developer.") || key == "keychain-access-groups" || key == "com.apple.application-identifier"
+    }
+
+    /// The keys of the target's entitlements file, sorted. Empty when it has none or it is missing.
+    func xcodeEntitlements(_ info: XcodeProjectEditor.Signing, project: String) -> [String] {
+        guard let file = info.entitlements, !file.contains("$") else { return [] }
+        let folder = (project as NSString).deletingLastPathComponent
+        guard let text = read(folder.isEmpty ? file : folder + "/" + file),
+              let plist = try? PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { return [] }
+        return plist.keys.sorted()
+    }
+
+    /// What an unsigned test build of the target leaves out of its entitlements file, and why.
+    func xcodeDroppedEntitlements(project: String, target: String) -> String? {
+        guard let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: target), let file = info.entitlements else { return nil }
+        let keys = xcodeEntitlements(info, project: project)
+        guard !keys.isEmpty else { return nil }
+        let restricted = keys.filter(Self.needsProfile)
+        let sandbox = keys.filter { $0 == "com.apple.security.app-sandbox" }
+        let runtime = keys.filter { $0.hasPrefix("com.apple.security.cs.") }
+        let rest = keys.filter { !restricted.contains($0) && !sandbox.contains($0) && !runtime.contains($0) }
+        var parts: [String] = []
+        func list(_ keys: [String]) -> String { keys.joined(separator: ", ") + (keys.count == 1 ? " is" : " are") }
+        if !restricted.isEmpty { parts.append("\(restricted.joined(separator: ", ")) need\(restricted.count == 1 ? "s" : "") your team's provisioning profile, so the app cannot use them in this build") }
+        if !sandbox.isEmpty { parts.append("the App Sandbox is off, so receipts go where `ergon call` and `ergon log` look") }
+        if !runtime.isEmpty { parts.append("\(list(runtime))\(runtime.count == 1 ? " a" : "") hardened runtime exception\(runtime.count == 1 ? "" : "s"), and the build has no hardened runtime") }
+        if !rest.isEmpty { parts.append("\(rest.joined(separator: ", ")) only open\(rest.count == 1 ? "s" : "") the sandbox, which is off") }
+        return "Unsigned, the build has none of the entitlements in \((file as NSString).lastPathComponent): " + parts.joined(separator: "; ") + ". The project's signing settings stay as they are; only the command line differs."
     }
 
     /// Inside `xcodeBuildFolder`: where the build line resolves Swift packages.
@@ -363,7 +411,10 @@ extension Workspace {
         let folder = xcodeProjectFolder(project)
         guard let text = read(project + "/project.pbxproj"),
               let modules = try? XcodeProjectEditor.libraryModules(text, projectFolder: folder) else { return [:] }
-        return Dictionary(modules.map { (relative(folder + "/" + $0.key, to: root), $0.value) }, uniquingKeysWith: { first, _ in first })
+        return Dictionary(modules.map { key, module in
+            let path = relative(folder + "/" + key, to: root)
+            return (key.hasSuffix("/") && !path.hasSuffix("/") ? path + "/" : path, module)
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.
@@ -388,12 +439,64 @@ extension Workspace {
         }
     }
 
+    /// One build setting of `target` as `xcodebuild -showBuildSettings` resolves it, or nil when
+    /// xcodebuild is missing, fails or takes over a minute. ERGON_XCODEBUILD_SETTINGS=0 skips it.
+    func xcodebuildSetting(_ key: String, project: String, target: String) -> String? {
+        guard ProcessInfo.processInfo.environment["ERGON_XCODEBUILD_SETTINGS"] != "0",
+              FileManager.default.isExecutableFile(atPath: "/usr/bin/xcodebuild") else { return nil }
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcodebuild")
+        process.arguments = ["-showBuildSettings", "-json", "-project", root + "/" + project, "-target", target]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let timer = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        timer.cancel()
+        guard process.terminationStatus == 0,
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let settings = list.first?["buildSettings"] as? [String: Any],
+              let value = settings[key] as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
+    /// Adds the Swift file at `path` (relative to the workspace root) to `target`'s Sources
+    /// phase in `project` (the .xcodeproj, relative to the root), and writes the project.
+    /// Returns false when nothing changed: the file is already in the phase, or a synchronized
+    /// folder of the target already covers it. Every object it does not touch keeps its bytes,
+    /// and `xcodeRemoveSource` gives back the project as it was.
+    @discardableResult
+    public func xcodeAddSource(_ path: String, target: String, project: String) throws -> Bool {
+        try xcodeEditSource(path, target: target, project: project, add: true)
+    }
+
+    /// Takes the Swift file at `path` out of the project again: its build files, its reference
+    /// and its place in its group. Returns false when the project has no reference to it.
+    @discardableResult
+    public func xcodeRemoveSource(_ path: String, target: String, project: String) throws -> Bool {
+        try xcodeEditSource(path, target: target, project: project, add: false)
+    }
+
+    private func xcodeEditSource(_ path: String, target: String, project: String, add: Bool) throws -> Bool {
+        let file = project + "/project.pbxproj"
+        guard let text = read(file) else { throw AddError("No \(file) in \(root).") }
+        let folder = xcodeProjectFolder(project)
+        let relativePath = relative(root + "/" + path, to: folder)
+        guard let edited = try XcodeProjectEditor.editSource(relativePath, in: text, targetName: target, add: add, projectFolder: folder,
+                                                                 projectName: ((project as NSString).lastPathComponent as NSString).deletingPathExtension),
+              edited != text else { return false }
+        try Data(edited.utf8).write(to: URL(fileURLWithPath: root + "/" + file), options: .atomic)
+        return true
+    }
+
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
     static let minimumMacOS = "13.0"
 
     func newXcodeManifest(_ request: AddRequest, project: String, dependency: ErgonManifest.Dependency) throws -> ErgonManifest {
         let targets = try xcodeTargets(project)
-        let chosen: XcodeAppTarget
+        var chosen: XcodeAppTarget
         if let name = request.target {
             guard let match = targets.first(where: { $0.name == name }) else {
                 throw AddError("\(project) has no app target named \(name). App targets: \(targets.map(\.name).joined(separator: ", "))")
@@ -411,8 +514,13 @@ extension Workspace {
         if let sdk = chosen.sdk, sdk != "macosx" {
             throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
         }
+        // The project file and its .xcconfig files did not settle it (a variable, or a setting
+        // from somewhere the parser does not read): ask xcodebuild, which resolves it exactly.
+        if chosen.deploymentTarget == nil, let resolved = xcodebuildSetting("MACOSX_DEPLOYMENT_TARGET", project: project, target: chosen.name) {
+            chosen.deploymentTarget = resolved
+        }
         if let deployment = chosen.deploymentTarget, versionLess(deployment, Self.minimumMacOS) {
-            throw AddError("\(chosen.name) deploys to macOS \(deployment) (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the target's deployment target in Xcode, then run ergon add again.")
+            throw AddError("\(chosen.name) deploys to macOS \(deployment) (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the target's deployment target in Xcode, or in the .xcconfig file that sets it, then run ergon add again. A raised target can turn deprecation warnings into errors when the project treats warnings as errors (SWIFT_TREAT_WARNINGS_AS_ERRORS, GCC_TREAT_WARNINGS_AS_ERRORS).")
         }
         if let swift = chosen.swiftVersion, versionLess(swift, "5.0") {
             throw AddError("\(chosen.name) uses Swift \(swift) (SWIFT_VERSION). The generated code needs Swift 5 or later.")
