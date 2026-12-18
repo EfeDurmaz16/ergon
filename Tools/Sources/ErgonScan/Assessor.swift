@@ -100,7 +100,13 @@ struct Assessor {
                                 fix: "bind the declaration that replaced it"))
         }
 
-        let receiver = mapper.receiver(for: member, issues: &issues)
+        // A member the system calls is not a tool, whatever its types are. Say that once, in
+        // place of a list of type problems that would suggest it could be fixed.
+        let callback = SystemCallbacks.reason(for: member)
+        if let callback { issues = [callback] }
+
+        var ignored: [BindingIssue] = []
+        let receiver = callback == nil ? mapper.receiver(for: member, issues: &issues) : mapper.receiver(for: member, issues: &ignored)
         let generics = Set(signature.genericParameters.map(\.name)).union(member.enclosingGenericParameters)
         let context = { (subject: String, direction: Direction) in
             MapContext(enclosing: member.enclosingPath, file: member.file, module: member.moduleHint,
@@ -128,15 +134,22 @@ struct Assessor {
             }
             switch mapper.map(parameter.type, context(subject, .input)) {
             case let .ok(type):
-                // The parameter name reads better as a JSON field than a preposition label (`on`, `for`).
+                // The argument label is the name the developer chose for callers, so a client sees
+                // it: `placement` for `placement name:`. A label that is only a preposition (`on`,
+                // `for`) or missing (`_`) says nothing alone, so the parameter name stands in.
                 var name = model.name
-                if usedNames.contains(name), let label = model.label { name = label }
+                if let label = model.label, !Self.isConnecting(label) { name = label }
+                if usedNames.contains(name) { name = usedNames.contains(model.name) ? (model.label ?? model.name) : model.name }
                 usedNames.insert(name)
                 inputs.append(BoundInput(name: name, swiftLabel: model.label, type: type,
                                          required: model.defaultValue == nil && !parameter.type.isOptional))
             case let .fail(problem):
                 if model.defaultValue != nil || (model.name == "sender" && parameter.type.isOptional) {
                     omitted.append(model.name)
+                } else if callback != nil {
+                    continue
+                } else if let sender = SystemCallbacks.senderIssue(member, parameter: model) {
+                    issues.append(sender)
                 } else {
                     issues.append(problem)
                 }
@@ -149,7 +162,7 @@ struct Assessor {
             case let .ok(type): output = type
             case let .fail(problem):
                 output = nil
-                issues.append(problem)
+                if callback == nil { issues.append(problem) }
             }
         }
 
@@ -163,7 +176,7 @@ struct Assessor {
 
         let qualified = (member.enclosingPath + [member.name]).joined(separator: ".")
         let labels = member.kind == .function ? "(" + member.parameters.map { ($0.model.label ?? "_") + ":" }.joined() + ")" : ""
-        return Candidate(
+        var candidate = Candidate(
             id: "\(member.file)#\(qualified)\(labels)", kind: kind, file: member.file,
             line: member.line, column: member.column, moduleHint: member.moduleHint,
             qualifiedName: qualified, conditions: member.conditions, signature: signature, appIntent: nil,
@@ -171,6 +184,21 @@ struct Assessor {
                              omittedParameters: omitted, output: output, receiver: receiver, issues: issues),
             effect: "unknown", effectHints: member.hints,
             docComment: member.docComment.map(UntrustedText.init))
+        if !member.liveState.isEmpty { candidate.readsLiveState = member.liveState }
+        return candidate
+    }
+
+    /// Labels that only connect the argument to the function name.
+    static let connectingLabels: Set<String> = [
+        "on", "for", "in", "at", "to", "of", "by", "with", "from", "into", "onto", "as", "using", "and", "or", "than",
+        "about", "after", "before", "between", "over", "under", "within", "without", "through", "via", "per", "since", "until",
+        "then", "matching", "containing", "named", "called", "where", "when", "like",
+    ]
+
+    /// `on`, `then`, and compounds that end in a preposition such as `upTo` or `startingAt`.
+    static func isConnecting(_ label: String) -> Bool {
+        if connectingLabels.contains(label) { return true }
+        return ["To", "At", "From", "With", "In", "For", "By", "Of", "On", "Than"].contains { label.hasSuffix($0) }
     }
 
     // MARK: App Intents

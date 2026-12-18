@@ -101,6 +101,19 @@ extension Library {
     /// More items than one call should return.
     func numbers(upTo count: Int) -> [Int] { Array(1...max(count, 1)) }
 
+    static let defaultPrefix = "#"
+
+    /// Six defaults, past the three that fit as call forms. The literal ones are repeated at the call; only `prefix` needs two forms.
+    func label(_ text: String = "note", copies: Int = 1, loud: Bool = false, tags: [String] = [],
+               prefix: String = Library.defaultPrefix, scale: Double = -1.5) -> String {
+        "\(prefix)\(text) x\(copies) \(loud) \(tags.count) \(scale)"
+    }
+
+    /// A type inside a type, and a static member of it.
+    struct Drawer {
+        static func depth() -> Int { 2 }
+    }
+
     /// Has its own `limit`, so it is not paged a second time.
     func firstNames(limit: Int) -> [String] { Array(["Ada", "Bo", "Cy"].prefix(limit)) }
 

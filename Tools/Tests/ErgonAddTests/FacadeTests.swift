@@ -1,0 +1,130 @@
+import ErgonScan
+import Foundation
+import Testing
+@testable import ErgonAdd
+
+/// `ergon facade new`: each rule the function it writes must follow.
+@Suite("Facade functions")
+struct FacadeTests {
+    static let source = ##"""
+    import AppKit
+    import Combine
+
+    /// Where a window can be put.
+    enum Placement: String, CaseIterable {
+        case leftHalf, rightHalf, topHalf, maximize
+        func post() { Layout.shared.last = self }
+    }
+
+    final class Layout {
+        static let shared = Layout()
+        var last: Placement?
+        /// Loads the saved layouts.
+        func savedLayouts(matching text: String, completion: @escaping (Result<[String], Error>) -> Void) {}
+        func describe() -> String { "last: \(last?.rawValue ?? "none")" }
+    }
+
+    let modules: [Layout] = [Layout()]
+    let refreshSeconds = 5
+
+    final class AppDelegate: NSObject, NSApplicationDelegate {
+        func application(_ application: NSApplication, open urls: [URL]) {}
+        func moduleCount() -> Int { modules.count }
+    }
+    """##
+
+    static let files = [SourceFile(path: "Sources/TilerKit/Layout.swift", text: source)]
+    static var surfaces: AppSurfaces { ErgonScanner.surfaces(sources: files) }
+    static var report: ScanReport { ErgonScanner.scan(sources: files, root: "/tmp/tiler") }
+
+    func plan(_ request: FacadeRequest, existing: (path: String, text: String)? = nil) throws -> FacadePlan {
+        try Facade.plan(request, app: "Tiler", surfaces: Self.surfaces, report: Self.report, existing: existing)
+    }
+
+    @Test func scanFindsWhatTheAppKeepsAndAnswersTo() {
+        let found = Self.surfaces
+        #expect(Set(found.holders.map(\.id)) == ["shared:Layout", "global:modules", "delegate:AppDelegate"])
+        #expect(found.holders.first { $0.id == "delegate:AppDelegate" }?.expression == "NSApp.delegate as? AppDelegate")
+        #expect(found.surfaces.map(\.id).sorted() == ["commands:Placement", "url:AppDelegate.application"])
+        #expect(found.surfaces.first { $0.kind == .commandList }?.names == ["leftHalf", "rightHalf", "topHalf", "maximize"])
+        #expect(found.imports["Sources/TilerKit/Layout.swift"] == ["AppKit", "Combine"])
+    }
+
+    @Test func aBodyThatReadsWhatTheAppKeepsIsMarked() {
+        let report = Self.report
+        func live(_ name: String) -> [String]? { report.candidates.first { $0.qualifiedName == name }?.readsLiveState }
+        #expect(live("AppDelegate.moduleCount") == ["modules"])
+        #expect(live("Placement.post") == ["Layout.shared"])
+        #expect(live("Layout.describe") == nil)
+    }
+
+    @Test func aHolderFacadeHasTheAccessWrittenAndTheRestMarked() throws {
+        let plan = try plan(FacadeRequest(name: "moduleNames", over: "global:modules", parameters: "limit: Int = 10", returns: "[String]"))
+        #expect(plan.path == "Sources/TilerKit/TilerAnswers.swift")
+        #expect(plan.isNewFile && plan.hasPlaceholder && plan.needsApp)
+        #expect(plan.function.contains("@MainActor static func moduleNames(limit: Int = 10) -> [String] {\n        let source = modules\n        <#"))
+        #expect(plan.candidateID == "Sources/TilerKit/TilerAnswers.swift#TilerAnswers.moduleNames(limit:)")
+        #expect(plan.text.hasPrefix("import AppKit\nimport Combine\nimport Foundation\n"))
+    }
+
+    @Test func theDelegateIsReachedThroughTheRunningApp() throws {
+        let plan = try plan(FacadeRequest(name: "moduleCount", from: "Sources/TilerKit/Layout.swift#AppDelegate.moduleCount()"))
+        #expect(plan.function.contains("static func moduleCount() throws -> Int {"))
+        #expect(plan.function.contains("guard let source = NSApp.delegate as? AppDelegate else { throw NotReady() }\n        return source.moduleCount()"))
+    }
+
+    @Test func aCommandListBecomesOneWholeFunctionWithItsNamesAsTheLimit() throws {
+        let plan = try plan(FacadeRequest(name: "placeFrontWindow", over: "commands:Placement", isWrite: true))
+        #expect(!plan.hasPlaceholder)
+        #expect(plan.limits == ["name=leftHalf|rightHalf|topHalf|maximize"])
+        #expect(plan.function.contains("guard let command = Placement(rawValue: name) else { throw UnknownName(name: name) }\n        command.post()"))
+        #expect(plan.function.contains("static func placeFrontWindowNames() -> [String]"))
+        #expect(plan.candidateID.hasSuffix("#TilerAnswers.placeFrontWindow(_:)"))
+    }
+
+    @Test func aCompletionHandlerIsWrappedSoTheCallReturnsItsValue() throws {
+        let plan = try plan(FacadeRequest(name: "savedLayouts", from: "Sources/TilerKit/Layout.swift#Layout.savedLayouts(matching:completion:)"))
+        #expect(plan.function.contains("static func savedLayouts(matching text: String) async throws -> [String] {"))
+        #expect(plan.function.contains("return try await withCheckedThrowingContinuation { continuation in\n            source.savedLayouts(matching: text, completion: { continuation.resume(with: $0) })"))
+        #expect(plan.function.contains("/// Loads the saved layouts."))
+        #expect(!plan.hasPlaceholder)
+    }
+
+    @Test func callbackShapes() {
+        #expect(Facade.callback("@escaping () -> Void").value == nil)
+        #expect(Facade.callback("@escaping (Int) -> Void").resume == "continuation.resume(returning: $0)")
+        let pair = Facade.callback("@escaping ([String]?, Error?) -> Void")
+        #expect(pair.value == "[String]" && pair.throwing)
+        #expect(Facade.callback("(Error?) -> Void").throwing)
+    }
+
+    @Test func itIsPublicWhenGeneratedCodeLandsInAnotherModule() throws {
+        let other = try plan(FacadeRequest(name: "lastPlacement", from: "Sources/TilerKit/Layout.swift#Layout.describe()", targetModule: "TilerApp"))
+        #expect(other.text.contains("public enum TilerAnswers {"))
+        #expect(other.function.contains("@MainActor public static func lastPlacement() -> String"))
+        #expect(other.notes.contains { $0.contains("must import TilerKit") })
+        let same = try plan(FacadeRequest(name: "lastPlacement", from: "Sources/TilerKit/Layout.swift#Layout.describe()", targetModule: "TilerKit"))
+        #expect(same.text.contains("\nenum TilerAnswers {") && !same.function.contains("public"))
+    }
+
+    @Test func aSecondFunctionIsAddedToTheSameFile() throws {
+        let first = try plan(FacadeRequest(name: "lastPlacement", from: "Sources/TilerKit/Layout.swift#Layout.describe()"))
+        let second = try plan(FacadeRequest(name: "placeFrontWindow", over: "commands:Placement", isWrite: true), existing: (first.path, first.text))
+        #expect(!second.isNewFile)
+        #expect(second.text.components(separatedBy: "enum TilerAnswers").count == 2)
+        #expect(second.text.contains("func lastPlacement()") && second.text.contains("func placeFrontWindow("))
+        #expect(second.text.filter { $0 == "{" }.count == second.text.filter { $0 == "}" }.count)
+        #expect(throws: AddError.self) {
+            try plan(FacadeRequest(name: "lastPlacement", over: "shared:Layout"), existing: (first.path, first.text))
+        }
+    }
+
+    @Test func wrongInputsAreRefusedInWords() {
+        #expect(throws: AddError.self) { try plan(FacadeRequest(name: "Bad Name", over: "shared:Layout")) }
+        #expect(throws: AddError.self) { try plan(FacadeRequest(name: "fine", over: "shared:Nothing")) }
+        #expect(throws: AddError.self) { try plan(FacadeRequest(name: "fine", from: "Nope.swift#x()")) }
+        #expect(throws: AddError.self) {
+            try plan(FacadeRequest(name: "fine", over: "shared:Layout"), existing: ("Sources/TilerKit/TilerAnswers.swift", "struct Other {}\n"))
+        }
+    }
+}

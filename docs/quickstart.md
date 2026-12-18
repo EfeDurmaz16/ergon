@@ -182,6 +182,16 @@ Check that the value is correct before you run the printed line. Only `ergon.jso
 
 ## Descriptions a model can choose by
 
+When what a user would ask lives in the running app (a shared store, the app delegate, a callback API), scan cannot bind it directly. `ergon facade` lists the objects the app keeps and the commands it already answers from outside, and writes the small function in between:
+
+```sh
+ergon facade
+ergon facade new placeFrontWindow --over commands:Placement --write
+ergon facade new savedLayouts --from 'Sources/Tiler/Layout.swift#Layout.savedLayouts(matching:completion:)' --read
+```
+
+The function goes into `<App>Answers.swift` beside the object it calls. Access to that object is written; anything Ergon cannot know is marked `<#like this#>` for you to finish. The command prints the `ergon add` line, with a limit on any argument that has a closed set of values.
+
 A model picks a tool by its description. `ergon add` uses the doc comment, or builds a sentence from the declaration when there is none. That sentence says what the tool takes and returns. It cannot say when to call it.
 
 Two commands help, and both are opt-in. They ask a model through your own `codex` or `claude` command line login, so Ergon holds no key and the calls count against your own plan. Neither runs on its own, and both refuse to run in CI.
@@ -190,7 +200,7 @@ Two commands help, and both are opt-in. They ask a model through your own `codex
 ergon describe hoursLogged --with codex
 ```
 
-The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
+The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The exact text is printed first, and nothing is sent until you answer yes (or pass `--send`); `--dry-run` prints it and sends nothing. String literals that read as credentials are replaced with `<redacted>` before sending. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
 
 ```sh
 ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read \

@@ -47,6 +47,12 @@ public struct Summary: Codable, Sendable, Equatable {
     public var byKind: [String: Int]
     /// Count of candidates carrying each issue code (a candidate can carry several).
     public var byIssue: [String: Int]
+    /// The module the counts are for, when one was named: members of other modules that are not
+    /// public count as not bindable (`crossModuleAccess`).
+    public var targetModule: String? = nil
+    /// Bindable candidates per module, when the sources hold several modules and no target was
+    /// named. The total then counts members one target cannot all reach.
+    public var bindableByModule: [String: Int]? = nil
 }
 
 public struct Candidate: Codable, Sendable, Equatable {
@@ -80,6 +86,10 @@ public struct Candidate: Codable, Sendable, Equatable {
     /// Bindable candidates only: why the description a tool would get is too thin for a model
     /// to choose the tool by, nil when it is good enough. See ``Descriptions``.
     public var thinDescription: String? = nil
+    /// What the body reads that exists only in the running app: a shared instance, a file-scope
+    /// object or the app's delegate. A tool bound to it answers from a second, empty copy when
+    /// it runs in its own process, so `ergon add` proposes `--needs-app`.
+    public var readsLiveState: [String]? = nil
     /// Set with `thinDescription`: a description built only from what the declaration shows
     /// (its name, labels, types, owner and the owner's doc comment). `ergon add` uses it when
     /// the developer gives no text. See ``Descriptions/proposal(for:ownerDoc:)``.
@@ -281,6 +291,11 @@ public struct BindingIssue: Codable, Sendable, Equatable {
         case crossModuleAccess
         /// The type writes its own `init(from:)`, so its JSON shape cannot be read from source.
         case customDecoding
+        /// The system calls it: a lifecycle override, a delegate or data source method, or a
+        /// notification, timer, event or AppleScript handler. Not something a person asks for.
+        case systemCallback
+        /// An action method whose parameter is the control that sent it.
+        case actionSender
     }
 
     public var code: Code
@@ -314,6 +329,19 @@ public struct EffectHint: Codable, Sendable, Equatable, Hashable {
         case opensApp
         case requiresAuthentication
         case destructiveIntentProtocol
+        /// Reads or changes other apps' windows and controls through Accessibility.
+        case accessibility
+        /// Shows, moves or closes a window, panel, alert or menu.
+        case presentsUI
+        /// Asks the user for access, which shows a system prompt.
+        case requestsPermission
+        /// Sends keyboard or mouse events to the system.
+        case postsEvents
+        /// Touches the running app, other apps, the window server, hardware or a system service.
+        /// Evidence that the effect is not known, not that there is one.
+        case systemService
+        /// Calls something for what it does (the result is not used) and scan cannot see what.
+        case callsForEffect
     }
 
     public var code: Code
@@ -338,6 +366,8 @@ public struct LimitNote: Codable, Sendable, Equatable {
         case packageManifestSkipped
         case declarationsSkipped
         case docCommentTruncated
+        /// Objective-C source files, which are not read: Ergon binds Swift declarations.
+        case objectiveCSource
     }
 
     public var code: Code

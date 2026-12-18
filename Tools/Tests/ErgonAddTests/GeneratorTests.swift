@@ -208,6 +208,22 @@ struct GeneratorTests {
         #expect(try workspace.plan(try #require(try workspace.loadManifest())).isEmpty)
     }
 
+    /// A re-add that changes only the description must not rename a tool that has its own name.
+    @Test func aReAddKeepsACustomName() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        var first = AddRequest(candidateID: hoursID, effect: .read, ergonPath: fixture.ergon.path)
+        first.name = "logHours"
+        var manifest = try workspace.add(first)
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        var second = AddRequest(candidateID: hoursID, effect: .read)
+        second.description = "Returns the hours logged for one project."
+        manifest = try workspace.add(second)
+        #expect(manifest.actions.map(\.name) == ["logHours"])
+        #expect(manifest.actions.first?.description == "Returns the hours logged for one project.")
+    }
+
     @Test func effectIsRequired() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -608,6 +624,16 @@ struct IntentGenerationTests {
             "    static let writes: Set<String> = [\"pick\"]",
         ] {
             #expect(actions.contains(line + "\n"), "missing: \(line)")
+        }
+    }
+
+    /// Only a default that reads the same anywhere is repeated in generated code.
+    @Test func onlyLiteralDefaultsAreRepeatedAtTheCall() {
+        for text in ["1", "-1.5", "1_000", "true", "false", "[]", "[:]", "\"km\"", "\"\"", ".name"] {
+            #expect(CodeGenerator.literalDefault(text) == text, "\(text)")
+        }
+        for text in ["Library.defaultPrefix", "defaultPage", "Filter(text: \"\")", ".now()", "\"a\\(b)\"", "nil", "[1]", ".a.b", "1 + 1", "\"a\" + \"b\""] {
+            #expect(CodeGenerator.literalDefault(text) == nil, "\(text)")
         }
     }
 }

@@ -37,6 +37,7 @@ enum FileWalker {
         var limits: [LimitNote] = []
         var noteCounts: [LimitNote.Code: Int] = [:]
         var hiddenSkipped = 0
+        var objectiveC = 0
         var capped = 0
 
         init(options: ScanOptions) { self.options = options }
@@ -54,6 +55,10 @@ enum FileWalker {
             }
             if hiddenSkipped > 0 {
                 limits.append(LimitNote(code: .hiddenEntrySkipped, path: nil, count: hiddenSkipped, detail: "hidden files and folders are not scanned"))
+            }
+            if objectiveC > 0 {
+                limits.append(LimitNote(code: .objectiveCSource, path: nil, count: objectiveC,
+                                        detail: "Objective-C files are not read: Ergon binds Swift declarations. Wrap what you need in a Swift function"))
             }
             if capped > 0 {
                 limits.append(LimitNote(code: .fileCountCapped, path: nil, count: capped,
@@ -93,6 +98,8 @@ enum FileWalker {
                     visit(directory: absolute, relative: path, depth: depth + 1)
                 } else if type == S_IFREG, name.hasSuffix(".swift") {
                     consider(absolute: absolute, relative: path, info: info)
+                } else if type == S_IFREG, name.hasSuffix(".m") || name.hasSuffix(".mm") {
+                    objectiveC += 1
                 }
             }
         }

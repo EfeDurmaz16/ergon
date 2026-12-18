@@ -7,6 +7,11 @@ final class HintScanner: SyntaxVisitor {
     private var locals: Set<String>
     private var hints: [EffectHint] = []
     private var assignments: [(root: String, text: String, line: Int)] = []
+    private var calls: [CallRaw] = []
+    private var system: (evidence: String, line: Int)?
+    private var reads: Set<String> = []
+    private var bodyID: SyntaxIdentifier?
+    private var returnsValue = false
 
     private init(parameterNames: [String], converter: SourceLocationConverter) {
         self.converter = converter
@@ -15,8 +20,16 @@ final class HintScanner: SyntaxVisitor {
     }
 
     static func scan(body: Syntax?, parameterNames: [String], converter: SourceLocationConverter) -> [EffectHint] {
-        guard let body else { return [] }
+        facts(body: body, parameterNames: parameterNames, converter: converter).hints
+    }
+
+    /// The hints, plus the calls the body makes, for the pass that follows calls inside the module.
+    static func facts(body: Syntax?, parameterNames: [String], converter: SourceLocationConverter,
+                      returnsValue: Bool = true) -> (hints: [EffectHint], calls: [CallRaw], reads: Set<String>) {
+        guard let body else { return ([], [], []) }
         let scanner = HintScanner(parameterNames: parameterNames, converter: converter)
+        scanner.bodyID = body.id
+        scanner.returnsValue = returnsValue
         scanner.walk(body)
         for assignment in scanner.assignments {
             if assignment.root == "self" || !scanner.locals.contains(assignment.root) {
@@ -29,7 +42,67 @@ final class HintScanner: SyntaxVisitor {
                 }
             }
         }
-        return scanner.hints
+        // One line for a body that touches the app, the window server or a system service at all.
+        if let system = scanner.system { scanner.add(.systemService, system.evidence, line: system.line) }
+        let locals = scanner.locals
+        return (scanner.hints, scanner.calls.map { call in
+            var call = call
+            if let root = call.root, locals.contains(root) { call.receiver = .local }
+            return call
+        }, scanner.reads.filter { !locals.contains($0) })
+    }
+
+    /// Names that reach outside the process's own data: the running app, other apps, windows,
+    /// input events, hardware and the services that ask the user for access.
+    static let systemNames: Set<String> = [
+        "NSApp", "NSApplication", "NSWorkspace", "NSRunningApplication", "NSWindow", "NSPanel", "NSStatusBar", "NSMenu",
+        "NSEvent", "NSCursor", "NSSound", "NSDocumentController", "NSAppleEventManager", "NSAppleScript", "NSUserNotificationCenter",
+        "DistributedNotificationCenter", "SMAppService", "EKEventStore", "CNContactStore", "AVCaptureDevice", "AVAudioSession",
+        "CLLocationManager", "UNUserNotificationCenter", "PHPhotoLibrary", "LAContext", "NSSharingService", "NSOpenPanel",
+        "NSSavePanel", "NSAlert", "NSPopover", "NSColorPanel", "NSFontPanel", "UIApplication", "MPRemoteCommandCenter",
+        "MPNowPlayingInfoCenter", "CGEvent", "CGEventSource",
+    ]
+    static let systemPrefixes = ["AXUIElement", "AXObserver", "AXIsProcess", "AXValue", "CGWindowList", "CGDisplay", "CGEvent", "CGWarp",
+                                 "CGRequest", "CGPreflight", "IOService", "IOHID", "IOPM", "IORegistry", "SecItem", "SecKeychain",
+                                 "LSCopy", "LSSet", "TIS", "CGSSet", "CGSMove", "SLS"]
+
+    static func isSystemName(_ name: String) -> Bool {
+        systemNames.contains(name) || systemPrefixes.contains { name.hasPrefix($0) }
+    }
+
+    override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
+        let name = node.baseName.text
+        if system == nil, Self.isSystemName(name) { system = (name, line(node)) }
+        // A bare name, when it is not the called function or a member name: `modules` in `modules.count`.
+        if node.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id != node.id { reads.insert(stripTicks(name)) }
+        return .visitChildren
+    }
+
+    override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+        // `Store.shared`, `NSApp.delegate`.
+        if let base = node.base?.as(DeclReferenceExprSyntax.self), base.baseName.text.first?.isUppercase == true {
+            reads.insert(base.baseName.text + "." + node.declName.baseName.text)
+        }
+        return .visitChildren
+    }
+
+    /// True when the call is a statement of its own: its result is not used, so it is made for
+    /// what it does.
+    private func isStatement(_ node: FunctionCallExprSyntax) -> Bool {
+        var current = Syntax(node)
+        while let parent = current.parent {
+            if parent.is(TryExprSyntax.self) || parent.is(AwaitExprSyntax.self) || parent.is(OptionalChainingExprSyntax.self)
+                || parent.is(ForceUnwrapExprSyntax.self) {
+                current = parent
+                continue
+            }
+            if parent.is(ExpressionStmtSyntax.self) { current = parent; continue }
+            guard parent.is(CodeBlockItemSyntax.self), let list = parent.parent?.as(CodeBlockItemListSyntax.self) else { return false }
+            // The only expression of a body or closure is usually its value, not a statement.
+            if list.count == 1 { return list.parent?.id == bodyID && !returnsValue }
+            return true
+        }
+        return false
     }
 
     private func add(_ code: EffectHint.Code, _ evidence: String, line: Int?) {
@@ -90,6 +163,55 @@ final class HintScanner: SyntaxVisitor {
         let labels = Set(node.arguments.compactMap { $0.label?.text })
         let at = line(node)
         let lower = callee.lowercased()
+
+        if !member.isEmpty {
+            let receiver: CallRaw.Receiver
+            var root: String?
+            if let access = node.calledExpression.as(MemberAccessExprSyntax.self), let base = access.base {
+                root = rootName(base)
+                let text = collapse(base.trimmedDescription)
+                if text == "self" || text == "Self" { receiver = .own }
+                else if base.is(DeclReferenceExprSyntax.self), text.first?.isUppercase == true { receiver = .type(text) }
+                else { receiver = .other }
+            } else {
+                receiver = .own
+            }
+            calls.append(CallRaw(name: member, argumentCount: node.arguments.count + (node.trailingClosure == nil ? 0 : 1),
+                                 receiver: receiver, root: root, callee: callee, line: at, discarded: isStatement(node)))
+        }
+
+        // Other apps' windows and controls, through Accessibility.
+        if callee.hasPrefix("AXUIElement") || callee.hasPrefix("AXObserver") || callee.hasPrefix("_AXUIElement") {
+            add(.accessibility, callee, line: at)
+        }
+        // Anything that asks the user for access shows a system prompt.
+        let asks = ["AXIsProcessTrustedWithOptions", "CGRequestScreenCaptureAccess", "CGRequestPostEventAccess", "CGRequestListenEventAccess",
+                    "IOHIDRequestAccess", "AEDeterminePermissionToAutomateTarget"]
+        if asks.contains(callee) || asks.contains(member)
+            || ["requestAccess", "requestAuthorization", "requestWhenInUseAuthorization", "requestAlwaysAuthorization",
+                "requestRecordPermission", "requestFullAccessToEvents", "requestWriteOnlyAccessToEvents", "registerForRemoteNotifications"].contains(member)
+            || (member.lowercased().hasPrefix("request")
+                && ["permission", "authorization", "access"].contains { member.lowercased().contains($0) }) {
+            add(.requestsPermission, callee, line: at)
+        }
+        // Windows, panels, alerts and menus put on screen, moved or closed.
+        let shows: Set<String> = ["makeKeyAndOrderFront", "orderFront", "orderFrontRegardless", "orderOut", "runModal", "beginSheet",
+                                  "beginSheetModal", "presentAsSheet", "presentAsModalWindow", "presentError", "showWindow", "popUp",
+                                  "popUpMenu", "popUpContextMenu", "orderFrontStandardAboutPanel", "orderFrontCharacterPalette",
+                                  "showSettingsWindow", "showPreferencesWindow", "openSettings", "toggleFullScreen", "miniaturize",
+                                  "deminiaturize", "performMiniaturize", "performZoom", "performClose", "setFrame", "setFrameOrigin",
+                                  "setFrameTopLeftPoint", "setContentSize", "setIsVisible", "unhide", "hide", "activate"]
+        let onScreen = ["window", "panel", "popover", "alert", "nsapp", "sheet", "menu", "app."].contains { lower.contains($0) }
+        if (shows.contains(member) && (onScreen || member.count > 8))
+            || (["show", "close", "center", "zoom", "present", "dismiss", "toggle"].contains(member) && onScreen)
+            || ["NSAlert", "NSOpenPanel", "NSSavePanel"].contains(callee) {
+            add(.presentsUI, callee, line: at)
+        }
+        // Keyboard and mouse events sent to the system.
+        if (member == "post" && (labels.contains("tap") || lower.contains("event")))
+            || ["CGWarpMouseCursorPosition", "CGDisplayMoveCursorToPoint", "IOHIDPostEvent", "CGEventPost"].contains(callee) {
+            add(.postsEvents, callee, line: at)
+        }
 
         let fileWrites: Set<String> = ["removeItem", "trashItem", "moveItem", "copyItem", "createFile", "createDirectory",
                                        "replaceItem", "replaceItemAt", "setAttributes", "createSymbolicLink", "linkItem"]
