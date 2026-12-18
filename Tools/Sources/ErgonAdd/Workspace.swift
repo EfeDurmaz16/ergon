@@ -134,6 +134,21 @@ public struct Workspace {
 
     // MARK: New manifest
 
+    /// SwiftPM refuses a dependency whose platforms are newer than the package's, after `ergon add`
+    /// has edited it. Say so before anything is written.
+    func checkPackagePlatform(_ package: String) throws {
+        let pattern = #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#
+        guard let match = package.range(of: pattern, options: .regularExpression) else {
+            throw AddError("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13, and ErgonMCP needs macOS \(Self.minimumMacOS). Add `platforms: [.macOS(.v\(Self.minimumMacOS.split(separator: ".")[0]))]` to Package.swift, then run ergon add again.")
+        }
+        let text = String(package[match])
+        let version = text.replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if versionLess(version, Self.minimumMacOS) {
+            throw AddError("Package.swift declares macOS \(version) (\(text)), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the platform in Package.swift, then run ergon add again.")
+        }
+    }
+
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
             throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
@@ -156,6 +171,7 @@ public struct Workspace {
 
         let target: ErgonManifest.TargetInfo
         if isSwiftPM {
+            try checkPackagePlatform(read("Package.swift") ?? "")
             let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
             let chosen: PackageTarget
             if let name = request.target {
