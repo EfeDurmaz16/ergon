@@ -84,6 +84,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
         case "add":
+            if options.positional.isEmpty { return try runInteractiveAdd(workspace, options: options) }
             guard options.positional.count == 1 else { fail("ergon add takes one candidate id\n\n" + usage, code: 64) }
             if options.flags.contains("--read") && options.flags.contains("--write") { fail("Pass --read or --write, not both.", code: 64) }
             let effect: ErgonManifest.Action.Effect? = options.flags.contains("--read") ? .read : options.flags.contains("--write") ? .write : nil

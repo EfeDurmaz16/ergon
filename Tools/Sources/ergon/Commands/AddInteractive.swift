@@ -1,0 +1,71 @@
+import ErgonAdd
+import ErgonScan
+import Foundation
+
+/// `ergon add` with no candidate id: list what can become a tool, ask which, ask read or write
+/// for each, then add them one at a time through the same path as `ergon add <id>`.
+///
+/// Options that describe a single tool (`--name`, `--read`, `--example`, ...) have no meaning
+/// here and are refused, so nothing is silently applied to every pick.
+func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
+    let single = options.flags.subtracting(["--dry-run", "--force"]).sorted()
+        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from"].contains($0) }.sorted()
+        + options.lists.keys.sorted()
+    guard single.isEmpty else {
+        fail("\(single.joined(separator: ", ")) needs a candidate id. Run `ergon add` alone to pick from a list, or `ergon scan` to see the ids.", code: 64)
+    }
+    let existing = try workspace.loadManifest()
+    // The same scan `add` runs, so a candidate that is listed is judged the same way when added.
+    let report = try ErgonScanner.scan(root: workspace.root, options: ScanOptions(targetModule: existing?.target.name))
+    let outcome = InteractiveAdd.run(
+        report: report, existing: existing?.actions ?? [],
+        readLine: { prompt in
+            print(prompt, terminator: "")
+            fflush(stdout)
+            return readLine()
+        },
+        write: { print($0) })
+    guard case .selected(let choices) = outcome else {
+        if case .cancelled(let reason) = outcome { fail(reason) }
+        return
+    }
+
+    var added: [InteractiveAdd.Choice] = []
+    var failed: [String] = []
+    var manifest: ErgonManifest?
+    let dryRun = options.flags.contains("--dry-run")
+    for choice in choices {
+        print("")
+        print("# \(choice.name)")
+        var request = choice.request
+        request.target = options.values["--target"]
+        request.ergonPath = options.values["--ergon-path"]
+        request.ergonURL = options.values["--ergon-url"]
+        request.ergonFrom = options.values["--ergon-from"]
+        do {
+            // Each pick is written before the next is planned: `add` starts from ergon.json on disk.
+            let next = try workspace.add(request)
+            _ = try applyPlan(workspace, next, options: options)
+            manifest = next
+            added.append(choice)
+        } catch let error as AddError {
+            // What the scan calls bindable is a little wider than what the generator accepts.
+            print("Not added: \(error.description)")
+            failed.append(choice.name)
+        }
+    }
+    if dryRun {
+        if choices.count > 1 { print("\nDry run: each diff above is against the project as it is now, not on top of the one before.") }
+    } else if let manifest, !added.isEmpty {
+        nextSteps(workspace, manifest)
+        let calls = added.filter { $0.effect == .read }.compactMap { choice in
+            choice.suggestedArguments.map { "  ergon call \(choice.name) --arguments '\($0)'" }
+        }
+        if !calls.isEmpty {
+            print("")
+            print("Try your reads with example arguments (replace the values with real ones):")
+            calls.forEach { print($0) }
+        }
+    }
+    if !failed.isEmpty { fail("\nNot added: \(failed.joined(separator: ", ")). The others were.", code: 1) }
+}

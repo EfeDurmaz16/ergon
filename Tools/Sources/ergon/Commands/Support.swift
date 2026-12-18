@@ -7,6 +7,7 @@ import Foundation
 let usage = """
 usage:
   ergon scan [path] [--json] [--include-tests]
+  ergon add [--project path] [--target name-or-folder] [--dry-run]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
@@ -17,6 +18,7 @@ usage:
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
+  ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
@@ -31,7 +33,9 @@ usage:
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
-  add       Select a candidate in ergon.json and regenerate the binding. You must say --read or --write.
+  add       Without an id: list the candidates, pick by number, and answer read or write for each.
+            With an id: select that candidate in ergon.json and regenerate the binding. You must
+            say --read or --write.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)
@@ -47,6 +51,11 @@ usage:
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
+  log       Show what AI clients did through an app: time, tool, read or write, result and
+            duration. Arguments and results are never printed. The app is the one named, else
+            the one in this project's ergon.json, else the only app with a log. --dir reads a
+            folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a
+            log's hash chain does not verify.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
