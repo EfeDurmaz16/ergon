@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "ErgonTools", targets: ["ErgonTools"]),
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
         .library(name: "ErgonMCP", targets: ["ErgonMCP"]),
+        .library(name: "ErgonAccess", targets: ["ErgonAccess"]),
         .executable(name: "ErgonShelf", targets: ["ErgonShelf"]),
         .executable(name: "ErgonPlayground", targets: ["ErgonPlayground"]),
         .executable(name: "ErgonMCPServer", targets: ["ErgonMCPServer"]),
@@ -28,6 +29,8 @@ let package = Package(
             resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
         .target(name: "ErgonMCP", dependencies: ["ErgonCore"]),
+        // The settings pane for the person using the app. SwiftUI, macOS 14, no model.
+        .target(name: "ErgonAccess", dependencies: ["ErgonCore"]),
         .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
         .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
@@ -35,6 +38,7 @@ let package = Package(
         .testTarget(name: "ErgonCoreTests", dependencies: ["ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
         .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
+        .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonMCP"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]
 )
