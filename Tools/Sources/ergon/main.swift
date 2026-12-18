@@ -150,7 +150,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet.")
-        print("When the app is closed, `mcp` serves reads only and lists no writes.")
+        print("When the app is closed, `mcp` serves reads only. A write fails with a message to open the app.")
     }
     let hooks = manifest.actions.flatMap { action -> [String] in
         let name = action.name.prefix(1).uppercased() + action.name.dropFirst()

@@ -182,7 +182,7 @@ private let goldenWriteEntry = #"""
 import ErgonMCP
 
 /// `Timesheet mcp` relays to the running app, which shows each write for approval. When the app is
-/// closed, it serves the reads itself and lists no writes. Any other launch starts the app as before.
+/// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.
 @main
 enum ErgonEntry {
     @MainActor static func main() {

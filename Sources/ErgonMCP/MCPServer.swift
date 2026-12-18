@@ -22,6 +22,9 @@ public final class MCPServer {
     /// When set, every tool call fails with this text before anything runs. The `mcp` relay
     /// uses it when the app it fronts is not running.
     package var unavailableMessage: String?
+    /// When set, writes stay listed but every write call fails with this text before anything
+    /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
+    package var writesUnavailableMessage: String?
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
@@ -150,6 +153,9 @@ public final class MCPServer {
             if let unavailableMessage {
                 result["isError"] = .bool(true)
                 text = unavailableMessage
+            } else if tool.effect == .irreversible, let writesUnavailableMessage {
+                result["isError"] = .bool(true)
+                text = writesUnavailableMessage
             } else if let problem = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
                 text = "Arguments do not match the tool schema: " + problem

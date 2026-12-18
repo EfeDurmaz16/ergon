@@ -5,7 +5,8 @@ extension MCPServer {
     public enum LiveFallback: Sendable, Equatable {
         /// List every tool, and fail each call with a message that says to open the app.
         case refuse
-        /// Serve the reads from this process. Writes are not listed.
+        /// Serve the reads from this process. Writes stay listed, and each call fails with a
+        /// message that says to open the app, without running anything.
         case readsOnly
     }
 
@@ -42,7 +43,7 @@ extension MCPServer {
     ///
     /// `ERGON_LOCAL=1` in the environment skips the running app and serves reads only from this
     /// process, so tooling such as `ergon verify` checks the binding without touching the user's
-    /// open app. Writes are never served that way.
+    /// open app. Writes are never run that way: they stay listed and every call fails.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
@@ -62,11 +63,12 @@ extension MCPServer {
             fail("Usage: \(name) mcp [--check]. Unexpected: \(options.joined(separator: " "))")
         }
         guard Thread.isMainThread else { fail("Call serveIfRequested from the main thread.") }
-        var writes = writes
         var unavailable: String?
+        var writesUnavailable: String?
         #if canImport(Darwin)
         if liveSocket != nil, options.isEmpty, ProcessInfo.processInfo.environment["ERGON_LOCAL"] == "1" {
-            writes = []
+            writesUnavailable =
+                "ERGON_LOCAL=1 serves reads only. Open \(name) and call it without ERGON_LOCAL to approve this write."
             note("ERGON_LOCAL=1: not relaying to the running \(name) app. Serving reads only from this process.")
         } else if let liveSocket, options.isEmpty {
             do {
@@ -91,8 +93,8 @@ extension MCPServer {
                     unavailable = reason
                     note(reason + " Listing its tools; every call fails until it is reachable.")
                 case .readsOnly:
-                    writes = []
-                    note(reason + " Serving reads only from this process.")
+                    writesUnavailable = "\(name) is not running. Open \(name) to approve this write."
+                    note(reason + " Serving reads only from this process. Writes fail until it is open.")
                 }
             } catch {
                 fail("Cannot reach the running \(name) app. \(error)")
@@ -123,6 +125,7 @@ extension MCPServer {
                     name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts,
                     receiptContent: receiptContent, confirmWrite: confirmWrite)
                 server.unavailableMessage = unavailable
+                server.writesUnavailableMessage = writesUnavailable
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
             }
