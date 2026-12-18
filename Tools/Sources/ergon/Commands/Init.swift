@@ -89,8 +89,9 @@ enum InitPlan {
 
 /// `ergon init`: scan, pick, add, build, record an example, verify, register and allow.
 func runInit(_ arguments: [String]) async {
-    var options = parse(arguments, flags: ["--yes", "--no-catalog", "--dry-run", "--direct", "--diff", "--force"],
-                        values: ["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch", "--pick"])
+    var options = parse(arguments, flags: ["--yes", "--no-catalog", "--dry-run", "--direct", "--diff", "--force", "--example", "--no-write"],
+                        values: ["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch", "--pick",
+                                 "--write", "--receiver", "--context"])
     guard options.positional.isEmpty else { fail("ergon init takes no positional argument\n\n" + usageForThisCommand(), code: 64) }
     let yes = options.flags.contains("--yes")
     let dryRun = options.flags.contains("--dry-run")
@@ -103,6 +104,19 @@ func runInit(_ arguments: [String]) async {
         return answer.isEmpty || answer == "y" || answer == "yes"
     }
     do {
+        if options.flags.contains("--example") {
+            let folder = options.values["--project"] ?? FileManager.default.currentDirectoryPath + "/" + ExampleApp.name
+            step("Sample app")
+            if dryRun {
+                print("Would write \(ExampleApp.files.map(\.path).joined(separator: ", ")) in \(folder), then go on as below on a real run.")
+                exit(0)
+            }
+            do { try ExampleApp.create(in: folder) } catch let error as ExampleError { fail(error.description) }
+            print("Wrote \(ExampleApp.name), a small Mac app with no Ergon in it, to \(folder):")
+            for file in ExampleApp.files { print("  " + file.path) }
+            print("Run it at any time with: swift run --package-path \(ReportRenderer.shellQuoted(folder))")
+            options.values["--project"] = folder
+        }
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         var manifest = try workspace.loadManifest()
         if manifest == nil, options.values["--ergon-path"] == nil, options.values["--ergon-url"] == nil {
@@ -244,6 +258,32 @@ func runInit(_ arguments: [String]) async {
         let verify = ["verify", "--project", workspace.root, "--binary", binary] + (options.flags.contains("--direct") ? ["--direct"] : [])
         guard runSelf(verify) == 0 else { fail("\nVerify failed. The app is built and the tools are added; `ergon doctor` names what is wrong.") }
 
+        if !options.flags.contains("--no-write") {
+            step("A write (optional)")
+            let before = manifest
+            if let withWrite = try initOfferWrite(workspace: workspace, manifest: manifest, report: report, options: options, confirm: confirm) {
+                manifest = withWrite
+                step("Build")
+                if buildApp(workspace, manifest) != 0 {
+                    // The read is verified and must stay usable: the write goes back out.
+                    let added = manifest.actions.filter { action in !before.actions.contains { $0.id == action.id } }
+                    for action in added { _ = try applyPlan(workspace, try workspace.remove(name: action.name), options: options) }
+                    print("\nThe build failed with the write in it, so it was taken back out (\(added.map(\.name).joined(separator: ", "))). The usual cause is a missing ErgonReceiver hook.")
+                    manifest = try workspace.loadManifest() ?? before
+                    guard buildApp(workspace, manifest) == 0 else { fail("\nThe build still fails. Fix it, then run `ergon init` again.") }
+                } else {
+                    binary = appBinary(options, workspace, manifest)
+                    step("Verify the write, app closed")
+                    // Proves it is listed as a write and refused while nobody can approve it. No write runs.
+                    if runSelf(["verify", "--writes", "--project", workspace.root, "--binary", binary]) != 0 {
+                        print("The write is added, but the closed check failed. `ergon doctor` names what is wrong.")
+                    }
+                    let name = manifest.actions.first { action in !before.actions.contains { $0.id == action.id } }?.name ?? "the write"
+                    print("To see the approval sheet yourself: open \(manifest.app), then run `ergon verify --writes --live` and press Deny, then Approve, for \(name).")
+                }
+            }
+        }
+
         if options.flags.contains("--no-catalog") {
             print("\nVerified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect <client> --per-app")
             exit(0)
@@ -267,6 +307,9 @@ func runInit(_ arguments: [String]) async {
         }
 
         print("\nDone. \(entry.name) answers as \(reads.map { entry.id + CatalogName.separator + $0 }.joined(separator: ", ")).")
+        if manifest.actions.contains(where: { $0.effect == .write }) {
+            print("Its writes are not allowed through the catalog yet. When you want them: ergon catalog allow \(entry.id) --writes")
+        }
         print("One command left, for the client you use:")
         print("  ergon connect codex          (or claude-desktop, claude-code, cursor)")
         exit(0)

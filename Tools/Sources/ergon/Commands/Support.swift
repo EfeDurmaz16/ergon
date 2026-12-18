@@ -7,7 +7,8 @@ import Foundation
 let usage = """
 usage:
   ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
-             [--project path] [--target name-or-folder] [--dry-run]
+             [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
+             [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -61,6 +62,14 @@ usage:
             verify. --direct verifies without Codex. With no --ergon-path or --ergon-url the app
             takes the Ergon package from its repository, branch main. Run it again at any time:
             what is already done is not done twice.
+            After the reads verify it offers one write, the functions you marked with
+            `// @ErgonAction(.write)` first, and says what the approval sheet will do. --write names
+            it without the question; --yes never picks one. --receiver and --context default to
+            what the scan prints for that function: --receiver current for a member of a live
+            document or view, and then --context selection. The write is checked with the app
+            closed (listed as a write, refused); no write is run. --no-write skips the step.
+            --example first writes Pantry, a small Mac app with two reads and one marked write, into
+            ./Pantry (or --project), then goes on from there. For trying ergon with no project.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
             By default it shows the 20 most likely to be useful tools, best first, each with

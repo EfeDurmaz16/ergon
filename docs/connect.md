@@ -24,6 +24,27 @@ it again on a project that already has tools keeps them and goes on from where i
 Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
 package and for an Xcode project.
 
+After the reads verify, it offers one write: the functions you marked with
+`// @ErgonAction(.write)` first, then the ones the scan thinks change something. It explains the
+approval sheet before it adds anything. `--write <number or name>` names the write without the
+question; `--yes` never picks one, and `--no-write` skips the step. The flags default to what
+`ergon scan` prints for that function: `--receiver current` for a member of a live document or
+view, and with it `--context selection`, which pins the write to the document and selection the
+sheet showed. `--receiver` and `--context` on the command line change them. The write is then
+checked with the app closed (it is listed as a write, and refused); no write is run. If the build
+fails with the write in it, the write is taken back out and the verified read stays.
+
+No project at hand:
+
+```sh
+ergon init --example          # writes ./Pantry, a small Mac app, then goes on as above
+ergon init --example --yes --write 1
+```
+
+Pantry is a Swift package with two reads and one marked write, and no Ergon code until init adds
+it. Measured from an empty folder to a verified read, a checked write and a catalog call: 48 s.
+`ergon remove --all` takes Ergon back out of it.
+
 ## `ergon doctor`
 
 Run it in the app's project folder when something does not work. It changes nothing.
