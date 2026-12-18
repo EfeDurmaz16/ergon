@@ -1,4 +1,4 @@
-// ergon:generated sha256:9de9daecc217280866ebdeb129044b66e1bece38350f90661a0405ac3c79711e. Do not edit; run `ergon generate`.
+// ergon:generated sha256:05d5bfeeeab0188ced37ba8b13b9bcf5832fd262278cee05cd3bce905afd443d. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -20,7 +20,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("removeDuplicateLines", in: receiver) {
-                            receiver.removeDuplicateLines(nil)
+                            _ = receiver.removeDuplicateLines(nil)
                         }
                     }
                 },
@@ -33,6 +33,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("removeDuplicateLines:", title: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.read(
@@ -55,7 +56,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("sortSelectedLines", in: receiver) {
-                            receiver.sortSelectedLines(nil)
+                            _ = receiver.sortSelectedLines(nil)
                         }
                     }
                 },
@@ -68,6 +69,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("sortSelectedLines:", title: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -80,7 +82,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("uppercaseSelection", in: receiver) {
-                            receiver.uppercaseSelection(nil)
+                            _ = receiver.uppercaseSelection(nil)
                         }
                     }
                 },
@@ -93,6 +95,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("uppercaseSelection:", title: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.read(
@@ -134,8 +137,7 @@ enum ErgonActions {
 
     /// Serves these tools to `Sheaf mcp` from the running app once it has finished launching. Each
     /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
-    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.
-    static func serveLiveAfterLaunch() {
+    @MainActor static func serveLiveAfterLaunch() {
         #if canImport(AppKit)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main

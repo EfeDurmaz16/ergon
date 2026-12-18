@@ -11,6 +11,7 @@ usage:
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon menus [path] [--filter text] [--json]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add <candidate-id> (--read | --write) [--name tool] [--describe text] [--target name-or-folder]
@@ -18,7 +19,7 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
             [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
@@ -137,6 +138,11 @@ usage:
             it says so. Your own code, hooks and marker comments are not touched, and client
             config is not either: `ergon connect <client> --remove` does that.
   generate  Rebuild generated files from ergon.json and the current sources.
+  menus     List the commands of the app's main menu that a storyboard, a xib or SwiftUI Commands
+            declare (files only). `ergon add "menu:File > Export" --write` exposes one: the app
+            asks Approve or Deny and runs it as if it was chosen from the menu, and refuses
+            while the menu item is disabled. A menu built in code sends @objc actions, which
+            `ergon scan` lists: add one with `--write --receiver menu`.
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
             Xcode project (unsigned, under a test bundle id when the target signs). --print shows

@@ -125,7 +125,7 @@ struct LiveReceiverTests {
         #expect(fixture.refusal(AddRequest(candidateID: hoursID, effect: .read, receiver: "current")).contains("Timesheet is not one"))
         #expect(fixture.refusal(AddRequest(candidateID: countID, effect: .read, receiver: "current", context: "selection")).contains("--context is for writes"))
         #expect(fixture.refusal(AddRequest(candidateID: refreshID, effect: .write, receiver: "current")).contains("Pass --receiver hook"))
-        #expect(fixture.refusal(AddRequest(candidateID: sortID, effect: .write, receiver: "front")).contains("--receiver takes current, hook or none"))
+        #expect(fixture.refusal(AddRequest(candidateID: sortID, effect: .write, receiver: "front")).contains("--receiver takes current, hook, menu or none"))
         #expect(fixture.refusal(AddRequest(candidateID: sortID, effect: .write, receiver: "current", context: "window")).contains("--context takes selection or none"))
         #expect(fixture.read("ergon.json") == nil)
     }
