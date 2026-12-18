@@ -1,0 +1,86 @@
+--- a/Notes.xcodeproj/project.pbxproj
++++ b/Notes.xcodeproj/project.pbxproj
+@@ -7,14 +7,19 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		0222416DFC547082078C1575 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C95A3BFAEB7631693ABC2FE /* ErgonEntry.generated.swift */; };
++		3F0D6DA0B0C74F5EDF14EEDA /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = D9ACCA0EB1DFEE07413D3289 /* ErgonMCP */; };
+ 		7A62901194D8A6CF7A5B2FA1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A2F100785048262EC6B2E4 /* AppDelegate.swift */; };
+ 		81E2A45A16A2DAEE9ADC24C1 /* Titles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E3F5A482B33E96B70E6B8B /* Titles.swift */; };
++		A3B38784018EE061CA8E8836 /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = A96B0749DC1BD63781ADC87E /* ErgonActions.generated.swift */; };
+ 		C4612A48E901F3EFE4EEEF79 /* NotesKit in Frameworks */ = {isa = PBXBuildFile; productRef = B1006DB8A7A6E366FC59EC43 /* NotesKit */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
+ 		0345E6AB1C280A170AB6C4FC /* Packages/NotesKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = Packages/NotesKit; sourceTree = "<group>"; };
+ 		29E3F5A482B33E96B70E6B8B /* Titles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Titles.swift; sourceTree = "<group>"; };
++		6C95A3BFAEB7631693ABC2FE /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
++		A96B0749DC1BD63781ADC87E /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
+ 		E4A2F100785048262EC6B2E4 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+ 		E5DDCAA97875688D248EAB25 /* Notes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notes.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ /* End PBXFileReference section */
+@@ -25,6 +30,7 @@
+ 			buildActionMask = 2147483647;
+ 			files = (
+ 				C4612A48E901F3EFE4EEEF79 /* NotesKit in Frameworks */,
++				3F0D6DA0B0C74F5EDF14EEDA /* ErgonMCP in Frameworks */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -53,6 +59,8 @@
+ 			children = (
+ 				E4A2F100785048262EC6B2E4 /* AppDelegate.swift */,
+ 				29E3F5A482B33E96B70E6B8B /* Titles.swift */,
++				A96B0749DC1BD63781ADC87E /* ErgonActions.generated.swift */,
++				6C95A3BFAEB7631693ABC2FE /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Notes;
+ 			sourceTree = "<group>";
+@@ -74,6 +82,7 @@
+ 			name = Notes;
+ 			packageProductDependencies = (
+ 				B1006DB8A7A6E366FC59EC43 /* NotesKit */,
++				D9ACCA0EB1DFEE07413D3289 /* ErgonMCP */,
+ 			);
+ 			productName = Notes;
+ 			productReference = E5DDCAA97875688D248EAB25 /* Notes.app */;
+@@ -99,6 +108,7 @@
+ 			minimizedProjectReferenceProxies = 1;
+ 			packageReferences = (
+ 				B1210F547B0764D78268D590 /* XCLocalSwiftPackageReference "Packages/NotesKit" */,
++				DD6AA9D08C67DFAD19AEDA8D /* XCLocalSwiftPackageReference "../ergon" */,
+ 			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = D126E93300653EB6B5CC3A59 /* Products */;
+@@ -117,6 +127,8 @@
+ 			files = (
+ 				7A62901194D8A6CF7A5B2FA1 /* AppDelegate.swift in Sources */,
+ 				81E2A45A16A2DAEE9ADC24C1 /* Titles.swift in Sources */,
++				A3B38784018EE061CA8E8836 /* ErgonActions.generated.swift in Sources */,
++				0222416DFC547082078C1575 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -196,6 +208,10 @@
+ 			isa = XCLocalSwiftPackageReference;
+ 			relativePath = Packages/NotesKit;
+ 		};
++		DD6AA9D08C67DFAD19AEDA8D /* XCLocalSwiftPackageReference "../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../ergon;
++		};
+ /* End XCLocalSwiftPackageReference section */
+ 
+ /* Begin XCSwiftPackageProductDependency section */
+@@ -203,6 +219,10 @@
+ 			isa = XCSwiftPackageProductDependency;
+ 			productName = NotesKit;
+ 		};
++		D9ACCA0EB1DFEE07413D3289 /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
+ /* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = B0F2AFDF7927E9C5FB5AD009 /* Project object */;

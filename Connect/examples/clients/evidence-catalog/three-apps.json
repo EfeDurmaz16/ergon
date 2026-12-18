@@ -1,0 +1,262 @@
+{
+  "1_tools_empty_catalog": [
+    "ergon_apps"
+  ],
+  "2_timesheet": {
+    "isError": false,
+    "text": [
+      "5"
+    ],
+    "value": 5
+  },
+  "2_tools_after_timesheet": [
+    "ergon_apps",
+    "timesheet__hoursLogged"
+  ],
+  "3_maccy_registered_not_allowed": {
+    "error": {
+      "code": -32602,
+      "message": "Unknown tool"
+    }
+  },
+  "4_maccy": {
+    "isError": false,
+    "text": [
+      "{\"text\":\"İkinci uygulama: Maccy\"}"
+    ],
+    "value": {
+      "text": "İkinci uygulama: Maccy"
+    }
+  },
+  "4_tools_after_maccy": [
+    "ergon_apps",
+    "maccy-testing__getClipboardItem",
+    "timesheet__hoursLogged"
+  ],
+  "5_coteditor_countWords": {
+    "isError": false,
+    "text": [
+      "Words: 4"
+    ],
+    "value": "Words: 4"
+  },
+  "5_coteditor_lineEndings": {
+    "isError": false,
+    "text": [
+      "LF: 1, CRLF: 1"
+    ],
+    "value": "LF: 1, CRLF: 1"
+  },
+  "5_ergon_apps": {
+    "isError": false,
+    "text": [
+      "[{\"id\":\"coteditor\",\"name\":\"coteditor\",\"running\":false,\"tools\":2},{\"id\":\"maccy-testing\",\"name\":\"MaccyTesting\",\"running\":false,\"tools\":1},{\"id\":\"timesheet\",\"name\":\"Timesheet\",\"running\":false,\"tools\":1}]"
+    ],
+    "value": [
+      {
+        "id": "coteditor",
+        "name": "coteditor",
+        "running": false,
+        "tools": 2
+      },
+      {
+        "id": "maccy-testing",
+        "name": "MaccyTesting",
+        "running": false,
+        "tools": 1
+      },
+      {
+        "id": "timesheet",
+        "name": "Timesheet",
+        "running": false,
+        "tools": 1
+      }
+    ]
+  },
+  "5_tools_after_coteditor_for_codex": [
+    "coteditor__countWords",
+    "coteditor__inspectLineEndings",
+    "ergon_apps",
+    "maccy-testing__getClipboardItem",
+    "timesheet__hoursLogged"
+  ],
+  "6_coteditor_call_from_codex": {
+    "error": {
+      "code": -32602,
+      "message": "Unknown tool"
+    }
+  },
+  "6_tools_coteditor_for_claude_only": [
+    "ergon_apps",
+    "maccy-testing__getClipboardItem",
+    "timesheet__hoursLogged"
+  ],
+  "7_hours_after_write": {
+    "isError": false,
+    "text": [
+      "5"
+    ],
+    "value": 5
+  },
+  "7_timesheet_file_written": false,
+  "7_tools_after_writes_allowed": [
+    "ergon_apps",
+    "maccy-testing__getClipboardItem",
+    "timesheet__hoursLogged",
+    "timesheet__logMinutes"
+  ],
+  "7_write_without_approval": {
+    "isError": true,
+    "text": [
+      "Timesheet is not running. Open Timesheet to approve this write."
+    ],
+    "value": null
+  },
+  "8_catalog_list_json": {
+    "apps": [
+      {
+        "command": [
+          "$APPS/CotEditor/.build/out/Products/Debug/CotEditorTools"
+        ],
+        "id": "coteditor",
+        "name": "coteditor",
+        "running": false,
+        "sdk": "0.1.0",
+        "state": "allowed",
+        "tools": [
+          {
+            "allowedFor": [
+              "claude"
+            ],
+            "description": "Count words using CotEditor’s localized word boundaries. Accepts up to 64 KiB of UTF-8.",
+            "effect": "read",
+            "exposedName": "coteditor__countWords",
+            "name": "countWords"
+          },
+          {
+            "allowedFor": [
+              "claude"
+            ],
+            "description": "Count each kind of line ending, including LF and CRLF. Accepts up to 64 KiB of UTF-8.",
+            "effect": "read",
+            "exposedName": "coteditor__inspectLineEndings",
+            "name": "inspectLineEndings"
+          }
+        ]
+      },
+      {
+        "command": [
+          "$APPS/Maccy/.build/out/Products/Debug/Maccy",
+          "mcp",
+          "enable-testing"
+        ],
+        "id": "maccy-testing",
+        "name": "MaccyTesting",
+        "running": false,
+        "sdk": "0.1.0",
+        "state": "allowed",
+        "tools": [
+          {
+            "allowedFor": [
+              "*"
+            ],
+            "description": "Return item `number` of Maccy clipboard history, 1 being the newest. Text items only.",
+            "effect": "read",
+            "exposedName": "maccy-testing__getClipboardItem",
+            "name": "getClipboardItem"
+          }
+        ]
+      },
+      {
+        "command": [
+          "$APPS/Timesheet/.build/out/Products/Debug/Timesheet",
+          "mcp"
+        ],
+        "id": "timesheet",
+        "name": "Timesheet",
+        "running": false,
+        "sdk": "0.1.0",
+        "state": "allowed",
+        "tools": [
+          {
+            "allowedFor": [
+              "*"
+            ],
+            "description": "Hours logged on a project, rounded to a quarter hour.",
+            "effect": "read",
+            "exposedName": "timesheet__hoursLogged",
+            "name": "hoursLogged"
+          },
+          {
+            "allowedFor": [
+              "*"
+            ],
+            "description": "Logs minutes on a project and returns the project's new total in minutes.",
+            "effect": "write",
+            "exposedName": "timesheet__logMinutes",
+            "name": "logMinutes"
+          }
+        ]
+      }
+    ],
+    "catalog": "$PROOF/catalog/",
+    "format": 1,
+    "problems": []
+  },
+  "cli": [
+    {
+      "cli": "ergon catalog register $APPS/Timesheet/.build/out/Products/Debug/Timesheet",
+      "status": 0,
+      "step": 1
+    },
+    {
+      "cli": "ergon catalog allow timesheet",
+      "status": 0,
+      "step": 2
+    },
+    {
+      "cli": "ergon catalog register $APPS/Maccy/.build/out/Products/Debug/Maccy enable-testing",
+      "status": 0,
+      "step": 3
+    },
+    {
+      "cli": "ergon catalog allow maccy-testing",
+      "status": 0,
+      "step": 4
+    },
+    {
+      "cli": "ergon catalog register --server coteditor $APPS/CotEditor/.build/out/Products/Debug/CotEditorTools",
+      "status": 0,
+      "step": 5
+    },
+    {
+      "cli": "ergon catalog allow coteditor --client codex",
+      "status": 0,
+      "step": 6
+    },
+    {
+      "cli": "ergon catalog deny coteditor --client codex",
+      "status": 0,
+      "step": 7
+    },
+    {
+      "cli": "ergon catalog allow coteditor --client claude",
+      "status": 0,
+      "step": 8
+    },
+    {
+      "cli": "ergon catalog allow timesheet --writes",
+      "status": 0,
+      "step": 9
+    },
+    {
+      "cli": "ergon catalog list --json",
+      "status": 0,
+      "step": 10
+    }
+  ],
+  "codex": "codex-cli 0.172.0",
+  "configSha256After": "9331a81aed06fd4508d88014793fbf26689dadfdfacd0a7208606b1c49f8327f",
+  "configSha256Before": "9331a81aed06fd4508d88014793fbf26689dadfdfacd0a7208606b1c49f8327f",
+  "configUnchanged": true
+}

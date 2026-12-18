@@ -16,6 +16,8 @@ let package = Package(
     dependencies: [
         // 604.x is the swift-syntax line for the Swift 6.4 toolchain.
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),
+        // Reads and writes project.pbxproj for Xcode apps. CLI only, like swift-syntax.
+        .package(url: "https://github.com/tuist/XcodeProj.git", .upToNextMinor(from: "9.17.8")),
     ],
     targets: [
         .target(
@@ -32,15 +34,20 @@ let package = Package(
                 "ErgonVerify",
                 .product(name: "SwiftSyntax", package: "swift-syntax"),
                 .product(name: "SwiftParser", package: "swift-syntax"),
+                .product(name: "XcodeProj", package: "XcodeProj"),
             ]
         ),
         .target(name: "ErgonVerify"),
         // The local catalog and its MCP aggregator. No swift-syntax.
         .target(name: "ErgonCatalog", dependencies: ["ErgonVerify"]),
-        .executableTarget(name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        // Client config edits, `ergon doctor` checks and .mcpb bundles.
+        .target(name: "ErgonConnect", dependencies: ["ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        .executableTarget(
+            name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
-        .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"]),
+        .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
+        .testTarget(name: "ErgonConnectTests", dependencies: ["ErgonConnect", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
         .testTarget(name: "ErgonCatalogTests", dependencies: ["ErgonCatalog", "ErgonVerify"], exclude: ["Fixtures"]),
     ]
 )

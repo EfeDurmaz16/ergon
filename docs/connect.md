@@ -1,0 +1,112 @@
+# Connect a client: `ergon doctor`, `ergon connect`, `ergon bundle`
+
+Three commands take a built app to a first call from an AI client. None of them starts a client, and `connect` is the only one that writes outside your project.
+
+## `ergon doctor`
+
+Run it in the app's project folder when something does not work. It changes nothing.
+
+```console
+$ ergon doctor
+ok    swift            Apple Swift version 6.4.4
+ok    ergon            ergon 0.1.0 at /opt/homebrew/bin/ergon
+ok    project          Swift package in /Users/me/Timesheet
+ok    ergon.json       Timesheet: 1 read(s), 0 write(s)
+ok    generated files  Match ergon.json and the current sources.
+FAIL  built app        No executable at /Users/me/Timesheet/.build/debug/Timesheet.  [app_not_built]
+                       Fix: swift build --package-path /Users/me/Timesheet
+warn  catalog          Timesheet is not in the catalog, so the single `ergon` entry does not serve it.  [catalog_not_registered]
+                       Fix: ergon catalog register /Users/me/Timesheet/.build/debug/Timesheet
+skip  Cursor           Not found on this Mac.  [client_not_installed]
+```
+
+It exits 1 when a check fails, 0 otherwise. `--json` prints the same findings as an array of `{id, status, subject, detail, fix}`. For an Xcode app pass `--binary <App.app>/Contents/MacOS/<App>`, because a build folder cannot be guessed.
+
+Every state has a name. `FAIL` means a tool call would fail. `warn` means it works but something you probably want is not set up.
+
+| Name | Status | Meaning |
+|---|---|---|
+| `swift_missing` | FAIL | `swift --version` does not answer |
+| `ergon_in_build_folder` | warn | this `ergon` runs from `.build`, so a client entry would break at the next clean |
+| `no_project` | FAIL | no `Package.swift` or `.xcodeproj` in the folder |
+| `no_manifest` | warn | no `ergon.json` yet |
+| `manifest_invalid` | FAIL | `ergon.json` cannot be read |
+| `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
+| `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
+| `app_binary_unknown` | skip | Xcode project and no `--binary` |
+| `app_not_built` | FAIL | no executable where the build should be |
+| `mcp_check_timeout` | FAIL | `<App> mcp --check` did not finish in 20 seconds and was killed |
+| `mcp_check_failed` | FAIL | `<App> mcp --check` exited with an error |
+| `hook_missing` | FAIL or warn | a check (FAIL) or preview (warn) that `ergon.json` asks for is not in the app |
+| `tools_mismatch` | FAIL | the built app is older than `ergon.json` |
+| `socket_folder_unsafe` | FAIL | the live socket folder is not a mode 700 folder you own |
+| `app_not_running` | warn | the app has writes and is not open, so writes are refused |
+| `catalog_unreadable` | FAIL | `allowed.json` cannot be read |
+| `catalog_entry_invalid` | warn | a file in the catalog is not a usable entry |
+| `catalog_empty` | warn | no app has registered (shown outside a project) |
+| `catalog_not_registered` | warn | this app is not in the catalog |
+| `catalog_not_allowed` | warn | this app is registered but you have not allowed it |
+| `catalog_command_changed` | warn | this app registered again from another path, so its grant no longer applies |
+| `client_not_installed` | skip | the client was not found on this Mac |
+| `client_config_invalid` | FAIL | the client's config cannot be read, so `connect` will not edit it |
+| `client_entry_missing` | warn | the client has no Ergon entry |
+| `client_entry_broken` | FAIL | the entry starts a program that is not there |
+| `client_entry_other_build` | warn | a per-app entry starts another build than the one checked |
+
+Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
+
+## `ergon connect`
+
+```console
+$ ergon connect                 # where each client stands, changes nothing
+$ ergon connect codex           # add the entry to Codex
+$ ergon connect all --dry-run   # show the diffs for every client found, write nothing
+```
+
+Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the ones found on this Mac.
+
+| Client | File |
+|---|---|
+| Codex | `~/.codex/config.toml`, or `$CODEX_HOME/config.toml` |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` |
+| Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
+| Cursor | `~/.cursor/mcp.json` |
+
+By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [catalog.md](catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
+
+What it does to the file:
+
+1. Reads it and works out the edit. A file that is not valid JSON, or a Codex config that declares the same server as dotted keys or an inline table, is refused with a message. Nothing is written.
+2. Prints the diff.
+3. Asks before writing. `--yes` skips the question. Without a terminal and without `--yes` it stops after the diff.
+4. Copies the file to `<name>.ergon-backup-<yyyyMMdd-HHmmss>` beside it, then replaces it in one rename, keeping its mode. If the file changed since step 1 (Claude Code rewrites `~/.claude.json` while it runs) it refuses and asks you to run it again.
+
+The file is edited as text. Only the lines of the one entry change: other servers, key order, comments and formatting stay byte for byte. A second run finds the entry and writes nothing. An entry of the same name with another command is updated, and any other keys you added to it are kept.
+
+To undo, copy the backup over the file, or delete the entry.
+
+`--live-list` (Codex only) also sets `features.mcp_tool_list_changed = true`. Codex 0.172 ships that feature off and marks it as in development. Without it an open Codex session keeps the tool list it started with, so an app you allow later appears in the next session.
+
+Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
+
+## `ergon bundle`
+
+Writes an `.mcpb` file (MCP Bundle, manifest version 0.3) that Claude Desktop installs on double-click.
+
+```console
+$ ergon bundle --app /Applications/Timesheet.app --author "Your Name"
+$ ergon bundle --catalog
+$ ergon bundle                  # Swift package: embeds the built executable
+```
+
+| Mode | The bundle starts |
+|---|---|
+| `--app <App.app>` | the installed app's own `mcp`. The launcher looks where the app was, in `/Applications` and `~/Applications`, then by bundle identifier |
+| `--catalog` | `ergon catalog mcp`, looking for `ergon` where it is now, then in the usual install folders |
+| `--embed <binary>` | a copy of a plain executable inside the bundle. The default for a Swift package |
+
+The bundle does not copy a Mac app: a copied binary would run outside its `.app`, and the user would have two versions. It holds `manifest.json` and `server/launch.sh`, a few lines of shell that find the program and replace themselves with it. The manifest runs the launcher through `/bin/sh`, so the bundle still works if an installer drops the executable bit.
+
+The manifest lists the tools from `ergon.json`. The version comes from `--version`, then the app's `Info.plist`, then `0.1.0`. The same input always gives the same bytes. `--dry-run` prints the manifest and the launcher.
+
+Checked here: the archive unpacks with `unzip`, the manifest has every required field and no key the 0.3 schema rejects, and the unpacked launcher starts the server. Not checked: an install in Claude Desktop, and the official `mcpb validate`.

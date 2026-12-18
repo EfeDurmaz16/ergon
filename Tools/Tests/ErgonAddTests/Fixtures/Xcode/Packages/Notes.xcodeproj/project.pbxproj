@@ -1,0 +1,209 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7A62901194D8A6CF7A5B2FA1 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4A2F100785048262EC6B2E4 /* AppDelegate.swift */; };
+		81E2A45A16A2DAEE9ADC24C1 /* Titles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E3F5A482B33E96B70E6B8B /* Titles.swift */; };
+		C4612A48E901F3EFE4EEEF79 /* NotesKit in Frameworks */ = {isa = PBXBuildFile; productRef = B1006DB8A7A6E366FC59EC43 /* NotesKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0345E6AB1C280A170AB6C4FC /* Packages/NotesKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = Packages/NotesKit; sourceTree = "<group>"; };
+		29E3F5A482B33E96B70E6B8B /* Titles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Titles.swift; sourceTree = "<group>"; };
+		E4A2F100785048262EC6B2E4 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		E5DDCAA97875688D248EAB25 /* Notes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Notes.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		81ACE718C59D44CF2150B501 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C4612A48E901F3EFE4EEEF79 /* NotesKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1F568819BC420B2747FB16CC = {
+			isa = PBXGroup;
+			children = (
+				0345E6AB1C280A170AB6C4FC /* Packages/NotesKit */,
+				F16B20D2306804181EB5761E /* Notes */,
+				D126E93300653EB6B5CC3A59 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D126E93300653EB6B5CC3A59 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				E5DDCAA97875688D248EAB25 /* Notes.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		F16B20D2306804181EB5761E /* Notes */ = {
+			isa = PBXGroup;
+			children = (
+				E4A2F100785048262EC6B2E4 /* AppDelegate.swift */,
+				29E3F5A482B33E96B70E6B8B /* Titles.swift */,
+			);
+			path = Notes;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6E6B27D991F2F22DB520736D /* Notes */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C95F8A5225E3ABFECCB2303F /* Build configuration list for PBXNativeTarget "Notes" */;
+			buildPhases = (
+				924DCCBA2CADA9D7B5186E15 /* Sources */,
+				81ACE718C59D44CF2150B501 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Notes;
+			packageProductDependencies = (
+				B1006DB8A7A6E366FC59EC43 /* NotesKit */,
+			);
+			productName = Notes;
+			productReference = E5DDCAA97875688D248EAB25 /* Notes.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		B0F2AFDF7927E9C5FB5AD009 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = A50297AA61232F959865C9A8 /* Build configuration list for PBXProject "Notes" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1F568819BC420B2747FB16CC;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B1210F547B0764D78268D590 /* XCLocalSwiftPackageReference "Packages/NotesKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D126E93300653EB6B5CC3A59 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6E6B27D991F2F22DB520736D /* Notes */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		924DCCBA2CADA9D7B5186E15 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7A62901194D8A6CF7A5B2FA1 /* AppDelegate.swift in Sources */,
+				81E2A45A16A2DAEE9ADC24C1 /* Titles.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		51DE409F225960FEDB61816F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Notes;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		6E3A7902D95012EED637573A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		71293B7BA4BDB906D2F2F8AE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		7A905261479F0ABD12CC15DF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Notes;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A50297AA61232F959865C9A8 /* Build configuration list for PBXProject "Notes" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				71293B7BA4BDB906D2F2F8AE /* Debug */,
+				6E3A7902D95012EED637573A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C95F8A5225E3ABFECCB2303F /* Build configuration list for PBXNativeTarget "Notes" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				51DE409F225960FEDB61816F /* Debug */,
+				7A905261479F0ABD12CC15DF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		B1210F547B0764D78268D590 /* XCLocalSwiftPackageReference "Packages/NotesKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/NotesKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		B1006DB8A7A6E366FC59EC43 /* NotesKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NotesKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = B0F2AFDF7927E9C5FB5AD009 /* Project object */;
+}

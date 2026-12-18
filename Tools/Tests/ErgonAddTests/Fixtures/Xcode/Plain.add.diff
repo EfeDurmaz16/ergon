@@ -1,0 +1,86 @@
+--- a/Plain.xcodeproj/project.pbxproj
++++ b/Plain.xcodeproj/project.pbxproj
+@@ -7,13 +7,18 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		5F1F246F07CE981C5200B25E /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2970BDA7A9B0F312C8378B2 /* ErgonActions.generated.swift */; };
+ 		73A200BBDFBB9BF7C7C5F3BD /* PlainApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B9F47234A9D256C380F3B8 /* PlainApp.swift */; };
+ 		C3D92B5AB3D68CDE131F8F4E /* Greeting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55093180A83B0163BFB9AFDC /* Greeting.swift */; };
++		D25134A99FEB71C0615235BA /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 840CC0E7DB8D14ADEFDFC6AE /* ErgonMCP */; };
++		DE0FDBC8F366CFB6337AC0A1 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 556BD466968261360F729044 /* ErgonEntry.generated.swift */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
+ 		55093180A83B0163BFB9AFDC /* Greeting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Greeting.swift; sourceTree = "<group>"; };
++		556BD466968261360F729044 /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
+ 		97B9F47234A9D256C380F3B8 /* PlainApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainApp.swift; sourceTree = "<group>"; };
++		B2970BDA7A9B0F312C8378B2 /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
+ 		F54F8B5E5DA28FF0681D528F /* Plain.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Plain.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ /* End PBXFileReference section */
+ 
+@@ -22,6 +27,7 @@
+ 			isa = PBXFrameworksBuildPhase;
+ 			buildActionMask = 2147483647;
+ 			files = (
++				D25134A99FEB71C0615235BA /* ErgonMCP in Frameworks */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -49,6 +55,8 @@
+ 			children = (
+ 				97B9F47234A9D256C380F3B8 /* PlainApp.swift */,
+ 				55093180A83B0163BFB9AFDC /* Greeting.swift */,
++				B2970BDA7A9B0F312C8378B2 /* ErgonActions.generated.swift */,
++				556BD466968261360F729044 /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Plain;
+ 			sourceTree = "<group>";
+@@ -69,6 +77,7 @@
+ 			);
+ 			name = Plain;
+ 			packageProductDependencies = (
++				840CC0E7DB8D14ADEFDFC6AE /* ErgonMCP */,
+ 			);
+ 			productName = Plain;
+ 			productReference = F54F8B5E5DA28FF0681D528F /* Plain.app */;
+@@ -92,6 +101,9 @@
+ 			);
+ 			mainGroup = AFCA76DD7C4653903B8101C0;
+ 			minimizedProjectReferenceProxies = 1;
++			packageReferences = (
++				4F781738F4531E3028808A5E /* XCLocalSwiftPackageReference "../ergon" */,
++			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = C35D05B9FC67101C9732CE2A /* Products */;
+ 			projectDirPath = "";
+@@ -109,6 +121,8 @@
+ 			files = (
+ 				73A200BBDFBB9BF7C7C5F3BD /* PlainApp.swift in Sources */,
+ 				C3D92B5AB3D68CDE131F8F4E /* Greeting.swift in Sources */,
++				5F1F246F07CE981C5200B25E /* ErgonActions.generated.swift in Sources */,
++				DE0FDBC8F366CFB6337AC0A1 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -182,6 +196,20 @@
+ 			defaultConfigurationName = Release;
+ 		};
+ /* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		4F781738F4531E3028808A5E /* XCLocalSwiftPackageReference "../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../ergon;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		840CC0E7DB8D14ADEFDFC6AE /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
++/* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = 1CE545037161400820E47F68 /* Project object */;
+ }
