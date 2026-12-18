@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import ErgonAdd
 @testable import ErgonScan
+import ErgonVerify
 
 private let packageSwift = """
 // swift-tools-version: 6.1
@@ -392,5 +393,36 @@ struct NamingTests {
         process.waitUntilExit()
         #expect(process.terminationStatus == 0, "\(stderr)")
         #expect(!stderr.contains("unknown package"))
+    }
+}
+
+@Suite("ergon verify and ergon call planning")
+struct VerifyPlanTests {
+    private func manifest(_ actions: [ErgonManifest.Action]) -> ErgonManifest {
+        ErgonManifest(version: 1, app: "Notes", clientName: "notes", target: .init(kind: .swiftpm, name: "Notes", path: "Sources/Notes"),
+                      ergon: .init(path: "/x/ergon"), entry: nil, actions: actions)
+    }
+
+    private func action(_ name: String, _ effect: ErgonManifest.Action.Effect, _ example: ErgonManifest.VerifyExample?) -> ErgonManifest.Action {
+        .init(id: "Sources/Notes/Store.swift#Store.\(name)()", name: name, effect: effect, description: "", snapshot: "", verify: example)
+    }
+
+    @Test func writesWithExamplesAreSkippedNotFailed() {
+        let plan = VerifyPlan(manifest([
+            action("count", .read, .init(arguments: [:], expected: 2)),
+            action("delete", .write, .init(arguments: ["id": "a"], expected: "delete completed.")),
+            action("pin", .write, nil),
+            action("titles", .read, nil),
+        ]))
+        #expect(plan.cases == [VerifyCase(tool: "count", expected: 2)])
+        #expect(plan.skippedWrites == ["delete"])
+        #expect(plan.missingExamples == ["titles"])
+        #expect(plan.notes.first == "Skipped write: delete. verify calls reads only, because a write needs in-app approval.")
+    }
+
+    @Test func recordCommandPastesBackAsTheSameJSON() throws {
+        let read = action("search", .read, nil)
+        let command = recordExampleCommand(read, arguments: ["query": "it's"], value: ["Bob's list", 5.25])
+        #expect(command == #"ergon add 'Sources/Notes/Store.swift#Store.search()' --read --example '{"query":"it'\''s"}' --expect '["Bob'\''s list",5.25]'"#)
     }
 }

@@ -12,6 +12,7 @@ usage:
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
+  ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
 
@@ -21,6 +22,8 @@ usage:
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
+  call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
+            with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
 
@@ -115,12 +118,16 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         print("  Build the app in Xcode.")
     }
     print("  \(binary) mcp --check")
+    print("  ergon call <tool> --arguments '{...}'   (shows the real result to paste into --expect)")
     print("  ergon verify")
     print("")
+    print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold digests only, never arguments or results.")
+    print("")
+    let client = clientConfigName(manifest.app)
     print("Claude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
-    print("  \"\(manifest.app)\": { \"command\": \"\(binary)\", \"args\": [\"mcp\"] }")
+    print("  \"\(client)\": { \"command\": \"\(binary)\", \"args\": [\"mcp\"] }")
     print("Codex (~/.codex/config.toml):")
-    print("  [mcp_servers.\(manifest.app)]")
+    print("  [mcp_servers.\(client)]")
     print("  command = \"\(binary)\"")
     print("  args = [\"mcp\"]")
     print("  startup_timeout_sec = 30")
@@ -147,7 +154,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             case let (arguments?, expected?):
                 example = .init(arguments: try parseJSON(arguments, "--example"), expected: try parseJSON(expected, "--expect"))
                 guard case .object = example!.arguments else { fail("--example must be a JSON object of arguments.", code: 64) }
-            default: fail("Pass --example and --expect together.", code: 64)
+            default: fail("Pass --example and --expect together. To see the real result first, build and run `ergon call <tool> --arguments '<json>'`.", code: 64)
             }
             let manifest = try workspace.add(AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
@@ -197,6 +204,54 @@ func shell(_ executable: String, _ arguments: [String]) -> String? {
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+/// The built app executable: --binary, or the SwiftPM product named in ergon.json.
+func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonManifest?) -> String {
+    let binary: String
+    if let explicit = options.values["--binary"] {
+        binary = explicit
+    } else if let manifest, manifest.target.kind == .swiftpm, let name = manifest.target.name {
+        guard let bin = shell("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root]) else {
+            fail("`swift build --show-bin-path` failed in \(workspace.root).")
+        }
+        binary = bin + "/" + name
+    } else {
+        fail("Pass --binary <path to the built app executable>.", code: 64)
+    }
+    guard FileManager.default.isExecutableFile(atPath: binary) else {
+        fail("No built app at \(binary). Build it first (swift build).")
+    }
+    return binary
+}
+
+func runCall(_ arguments: [String]) async {
+    let options = parse(arguments, flags: [], values: ["--project", "--arguments", "--binary"])
+    guard options.positional.count == 1 else { fail("ergon call takes one tool name\n\n" + usage, code: 64) }
+    let tool = options.positional[0]
+    do {
+        let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
+        let manifest = try workspace.loadManifest()
+        let callArguments = try parseJSON(options.values["--arguments"] ?? "{}", "--arguments")
+        let binary = appBinary(options, workspace, manifest)
+        let result = try await callDirect(command: [binary, "mcp"], tool: tool, arguments: callArguments)
+        if let failure = result.failure { fail(failure.description) }
+        guard let value = result.value else { fail("\(tool) returned no value.") }
+        print(String(decoding: try value.encoded(), as: UTF8.self))
+        for warning in result.warnings { FileHandle.standardError.write(Data("warning: \(warning)\n".utf8)) }
+        if let action = manifest?.actions.first(where: { $0.name == tool }) {
+            print("")
+            print("Check the value is right, then record it (only ergon.json changes):")
+            print("  " + recordExampleCommand(action, arguments: callArguments, value: value))
+        }
+        exit(0)
+    } catch let failure as VerifyFailure {
+        fail(failure.description)
+    } catch let error as AddError {
+        fail(error.description)
+    } catch {
+        fail("call failed: \(error)", code: 70)
+    }
+}
+
 func runVerify(_ arguments: [String]) async {
     let options = parse(arguments, flags: ["--direct", "--json"],
                         values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat"])
@@ -211,30 +266,13 @@ func runVerify(_ arguments: [String]) async {
                                 expected: try parseJSON(expected, "--expected"))]
         } else {
             guard let manifest else { fail("No ergon.json in \(workspace.root). Pass --tool, --arguments, and --expected.") }
-            cases = manifest.actions.compactMap { action in
-                action.verify.map { VerifyCase(tool: action.name, arguments: $0.arguments, expected: $0.expected) }
-            }
-            let missing = manifest.actions.filter { $0.verify == nil }.map(\.name)
-            if !missing.isEmpty {
-                print("No example for: \(missing.joined(separator: ", ")). Add one with `ergon add <id> --read --example '{...}' --expect '...'`.")
-            }
-            guard !cases.isEmpty else { fail("Nothing to verify.") }
+            let plan = VerifyPlan(manifest)
+            for note in plan.notes { print(note) }
+            cases = plan.cases
+            guard !cases.isEmpty else { fail("Nothing to verify: no read has an example.") }
         }
 
-        let binary: String
-        if let explicit = options.values["--binary"] {
-            binary = explicit
-        } else if let manifest, manifest.target.kind == .swiftpm, let name = manifest.target.name {
-            guard let bin = shell("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root]) else {
-                fail("`swift build --show-bin-path` failed in \(workspace.root).")
-            }
-            binary = bin + "/" + name
-        } else {
-            fail("Pass --binary <path to the built app executable>.", code: 64)
-        }
-        guard FileManager.default.isExecutableFile(atPath: binary) else {
-            fail("No built app at \(binary). Build it first (swift build).")
-        }
+        let binary = appBinary(options, workspace, manifest)
         let command = [binary, "mcp"]
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
@@ -289,5 +327,6 @@ switch arguments[0] {
 case "scan": runScan(Array(arguments.dropFirst()))
 case "add", "remove", "generate", "list": runProjectCommand(arguments[0], Array(arguments.dropFirst()))
 case "verify": await runVerify(Array(arguments.dropFirst()))
+case "call": await runCall(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }

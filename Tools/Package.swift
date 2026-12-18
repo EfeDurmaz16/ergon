@@ -36,7 +36,7 @@ let package = Package(
         .target(name: "ErgonVerify"),
         .executableTarget(name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
-        .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan"]),
+        .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
     ]
 )
