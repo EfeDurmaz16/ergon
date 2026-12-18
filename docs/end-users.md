@@ -23,6 +23,7 @@ Open your app's settings and find the AI access pane.
 | What They Can Do | Each shared action, and whether it only reads or changes data | Turn one action off |
 | Shared Catalog | Shown only if your Mac uses the Ergon catalog: which actions it passes on, and to which AI apps | Nothing here. See below |
 | Recent Activity | The last things AI apps did: the action, the time and how it ended | Nothing. It is a record |
+| By AI App | The same record, one group for each AI app: how much it read, how much it changed, how often you said no | Open a group to see what that app did |
 
 ## Reads and changes
 
@@ -67,6 +68,14 @@ For Claude Code, and in apps from the Mac App Store, the pane cannot change the 
 | Interrupted | A change started and the app stopped before recording how it ended. Check the app. |
 
 The list shows the action and the time, and "Asked by" with the name the AI app gave for itself, if it gave one. An AI app chooses that name, so treat it as a label. The list never shows what was asked or what was answered.
+
+Under By AI App the same calls are grouped by that name, with the last 20 calls of each. If two AI apps give the same name they share a group.
+
+If the record cannot be read, the pane says so under Recent Activity. That affects only what you can see here. It does not change what AI apps can do.
+
+## Removing your app from an AI app
+
+Remove takes your app out of that AI app's settings. If the AI app is open, it keeps the connection it already has until you quit it. To stop it at once, turn off the switch at the top.
 
 ## The shared catalog
 
