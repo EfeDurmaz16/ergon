@@ -55,13 +55,16 @@ func runDoctor(_ arguments: [String]) {
     }
     let project = options.values["--project"] ?? FileManager.default.currentDirectoryPath
     func check() -> [Finding] {
-        Doctor.run(DoctorInputs(
+        var inputs = DoctorInputs(
             project: project,
             environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
             binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
             run: { runWithTimeout($0, $1, environment: $2) },
             // Asks whether a prompt could be shown. It shows none.
-            deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }))
+            deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) })
+        // Containers follow the account record, not $HOME.
+        inputs.accountHome = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) }
+        return Doctor.run(inputs)
     }
     var findings = check()
     if options.flags.contains("--json") { printJSON(findings) } else { print(Doctor.render(findings)) }

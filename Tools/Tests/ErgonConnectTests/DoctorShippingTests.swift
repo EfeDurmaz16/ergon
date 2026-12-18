@@ -89,6 +89,9 @@ struct DoctorShippingTests {
         let found = Doctor.nestedSandbox(servers, client: .codex, facts: facts(good))
         #expect(found.map(\.id) == ["nested_sandbox_client"] && found[0].status == .failure && found[0].detail.contains("\"notes\""))
         #expect(Doctor.nestedSandbox(servers, client: .codex, facts: facts(AppSignature(signed: true))).isEmpty)
+        // Found on the real sandboxed fixture: the entry said /private/tmp/..., doctor held /tmp/...
+        let other = [ServerEntry(name: "notes", command: "/usr/bin/sandbox-exec", args: ["-p", "(version 1)", "/private/tmp/x/Notes", "mcp"])]
+        #expect(Doctor.nestedSandbox(other, client: .codex, facts: facts(good, binary: "/tmp/x/Notes")).map(\.id) == ["nested_sandbox_client"])
     }
 
     @Test func anAppRegisteredFromATemporaryFolderGetsAHint() {

@@ -197,6 +197,13 @@ To undo, copy the backup over the file, or delete the entry.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
 
+The sandbox and signing states were run on a real build: the `Sandboxed` fixture, built Release and
+signed ad hoc with its entitlements and the hardened runtime. `ergon doctor --binary` reported
+the container receipts, `sandbox_catalog_register`, `get_task_allow` and `no_timestamp`; the same
+app signed again without entitlements reported `entitlements_dropped` and `hardened_runtime_off`;
+a Codex entry that wraps it in `sandbox-exec` reported `nested_sandbox_client`. The container is
+named under the account's home folder, not `$HOME`, because macOS keeps containers there.
+
 ### Taking the entry out again
 
 ```sh

@@ -59,6 +59,9 @@ public struct DoctorInputs: Sendable {
     /// Where apps put their live socket folder: the process temporary directory.
     public var temporaryDirectory: String
     public var userID: UInt32
+    /// The account's own home folder, where macOS keeps sandbox containers. It is not $HOME:
+    /// a shell that sets HOME elsewhere does not move the containers. nil means the same as HOME.
+    public var accountHome: String?
     /// Runs a program with a hard timeout. Injected so tests never start real tools.
     public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) -> ProcessOutput?
     /// Whether this Mac can ask for Touch ID or the account password. nil means it was not asked.
