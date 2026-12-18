@@ -108,6 +108,25 @@ struct ContextMenuTests {
         #expect(exporter.exported == 1)
     }
 
+    @Test func aCommandIsFoundByItsActionWhateverTheMenuIsCalled() throws {
+        let (main, _) = menu()
+        let page = Page()
+        let window = window(page)
+        main.item(withTitle: "Text")?.submenu?.item(at: 0)?.title = "Zeilen sortieren"
+        let command = try ErgonMenuCommand.find(action: "sortLines:", title: "Sort Lines", in: main, windows: [window])
+        #expect(command.target === page && command.isEnabled && command.name == "Text > Zeilen sortieren")
+        // An action no menu item sends is still asked of its target.
+        page.hasSelection = false
+        main.item(withTitle: "Text")?.submenu?.removeAllItems()
+        let alone = try ErgonMenuCommand.find(action: "sortLines:", title: "Sort Lines", in: main, windows: [window])
+        #expect(alone.target === page && !alone.isEnabled)
+        // Two items with one action differ by something Ergon cannot see.
+        for title in ["Ascending", "Descending"] {
+            main.item(withTitle: "Text")?.submenu?.addItem(withTitle: title, action: #selector(Page.sortLines(_:)), keyEquivalent: "")
+        }
+        #expect(cause { try ErgonMenuCommand.find(action: "sortLines:", title: "Sort Lines", in: main, windows: [window]) } == .ambiguous)
+    }
+
     // MARK: The tool
 
     private final class Asked: @unchecked Sendable {

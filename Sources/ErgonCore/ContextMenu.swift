@@ -10,6 +10,9 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         case missing
         /// The item is a submenu or a separator, or it has no action.
         case notACommand
+        /// Several menu items send the same action, and they differ only in what the action
+        /// reads from the item, such as its tag.
+        case ambiguous
         /// The app says the item is disabled: its target's validation returned false, or nothing
         /// in the front window handles it.
         case disabled
@@ -25,6 +28,7 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         switch cause {
         case .missing: "The menu has no command \(command)."
         case .notACommand: "\(command) is a menu, not a command."
+        case .ambiguous: "Several menu items run \(command), so it is not clear which one is meant."
         case .disabled: "\(command) is disabled in the menu right now, so it was not run. It usually needs a document, a selection or another state the app is not in."
         }
     }
@@ -72,9 +76,33 @@ public struct ErgonMenuCommand {
                 menu = submenu
             }
         }
-        guard let item = found, !item.isSeparatorItem, !item.hasSubmenu, let action = item.action else {
+        guard let item = found, !item.isSeparatorItem, !item.hasSubmenu, item.action != nil else {
             throw ErgonMenuUnavailable(cause: .notACommand, command: command)
         }
+        return resolve(item, windows: windows)
+    }
+
+    /// Finds the command by the action its menu item sends, such as `sortLines:`. Titles change
+    /// with the user's language; the action does not.
+    ///
+    /// An action no menu item sends still runs through the responder chain, and its target is
+    /// asked with a stand-in item that has `title`. That is an `@IBAction` only a button uses.
+    public static func find(action: String, title: String, in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand {
+        let selector = Selector(action)
+        var items: [NSMenuItem] = []
+        func collect(_ menu: NSMenu) {
+            for item in menu.items {
+                if item.action == selector, !item.hasSubmenu { items.append(item) }
+                if let submenu = item.submenu { collect(submenu) }
+            }
+        }
+        if let menu = mainMenu ?? NSApp?.mainMenu { collect(menu) }
+        guard items.count < 2 else { throw ErgonMenuUnavailable(cause: .ambiguous, command: title) }
+        return resolve(items.first ?? NSMenuItem(title: title, action: selector, keyEquivalent: ""), windows: windows)
+    }
+
+    private static func resolve(_ item: NSMenuItem, windows: [NSWindow]?) -> ErgonMenuCommand {
+        guard let action = item.action else { return ErgonMenuCommand(item: item, target: nil, window: nil, isEnabled: false) }
         if let target = item.target {
             // An item with its own target. Ask the target when it can say; otherwise the item's
             // own state is the answer, which is how SwiftUI's `.disabled` arrives.
@@ -141,6 +169,9 @@ public struct ErgonMenuCommand {
         return plain(title) == plain(wanted)
     }
 
+    /// The item's titles from the menu bar down, as the user reads them.
+    public var name: String { Self.path(of: item) }
+
     private static func path(of item: NSMenuItem) -> String {
         var titles = [item.title]
         var menu = item.menu
@@ -161,28 +192,43 @@ extension DynamicTool {
     ///   window in front at approval means nothing runs, and the client gets `context_changed`.
     /// - The item is validated again right before it runs.
     /// - An undo step the command leaves is named after the menu item when the app gave it none.
-    ///
-    /// `ergon add --menu "Text > Sort Lines" --write` generates this.
     public static func menuCommand(_ name: String, description: String, path: [String]) -> DynamicTool {
-        let command = ErgonMenuCommand.name(path)
-        let title = path.last ?? name
+        menuCommand(name, description: description, title: path.last ?? name, label: ErgonMenuCommand.name(path)) {
+            try ErgonMenuCommand.find(path)
+        }
+    }
+
+    /// The same for a command known by the action it sends, such as `sortLines:`. This is what
+    /// `ergon add --receiver menu` generates for an `@IBAction`: it keeps working when the menu
+    /// is in another language. `title` is the English name for the prompt and for Undo.
+    public static func menuCommand(_ name: String, description: String, action: String, title: String) -> DynamicTool {
+        menuCommand(name, description: description, title: title, label: title) {
+            try ErgonMenuCommand.find(action: action, title: title)
+        }
+    }
+
+    private static func menuCommand(
+        _ name: String, description: String, title: String, label: String,
+        find: @escaping @MainActor @Sendable () throws -> ErgonMenuCommand
+    ) -> DynamicTool {
+        let plain = title.replacingOccurrences(of: "\u{2026}", with: "").replacingOccurrences(of: "...", with: "")
         return DynamicTool.approvalRequired(
             name, description: description, inputs: [],
-            preview: { _ in ActionPreview(title: title, detail: "Runs the menu command \(command), as if you had chosen it from the menu.") },
+            preview: { _ in ActionPreview(title: plain, detail: "Runs the menu command \(label), as if you had chosen it from the menu.") },
             run: { @MainActor _ -> String in
                 // No suspension between the check of the pin, the validation and the action.
                 try ErgonPinnedContext.verify()
-                try ErgonMenuCommand.find(path).perform()
-                return "Ran \(command)."
+                try find().perform()
+                return "Ran \(label)."
             }
         )
         .checked { _ in
             try await MainActor.run {
-                guard try ErgonMenuCommand.find(path).isEnabled else { throw ErgonMenuUnavailable(cause: .disabled, command: command) }
+                guard try find().isEnabled else { throw ErgonMenuUnavailable(cause: .disabled, command: label) }
             }
         }
-        .registersUndo(as: title.replacingOccurrences(of: "\u{2026}", with: "").replacingOccurrences(of: "...", with: "")) { try? ErgonMenuCommand.find(path).window }
-        .pinnedToReceiver { (try? ErgonMenuCommand.find(path).window) ?? NSApp }
+        .registersUndo(as: plain) { try? find().window }
+        .pinnedToReceiver { (try? find().window) ?? NSApp }
     }
 
     /// The same tool, refused before anyone is asked when the app would show the action's menu
