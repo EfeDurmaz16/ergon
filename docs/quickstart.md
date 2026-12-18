@@ -39,6 +39,8 @@ cd ~/Timesheet
 
 ## 3. Run `ergon init`
 
+To try it with no app at all, run `ergon init --example --yes --ergon-path "$ERGON"` in an empty folder instead: it writes Pantry, a small Mac app with two reads and one marked write, and goes on from there.
+
 ```sh
 ergon init --ergon-path "$ERGON"
 ```
