@@ -6,6 +6,13 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 First version meant for outside developers. Not tagged yet.
 
+### Fixes found on real apps
+
+- `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
+- `<App> mcp` runs the main run loop on the main thread, so a main actor tool body that touches AppKit no longer crashes.
+- A receipt log has one writer across processes: a second process that opens the same file is refused instead of writing over the first one's lines.
+- `ergon log --export` writes a file only the user can read, and `ergon log` ignores a link, pipe or folder named like a log.
+
 ### The `ergon` CLI (`Tools/`)
 
 - `ergon scan` reads Swift sources only and lists functions, methods, computed properties and App Intents that can become MCP tools, with JSON types, the receiver to call, effect hints, the reason a candidate cannot be bound, and the exact id for `add`.
