@@ -26,6 +26,8 @@ struct InitInfo: Sendable {
     var labels: [String] = []
     var isAsync: Bool = false
     var isThrowing: Bool = false
+    /// What the body visibly does besides setting the object's own properties.
+    var effects: [EffectHint] = []
 }
 
 struct StaticInstance: Sendable {
@@ -299,7 +301,10 @@ final class Collector: SyntaxVisitor {
                      isFailable: node.optionalMark != nil,
                      labels: node.signature.parameterClause.parameters.map { stripTicks($0.firstName.text) },
                      isAsync: node.signature.effectSpecifiers?.asyncSpecifier != nil,
-                     isThrowing: node.signature.effectSpecifiers?.throwsClause != nil))
+                     isThrowing: node.signature.effectSpecifiers?.throwsClause != nil,
+                     effects: HintScanner.scan(body: node.body.map(Syntax.init),
+                                               parameterNames: node.signature.parameterClause.parameters.map { ($0.secondName ?? $0.firstName).text },
+                                               converter: converter).filter { $0.code != .assignsState }))
         return .skipChildren
     }
 
