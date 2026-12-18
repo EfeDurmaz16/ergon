@@ -146,77 +146,6 @@ struct CodeGenerator {
         return stamped(lines.joined(separator: "\n") + "\n")
     }
 
-    func entryFile(appType: String, live: Bool = false) -> String {
-        guard live else {
-            return stamped("""
-            import ErgonMCP
-
-            /// Starts the MCP server when launched as `\(shownName) mcp`, otherwise the app as before.
-            @main
-            enum ErgonEntry {
-                @MainActor static func main() {
-                    MCPServer.serveIfRequested(
-                        name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
-                        prepare: ErgonActions.prepare)
-                    \(appType).main()
-                }
-            }
-
-            """)
-        }
-        return stamped("""
-        import ErgonMCP
-
-        /// `\(shownName) mcp` relays to the running app, which shows each write for approval. When the app is
-        /// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.
-        @main
-        enum ErgonEntry {
-            @MainActor static func main() {
-                MCPServer.serveIfRequested(
-                    name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
-                    liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly,
-                    prepare: ErgonActions.prepare)
-                ErgonActions.serveLiveAfterLaunch()
-                \(appType).main()
-            }
-        }
-
-        """)
-    }
-
-    /// Members of `ErgonActions` that serve the tools from the running app, for writes.
-    func liveServer() -> [String] {
-        [
-            "",
-            "    /// The live server, kept while the app runs.",
-            "    @MainActor private static var live: LiveSocketServer?",
-            "",
-            "    /// Serves these tools to `\(shownName) mcp` from the running app once it has finished launching. Each",
-            "    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.",
-            "    @MainActor static func serveLiveAfterLaunch() {",
-            "        #if canImport(AppKit)",
-            "        _ = NotificationCenter.default.addObserver(",
-            "            forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main",
-            "        ) { _ in",
-            "            MainActor.assumeIsolated { startLive() }",
-            "        }",
-            "        #endif",
-            "    }",
-            "",
-            "    #if canImport(AppKit)",
-            "    @MainActor private static func startLive() {",
-            "        guard live == nil else { return }",
-            "        do {",
-            "            live = try MCPServer.serveOverSocket(",
-            "                name: \(literal(appName)), actions: all, reads: reads, writes: writes,",
-            "                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })",
-            "        } catch {",
-            "            FileHandle.standardError.write(Data(\"ergon: the \(shownName) live server did not start. \\(error)\\n\".utf8))",
-            "        }",
-            "    }",
-            "    #endif",
-        ]
-    }
 
     // MARK: One action
 
@@ -229,38 +158,8 @@ struct CodeGenerator {
         return try memberCode(candidate, action: action)
     }
 
-    private struct InputPlan {
-        enum Mode { case required, passthrough, defaulted }
-        var json: String
-        var variable: String
-        var label: String?
-        var swiftType: String
-        var choices: [String]?
-        var enumType: String?
-        var mode: Mode
-        var limit: ErgonManifest.Limit? = nil
 
-        /// The Swift type the app's check and preview hooks receive.
-        var hookType: String { (enumType ?? swiftType) + (mode == .required ? "" : "?") }
-    }
-
-    private func inputType(_ type: ErgonType, subject: String) throws -> (swift: String, choices: [String]?, enumType: String?) {
-        switch type {
-        case let .optional(inner): return try inputType(inner, subject: subject)
-        case .string(swift: "String", format: nil): return ("String", nil, nil)
-        case .boolean: return ("Bool", nil, nil)
-        case .integer(swift: "Int"): return ("Int", nil, nil)
-        case .number(swift: "Double"): return ("Double", nil, nil)
-        case let .enumeration(name, "string", cases): return ("String", cases.map(\.rawValue), name)
-        case let .array(element):
-            if let scalar = scalar(element) { return ("[\(scalar)]", nil, nil) }
-            fallthrough
-        default:
-            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, Int, Double, String enums, and arrays of String, Bool, Int, or Double")
-        }
-    }
-
-    private func memberCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
+    func memberCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
         let binding = candidate.binding
         var inputs = binding.inputs[...]
         var plans: [InputPlan] = []
@@ -349,7 +248,7 @@ struct CodeGenerator {
                           wrappers: wrappers, imports: imports, hooks: hooks(action, all))
     }
 
-    private func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String]) -> String {
+    func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String]) -> String {
         var lines: [String] = []
         let schema = plans.map(schemaEntry)
         let head = action.effect == .read ? "DynamicTool.read(" : "DynamicTool.approvalRequired("
@@ -372,7 +271,7 @@ struct CodeGenerator {
         return lines.joined(separator: "\n")
     }
 
-    private func schemaEntry(_ plan: InputPlan) -> String {
+    func schemaEntry(_ plan: InputPlan) -> String {
         let optional = plan.mode == .required ? "" : ", optional: true"
         let limits = plan.limit.map { ", limits: " + limitsLiteral($0) } ?? ""
         if let choices = plan.choices {
@@ -381,271 +280,10 @@ struct CodeGenerator {
         return ".input(\(literal(plan.json)), \(plan.swiftType).self\(optional)\(limits))"
     }
 
-    // MARK: Policy and preview hooks
-
-    /// Attaches each limit in `action` to its input, after checking it fits the input's type.
-    private func withLimits(_ plans: [InputPlan], action: ErgonManifest.Action) throws -> [InputPlan] {
-        let limits = action.limits ?? [:]
-        let names = Set(plans.map(\.json))
-        if let unknown = limits.keys.sorted().first(where: { !names.contains($0) }) {
-            let known = plans.map(\.json).joined(separator: ", ")
-            throw NotGeneratable(description: "--limit names \(unknown), which is not an input. Inputs: \(known.isEmpty ? "none" : known)")
-        }
-        return try plans.map { plan in
-            var plan = plan
-            guard let limit = limits[plan.json] else { return plan }
-            if let problem = limitProblem(limit, swiftType: plan.swiftType, choices: plan.choices) {
-                throw NotGeneratable(description: "limit on \(plan.json): \(problem)")
-            }
-            plan.limit = limit
-            return plan
-        }
-    }
-
-    private func hookName(_ action: ErgonManifest.Action) -> String {
-        action.name.prefix(1).uppercased() + action.name.dropFirst()
-    }
-
-    private func hookParameters(_ plans: [InputPlan]) -> String {
-        plans.map { "\($0.variable): \($0.hookType)" }.joined(separator: ", ")
-    }
-
-    private func hookArguments(_ plans: [InputPlan]) -> String {
-        plans.map { "\($0.variable): \($0.variable)" }.joined(separator: ", ")
-    }
-
-    /// `.checked { ... }` after the tool, when the action asks for the app's check.
-    private func checkModifier(_ action: ErgonManifest.Action, _ plans: [InputPlan]) -> [String] {
-        guard action.check == true else { return [] }
-        let name = hookName(action)
-        var lines = [".checked { @MainActor (inputs: ActionInputs) async throws in"]
-        lines.append("    guard let check = (ErgonActions.self as Any) as? ErgonCheck\(name).Type else { return }")
-        lines += plans.flatMap(decode).map { "    " + $0 }
-        lines.append("    try await check.check\(name)(\(hookArguments(plans)))")
-        lines.append("}")
-        return lines
-    }
-
-    /// `.hook(...)` after the tool for each hook the action asks for, so `mcp --check` can say
-    /// which ones the app never wrote.
-    private func hookModifiers(_ action: ErgonManifest.Action) -> [String] {
-        let name = hookName(action)
-        var hooks: [(String, String)] = []
-        if action.check == true { hooks.append(("check", "ErgonCheck" + name)) }
-        if action.preview == true, action.effect == .write { hooks.append(("preview", "ErgonPreview" + name)) }
-        return hooks.map { kind, hook in
-            ".hook(.\(kind), \(literal(hook)), found: (ErgonActions.self as Any) is \(hook).Type)"
-        }
-    }
-
-    /// The `preview:` argument of a write. Pure: the tool name and arguments, or the app's
-    /// `ErgonPreview<Tool>` when the action asks for it and the app conforms.
-    private func previewClosure(_ action: ErgonManifest.Action, _ plans: [InputPlan], parameter: String) -> [String] {
-        let fallback = "ActionPreview(title: \(literal(action.name)), detail: \(parameter).arguments.jsonString)"
-        guard action.preview == true else { return ["preview: { \(parameter) in \(fallback) },"] }
-        let name = hookName(action)
-        var lines = ["preview: { \(parameter) in"]
-        lines.append("    // The runtime asks for a preview on the main thread. Anywhere else, use the plain one.")
-        lines.append("    guard Thread.isMainThread, let custom = (ErgonActions.self as Any) as? ErgonPreview\(name).Type else { return \(fallback) }")
-        lines.append("    return MainActor.assumeIsolated {")
-        lines.append("        let make = { () throws -> ActionPreview in")
-        lines += plans.flatMap(decode).map { "            " + $0 }
-        lines.append("            return custom.preview\(name)(\(hookArguments(plans)))")
-        lines.append("        }")
-        lines.append("        return (try? make()) ?? \(fallback)")
-        lines.append("    }")
-        lines.append("},")
-        return lines
-    }
-
-    /// The `preview:` argument of a one-input intent write, on one line.
-    private func intentPreview(_ action: ErgonManifest.Action, _ plan: InputPlan) -> String {
-        let fallback = "ActionPreview(title: \(literal(action.name)), detail: \"\\(value)\")"
-        guard action.preview == true else { return "preview: { (value: \(plan.swiftType)) in \(fallback) }" }
-        let name = hookName(action)
-        let typed = plan.enumType.map { ", let typed = \($0)(rawValue: value)" } ?? ""
-        return "preview: { (value: \(plan.swiftType)) in "
-            + "guard Thread.isMainThread, let custom = (ErgonActions.self as Any) as? ErgonPreview\(name).Type\(typed) else { return \(fallback) }; "
-            + "return MainActor.assumeIsolated { custom.preview\(name)(\(plan.variable): \(typed.isEmpty ? "value" : "typed")) } }"
-    }
-
-    /// Protocol declarations for the hooks an action asks for.
-    private func hooks(_ action: ErgonManifest.Action, _ plans: [InputPlan]) -> [String: String] {
-        let name = hookName(action)
-        let parameters = hookParameters(plans)
-        var hooks: [String: String] = [:]
-        if action.check == true {
-            let when: [String] = action.effect == .write
-                ? ["/// Optional check for `\(action.name)` with its typed arguments, run before the approval sheet and again",
-                   "/// after approval, before \(shownName)'s code. Conform in your own file:"]
-                : ["/// Optional check for `\(action.name)` with its typed arguments, run before \(shownName)'s code. Conform in",
-                   "/// your own file:"]
-            hooks["ErgonCheck" + name] = (when + [
-                "///",
-                "///     extension ErgonActions: ErgonCheck\(name) {",
-                "///         static func check\(name)(\(parameters)) throws {",
-                "///             // throw InputRejected(\"Say what to change.\") to refuse the call",
-                "///         }",
-                "///     }",
-                "///",
-                "/// The `InputRejected` text becomes the tool error. Any other error is reported without its text.",
-                "protocol ErgonCheck\(name) {",
-                "    @MainActor static func check\(name)(\(parameters)) async throws",
-                "}",
-            ]).joined(separator: "\n")
-        }
-        if action.preview == true, action.effect == .write {
-            hooks["ErgonPreview" + name] = [
-                "/// Optional approval sheet text for `\(action.name)`. Keep it pure: it runs before the user decides.",
-                "/// Conform in your own file:",
-                "///",
-                "///     extension ErgonActions: ErgonPreview\(name) {",
-                "///         static func preview\(name)(\(parameters)) -> ActionPreview {",
-                "///             ActionPreview(title: \"...\", detail: \"...\")",
-                "///         }",
-                "///     }",
-                "protocol ErgonPreview\(name) {",
-                "    @MainActor static func preview\(name)(\(parameters)) -> ActionPreview",
-                "}",
-            ].joined(separator: "\n")
-        }
-        return hooks
-    }
-
-    private func decode(_ plan: InputPlan) -> [String] {
-        let method = plan.mode == .required ? "required" : "optional"
-        let mark = plan.mode == .required ? "" : "?"
-        guard let enumType = plan.enumType else {
-            return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(literal(plan.json)))"]
-        }
-        let raw = plan.variable + "Raw"
-        if plan.mode == .required {
-            return [
-                "let \(raw): String = try inputs.required(\(literal(plan.json)))",
-                "guard let \(plan.variable) = \(enumType)(rawValue: \(raw)) else { throw ErgonError.generation(\(literal("Invalid argument: " + plan.json + "."))) }",
-            ]
-        }
-        return [
-            "let \(raw): String? = try inputs.optional(\(literal(plan.json)))",
-            "let \(plan.variable): \(enumType)? = try \(raw).map { raw in",
-            "    guard let value = \(enumType)(rawValue: raw) else { throw ErgonError.generation(\(literal("Invalid argument: " + plan.json + "."))) }",
-            "    return value",
-            "}",
-        ]
-    }
-
-    private struct ReceiverExpression {
-        var text: String
-        /// Extra `try`/`await` needed by the receiver itself (an async or throwing factory).
-        var prefixTry: String
-        var isEmpty: Bool { text.isEmpty }
-    }
-
-    private func receiverExpression(_ candidate: Candidate) throws -> ReceiverExpression {
-        let receiver = candidate.binding.receiver
-        guard receiver.kind != .none else { return ReceiverExpression(text: "", prefixTry: "") }
-        let type = receiver.type ?? ""
-        switch receiver.strategies.first {
-        case .staticMember?: return ReceiverExpression(text: type, prefixTry: "")
-        case .sharedInstance?: return ReceiverExpression(text: "\(type).\(receiver.instanceName ?? "shared")", prefixTry: "")
-        case .staticFactory?:
-            guard let factory = receiver.factory else { throw NotGeneratable(description: "factory missing") }
-            var extra = ""
-            if factory.isThrowing && candidate.signature.throwsKind == .none { extra += "try " }
-            if factory.isAsync && !candidate.signature.isAsync { extra += "await " }
-            return ReceiverExpression(text: "\(type).\(factory.name)\(factory.isFunction ? "()" : "")", prefixTry: extra)
-        case .valueInput?: return ReceiverExpression(text: "receiver", prefixTry: "")
-        case .defaultInit?: return ReceiverExpression(text: "\(type)()", prefixTry: "")
-        default: throw NotGeneratable(description: "no receiver strategy")
-        }
-    }
-
-    // MARK: Outputs
-
-    private struct OutputPlan {
-        enum Style: Equatable { case direct, rawValue, wrap(String), wrapEach(String), void }
-        var style: Style
-        var swiftType: String
-    }
-
-    private func scalar(_ type: ErgonType) -> String? {
-        switch type {
-        case .string(swift: "String", format: nil): return "String"
-        case .boolean: return "Bool"
-        case .integer(swift: "Int"): return "Int"
-        case .number(swift: "Double"): return "Double"
-        default: return nil
-        }
-    }
-
-    private func outputPlan(_ type: ErgonType, wrappers: inout [String: String]) throws -> OutputPlan {
-        if let scalar = scalar(type) { return OutputPlan(style: .direct, swiftType: scalar) }
-        switch type {
-        case .void: return OutputPlan(style: .void, swiftType: "String")
-        case let .array(element):
-            if let scalar = scalar(element) { return OutputPlan(style: .direct, swiftType: "[\(scalar)]") }
-            if case let .object(name, properties) = element {
-                let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
-                return OutputPlan(style: .wrapEach(wrapper), swiftType: "[\(wrapper)]")
-            }
-        case .enumeration(_, "string", _): return OutputPlan(style: .rawValue, swiftType: "String")
-        case let .object(name, properties), let .entity(name, properties):
-            let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
-            return OutputPlan(style: .wrap(wrapper), swiftType: wrapper)
-        default: break
-        }
-        throw NotGeneratable(description: "the result is \(type.shortDescription); this version returns String, Bool, Int, Double, arrays of them, String enums, and structs of those")
-    }
-
-    /// A private copy of the developer's type that describes its own JSON shape, so their type is
-    /// not changed.
-    private func makeWrapper(_ name: String, _ properties: [ObjectProperty], wrappers: inout [String: String]) throws -> String {
-        let wrapper = "Ergon" + name.replacingOccurrences(of: ".", with: "") + "Output"
-        if wrappers[wrapper] != nil { return wrapper }
-        if properties.isEmpty { throw NotGeneratable(description: "\(name) has no stored properties that map to JSON") }
-        var fields: [String] = []
-        var stored: [String] = []
-        var copies: [String] = []
-        for property in properties {
-            var type = property.type
-            var optional = false
-            if case let .optional(inner) = type { type = inner; optional = true }
-            let swift: String
-            let id = identifier(property.name)
-            var copy = "value.\(id)"
-            if let scalar = scalar(type) { swift = scalar }
-            else if case let .array(element) = type, let scalar = scalar(element) { swift = "[\(scalar)]" }
-            else if case .string(swift: "URL", format: _) = type {
-                // A URL is a JSON string: the path for a file URL, the whole URL otherwise.
-                swift = "String"
-                copy = optional ? "value.\(id).map { $0.isFileURL ? $0.path : $0.absoluteString }"
-                    : "value.\(id).isFileURL ? value.\(id).path : value.\(id).absoluteString"
-            }
-            else { throw NotGeneratable(description: "field \(name).\(property.name) is \(property.type.shortDescription); result fields must be String, Bool, Int, Double, URL, or arrays of them") }
-            stored.append("    let \(id): \(swift)\(optional ? "?" : "")")
-            fields.append("        .\(optional ? "optional" : "required")(\(literal(property.name)), \(swift).self),")
-            copies.append("        \(id) = \(copy)")
-        }
-        wrappers[wrapper] = ([
-            "/// The JSON result for `\(name)`. Copies its fields; `\(name)` itself is not changed.",
-            "private struct \(wrapper): ActionOutputObject {",
-        ] + stored + [
-            "",
-            "    static let actionOutputFields: [OutputField] = [",
-        ] + fields + [
-            "    ]",
-            "",
-            "    init(_ value: \(name)) {",
-        ] + copies + [
-            "    }",
-            "}",
-        ]).joined(separator: "\n")
-        return wrapper
-    }
 
     // MARK: App Intents
 
-    private func intentCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
+    func intentCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
         guard let info = candidate.appIntent else { throw NotGeneratable(description: "missing App Intent details") }
         if info.openAppWhenRun == "true" || (info.supportedModes.map { $0.contains("foreground") } ?? false) {
             throw NotGeneratable(description: "the intent opens the app; AppIntentAdapter runs only background intents")
@@ -724,7 +362,7 @@ struct CodeGenerator {
     /// A read intent with several parameters. AppIntentAdapter binds one input, so this sets each
     /// `@Parameter` on a fresh intent itself, after the same checks the adapter makes. A parameter
     /// left out keeps the intent's own default.
-    private func multiInputIntentCode(_ candidate: Candidate, action: ErgonManifest.Action, info: AppIntentInfo) throws -> ActionCode {
+    func multiInputIntentCode(_ candidate: Candidate, action: ErgonManifest.Action, info: AppIntentInfo) throws -> ActionCode {
         let type = candidate.qualifiedName
         var plans: [InputPlan] = []
         var used: Set<String> = ["inputs", "intent", "value"]
@@ -778,7 +416,7 @@ struct CodeGenerator {
 
 // MARK: - Helpers
 
-private let swiftKeywords: Set<String> = [
+let swiftKeywords: Set<String> = [
     "class", "deinit", "enum", "extension", "func", "import", "init", "inout", "internal", "let", "operator",
     "private", "protocol", "public", "static", "struct", "subscript", "typealias", "var", "break", "case",
     "continue", "default", "defer", "do", "else", "fallthrough", "for", "guard", "if", "in", "repeat", "return",
@@ -807,75 +445,12 @@ func literal(_ text: String) -> String {
     return out + "\""
 }
 
-/// `InputLimits(...)` with only the limits that are set, in declaration order.
-public func limitsLiteral(_ limit: ErgonManifest.Limit) -> String {
-    var parts: [String] = []
-    if let value = limit.minimum { parts.append("minimum: \(numberLiteral(value))") }
-    if let value = limit.maximum { parts.append("maximum: \(numberLiteral(value))") }
-    if let value = limit.minLength { parts.append("minLength: \(value)") }
-    if let value = limit.maxLength { parts.append("maxLength: \(value)") }
-    if let value = limit.maxItems { parts.append("maxItems: \(value)") }
-    if let value = limit.allowed { parts.append("allowed: [\(value.map(literal).joined(separator: ", "))]") }
-    return "InputLimits(\(parts.joined(separator: ", ")))"
-}
 
-/// A limit as `ergon add --limit` takes it, such as `1...1000` or `Acme|Northwind`.
-public func limitsSpec(_ limit: ErgonManifest.Limit) -> String {
-    if let allowed = limit.allowed { return allowed.joined(separator: "|") }
-    if let count = limit.maxItems { return "...\(count)" }
-    let low = limit.minimum.map(numberLiteral) ?? limit.minLength.map(String.init) ?? ""
-    let high = limit.maximum.map(numberLiteral) ?? limit.maxLength.map(String.init) ?? ""
-    return "\(low)...\(high)"
-}
-
-func numberLiteral(_ value: Double) -> String {
-    value.rounded() == value && abs(value) <= 9_007_199_254_740_991 ? String(Int(value)) : "\(value)"
-}
-
-/// Why `limit` cannot apply to an input of this Swift type, or nil. Mirrors the check ErgonCore
-/// makes at registration, so a bad limit fails at `ergon add` rather than when the app starts.
-func limitProblem(_ limit: ErgonManifest.Limit, swiftType: String, choices: [String]?) -> String? {
-    let range = limit.minimum != nil || limit.maximum != nil
-    let length = limit.minLength != nil || limit.maxLength != nil
-    if let low = limit.minimum, let high = limit.maximum, low > high { return "the minimum \(numberLiteral(low)) is above the maximum \(numberLiteral(high))" }
-    if let low = limit.minLength, let high = limit.maxLength, low > high { return "the shortest length \(low) is above the longest \(high)" }
-    if [limit.minLength, limit.maxLength, limit.maxItems].contains(where: { ($0 ?? 0) < 0 }) { return "lengths and counts cannot be negative" }
-    switch swiftType {
-    case "Int", "Double":
-        if length || limit.maxItems != nil || limit.allowed != nil { return "a number takes a range such as 1...10" }
-        for value in [limit.minimum, limit.maximum].compactMap({ $0 }) {
-            guard value.isFinite else { return "bounds must be finite" }
-            if swiftType == "Int", value.rounded() != value || abs(value) > 9_007_199_254_740_991 {
-                return "an Int takes whole-number bounds, not \(value)"
-            }
-        }
-        if !range { return "no bound given" }
-    case "String":
-        if range || limit.maxItems != nil { return "a string takes a length range such as 1...80, or allowed values a|b" }
-        if let allowed = limit.allowed {
-            if allowed.isEmpty || Set(allowed).count != allowed.count { return "allowed values must be distinct and not empty" }
-            if let choices, let extra = allowed.first(where: { !choices.contains($0) }) {
-                return "\(extra) is not a case of this enum. Cases: \(choices.joined(separator: ", "))"
-            }
-            if length { return "give either a length range or allowed values, not both" }
-        } else if !length { return "no bound given" }
-        if choices != nil, length { return "an enum takes allowed values, not a length" }
-    default:
-        if swiftType.hasPrefix("[") {
-            if range || length || limit.allowed != nil { return "an array takes a maximum count such as ...10" }
-            if limit.maxItems == nil { return "no bound given" }
-        } else {
-            return "\(swiftType) inputs take no limits"
-        }
-    }
-    return nil
-}
-
-private func setLiteral(_ names: [String]) -> String {
+func setLiteral(_ names: [String]) -> String {
     names.isEmpty ? "[]" : "[" + names.sorted().map(literal).joined(separator: ", ") + "]"
 }
 
-private func indent(_ text: String, by count: Int) -> String {
+func indent(_ text: String, by count: Int) -> String {
     let pad = String(repeating: " ", count: count)
     return text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? "" : pad + $0 }.joined(separator: "\n")
 }
