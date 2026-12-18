@@ -21,8 +21,49 @@ public struct XcodeBuildPlan: Equatable, Sendable {
 extension Workspace {
     // MARK: Xcode projects
 
-    /// Where `xcodeBuild` puts the app, inside the project so nothing is shared with Xcode's own builds.
-    public static let xcodeBuildFolder = ".build/xcode"
+    /// Where Ergon's Xcode builds of all projects live: outside every source tree, so a
+    /// project's own SwiftLint or file scan never sees them, and apart from Xcode's DerivedData.
+    /// ERGON_BUILD_CACHE moves it.
+    public static var xcodeCacheRoot: String {
+        if let custom = ProcessInfo.processInfo.environment["ERGON_BUILD_CACHE"], !custom.isEmpty { return custom }
+        return NSHomeDirectory() + "/Library/Caches/Ergon/Build"
+    }
+
+    /// Where `xcodeBuild` puts this project's app, derived data and packages: one folder per
+    /// project, named after its folder plus a hash of its path, reused by every `ergon build`.
+    public var xcodeBuildFolder: String {
+        let name = String((root as NSString).lastPathComponent.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" })
+        return Self.xcodeCacheRoot + "/" + name + "-" + sha256(root).prefix(12)
+    }
+
+    /// Where builds before Ergon 0.3 went, inside the project. `ergon build` says to remove it.
+    public static let legacyXcodeBuildFolder = ".build/xcode"
+
+    /// The size in bytes of `xcodeBuildFolder`, or nil when there is no build yet.
+    public func xcodeBuildCacheSize() -> Int64? {
+        let folder = xcodeBuildFolder
+        guard FileManager.default.fileExists(atPath: folder),
+              let files = FileManager.default.enumerator(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey])
+        else { return nil }
+        var total: Int64 = 0
+        for case let url as URL in files {
+            let values = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .isRegularFileKey])
+            if values?.isRegularFile == true { total += Int64(values?.totalFileAllocatedSize ?? 0) }
+        }
+        return total
+    }
+
+    /// Removes this project's build cache, and nothing else: the folder must sit directly in
+    /// `xcodeCacheRoot`. Returns whether there was one.
+    @discardableResult public func removeXcodeBuildCache() throws -> Bool {
+        let folder = xcodeBuildFolder
+        guard (folder as NSString).deletingLastPathComponent == Self.xcodeCacheRoot, !Self.xcodeCacheRoot.isEmpty else {
+            throw AddError("\(folder) is not inside \(Self.xcodeCacheRoot); not removing it.")
+        }
+        guard FileManager.default.fileExists(atPath: folder) else { return false }
+        try FileManager.default.removeItem(atPath: folder)
+        return true
+    }
 
     /// The command that builds an Xcode app target where `xcodeBinary` finds it.
     public func xcodeBuildCommand(_ manifest: ErgonManifest) -> String? { xcodeBuild(manifest)?.command }
@@ -42,7 +83,10 @@ extension Workspace {
             notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
             if let dropped = xcodeDroppedEntitlements(project: project, target: name) { notes.append(dropped) }
         }
-        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(root + "/" + Self.xcodeBuildFolder), "build"]
+        if FileManager.default.fileExists(atPath: root + "/" + Self.legacyXcodeBuildFolder) {
+            notes.append("An older Ergon build is in \(Self.legacyXcodeBuildFolder), inside the project, where SwiftLint and other tools see it. Builds now go to \(xcodeBuildFolder); remove the old one with: rm -rf \(quote(root + "/" + Self.legacyXcodeBuildFolder))")
+        }
+        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(xcodeBuildFolder), "build"]
         return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
     }
 
@@ -50,7 +94,7 @@ extension Workspace {
     /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
     private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String) -> (parts: [String], notes: [String]) {
         let quote = ReportRenderer.shellQuoted
-        let output = root + "/" + Self.xcodeBuildFolder
+        let output = xcodeBuildFolder
         var notes: [String] = []
         var parts = ["xcodebuild"]
         let workspace = xcodeWorkspace(project: project)
@@ -65,7 +109,10 @@ extension Workspace {
             }
             parts += ["-scheme", quote(scheme), "-configuration", configuration, "-derivedDataPath", quote(output + "/DerivedData")]
         } else {
-            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", configuration]
+            // -derivedDataPath needs a scheme; this default keeps the logs and index out of
+            // ~/Library/Developer/Xcode/DerivedData, and OBJROOT keeps intermediates out of build/.
+            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", configuration,
+                      "-IDECustomDerivedDataLocation=" + quote(output + "/DerivedData"), "OBJROOT=" + quote(output + "/Intermediates")]
             if let workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
@@ -77,7 +124,7 @@ extension Workspace {
     /// The executable `xcodeBuild` produces.
     public func xcodeBinary(_ manifest: ErgonManifest) -> String? {
         guard manifest.target.project != nil, let product = manifest.target.product else { return nil }
-        return root + "/" + Self.xcodeBuildFolder + "/\(Self.xcodeConfiguration(manifest))/\(product).app/Contents/MacOS/\(product)"
+        return xcodeBuildFolder + "/\(Self.xcodeConfiguration(manifest))/\(product).app/Contents/MacOS/\(product)"
     }
 
     /// The build configuration `xcodeBuild` builds: the one `--configuration` picked, else Debug.
@@ -309,7 +356,7 @@ extension Workspace {
     /// A binary framework the resolved package `identity` ships, such as Sparkle.xcframework.
     /// SwiftPM unpacks those to SourcePackages/artifacts/<identity>/<target>/<name>.xcframework.
     private func binaryFramework(_ identity: String) -> String? {
-        let artifacts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/artifacts/" + identity
+        let artifacts = xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/artifacts/" + identity
         let manager = FileManager.default
         for target in ((try? manager.contentsOfDirectory(atPath: artifacts)) ?? []).sorted() {
             let items = ((try? manager.contentsOfDirectory(atPath: artifacts + "/" + target)) ?? []).sorted()
@@ -325,7 +372,7 @@ extension Workspace {
         guard let project = manifest.target.project, let name = manifest.target.name,
               let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
-        let checkouts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
+        let checkouts = xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
         guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
         return (xcodeOptions(manifest, project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
     }
@@ -446,7 +493,9 @@ extension Workspace {
               FileManager.default.isExecutableFile(atPath: "/usr/bin/xcodebuild") else { return nil }
         let process = Process(), pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcodebuild")
-        process.arguments = ["-showBuildSettings", "-json", "-project", root + "/" + project, "-target", target]
+        // Even -showBuildSettings writes a folder in Xcode's DerivedData unless told otherwise.
+        process.arguments = ["-showBuildSettings", "-json", "-project", root + "/" + project, "-target", target,
+                             "-IDECustomDerivedDataLocation=" + xcodeBuildFolder + "/DerivedData"]
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         guard (try? process.run()) != nil else { return nil }
