@@ -30,14 +30,6 @@ public struct DeviceOwnerCheck: Sendable {
         guard !Task.isCancelled, context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return false
         }
-<<<<<<< HEAD
-        // LAContext is not Sendable on every SDK; invalidate is documented as safe from any thread.
-        nonisolated(unsafe) let shared = context
-        return await withTaskCancellationHandler {
-            (try? await shared.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
-        } onCancel: {
-            shared.invalidate()
-=======
         // LAContext is not Sendable in every SDK. invalidate() is documented as safe to call from
         // another thread while an evaluation is in flight, which is all the handler does.
         let held = Held(context)
@@ -45,12 +37,18 @@ public struct DeviceOwnerCheck: Sendable {
             (try? await held.context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
         } onCancel: {
             held.context.invalidate()
->>>>>>> 5a067e14d97a3b554dab8f39e499a7ec58625e84
         }
         #else
         return false
         #endif
     }
+
+    #if canImport(LocalAuthentication)
+    private struct Held: @unchecked Sendable {
+        let context: LAContext
+        init(_ context: LAContext) { self.context = context }
+    }
+    #endif
 
     /// True under XCTest or Swift Testing.
     static var isTestRun: Bool {
