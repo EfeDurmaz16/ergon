@@ -12,6 +12,12 @@ struct DoctorPolicyTests {
         let site = try Site()
         defer { site.remove() }
         try site.select()
+        // The quickstart's own setup: said once, not counted as a problem.
+        let hint = try #require(site.findings()["dependency_local_path"])
+        #expect(hint.status == .ok && hint.detail.contains("ergon upgrade --ergon-url"))
+        // With the CI job in the project it is a real problem: that job cannot build.
+        try FileManager.default.createDirectory(at: site.project.appending(path: ".github/workflows"), withIntermediateDirectories: true)
+        try site.write(".github/workflows/ergon.yml", "name: Ergon\n")
         let local = try #require(site.findings()["dependency_local_path"])
         #expect(local.status == .warning)
         #expect(local.fix == "ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main")

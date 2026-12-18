@@ -55,7 +55,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `client_entry_missing` | warn | the client has no Ergon entry |
 | `client_entry_broken` | FAIL | the entry starts a program that is not there |
 | `client_entry_other_build` | warn | a per-app entry starts another build than the one checked |
-| `dependency_local_path` | warn | `ergon.json` points at an Ergon checkout on this Mac, so CI and other Macs cannot build the app. Fix: `ergon upgrade --ergon-url ...` |
+| `dependency_local_path` | warn | `ergon.json` points at an Ergon checkout on this Mac and the project has the CI job, which cannot build it. Without the CI job it is printed as ok, with the command for later. Fix: `ergon upgrade --ergon-url ...` |
 | `dependency_checkout_missing` | FAIL | that checkout is not there, so the app does not build |
 | `access_off` | FAIL | AI access is switched off in the app's settings: no tool is listed and every call is refused |
 | `access_unreadable` | FAIL | `access.json` cannot be read, which the app treats as everything off |

@@ -30,8 +30,23 @@ extension Doctor {
                             "ergon.json points at a local checkout that is not there: \(path). The app does not build.",
                             fix: upgrade)]
         }
+        // Fine while one person works on one Mac, and the quickstart sets it up this way. It breaks
+        // once the project has the CI job, which has no such folder.
+        var folder = workspace.root
+        var hasWorkflow = false
+        while true {
+            if FileManager.default.fileExists(atPath: folder + "/.github/workflows/ergon.yml") { hasWorkflow = true; break }
+            if FileManager.default.fileExists(atPath: folder + "/.git") { break }
+            let parent = (folder as NSString).deletingLastPathComponent
+            if parent == folder || parent.isEmpty { break }
+            folder = parent
+        }
+        guard hasWorkflow else {
+            return [Finding("dependency_local_path", .ok, "Ergon package",
+                            "A local checkout: \(path). Fine on this Mac. Before CI or another Mac builds the app: \(upgrade)")]
+        }
         return [Finding("dependency_local_path", .warning, "Ergon package",
-                        "A local checkout: \(path). CI and other Macs have no such folder, so the app builds only here.",
+                        "A local checkout: \(path). The CI job in .github/workflows/ergon.yml has no such folder, so its build step fails.",
                         fix: upgrade)]
     }
 
