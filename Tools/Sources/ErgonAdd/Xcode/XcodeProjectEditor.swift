@@ -90,6 +90,10 @@ enum XcodeProjectEditor {
         var team: String?
         var embeddedFrameworks: [String]
         var bundleID: String?
+        /// `ENABLE_APP_SANDBOX`, as written.
+        var sandboxSetting: String?
+        /// `CODE_SIGN_ENTITLEMENTS`, relative to the project's folder.
+        var entitlements: String?
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -116,7 +120,8 @@ enum XcodeProjectEditor {
             }
         }
         let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
-        return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"))
+        return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"),
+                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"))
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output

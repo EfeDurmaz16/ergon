@@ -166,8 +166,22 @@ extension Workspace {
         if let framework = info.embeddedFrameworks.first {
             reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
+        if let sandbox = xcodeSandbox(info, project: project) {
+            reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
+        }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID)
+    }
+
+    /// Where the App Sandbox is turned on for the target, or nil when it is off.
+    private func xcodeSandbox(_ info: XcodeProjectEditor.Signing, project: String) -> String? {
+        if info.sandboxSetting == "YES" { return "ENABLE_APP_SANDBOX" }
+        guard let file = info.entitlements, !file.contains("$") else { return nil }
+        let folder = (project as NSString).deletingLastPathComponent
+        let path = folder.isEmpty ? file : folder + "/" + file
+        guard let text = read(path), let key = text.range(of: "<key>com.apple.security.app-sandbox</key>") else { return nil }
+        let rest = text[key.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.hasPrefix("<true/>") ? (file as NSString).lastPathComponent : nil
     }
 
     /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.

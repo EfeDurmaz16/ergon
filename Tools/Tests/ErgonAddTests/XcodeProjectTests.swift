@@ -340,6 +340,34 @@ struct XcodeProjectTests {
         #expect(plan.notes == ["Plain embeds Sparkle.framework, signed by its vendor, which an ad hoc signed app cannot load. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
     }
 
+    @Test func sandboxedAppBuildsUnsigned() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        // As LocalizationEditor has it: ad hoc signing, and the sandbox in the entitlements file.
+        let path = "Plain.xcodeproj/project.pbxproj"
+        try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(
+            of: "ENABLE_HARDENED_RUNTIME = YES;", with: "CODE_SIGN_ENTITLEMENTS = Plain/Plain.entitlements;\n\t\t\t\tENABLE_HARDENED_RUNTIME = YES;"))
+        try fixture.write("Plain/Plain.entitlements", """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+            \t<key>com.apple.security.app-sandbox</key>
+            \t<true/>
+            </dict>
+            </plist>
+
+            """)
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains(" PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), which keeps `mcp` from writing receipts outside its container. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+        // Sandbox off: the plain line again.
+        try fixture.write("Plain/Plain.entitlements", "<plist><dict><key>com.apple.security.app-sandbox</key><false/></dict></plist>\n")
+        #expect(workspace.xcodeBuild(manifest)?.notes == [])
+    }
+
     @Test func removeAfterTheProjectMovedDropsThePackageByIdentity() throws {
         let fixture = try XcodeFixture("Packages")
         defer { fixture.cleanUp() }
