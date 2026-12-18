@@ -4,10 +4,6 @@
 set -eu
 cd "$(dirname "$0")"
 ERGON="${ERGON_BIN:-ergon}"
-# Keep the app's catalog entry and receipts out of the real Application Support.
-scratch="$(mktemp -d /tmp/ergon-notebook-check.XXXXXX)"
-trap 'rm -rf "$scratch"' EXIT
-export ERGON_CATALOG_DIR="$scratch/catalog" ERGON_RECEIPTS_DIR="$scratch/receipts" ERGON_CATALOG_REGISTER=0
 
 # Nothing here may touch your real catalog or receipts: an Ergon app registers itself in the
 # catalog when it starts, and every call writes a receipt. Both go to a folder that is removed.
@@ -16,8 +12,16 @@ trap 'rm -rf "$SCRATCH"' EXIT
 export ERGON_CATALOG_DIR="$SCRATCH/catalog" ERGON_RECEIPTS_DIR="$SCRATCH/receipts" ERGON_CATALOG_REGISTER=0
 
 # The checked-in generated files are what the marks and ergon.json produce today.
-"$ERGON" generate --dry-run | grep -q "No changes"
-"$ERGON" add --marked --dry-run | grep -q "5 marked actions are already added as marked"
+# Each output is printed first, so a failure says what differs.
+expect() {
+    wanted="$1"
+    shift
+    OUT="$("$@" 2>&1)" || true
+    echo "$OUT"
+    echo "$OUT" | grep -q "$wanted" || { echo "check.sh: expected \"$wanted\" from: $*" >&2; exit 1; }
+}
+expect "No changes" "$ERGON" generate --dry-run
+expect "5 marked actions are already added as marked" "$ERGON" add --marked --dry-run
 
 "$ERGON" build
 BIN=.build/out/Products/Debug/Notebook

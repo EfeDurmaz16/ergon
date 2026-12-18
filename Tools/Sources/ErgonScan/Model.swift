@@ -77,6 +77,9 @@ public struct Candidate: Codable, Sendable, Equatable {
     public var effect: String
     public var effectHints: [EffectHint]
     public var docComment: UntrustedText?
+    /// Bindable candidates only: why the description a tool would get is too thin for a model
+    /// to choose the tool by, nil when it is good enough. See ``Descriptions``.
+    public var thinDescription: String? = nil
 }
 
 public struct UntrustedText: Codable, Sendable, Equatable {
@@ -151,6 +154,9 @@ public struct AppIntentInfo: Codable, Sendable, Equatable {
     public var returnsValueType: String?
     /// Other result protocols in the return type, for example `ProvidesDialog`, `OpensIntent`.
     public var resultTraits: [String]
+    /// The sentence of `parameterSummary`, with each parameter as `{name}`, for example
+    /// `File {name} under {tag}`. nil when the intent has none or it is built conditionally.
+    public var summary: String? = nil
 }
 
 public struct IntentParameter: Codable, Sendable, Equatable {
@@ -160,6 +166,12 @@ public struct IntentParameter: Codable, Sendable, Equatable {
     public var description: String?
     public var isOptional: Bool
     public var defaultValue: String?
+    /// `optionsProvider:` as written, such as `ColorOptions()`: the type that lists the values
+    /// the app offers for this parameter.
+    public var optionsProvider: String? = nil
+    /// The bounds of `inclusiveRange:` when both are number literals.
+    public var minimum: Double? = nil
+    public var maximum: Double? = nil
 }
 
 public struct Binding: Codable, Sendable, Equatable {
@@ -185,6 +197,9 @@ public struct BoundInput: Codable, Sendable, Equatable {
     public var swiftLabel: String?
     public var type: ErgonType
     public var required: Bool
+    /// True for an App Entity whose query is an `EntityStringQuery`: the system can find it
+    /// by typed text as well as by id.
+    public var textSearch: Bool? = nil
 }
 
 public struct Receiver: Codable, Sendable, Equatable {

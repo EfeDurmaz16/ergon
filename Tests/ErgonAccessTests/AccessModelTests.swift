@@ -351,6 +351,9 @@ struct AccessModelTests {
         #expect(light.count > 10_000)
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
             try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
+            try ErgonLocalization.$scoped.withValue("tr") {
+                try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-light-tr.png"))
+            }
             try PaneSnapshot.png(view, appearance: .darkAqua, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
             model.setEnabled(false)
             try PaneSnapshot.png(ErgonAccessView(model: model, live: false))?.write(

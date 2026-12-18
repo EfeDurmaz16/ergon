@@ -114,6 +114,10 @@ A file that is not valid JSON, or a `config.toml` that lists its servers as an i
 
 The entry holds the path the app is running from. If the user moves the app, the row reads "Added, but it opens another copy" and "Update..." repoints it.
 
+## Languages
+
+The pane is in English and Turkish. It follows your app's language by default. See [languages](localization.md).
+
 ## Limits
 
 - A sandboxed app cannot read or write the client configs. Every row then offers "Copy Setup" with the text to paste.

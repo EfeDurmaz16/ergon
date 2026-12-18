@@ -142,7 +142,8 @@ struct LiveFixtureTests {
         let manifest = try workspace.add(AddRequest(candidateID: deskTools[5].id, effect: .read, ergonPath: desk.ergon.path))
         try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         let code = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
-        #expect(code.contains("return Library().noteTitles"))
+        // A collection read is paged, so the call sits inside `ResultPage.page`.
+        #expect(code.contains("return ResultPage.page(Library().noteTitles, limit: pageLimit, offset: pageOffset)"))
     }
 }
 

@@ -46,10 +46,11 @@ struct ClientHistory: Identifiable, Equatable, Sendable {
 
     /// "3 reads, 1 change, 1 denied", in the order a person asks about them.
     var summary: String {
-        func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : "\(n) \(n == 1 ? one : many)" }
-        return [
-            count(reads, "read", "reads"), count(changes, "change", "changes"), count(denied, "denied", "denied"),
-            count(other, "not completed", "not completed"),
+        [
+            reads == 0 ? nil : reads == 1 ? L("%lld read", reads) : L("%lld reads", reads),
+            changes == 0 ? nil : changes == 1 ? L("%lld change", changes) : L("%lld changes", changes),
+            denied == 0 ? nil : L("%lld denied", denied),
+            other == 0 ? nil : L("%lld not completed", other),
         ].compactMap { $0 }.joined(separator: ", ")
     }
 }
