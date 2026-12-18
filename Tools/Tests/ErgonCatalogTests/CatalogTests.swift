@@ -204,6 +204,55 @@ struct ServerTests {
         await server.shutdown()
     }
 
+    /// A client's own name for one write has to reach the app, or the app treats a keyed retry as
+    /// a plain call. Nothing else in the client's `_meta` is the app's business.
+    @Test func aClientKeyReachesTheAppAndNothingElseDoes() async throws {
+        defer { catalog.remove() }
+        try catalog.store.allow("fake", writes: true, only: ["save"])
+        let server = try await started()
+        _ = try await request(
+            server, 2, "tools/call",
+            ["name": "fake__save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7", "progressToken": "p1"]])
+        _ = try await request(server, 3, "tools/call", ["name": "fake__save", "arguments": [:]])
+        let received = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map { try JSON.parse(String($0)) }
+        let calls = received.filter { $0["method"] == "tools/call" }.map { $0["params"]! }
+        #expect(calls == [
+            ["name": "save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7"]],
+            ["name": "save", "arguments": [:]],
+        ])
+        // This client gave no name, so the app is told only that the catalog is asking.
+        #expect(received.first { $0["method"] == "initialize" }?["params"]?["clientInfo"]?["name"] == "Ergon catalog")
+        await server.shutdown()
+    }
+
+    /// The app's approval prompt and receipts name the asking client, so the name must survive the catalog.
+    @Test func theAppLearnsWhichClientIsBehindTheCatalog() async throws {
+        defer { catalog.remove() }
+        try catalog.store.allow("fake", writes: true, only: ["save"])
+        let server = CatalogServer(
+            store: catalog.store, environment: ["PATH": "/usr/bin:/bin"], callTimeout: .seconds(10), notify: { _ in }, log: { _ in })
+        _ = try await request(
+            server, 1, "initialize",
+            ["protocolVersion": "2025-11-25", "capabilities": [:], "clientInfo": ["name": .string("Codex" + String(repeating: "x", count: 60)), "version": "1"]])
+        _ = try await request(server, 2, "tools/call", ["name": "fake__save", "arguments": [:]])
+        let received = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map { try JSON.parse(String($0)) }
+        let hello = try #require(received.first { $0["method"] == "initialize" })
+        // Cut so the whole name fits the 40 characters the prompt shows.
+        #expect(hello["params"]?["clientInfo"]?["name"] == "Codexxxxxxxxxxxxxxxx via Ergon catalog")
+        await server.shutdown()
+    }
+
+    @Test func aNameOfInvisibleCharactersDoesNotHideTheClient() {
+        // Cleaned before it is cut, so padding cannot push the visible part out.
+        let padding = String(repeating: "\u{200B}", count: 20) + String(repeating: " ", count: 5)
+        #expect(CatalogServer.relayedName(padding + "Codex") == "Codex via Ergon catalog")
+        #expect(CatalogServer.relayedName("Co\u{0007}d\u{202E}ex\n") == "Codex via Ergon catalog")
+        // Nothing visible is the same as no name.
+        #expect(CatalogServer.relayedName(padding) == "Ergon catalog")
+        #expect(CatalogServer.relayedName(" \t ") == "Ergon catalog")
+        #expect(CatalogServer.relayedName(nil) == "Ergon catalog")
+    }
+
     @Test func denyTakesEffectAndNotifies() async throws {
         defer { catalog.remove() }
         try catalog.store.allow("fake")

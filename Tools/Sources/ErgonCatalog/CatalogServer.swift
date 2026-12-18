@@ -170,8 +170,13 @@ public actor CatalogServer {
             guard let descriptor = try await process.tools()[tool], Self.effect(of: descriptor) == effect else {
                 return Self.unknownTool(id)
             }
-            let reply = try await process.request(
-                "tools/call", ["name": .string(tool), "arguments": arguments], timeout: callTimeout)
+            var forwarded: [String: JSON] = ["name": .string(tool), "arguments": arguments]
+            // The one client field an app acts on: the name a client gives one write, so its retry
+            // is the same operation. Nothing else from the client's `_meta` is passed on.
+            if let key = params["_meta"]?[Self.idempotencyKeyField] {
+                forwarded["_meta"] = [Self.idempotencyKeyField: key]
+            }
+            let reply = try await process.request("tools/call", .object(forwarded), timeout: callTimeout)
             if case .object(let result)? = reply["result"] { return Self.success(id, result) }
             if case .object(let error)? = reply["error"] {
                 return Self.encode(["jsonrpc": "2.0", "id": id, "error": .object(error)])
@@ -216,8 +221,9 @@ public actor CatalogServer {
         }
         if let pending = starting[app.id] { return try await pending.value }
         let environment = environment
+        let client = clientName
         let task = Task { () throws -> AppProcess in
-            let process = AppProcess(app: app, environment: environment)
+            let process = AppProcess(app: app, environment: environment, client: client)
             do {
                 try await process.start()
             } catch {
@@ -237,6 +243,11 @@ public actor CatalogServer {
 
     /// Not `<app>__<tool>`: app ids never contain `_`, so no app tool can take this name.
     public static let appsTool = "ergon_apps"
+    /// Same field as `MCPServer.idempotencyKeyField` in ErgonMCP.
+    static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+
+    /// The name an app is given for a client that reaches it through the catalog.
+    public static func relayedName(_ client: String?) -> String { AppProcess.relayedName(client) }
 
     static let appsDescriptor: JSON = [
         "name": .string(appsTool),
