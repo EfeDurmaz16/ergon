@@ -2,6 +2,12 @@ import Foundation
 #if canImport(AppKit)
 import AppKit
 #endif
+#if canImport(CoreData)
+import CoreData
+#endif
+#if canImport(SwiftData)
+import SwiftData
+#endif
 
 // A live write should be one step on the app's own undo stack, with a name the user can read in
 // the Edit menu. And when it is not, the person pressing Approve should know before they press.
@@ -49,6 +55,19 @@ extension DynamicTool {
             },
             check: check)
     }
+}
+
+/// The undo manager of the store a record lives in: a Core Data object's context, or a SwiftData
+/// model's. Nil when the app gave its context none, which is the default for both.
+@MainActor
+private func storeUndoManager(for object: Any?) -> UndoManager? {
+    #if canImport(CoreData)
+    if let record = object as? NSManagedObject { return record.managedObjectContext?.undoManager }
+    #endif
+    #if canImport(SwiftData)
+    if let record = object as? any PersistentModel { return record.modelContext?.undoManager }
+    #endif
+    return nil
 }
 
 /// One write, watched for what it leaves on an undo stack.
@@ -146,7 +165,7 @@ public final class ErgonUndoStep {
         case let document as NSDocument: return document.hasUndoManager ? document.undoManager : nil
         case let text as NSTextView: return text.allowsUndo ? text.undoManager : nil
         case let responder as NSResponder: return responder.undoManager
-        default: return ErgonLiveObject.window(showing: object as AnyObject)?.undoManager
+        default: return ErgonLiveObject.window(showing: object as AnyObject)?.undoManager ?? storeUndoManager(for: object)
         }
     }
 
@@ -154,7 +173,7 @@ public final class ErgonUndoStep {
         (object as? NSTextView)?.allowsUndo == true
     }
     #else
-    public static func undoManager(for object: Any?) -> UndoManager? { nil }
+    public static func undoManager(for object: Any?) -> UndoManager? { storeUndoManager(for: object) }
     private static func editsTextWithUndo(_ object: Any?) -> Bool { false }
     #endif
 }
