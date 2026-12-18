@@ -47,7 +47,7 @@ An app built with Ergon registers itself on every normal launch. A test that lau
 
 ## Per-client grants
 
-`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. For that client, a client grant replaces the every-client grant.
+`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. For that client, a client grant replaces the every-client grant. When several keys match one client (`codex` and `codex-mcp-client` both match `codex-mcp-client`), each is tried for the app, longest first, and the first that has a grant for that app wins, a paused grant included. A matching key with grants for other apps only does not hide a shorter key's grant for this app.
 
 Use the names `ergon connect` takes. Each also matches the name that client sends:
 

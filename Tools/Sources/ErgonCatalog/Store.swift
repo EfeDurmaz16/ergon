@@ -153,11 +153,17 @@ public struct AllowList: Codable, Equatable, Sendable {
     }
 
     /// The grant that applies to `id` for a client, or for any client when `client` is nil.
+    /// Every client key that matches is tried, longest first, and the first one with a grant for
+    /// this app wins, a paused one included. Only when no matching key has one does the
+    /// every-client grant apply. A key that matches but has grants for other apps only says
+    /// nothing about this one, so it must not hide a shorter key's narrower or paused grant.
     public func grant(for id: String, client: String?) -> Grant? {
-        if let client, let key = clients.keys.sorted(by: { $0.count > $1.count }).first(where: {
-            ClientKey.matches(key: $0, clientName: client)
-        }), let grant = clients[key]?[id] {
-            return grant
+        if let client {
+            let matching = clients.keys.filter { ClientKey.matches(key: $0, clientName: client) }
+                .sorted { ($0.count, $1) > ($1.count, $0) }
+            for key in matching {
+                if let grant = clients[key]?[id] { return grant }
+            }
         }
         return apps[id]
     }
