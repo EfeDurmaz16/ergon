@@ -41,21 +41,96 @@ func runWithTimeout(_ executable: String, _ arguments: [String], environment ext
 }
 
 func runDoctor(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--json"], values: ["--project", "--binary"])
-    guard options.positional.isEmpty else { fail("ergon doctor takes no arguments\n\n" + usage, code: 64) }
+    let options = parse(arguments, flags: ["--json", "--fix", "--clients", "--yes", "--dry-run"], values: ["--project", "--binary"])
+    guard options.positional.isEmpty else { fail("ergon doctor takes no arguments\n\n" + usageForThisCommand(), code: 64) }
+    let fixing = options.flags.contains("--fix")
+    if !fixing, let extra = ["--clients", "--yes", "--dry-run"].first(where: options.flags.contains) {
+        fail("\(extra) goes with --fix.", code: 64)
+    }
+    if fixing, options.flags.contains("--json") { fail("--fix prints what it does as text. Run ergon doctor --json after it.", code: 64) }
     let catalog: URL
     do { catalog = try CatalogStore.standard().directory } catch { fail("Cannot find the catalog folder: \(error)", code: 70) }
     let binary = options.values["--binary"].map {
         URL(filePath: $0, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
     }
-    let inputs = DoctorInputs(
-        project: options.values["--project"] ?? FileManager.default.currentDirectoryPath,
-        environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
-        binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
-        run: { runWithTimeout($0, $1, environment: $2) },
-        // Asks whether a prompt could be shown. It shows none.
-        deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) })
-    let findings = Doctor.run(inputs)
+    let project = options.values["--project"] ?? FileManager.default.currentDirectoryPath
+    func check() -> [Finding] {
+        Doctor.run(DoctorInputs(
+            project: project,
+            environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
+            binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
+            run: { runWithTimeout($0, $1, environment: $2) },
+            // Asks whether a prompt could be shown. It shows none.
+            deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }))
+    }
+    var findings = check()
     if options.flags.contains("--json") { printJSON(findings) } else { print(Doctor.render(findings)) }
+    if fixing { findings = repair(findings, project: project, options: options, check: check) }
     exit(findings.contains { $0.status == .failure } ? 1 : 0)
+}
+
+/// `ergon doctor --fix`: shows each mechanical fix, runs the ones agreed to, and checks again.
+/// A fix can uncover the next one (a build makes the app registrable), so it goes a few rounds.
+private func repair(_ first: [Finding], project: String, options: Options, check: () -> [Finding]) -> [Finding] {
+    let yes = options.flags.contains("--yes"), dryRun = options.flags.contains("--dry-run")
+    var findings = first
+    var declined: Set<[String]> = []
+    var ran = 0
+    for _ in 0..<4 {
+        let plan = DoctorFix.plan(findings, project: project, clients: options.flags.contains("--clients"))
+        let todo = plan.repairs.filter { !declined.contains($0.command) }
+        if todo.isEmpty {
+            for skipped in plan.skipped {
+                print("Not run, because it edits an AI client's config file: \(skipped.line)   (pass --clients to include it)")
+            }
+            break
+        }
+        print("")
+        print(dryRun ? "Fixes ergon doctor --fix would run, in this order:" : "Fixes, in this order:")
+        for item in todo { print("  \(item.line)   [\(item.findings.joined(separator: ", "))]") }
+        for skipped in plan.skipped { print("  not run without --clients (it edits an AI client's config file): \(skipped.line)") }
+        if dryRun { return findings }
+        var failed = false
+        for item in todo {
+            print("")
+            if !yes {
+                print("Run `\(item.line)`? [Y/n] ", terminator: "")
+                fflush(stdout)
+                let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased()
+                guard let answer, answer.isEmpty || answer == "y" || answer == "yes" else {
+                    print("Skipped.")
+                    declined.insert(item.command)
+                    continue
+                }
+            }
+            print("$ \(item.line)")
+            fflush(stdout)
+            let process = Process()
+            var command = item.command
+            // `ergon connect` shows its diff and asks on its own; --yes here answers that too.
+            if command.prefix(2) == ["ergon", "connect"], yes { command.append("--yes") }
+            process.executableURL = URL(fileURLWithPath: command[0] == "ergon" ? ergonExecutablePath() : command[0])
+            process.arguments = Array(command.dropFirst())
+            do { try process.run() } catch { fail("Cannot run \(command[0]): \(error)") }
+            process.waitUntilExit()
+            ran += 1
+            if process.terminationStatus != 0 {
+                print("That exited with status \(process.terminationStatus). The fixes after it are not run.")
+                declined.insert(item.command)
+                failed = true
+                break
+            }
+        }
+        findings = check()
+        if failed { break }
+    }
+    if ran > 0 {
+        print("")
+        print("After \(ran) fix(es):")
+        print(Doctor.render(findings))
+    } else if !dryRun {
+        let open = findings.filter { $0.status == .failure || $0.status == .warning }
+        if !open.isEmpty { print("\nNothing here has a fix a command can make. Each Fix line above says what to do.") }
+    }
+    return findings
 }

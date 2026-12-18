@@ -228,7 +228,7 @@ public enum InteractiveAdd {
 
     /// Compact JSON with an example for each required input, or nil when one has no simple
     /// example. Optional inputs are left out: the call is valid without them.
-    static func suggestedArguments(for candidate: Candidate) -> String? {
+    public static func suggestedArguments(for candidate: Candidate) -> String? {
         var fields: [String: JSON] = [:]
         for input in candidate.binding.inputs where input.required {
             // The name is printed inside the command; refuse names that strip would change.

@@ -41,6 +41,11 @@ struct IntentParameterRaw: Sendable {
     var title: String?
     var description: String?
     var defaultValue: String?
+    /// `optionsProvider:` as written, such as `ColorOptions()`.
+    var optionsProvider: String?
+    /// `inclusiveRange: (low, high)` when both are number literals.
+    var minimum: Double?
+    var maximum: Double?
 }
 
 struct EnumCaseRaw: Sendable {
@@ -126,7 +131,11 @@ private struct Scope {
 }
 
 let accessKeywords: Set<String> = ["private", "fileprivate", "internal", "package", "public", "open"]
-private let intentStaticNames: Set<String> = ["title", "description", "openAppWhenRun", "authenticationPolicy", "supportedModes", "isDiscoverable"]
+private let intentStaticNames: Set<String> = [
+    "title", "description", "openAppWhenRun", "authenticationPolicy", "supportedModes", "isDiscoverable",
+    // `defaultQuery` names an entity's query type; `parameterSummary` is the sentence Shortcuts shows.
+    "defaultQuery", "parameterSummary",
+]
 private let instanceNames: Set<String> = ["shared", "default", "standard", "current", "main", "instance", "sharedInstance"]
 let maxDocCommentLength = 4096
 
@@ -480,12 +489,21 @@ final class Collector: SyntaxVisitor {
         var title: String?
         var description: String?
         var defaultValue = initializer.map { collapse($0.trimmedDescription) }
+        var optionsProvider: String?
+        var minimum: Double?
+        var maximum: Double?
         if case let .argumentList(arguments)? = attribute.arguments {
             for argument in arguments {
                 switch argument.label?.text {
                 case "title": title = literalText(argument.expression) ?? collapse(argument.expression.trimmedDescription)
                 case "description": description = literalText(argument.expression) ?? collapse(argument.expression.trimmedDescription)
                 case "default": defaultValue = collapse(argument.expression.trimmedDescription)
+                case "optionsProvider": optionsProvider = collapse(argument.expression.trimmedDescription)
+                case "inclusiveRange":
+                    if let tuple = argument.expression.as(TupleExprSyntax.self), tuple.elements.count == 2 {
+                        let numbers = tuple.elements.map { Double(collapse($0.expression.trimmedDescription).replacingOccurrences(of: "_", with: "")) }
+                        if let low = numbers[0], let high = numbers[1], low <= high { minimum = low; maximum = high }
+                    }
                 default: break
                 }
             }
@@ -493,7 +511,8 @@ final class Collector: SyntaxVisitor {
         return IntentParameterRaw(
             name: name, type: annotation.map { TypeRef.from($0) },
             typeText: annotation.map { collapse($0.trimmedDescription) } ?? "(inferred)",
-            title: title, description: description, defaultValue: defaultValue)
+            title: title, description: description, defaultValue: defaultValue,
+            optionsProvider: optionsProvider, minimum: minimum, maximum: maximum)
     }
 
     // MARK: Helpers

@@ -7,7 +7,7 @@ You need:
 - Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
 - [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
 
-Machine time is about 5 minutes: on our Mac the CLI build took 268 s, the app build 15 s and `ergon verify` 5 s. Reading along takes 15 to 20 minutes the first time.
+Machine time is about 5 minutes: on our Mac the CLI build took 256 s, then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
 
 This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
@@ -35,9 +35,50 @@ cp -R Examples/Timesheet ~/Timesheet
 cd ~/Timesheet
 ```
 
-`$ERGON` is used in step 4. If you open a new terminal, set it again to the absolute path of your checkout.
+`$ERGON` is used in step 3 and in the commands by hand. If you open a new terminal, set it again to the absolute path of your checkout.
 
-## 3. Find candidates
+## 3. Run `ergon init`
+
+```sh
+ergon init --ergon-path "$ERGON"
+```
+
+`init` scans the source, lists the candidates most likely to work as a first read and asks which to add. Then it adds them, builds the app, calls each read once, shows what it returned and keeps that as its example, verifies through Codex, and registers and allows the app in the local catalog. Pass `--yes` to take the first candidate that shows no sign of changing anything, or `--pick <number | name>` to choose without the question. On Timesheet with `--yes`, output shortened:
+
+```text
+== Scan
+6 candidates, 5 can become tools, 0 already are.
+Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+== Add
+  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+== Build
+Build complete! (17,37 sec)
+== First call
+projects {} returned ["Acme","Northwind"]
+== Verify
+Path: Codex app-server (codex-cli 0.172.0)
+verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
+1/1 verified.
+== Catalog
+Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+	timesheet__projects	read
+verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
+1/1 verified.
+
+Done. Timesheet answers as timesheet__projects.
+One command left, for the client you use:
+  ergon connect codex          (or claude-desktop, claude-code, cursor)
+```
+
+That is your first verified call. Run the printed `ergon connect` line for your client, see [Connect a client](#connect-a-client). Check the recorded example in `ergon.json`: `init` keeps what the function returned, so a wrong function gives a wrong example. `init` adds reads only; add a write with `ergon add --write`, see [Writes](#writes). Run `init` again at any time; it keeps what is already added. `--no-catalog` stops after verify, and `--direct` verifies without Codex.
+
+## What init does, by hand
+
+Each step of `init` is a command of its own. Run them one by one to choose the arguments and expected value yourself, or when `init` stops and you want to see where.
+
+### Find candidates
 
 ```sh
 ergon scan .
@@ -57,7 +98,7 @@ ergon scan .
 
 A large project shows the first 50 candidates and a line with how many are hidden; narrow it with `--filter <text>` or `--bindable`, or pass `--all`. Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
-## 4. Select a read and give it an example
+### Select a read and give it an example
 
 ```sh
 ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
@@ -90,7 +131,7 @@ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRa
 
 Pass `--ergon-path` only for the first `add`. Later `add` calls reuse it from `ergon.json`.
 
-## 5. Build and check
+### Build and check
 
 ```sh
 swift build
@@ -103,7 +144,7 @@ invoiceTotal	read
 
 `mcp --check` lists each exposed tool and its effect. Running the app without `mcp` starts it as before.
 
-## 6. Verify through Codex
+### Verify through Codex
 
 ```sh
 ergon verify
@@ -116,7 +157,7 @@ verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 60
 1/1 verified.
 ```
 
-That is your first verified call. A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
+A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
 
 ## Find the expected value
 

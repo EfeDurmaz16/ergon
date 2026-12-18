@@ -23,8 +23,9 @@ enum SelfTest {
             print(failures == 0 ? "self-test passed" : "self-test failed: \(failures)")
             exit(failures == 0 ? 0 : 1)
         }
-        // Not `app.run()`: the app never finishes launching, so it opens no socket for AI clients
-        // and does not register itself in the catalog. The test talks to its own server.
+        // Not `app.run()`: the app never finishes launching, so it opens no socket for AI clients.
+        // The test talks to its own server. Like any launch, this one still writes the app's
+        // catalog entry, so run it through check.sh, which points the catalog at a scratch folder.
         _ = app
         RunLoop.main.run()
         exit(2)

@@ -6,6 +6,9 @@ import Foundation
 
 let usage = """
 usage:
+  ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
+             [--project path] [--target name-or-folder] [--dry-run]
+             [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -40,6 +43,7 @@ usage:
   ergon catalog resume <app-id> [--client name]
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
+  ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
@@ -48,12 +52,25 @@ usage:
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
 
+  init      From a project folder to a verified tool in one command: scan, show the candidates
+            most likely to work as a first read, let you pick, add them, build the app, call each
+            read once and record what it returned as its example, verify through Codex, then
+            register the app in the catalog and allow its reads. It ends with the one command
+            left: ergon connect <client>. It adds reads only; a write is added with ergon add.
+            --pick chooses without the question: a number from the list, a function name, or a
+            candidate id, with the arguments for its first call after `=` when the generated
+            ones would not do. --yes answers every question yes, and with no --pick takes the
+            first candidate that shows no sign of changing anything. --no-catalog stops after
+            verify. --direct verifies without Codex. With no --ergon-path or --ergon-url the app
+            takes the Ergon package from its repository, branch main. Run it again at any time:
+            what is already done is not done twice.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
-            The table shows at most 50 candidates, bindable ones first, and says how many it hid.
-            --filter keeps candidates whose file or name contains the text. --bindable keeps the
-            ones `ergon add` can bind. --max N changes the cap and --all removes it. --json is
-            never capped.
+            By default it shows the 20 most likely to be useful tools, best first, each with
+            the reason and the `ergon add` line. --max N shows more. --all lists every candidate
+            in source order with the reason it can or cannot be bound; --filter does the same for
+            the candidates whose file or name contains the text, and --bindable keeps the ones
+            `ergon add` can bind. --json is never capped.
   add       Without an id: list the candidates, pick by number, and answer read or write for each.
             --marked: add every declaration with a `// @ErgonAction(.read)` or `(.write)` comment on
             the line above it. See docs/action-marker.md.
@@ -139,6 +156,12 @@ usage:
   doctor    Check the toolchain, ergon.json, generated files, the built app (`mcp --check`), the live
             app, the catalog and each client's config. Every problem has a name and a one-line fix.
             Changes nothing. Exits 1 when a check fails.
+            --fix runs the fixes that are one safe command: regenerate, add marked functions,
+            build, register and allow reads in the catalog, tighten a folder. Each command is
+            shown first and you are asked before it runs (--yes skips the question, --dry-run
+            only lists them). It never grants a write and never changes the Ergon dependency. A
+            fix that edits an AI client's config file runs only with --clients as well. It checks
+            again afterwards and prints what is left.
   connect   Add the MCP entry to a client's config. By default the one catalog entry
             (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
             app on its own instead. The file is backed up beside itself first, the diff is shown,
@@ -179,7 +202,7 @@ struct Options {
 }
 
 /// Options that may be given more than once.
-let repeatable: Set<String> = ["--limit", "--only"]
+let repeatable: Set<String> = ["--limit", "--only", "--pick"]
 
 func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
     var options = Options()
