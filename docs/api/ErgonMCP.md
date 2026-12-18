@@ -177,6 +177,18 @@ enum ActionValue
 - `static func text(_ url: URL) -> String`
 - `static func url(_ text: String) -> URL?`
 
+## AIPause
+
+```swift
+enum AIPause
+```
+
+- `static let fileName: String`
+- `static func isPaused(app name: String, receiptsDirectory: URL? = nil) -> Bool`
+- `static func isPaused(in directory: URL) -> Bool`
+- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`
+- `static func set(_ paused: Bool, in directory: URL) throws`
+
 ## AppHook
 
 ```swift
@@ -228,6 +240,38 @@ struct Approval
 - `let isReversible: Bool`
 - `let preview: ActionPreview`
 - `let toolName: String`
+
+## CallLimits
+
+```swift
+struct CallLimits
+```
+
+How often clients may call an app's tools.
+
+Each kind of call has a burst and a steady rate. A client may make `burst` calls at once;
+after that, one more every `60 / perMinute` seconds. Each client has its own allowance.
+All clients together have four times one client's, so a client that reconnects to get a
+new allowance soon runs into the app's total. A call over the limit fails with the code
+`rate_limited` and `retryAfterSeconds`; it does not run and, for a write, nobody is asked.
+
+- `init(reads: Rate?, writes: Rate?)`
+- `var reads: Rate?`  
+  nil means not limited.
+- `static let standard: CallLimits`  
+  60 reads at once and 10 a second after that; 5 writes at once and one every two seconds. Every write still waits for a person, so the write limit is about how often they are asked.
+- `static let unlimited: CallLimits`
+- `var writes: Rate?`
+
+## CallLimits.Rate
+
+```swift
+struct Rate
+```
+
+- `var burst: Int`
+- `init(burst: Int, perMinute: Int)`
+- `var perMinute: Int`
 
 ## CatalogEntry
 
@@ -692,8 +736,14 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   Confirm each staged write out of band. Never take the decision from the MCP peer. `name` is reported as `serverInfo.name`, so a client can tell apps apart.
 - `@MainActor convenience init(name: String = "ergon", actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .digests) throws`  
   Publish selected reads. Nothing outside `names` can be listed or called. Receipts keep keyed digests of arguments and results unless `receiptContent` is `.full`.
+- `@MainActor var limits: CallLimits { get set }`  
+  How often clients may call. Set it before serving.
+- `@MainActor var maximumWaitingWrites: Int`  
+  How many writes may wait. One more is refused with `write_pending`.
 - `nonisolated static let pageField: String`  
   `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more remain, `nextOffset`. See ``ResultPage``.
+- `@MainActor let pendingWrites: PendingWrites`  
+  The writes waiting behind the one being decided. See ``PendingWrites``.
 - `nonisolated static let sdkVersion: String`  
   The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
 - `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  
@@ -750,6 +800,24 @@ struct OutputField
 - `static func optional<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`
 - `static func required<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`
 - `let schema: JSONValue`
+
+## PendingWrites
+
+```swift
+@MainActor final class PendingWrites
+```
+
+The other writes waiting behind the one the app is asking about, readable from inside
+`confirmWrite` as ``current``. A prompt can show ``waiting`` and offer ``denyAll()``.
+
+- `@MainActor var changed: (@MainActor () -> Void)?`  
+  Called when ``waiting`` changes, so an open prompt can show the new number.
+- `@MainActor static var current: PendingWrites? { get }`  
+  The line of the server whose write is being confirmed in this task.
+- `@MainActor func denyAll()`  
+  Deny the write being asked about and every write waiting behind it. None of them runs, and the waiting ones are never shown. Requests that arrive later are asked as usual.
+- `@MainActor var waiting: Int { get set }`  
+  Requests waiting their turn, not counting the one being asked about.
 
 ## PreviewText
 
@@ -929,6 +997,10 @@ for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond 
   The same write already ran. It was not run again.
 - `case inputRejected`  
   The arguments do not match the schema, or the tool's own check refused them.
+- `case paused`  
+  The user paused AI access to the app. Do not retry until they resume it.
+- `case rateLimited`  
+  Too many calls in a short time. Retry after `retryAfterSeconds`.
 - `case strongAuthFailed`  
   The user approved in the app, but Touch ID or the password did not succeed.
 - `case toolFailed`  

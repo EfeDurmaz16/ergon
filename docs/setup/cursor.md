@@ -37,7 +37,7 @@ To add it by hand, put those lines in the file. To connect one app on its own in
 ergon catalog allow <app> --client cursor
 ```
 
-Cursor names itself `cursor-vscode` when it connects, and `--client cursor` matches that name. That name was not checked against the real app here. A client names itself, so this is a way to choose what each client sees, not a security boundary.
+Cursor names itself `Cursor` (CLI), `cursor-vscode` (editor) when it connects, and `--client cursor` matches that name. That name was recorded from a real session. A client names itself, so this is a way to choose what each client sees, not a security boundary.
 
 ## How far this was tested
 

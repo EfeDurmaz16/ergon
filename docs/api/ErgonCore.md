@@ -274,6 +274,32 @@ The text forms of dates and URLs in tool arguments and results.
 - `static func url(_ text: String) -> URL?`  
   Parses a URL that has a scheme, or an absolute file path.
 
+## AIPause
+
+```swift
+enum AIPause
+```
+
+A switch that stops every AI call to the app until it is turned back on. Bind it to a menu
+item or a button:
+
+    Toggle("Pause AI access", isOn: Binding(
+        get: { AIPause.isPaused(app: "Timesheet") },
+        set: { try? AIPause.set($0, app: "Timesheet") }))
+
+The switch is an empty file named `paused` next to the receipt log, so it holds for every
+process that serves the app, including a client's own `<App> mcp`, and it stays set when
+the app quits. While it is set, each call fails with the code `paused` and a sentence that
+says where to resume. Tools stay listed. It is the user's quick stop, not a security
+boundary: a program running as the user can remove the file.
+
+- `static let fileName: String`
+- `static func isPaused(app name: String, receiptsDirectory: URL? = nil) -> Bool`  
+  The same switch, found by the app's name as `MCPServer.serveIfRequested(name:)` got it.
+- `static func isPaused(in directory: URL) -> Bool`
+- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`
+- `static func set(_ paused: Bool, in directory: URL) throws`
+
 ## AppHook
 
 ```swift
