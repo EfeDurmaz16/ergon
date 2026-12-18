@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.route()",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.quieter(_:floor:)", library + "Library.route()",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]
@@ -198,6 +198,10 @@ struct TypeCoverageTests {
         Call("turn", #"{"heading":"north","others":["east","south"]}"#, #""north""#),
         Call("turn", #"{"heading":"west"}"#, rejects: schema),
         Call("turn", #"{"heading":"north","others":["up"]}"#, rejects: schema),
+        // A case called `none` is that case, not a missing value.
+        Call("quieter", #"{"volume":"none"}"#, #""none""#),
+        Call("quieter", #"{"volume":"low","floor":"none"}"#, #""none""#),
+        Call("quieter", #"{"volume":"high","floor":"none"}"#, #""low""#),
         Call("route", "{}", #"{"start":"north","legs":["east","south"]}"#),
         Call("fail", #"{"how":"none"}"#, #""fine""#),
         Call("fail", #"{"how":"enum"}"#, rejects: "The tool failed: project not found."),
