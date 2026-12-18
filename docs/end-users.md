@@ -86,7 +86,7 @@ Some people set up one entry, the Ergon catalog, that lets an AI app reach sever
 - "Not allowed" means the catalog passes nothing on for your app.
 - "Opens the app when a change is asked for while it is closed" means the catalog may start your app so that it can show you the approval prompt. The change still waits for your answer. Without this line, a change asked for while the app is closed is refused and the AI app is told to open it.
 
-The catalog is changed in Terminal, with `ergon catalog allow`, `deny`, `pause` and `resume`. Your switches in the pane still apply: an action you turned off is off through the catalog too.
+The catalog is changed in Terminal, with `ergon catalog allow`, `deny`, `pause` and `resume`, or from the Ergon Bar menu bar app. Your switches in the pane still apply: an action you turned off is off through the catalog too.
 
 An AI app tells the catalog its own name. A per-app row is a way to keep lists short, not a lock.
 

@@ -22,7 +22,7 @@ startup_timeout_sec = 30
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
 | `ergon catalog mcp` | The stdio MCP server the client starts. |
 
-Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow`, `deny`, `pause` and `resume`.
+Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow`, `deny`, `pause` and `resume` (and the [menu bar app](#ergon-bar-the-menu-bar-app), which calls the same code).
 
 ## Tests, self-tests and CI
 
@@ -223,6 +223,15 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `problems` | Entry files that were ignored, with the reason. One bad file never hides the others. |
 
 The test `listJSONFollowsTheDocumentedShape` checks these keys.
+
+## Ergon Bar, the menu bar app
+
+`ergon-bar` (in `Tools`, `swift build --product ergon-bar`) is a small menu bar window over the same files. It shows each registered app (open, closed or missing), which AI clients hold which grants (`2 reads, 1 write`, `Paused`, or `Allowed for an older copy`), and the latest receipts of every app. It can allow reads, or reads and writes, for a client; revoke one client's grant; and pause or resume one. Every write still asks in the app.
+
+- **Same files, same lock.** It changes `allowed.json` only through `CatalogStore` (`allow`, `deny`, `setPaused`), under `allowed.json.lock`, so it and `ergon catalog` never lose each other's changes. It never writes `apps/`. It re-reads the files every 2 s while its window is open, so changes from the CLI show up. A running `ergon catalog mcp` sees its changes within a second and sends `list_changed`.
+- **Revoke.** Removes that one grant. Revoking "Any client" removes `apps.<id>` only and keeps client grants (`ergon catalog deny <id>` without `--client` removes them all).
+- **Receipts.** Each app's folder by the `ergon log` rule (`<app>/Ergon` under Application Support, inside the container for a sandboxed app, or `$ERGON_RECEIPTS_DIR`). When several apps share one folder, as with `ERGON_RECEIPTS_DIR`, it is read once and its rows carry no app name.
+- **Code.** All logic is in `ErgonBarKit` (`Bar`, Foundation only) and the views in `ErgonBarUI`; the executable is one `MenuBarExtra`. `ErgonBarTests` covers the model against temporary folders and renders the view offscreen (an `NSHostingView` that is never put in a window) to `/tmp/ergon-bar-render-<pid>/bar.png`.
 
 ## Codex and `tools/list_changed`
 
