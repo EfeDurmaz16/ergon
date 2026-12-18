@@ -35,7 +35,7 @@ usage:
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
   ergon facade [--project path] [--json]
   ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
-            [--returns Type] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--returns Type] [--paired-read name] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
             [--dry-run] [--add]
   ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
@@ -176,7 +176,10 @@ usage:
             when generated code lands in another module. --draft-with asks your own codex or
             claude login to fill the marked spots: the text is shown before it is sent and the
             draft before it is kept. It prints the `ergon add` line; --add runs it when no
-            marked spot is left.
+            marked spot is left. --paired-read <name> goes with --write: it also writes the read
+            that shows what the write did and names it in the write's description. Over a URL
+            handler or a distributed notification the facade calls or posts what the app already
+            answers, without bringing the app forward.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it

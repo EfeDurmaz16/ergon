@@ -18,7 +18,7 @@ public struct Holder: Codable, Sendable, Equatable {
 
 /// Something outside the app can already ask the app to do: the smallest facade copies it.
 public struct Surface: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents }
+    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents, notification }
     /// `url:AppDelegate.application(_:open:)`, `commands:WindowAction`.
     public var id: String
     public var kind: Kind
@@ -65,6 +65,37 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                 }
                 if !found.isEmpty { files[fileIndex].members[memberIndex].liveState = found.sorted() }
             }
+        }
+    }
+
+    /// Sets `silentErrors`: thrown types declared in the scanned source that conform to neither
+    /// `LocalizedError` nor a refusal protocol. Types from elsewhere are left alone, unknown.
+    static func markSilentErrors(_ files: inout [FileRecords]) {
+        var conformances: [String: Set<String>] = [:]
+        for container in files.flatMap(\.containers) {
+            conformances[container.path.last ?? "", default: []].formUnion(container.inherited)
+        }
+        let readable: Set<String> = ["LocalizedError", "ToolRefusal", "CustomNSError", "InputRejected"]
+        for fileIndex in files.indices {
+            for memberIndex in files[fileIndex].members.indices {
+                let silent = files[fileIndex].members[memberIndex].thrown.filter { name in
+                    guard let inherited = conformances[name] else { return false }
+                    return inherited.isDisjoint(with: readable) && !inherited.contains { $0.hasSuffix("Refusal") }
+                }
+                if !silent.isEmpty { files[fileIndex].members[memberIndex].silentErrors = silent.sorted() }
+            }
+        }
+    }
+
+    /// Names other programs can post to the app: observers on the distributed notification center.
+    static func distributedNotifications(in source: SourceFile) -> [(name: String, line: Int)] {
+        guard source.text.contains("DistributedNotificationCenter"),
+              let pattern = try? NSRegularExpression(pattern: #"DistributedNotificationCenter\s*\.\s*default\(\)\s*\.\s*(?:addObserver|publisher|notifications)\s*\([\s\S]{0,200}?\b(?:name|forName|for|named)\s*:\s*([^,)\n]+)"#) else { return [] }
+        let text = source.text as NSString
+        return pattern.matches(in: source.text, range: NSRange(location: 0, length: text.length)).map { match in
+            let name = text.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            let line = text.substring(to: match.range.location).components(separatedBy: "\n").count
+            return (name, line)
         }
     }
 
@@ -174,6 +205,16 @@ extension ErgonScanner {
         }
         var records = parseRecords(kept)
         AppSurfaces.markLiveState(&records)
-        return AppSurfaces.collect(records)
+        var found = AppSurfaces.collect(records)
+        for source in kept {
+            for posted in AppSurfaces.distributedNotifications(in: source) {
+                let short = posted.name.split(separator: ".").last.map(String.init)?.trimmingCharacters(in: CharacterSet(charactersIn: "\"()")) ?? posted.name
+                guard !found.surfaces.contains(where: { $0.id == "notification:\(short)" }) else { continue }
+                found.surfaces.append(Surface(id: "notification:\(short)", kind: .notification,
+                                              what: "Distributed notification the app listens for: any program can post it",
+                                              file: source.path, line: posted.line, module: nil, names: nil, lookup: posted.name))
+            }
+        }
+        return found
     }
 }

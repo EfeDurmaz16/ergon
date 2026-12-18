@@ -90,6 +90,9 @@ public struct Candidate: Codable, Sendable, Equatable {
     /// object or the app's delegate. A tool bound to it answers from a second, empty copy when
     /// it runs in its own process, so `ergon add` proposes `--needs-app`.
     public var readsLiveState: [String]? = nil
+    /// Error types the body throws whose message a client will not see, because the type is
+    /// neither `LocalizedError` nor a `ToolRefusal`. The client gets a general failure instead.
+    public var silentErrors: [String]? = nil
     /// Set with `thinDescription`: a description built only from what the declaration shows
     /// (its name, labels, types, owner and the owner's doc comment). `ergon add` uses it when
     /// the developer gives no text. See ``Descriptions/proposal(for:ownerDoc:)``.

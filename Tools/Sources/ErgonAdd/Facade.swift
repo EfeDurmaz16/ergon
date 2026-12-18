@@ -17,11 +17,13 @@ public struct FacadeRequest: Sendable {
     public var file: String?
     /// The module generated code goes into, when known.
     public var targetModule: String?
+    /// For a write: the name of a read to write beside it, which shows what the write did.
+    public var pairedRead: String? = nil
 
     public init(name: String, over: String? = nil, from: String? = nil, parameters: String? = nil, returns: String? = nil,
-                isWrite: Bool = false, file: String? = nil, targetModule: String? = nil) {
+                isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil) {
         self.name = name; self.over = over; self.from = from; self.parameters = parameters; self.returns = returns
-        self.isWrite = isWrite; self.file = file; self.targetModule = targetModule
+        self.isWrite = isWrite; self.file = file; self.targetModule = targetModule; self.pairedRead = pairedRead
     }
 }
 
@@ -45,6 +47,8 @@ public struct FacadePlan: Sendable, Equatable {
     public var needsApp: Bool
     /// What was decided and why, one line each, for the developer to read.
     public var notes: [String]
+    /// The `ergon add` id of the read written beside a write, when one was asked for.
+    public var pairedReadID: String? = nil
 }
 
 public enum Facade {
@@ -115,6 +119,28 @@ public enum Facade {
             ]
             needsApp = true
             notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.")
+        } else if let surface, surface.kind == .notification, let posted = surface.lookup {
+            // The app already acts on this name when another program posts it.
+            effects = ""
+            doc = "Asks \(app) to do what it does when \(posted) is posted. <#Say what that is, and how a caller can check it happened.#>"
+            let name = posted.hasPrefix("\"") ? "Notification.Name(\(posted))" : posted.hasPrefix(".") ? "Notification.Name\(posted)" : posted
+            body = ["DistributedNotificationCenter.default().postNotificationName(\(name), object: nil, userInfo: nil, deliverImmediately: true)"]
+            if returns != nil { body.append("return <#what to tell the caller#>") }
+            needsApp = true
+            notes.append("Posting returns before the app has acted, and nothing comes back. Pair it with a read (--paired-read <name>) that shows the result.")
+        } else if let surface, surface.kind == .urlHandler {
+            // What a link into the app can do, called directly so no other app or window is involved.
+            let handler = surface.id.dropFirst(4).split(separator: ".").last.map(String.init) ?? "handle"
+            let owner = surface.id.dropFirst(4).split(separator: ".").dropLast().joined(separator: ".")
+            holder = surfaces.holders.first { $0.type == owner }
+            parameters = request.parameters ?? "_ link: String"
+            effects = " throws"
+            doc = "Does what opening a \(app) link does. <#List the links the app accepts and what each one does.#>"
+            body = ["guard let url = URL(string: link), <#the scheme and host the app accepts#> else { throw UnknownName(name: link) }",
+                    "\(holder == nil ? "<#the \(owner.isEmpty ? "object" : owner) that handles links#>" : "source").\(handler)(<#the arguments \(handler) takes, built from `url`#>)"]
+            if returns != nil { body.append("return <#what to tell the caller#>") }
+            needsApp = true
+            notes.append("The handler is called directly, so macOS does not bring the app forward. Limit `link` to the commands you want a client to have: a URL handler often accepts more than that.")
         } else if let source {
             doc = source.docComment?.text.split(separator: "\n").first.map(String.init) ?? doc
             let signature = source.signature
@@ -165,7 +191,23 @@ public enum Facade {
                 body.insert("let source = \(holder.expression)", at: 0)
             }
         }
-        if request.isWrite, returns == nil { notes.append("A write that returns nothing tells the caller nothing. Consider returning a short sentence that says what changed.") }
+        // A write that returns nothing leaves a client guessing: write the read that shows the result.
+        var paired: [String] = []
+        if let read = request.pairedRead {
+            guard request.isWrite else { throw AddError("--paired-read goes with --write: it names the read that shows what the write did.") }
+            guard read != request.name, read.range(of: "^[a-z][A-Za-z0-9]{0,62}$", options: .regularExpression) != nil else {
+                throw AddError("The paired read needs its own name, starting with a lowercase letter: \(read).")
+            }
+            doc += " Returns before the result can be seen: call \(read) afterwards to check."
+            paired = ["    /// <#What this shows.#> Call it after \(request.name) to see what changed.",
+                      "    @MainActor PLACEHOLDER_ACCESSstatic func \(read)()\(holder?.kind == .delegate ? " throws" : "") -> <#Result#> {"]
+            if let holder {
+                paired.append(holder.kind == .delegate ? "        guard let source = \(holder.expression) else { throw NotReady() }" : "        let source = \(holder.expression)")
+            }
+            paired += ["        <#Return the state \(request.name) changes.#>", "    }", ""]
+        } else if request.isWrite, returns == nil {
+            notes.append("This write returns nothing, so a client cannot tell whether it worked. Add --paired-read <name> to write the read that shows the result, or return a sentence that says what changed.")
+        }
 
         // The facade lives with the object it calls and is public when generated code is elsewhere.
         let anchor = holder.map { ($0.file, $0.module) } ?? surface.map { ($0.file, $0.module) } ?? source.map { ($0.file, $0.moduleHint) }
@@ -182,7 +224,8 @@ public enum Facade {
         function.append("    @MainActor \(access)static func \(request.name)(\(parameters))\(effects)\(returns.map { " -> \($0)" } ?? "") {")
         function += body.map { "        " + $0 }
         function.append("    }")
-        let functionText = (extra.map { $0.replacingOccurrences(of: "    static func", with: "    @MainActor \(access)static func") } + function).joined(separator: "\n")
+        let functionText = (extra.map { $0.replacingOccurrences(of: "    static func", with: "    @MainActor \(access)static func") }
+            + paired.map { $0.replacingOccurrences(of: "PLACEHOLDER_ACCESS", with: access) } + function).joined(separator: "\n")
 
         var text: String
         if let existing {
@@ -218,7 +261,8 @@ public enum Facade {
         let labels = labelList(parameters)
         return FacadePlan(path: path, isNewFile: existing == nil, text: text, function: functionText,
                           candidateID: "\(path)#\(enumName).\(request.name)(\(labels))", enumName: enumName,
-                          hasPlaceholder: functionText.contains(placeholderOpen), limits: limits, needsApp: needsApp, notes: notes)
+                          hasPlaceholder: functionText.contains(placeholderOpen), limits: limits, needsApp: needsApp, notes: notes,
+                          pairedReadID: request.pairedRead.map { "\(path)#\(enumName).\($0)()" })
     }
 
     /// `(_:limit:)` labels of a parameter clause written as Swift.

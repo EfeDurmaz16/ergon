@@ -27,7 +27,16 @@ struct FacadeTests {
     let modules: [Layout] = [Layout()]
     let refreshSeconds = 5
 
+    struct Missing: Error { var name: String }
+    enum Refused: Error, LocalizedError { case locked }
+
     final class AppDelegate: NSObject, NSApplicationDelegate {
+        func applicationDidFinishLaunching(_ note: Notification) {
+            DistributedNotificationCenter.default().addObserver(self, selector: #selector(reload), name: .tilerReload, object: nil)
+        }
+        @objc func reload() {}
+        func find(_ name: String) throws -> String { if name.isEmpty { throw Missing(name: name) }; return name }
+        func unlock(_ name: String) throws -> String { if name.isEmpty { throw Refused.locked }; return name }
         func application(_ application: NSApplication, open urls: [URL]) {}
         func moduleCount() -> Int { modules.count }
     }
@@ -45,7 +54,7 @@ struct FacadeTests {
         let found = Self.surfaces
         #expect(Set(found.holders.map(\.id)) == ["shared:Layout", "global:modules", "delegate:AppDelegate"])
         #expect(found.holders.first { $0.id == "delegate:AppDelegate" }?.expression == "NSApp.delegate as? AppDelegate")
-        #expect(found.surfaces.map(\.id).sorted() == ["commands:Placement", "url:AppDelegate.application"])
+        #expect(found.surfaces.map(\.id).sorted() == ["commands:Placement", "notification:tilerReload", "url:AppDelegate.application"])
         #expect(found.surfaces.first { $0.kind == .commandList }?.names == ["leftHalf", "rightHalf", "topHalf", "maximize"])
         #expect(found.imports["Sources/TilerKit/Layout.swift"] == ["AppKit", "Combine"])
     }
@@ -126,5 +135,43 @@ struct FacadeTests {
         #expect(throws: AddError.self) {
             try plan(FacadeRequest(name: "fine", over: "shared:Layout"), existing: ("Sources/TilerKit/TilerAnswers.swift", "struct Other {}\n"))
         }
+    }
+
+    @Test func aWriteCanBringTheReadThatShowsItsResult() throws {
+        let plan = try plan(FacadeRequest(name: "placeFrontWindow", over: "commands:Placement", isWrite: true, pairedRead: "lastPlacement"))
+        #expect(plan.function.contains("call lastPlacement afterwards to check."))
+        #expect(plan.function.contains("@MainActor static func lastPlacement() -> <#Result#> {"))
+        #expect(plan.pairedReadID == "Sources/TilerKit/TilerAnswers.swift#TilerAnswers.lastPlacement()")
+        #expect(plan.hasPlaceholder)
+        let alone = try self.plan(FacadeRequest(name: "reset", over: "shared:Layout", isWrite: true))
+        #expect(alone.notes.contains { $0.contains("--paired-read") })
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "peek", over: "shared:Layout", pairedRead: "other")) }
+    }
+
+    @Test func aPostedNotificationAndAURLHandlerAreFacadesToo() throws {
+        let posted = try plan(FacadeRequest(name: "reloadLayouts", over: "notification:tilerReload", isWrite: true))
+        #expect(posted.function.contains("DistributedNotificationCenter.default().postNotificationName(Notification.Name.tilerReload, object: nil, userInfo: nil, deliverImmediately: true)"))
+        #expect(posted.needsApp)
+        let link = try plan(FacadeRequest(name: "openLink", over: "url:AppDelegate.application", isWrite: true))
+        #expect(link.function.contains("static func openLink(_ link: String) throws {"))
+        #expect(link.function.contains("guard let source = NSApp.delegate as? AppDelegate else { throw NotReady() }"))
+        #expect(link.function.contains("source.application(<#"))
+    }
+
+    @Test func anErrorWhoseTextAClientNeverSeesIsNamed() {
+        let report = Self.report
+        func silent(_ name: String) -> [String]? { report.candidates.first { $0.qualifiedName == name }?.silentErrors }
+        #expect(silent("AppDelegate.find") == ["Missing"])
+        #expect(silent("AppDelegate.unlock") == nil)
+        let find = report.candidates.first { $0.qualifiedName == "AppDelegate.find" }!
+        #expect(Descriptions.silentErrorNote(find)?.contains("extension Missing: LocalizedError") == true)
+        let plain = ErgonScanner.scan(sources: [SourceFile(path: "Sources/App/Store.swift", text: """
+        struct Gone: Error {}
+        public struct Store {
+            public init() {}
+            public func find(_ name: String) throws -> String { if name.isEmpty { throw Gone() }; return name }
+        }
+        """)])
+        #expect(ReportRenderer.table(plain).contains("errors     throws Gone, which is not LocalizedError"))
     }
 }

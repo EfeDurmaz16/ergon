@@ -122,6 +122,10 @@ struct MemberRaw: Sendable {
     var outsideReads: Set<String> = []
     /// What the body reads that only the running app has, set after every file is parsed.
     var liveState: [String] = []
+    /// Simple names of the error types the body throws itself.
+    var thrown: Set<String> = []
+    /// Of those, the ones whose text will not reach a client. Set after every file is parsed.
+    var silentErrors: [String] = []
 }
 
 /// One call in a body.
@@ -427,7 +431,7 @@ final class Collector: SyntaxVisitor {
                 }
                 return read
             },
-            calls: facts.calls, outsideReads: facts.reads))
+            calls: facts.calls, outsideReads: facts.reads, thrown: facts.thrown))
         return .skipChildren
     }
 
@@ -552,7 +556,7 @@ final class Collector: SyntaxVisitor {
                 enclosingHasWhereClause: scope?.hasWhereClause ?? false,
                 parameters: [], returnType: TypeRef.from(annotation), signature: signature,
                 isUnavailable: isUnavailable(attributes), hints: dedupe(hints),
-                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls, outsideReads: facts.reads))
+                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls, outsideReads: facts.reads, thrown: facts.thrown))
         }
         return .skipChildren
     }
