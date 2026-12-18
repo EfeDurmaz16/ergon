@@ -214,12 +214,13 @@ class DemoTests(unittest.TestCase):
     def test_what_differs_between_runs_is_taken_out_and_results_are_kept(self):
         raw = (
             "== Scan /tmp/s/home/Timesheet\n[19\u2009/\u200967] ErgonMCP\n[Planning deferred tasks]\n"
+            "/repo/Sources/X.swift:50:41: warning: result unused\n 50 |   await run()\n    |         `- warning: result unused\n\n[#NoUsage]: <https://docs.swift.org/x>\n"
             'Build complete! (20,41 sec)\n["Acme","Northwind"]\n'
             "Server: /tmp/s/home/Timesheet/.build/out/Products/Debug/Timesheet mcp\n--ergon-path /repo\n"
         )
         self.assertEqual(
             demo.normalize(raw, Path("/tmp/s/home"), Path("/repo")),
-            ["== Scan ~/Timesheet", "Build complete!", '["Acme","Northwind"]', "Server: ~/Timesheet/.build/debug/Timesheet mcp", "--ergon-path ~/src/ergon"],
+            ["== Scan ~/Timesheet", "", "Build complete!", '["Acme","Northwind"]', "Server: ~/Timesheet/.build/debug/Timesheet mcp", "--ergon-path ~/src/ergon"],
         )
 
     def test_the_committed_picture_is_drawn_from_the_committed_run(self):

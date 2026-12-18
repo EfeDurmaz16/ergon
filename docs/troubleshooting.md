@@ -132,6 +132,10 @@ This app is not in the catalog.
 
 This app is registered but you have not allowed it.
 
+### catalog_paused
+
+A grant for this app is paused (`ergon catalog resume`).
+
 ### catalog_command_changed
 
 This app registered again from another path, so its grant no longer applies.

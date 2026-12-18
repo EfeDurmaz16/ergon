@@ -314,7 +314,7 @@ Only adapt self-contained, background-safe intents. Bind every required input.
 - `static func approvalRequired<I, Input>(_ type: I.Type, name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview, authorize: @escaping @Sendable (Input) async -> Bool, bind: @escaping @Sendable (inout I, Input) throws -> Void, summary: @escaping @Sendable (I.PerformResult.Value) -> String) throws -> DynamicTool where I : AppIntent, Input : ActionInput, I.PerformResult : ReturnsValue`  
   Stage a write whose intent returns something other than a string.
 - `static func entities<E>(_ type: E.Type, ids: [String], argument: String) async throws -> [E] where E : AppEntity`  
-  The entities with these identifiers, in the order asked for. Every one must exist.
+  The entities with these identifiers, in the order asked for. Every one must exist. When the entity's query is an `EntityStringQuery`, each item is an id or text to find one entity by, as in ``entity(_:id:argument:)``.
 - `static func entity<E>(_ type: E.Type, id: String, argument: String) async throws -> E where E : AppEntity`  
   The entity with this identifier, found through the entity's own `defaultQuery`, which is how the system resolves an entity parameter. `id` is the text form of the entity's `id`. Throws ``InputRejected`` when the text is not an identifier or nothing has it.
 - `static func identifier<E>(of entity: E) -> String where E : AppEntity`  
@@ -392,6 +392,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
 - `init(name: String, description: String, arguments: [SchemaProperty], effect: Effect, preview: (@Sendable (ToolArguments) -> ActionPreview)? = nil, run: @escaping @Sendable (ToolArguments) async throws -> String, undo: (@Sendable (ToolArguments) async throws -> String)? = nil)`
 - `func limited(_ limits: [String : InputLimits]) throws -> DynamicTool`  
   The same tool with static limits on named arguments, advertised in its schema and checked before anything else of the tool runs. Throws if a name is not one of its arguments.
+- `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
+  A read of what a pinned write would act on. `ergon add --read-context` generates one next to the write.
 - `let name: String`
 - `let outputSchema: JSONValue?`  
   The schema of a typed Swift action's result, if known.
@@ -405,6 +407,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
   A read with any number of fields. `ergon add` generates these.
 - `static func read<Output>(_ name: String, description: String, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   Register a pure Swift read. The closure runs without confirmation.
+- `func registersUndo(as actionName: String, on receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
+  The same write, as a named step on the undo stack of the object it runs on.
 - `func repeatable() -> DynamicTool`  
   The same write, never refused as a duplicate. Every call still needs its own approval. Use it where the same arguments twice in a row is a normal request, such as appending a line or starting a timer. A client's blind retry then runs twice if the user approves twice.
 - `func requiringDeviceOwner() -> DynamicTool`  
@@ -486,6 +490,10 @@ enum Cause
   The content was edited.
 - `case document`  
   Another document is in front.
+- `case object`  
+  It would run on another object, such as another selected record.
+- `case read`  
+  What the client read before the call is not what is there now.
 - `case selection`  
   The selection moved.
 - `case window`  
@@ -585,6 +593,32 @@ for iOS 27, so hosts should not couple to it.
   An execution with the same idempotency key was interrupted before recording an outcome, or is in flight right now. Ergon fails closed instead of risking a double execution; the user should check the target app.
 - `case unsupportedLanguage`  
   The intent's language or locale is not supported by the model. Turkish requires iOS 26.1 or later.
+
+## ErgonLiveContext
+
+```swift
+struct ErgonLiveContext
+```
+
+What a pinned write would act on right now: where, a bounded excerpt, and a reference.
+
+A client reads this, decides, and passes ``context`` back to the write as its `context`
+argument. The write then runs on exactly what was read or not at all: if the document, its
+content or the selection changed in between, the client gets `context_changed` and the user
+is never asked.
+
+- `static var actionOutputFields: [OutputField] { get }`
+- `static let argument: String`  
+  The name of the write's optional argument that takes ``context``.
+- `let context: String`  
+  Stands for the object, its content and its selection at the time of the read.
+- `let document: String`  
+  The document's name, or the window's title.
+- `let excerpt: String`  
+  What is selected, as text. Cut at ``DynamicTool/liveContext(_:description:limit:of:)``'s limit.
+- `init(document: String, excerpt: String, truncated: Bool, context: String)`
+- `let truncated: Bool`  
+  True when ``excerpt`` is shorter than the selection.
 
 ## ErgonLiveObject
 
@@ -704,6 +738,36 @@ Why the on-device model cannot run. Lives in the model-free core so that
 - `case deviceNotEligible`
 - `case modelNotReady`
 - `case unknown`
+
+## ErgonUndoStep
+
+```swift
+@MainActor final class ErgonUndoStep
+```
+
+One write, watched for what it leaves on an undo stack.
+
+- `@discardableResult @MainActor func finish() -> Outcome?`  
+  Names the step if the action left one without a name, and remembers whether it left one.
+- `@MainActor init(_ actionName: String, tool: String, on object: Any?)`  
+  Starts watching the undo manager of `object`. Call ``finish()`` after the write.
+- `@MainActor static func note(for object: Any?, tool: String, actionName: String) -> String`  
+  The line for the approval prompt.
+- `@MainActor static func undoManager(for object: Any?) -> UndoManager?`  
+  The undo manager a change to `object` would be registered with, or nil when there is none: no window shows it, or it is a text view with undo turned off.
+
+## ErgonUndoStep.Outcome
+
+```swift
+enum Outcome
+```
+
+What a finished write left behind.
+
+- `case nothing`  
+  Nothing was registered: the write cannot be undone.
+- `case registered`  
+  The action registered an undo. The user can take the write back from the Edit menu.
 
 ## InputLimits
 

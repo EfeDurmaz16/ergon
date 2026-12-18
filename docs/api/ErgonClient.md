@@ -88,6 +88,7 @@ The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalo
 - `case allowlistUnreadable`
 - `case appMissing`
 - `case appNotRunning`
+- `case appPaused`
 - `case approvalTimeout`
 - `case appUnreachable`
 - `case clientClosed`
