@@ -450,12 +450,14 @@ extension MCPServer {
         writes: Set<String> = [],
         receiptContent: ReceiptContent = .digests,
         receiptsDirectory: URL? = nil,
+        about: String? = nil,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) throws -> LiveSocketServer {
         let server = try MCPServer(
             name: name, actions: actions, exposing: reads, allowingWrites: writes,
             receiptsURL: receiptsURL(for: name, in: receiptsDirectory), receiptContent: receiptContent,
             confirmWrite: confirmWrite)
+        server.about = about
         return try server.serveOverSocket(named: socketName ?? name)
     }
 }

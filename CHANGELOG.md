@@ -31,6 +31,7 @@ First version meant for outside developers. Not tagged yet.
 - `WriteAlert`: an approval sheet on the app's window, or a standalone panel for an app with no window. Deny is the default.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
 - The live socket holds back a client that does not read its answers instead of buffering for it, reads a long line in linear time, and no longer dies of SIGPIPE when a client resets its connection.
+- Optional `about:` text turns on one MCP resource, `ergon://<app>/about`, that describes the app and its exposed actions for a model. Off by default.
 - Each receipt names the calling client in an optional `client` field. Older logs stay valid. A call refused because the user turned access off carries the code `access_off`.
 - The in-app model path uses the same 10 minute duplicate window as MCP, instead of refusing a repeated intent forever.
 - `requiringDeviceOwner()` asks for Touch ID or the password after the prompt for chosen writes.
