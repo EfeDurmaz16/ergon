@@ -150,7 +150,7 @@ extension MCPServer {
         if options == ["--check"] {
             for item in names { print("\(item)\t\(writes.contains(item) ? "write" : "read")") }
             // A missing check means a bound the app asked for is not enforced, so the binding fails.
-            exit(missing.contains { $0.kind == .check } ? 65 : 0)
+            exit(missing.contains { $0.kind != .preview } ? 65 : 0)
         }
         let receipts: URL
         do {
@@ -191,9 +191,11 @@ extension MCPServer {
     nonisolated static func missingHooks(_ actions: [DynamicTool], exposed: Set<String>) -> [(kind: AppHook.Kind, message: String)] {
         actions.filter { exposed.contains($0.name) }.flatMap { tool in
             tool.hooks.filter { !$0.found }.map { hook in
-                let effect = hook.kind == .check
-                    ? "Its check does not run, so \(tool.name) is served without it."
-                    : "The approval prompt shows the plain preview."
+                let effect = switch hook.kind {
+                case .check: "Its check does not run, so \(tool.name) is served without it."
+                case .preview: "The approval prompt shows the plain preview."
+                case .receiver: "Every call fails until it does, because nothing finds the object to act on."
+                }
                 return (hook.kind, "\(tool.name) asks for \(hook.name), but ErgonActions does not conform to it. \(effect)")
             }
         }
