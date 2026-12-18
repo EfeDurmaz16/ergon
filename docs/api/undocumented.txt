@@ -1,70 +1,5 @@
 # Public symbols that had no doc comment when the check was added. One per line: module, tab, symbol.
 # This list may only get shorter. Document a symbol, then delete its line.
-ErgonClient	case Effect.read
-ErgonClient	case Effect.write
-ErgonClient	case ErgonErrorCode.allowlistUnreadable
-ErgonClient	case ErgonErrorCode.appMissing
-ErgonClient	case ErgonErrorCode.appNotRunning
-ErgonClient	case ErgonErrorCode.appPaused
-ErgonClient	case ErgonErrorCode.appUnreachable
-ErgonClient	case ErgonErrorCode.approvalTimeout
-ErgonClient	case ErgonErrorCode.clientClosed
-ErgonClient	case ErgonErrorCode.commandChanged
-ErgonClient	case ErgonErrorCode.contextChanged
-ErgonClient	case ErgonErrorCode.denied
-ErgonClient	case ErgonErrorCode.duplicate
-ErgonClient	case ErgonErrorCode.effectChanged
-ErgonClient	case ErgonErrorCode.inputRejected
-ErgonClient	case ErgonErrorCode.launchFailed
-ErgonClient	case ErgonErrorCode.launchTimeout
-ErgonClient	case ErgonErrorCode.strongAuthFailed
-ErgonClient	case ErgonErrorCode.toolFailed
-ErgonClient	case ErgonErrorCode.unknown(_:)
-ErgonClient	case ErgonErrorCode.unknownResource
-ErgonClient	case ErgonErrorCode.unknownTool
-ErgonClient	case ErgonErrorCode.unresolved
-ErgonClient	case ErgonErrorCode.unverified
-ErgonClient	case ErgonErrorCode.writePending
-ErgonClient	case JSONValue.array(_:)
-ErgonClient	case JSONValue.bool(_:)
-ErgonClient	case JSONValue.integer(_:)
-ErgonClient	case JSONValue.null
-ErgonClient	case JSONValue.number(_:)
-ErgonClient	case JSONValue.object(_:)
-ErgonClient	case JSONValue.string(_:)
-ErgonClient	case WritesWhenClosed.unknown(_:)
-ErgonClient	enum Effect
-ErgonClient	init ErgonApp.init(id:name:tools:running:writes:writesWhenClosed:installed:)
-ErgonClient	init ErgonErrorCode.init(_:)
-ErgonClient	init ErgonResource.init(uri:name:title:description:mimeType:)
-ErgonClient	init JSONValue.init(arrayLiteral:)
-ErgonClient	init JSONValue.init(booleanLiteral:)
-ErgonClient	init JSONValue.init(dictionaryLiteral:)
-ErgonClient	init JSONValue.init(floatLiteral:)
-ErgonClient	init JSONValue.init(integerLiteral:)
-ErgonClient	init JSONValue.init(nilLiteral:)
-ErgonClient	init JSONValue.init(stringLiteral:)
-ErgonClient	init WriteRules.init(approval:duplicates:windowSeconds:clientKey:)
-ErgonClient	init WritesWhenClosed.init(_:)
-ErgonClient	subscript JSONValue.subscript(_:)
-ErgonClient	var ErgonApp.name
-ErgonClient	var ErgonApp.writesWhenClosed
-ErgonClient	var ErgonResource.mimeType
-ErgonClient	var ErgonResource.name
-ErgonClient	var ErgonResource.title
-ErgonClient	var ErgonResourceContents.mimeType
-ErgonClient	var ErgonResourceContents.uri
-ErgonClient	var ErgonResult.structuredContent
-ErgonClient	var ErgonTool.appID
-ErgonClient	var ErgonTool.effect
-ErgonClient	var ErgonTool.inputSchema
-ErgonClient	var ErgonTool.outputSchema
-ErgonClient	var JSONValue.arrayValue
-ErgonClient	var JSONValue.boolValue
-ErgonClient	var JSONValue.intValue
-ErgonClient	var JSONValue.objectValue
-ErgonClient	var JSONValue.stringValue
-ErgonClient	var WriteRules.windowSeconds
 ErgonCore	case ActionRuntime.ConfigurationError.duplicateAction(_:)
 ErgonCore	case ActionRuntime.ConfigurationError.invalidName(_:)
 ErgonCore	case ActionRuntime.ConfigurationError.invalidSchema(_:)
@@ -119,7 +54,6 @@ ErgonCore	init ResultPage.Recorder.init()
 ErgonCore	init SchemaProperty.init(name:description:schema:isOptional:limits:)
 ErgonCore	init ToolArguments.init(_:)
 ErgonCore	init ToolArguments.init(jsonString:)
-ErgonCore	init ToolFailure.init(code:reason:)
 ErgonCore	static func ActionInput.decodeActionInput(_:)
 ErgonCore	static func Array.decodeActionInput(_:)
 ErgonCore	static func Bool.decodeActionInput(_:)
@@ -227,8 +161,6 @@ ErgonCore	var SchemaProperty.name
 ErgonCore	var SchemaProperty.schema
 ErgonCore	var ToolArguments.fields
 ErgonCore	var ToolArguments.jsonString
-ErgonCore	var ToolFailure.code
-ErgonCore	var ToolFailure.reason
 ErgonMCP	case LiveSocket.Failure.system(_:_:)
 ErgonMCP	case MCPServer.ConfigurationError.invalidSelection
 ErgonMCP	case MCPServer.ConfigurationError.unsupportedTool(_:)

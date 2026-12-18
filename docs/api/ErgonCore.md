@@ -1095,11 +1095,14 @@ Errors written for people keep their sentence, and well-known system errors get 
 Everything else stays as it was and reaches the client as "Tool call failed." with the code
 `tool_failed`, so an app's internal error text is not sent by accident.
 
-- `let code: String`
+- `let code: String`  
+  A short stable word for programs, in lower case with underscores, such as `project_not_found`.
 - `static let fallbackCode: String`  
   The code of an error nothing more is known about, the same one the server uses.
-- `init(code: String, reason: String)`
-- `let reason: String`
+- `init(code: String, reason: String)`  
+  A failure with your own code and sentence. Throw it from an action to tell the client exactly this.
+- `let reason: String`  
+  One sentence for the client to show. It must not name paths or other private details.
 - `static func report(_ error: any Error) -> any Error`  
   The error to throw in place of `error`. Returns `error` itself when it already says what to tell the client, or when nothing safe is known about it.
 - `static var sendsErrorDescriptions: Bool { get set }`  

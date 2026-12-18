@@ -35,6 +35,9 @@ MODULES = {
 WITNESSES = {
     "init(from:)", "encode(to:)", "body", "description", "debugDescription", "errorDescription",
     "==(_:_:)", "!=(_:_:)", "<(_:_:)", "hash(into:)", "hashValue", "id", "rawValue", "init(rawValue:)", "allCases",
+    # ExpressibleBy...Literal: what lets a value be written as a literal.
+    "init(stringLiteral:)", "init(integerLiteral:)", "init(floatLiteral:)", "init(booleanLiteral:)",
+    "init(arrayLiteral:)", "init(dictionaryLiteral:)", "init(nilLiteral:)",
 }
 
 TYPE_KINDS = {"swift.struct", "swift.class", "swift.enum", "swift.protocol", "swift.typealias", "swift.actor"}
