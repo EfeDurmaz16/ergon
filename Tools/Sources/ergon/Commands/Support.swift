@@ -35,6 +35,7 @@ usage:
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
+  ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
@@ -107,6 +108,10 @@ usage:
   bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
             and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
             (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).
+  ci init   Write .github/workflows/ergon.yml at the repository root. On every pull request it
+            installs ergon, checks the generated files match ergon.json, builds the app and runs
+            `ergon verify --direct`. --ergon-ref pins the ergon version CI builds (default: main).
+            A workflow that ergon did not write is left alone unless you pass --force.
 
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.

@@ -45,15 +45,18 @@ let package = Package(
         .target(name: "ErgonConnect", dependencies: ["ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
         // `// @ErgonAction(...)` marks in source, joined with scan candidates. Foundation only.
         .target(name: "ErgonMark", dependencies: ["ErgonScan"]),
+        // `ergon ci init`: the workflow that keeps an adopted app verified.
+        .target(name: "ErgonCI", dependencies: ["ErgonAdd", "ErgonScan"]),
         // Reads an app's receipt log for `ergon log`. Foundation and CryptoKit only.
         .target(name: "ErgonLog"),
         .executableTarget(
             name: "ergon",
-            dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonLog", "ErgonMark"]),
+            dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI", "ErgonLog", "ErgonMark"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonConnectTests", dependencies: ["ErgonConnect", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        .testTarget(name: "ErgonCITests", dependencies: ["ErgonCI", "ErgonAdd"]),
         .testTarget(name: "ErgonCatalogTests", dependencies: ["ErgonCatalog", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonMarkTests", dependencies: ["ErgonMark", "ErgonScan"]),
         .testTarget(name: "ErgonLogTests", dependencies: ["ErgonLog"], resources: [.copy("Fixtures")]),
