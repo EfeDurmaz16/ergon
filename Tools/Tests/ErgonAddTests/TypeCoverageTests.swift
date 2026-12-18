@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.route()",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.label(_:copies:loud:tags:prefix:scale:)", library + "Library.Drawer.depth()", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.route()",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]
@@ -94,6 +94,11 @@ struct TypeCoverageTests {
             "                    .input(\"offset\", Int.self, description: \"offset: items to skip, to get the next page\", optional: true, limits: InputLimits(minimum: 0)),",
             "                    return ResultPage.page(Library().numbers(upTo: count), limit: pageLimit, offset: pageOffset)",
             "                    return Library().firstNames(limit: limit)",
+            // Past three defaults, literal ones are repeated at the call. A default that is an expression is kept by leaving the argument out.
+            "                        return Library().label(text ?? \"note\", copies: copies ?? 1, loud: loud ?? false, tags: tags ?? [], scale: scale ?? -1.5)",
+            "                        return Library().label(text ?? \"note\", copies: copies ?? 1, loud: loud ?? false, tags: tags ?? [], prefix: prefix, scale: scale ?? -1.5)",
+            // A static member of a nested type.
+            "                    return Library.Drawer.depth()",
             // Optional inputs.
             "                    .input(\"name\", String.self, optional: true),",
             "                    let times: Int? = try inputs.optional(\"times\")",
@@ -227,6 +232,9 @@ struct TypeCoverageTests {
         Call("numbers", #"{"count":120,"limit":500}"#, rejects: schema),
         Call("numbers", #"{"count":120,"offset":-1}"#, rejects: schema),
         Call("firstNames", #"{"limit":2}"#, #"["Ada","Bo"]"#),
+        Call("label", "{}", ##""#note x1 false 0 -1.5""##),
+        Call("label", #"{"text":"a","copies":3,"loud":true,"tags":["x","y"],"prefix":">","scale":2}"#, ##"">a x3 true 2 2.0""##),
+        Call("depth", "{}", "2"),
         Call("end", #"{"range":{"location":3,"length":5}}"#, "8"),
         Call("end", #"{"range":{"location":-1,"length":5}}"#, rejects: schema),
         Call("end", #"{"range":[3,5]}"#, rejects: schema),
