@@ -56,12 +56,16 @@ let package = Package(
         .target(name: "ErgonBarUI", dependencies: ["ErgonBarKit"]),
         // The menu bar app itself: one MenuBarExtra around ErgonBarUI.
         .executableTarget(name: "ergon-bar", dependencies: ["ErgonBarKit", "ErgonBarUI"]),
+        // Opt-in model help: description drafts and the tool selection check, through the
+        // developer's own Codex or Claude Code command line login. Foundation only.
+        .target(name: "ErgonDescribe", dependencies: ["ErgonScan"]),
         .executableTarget(
             name: "ergon",
-            dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI", "ErgonLog", "ErgonMark"]),
+            dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI", "ErgonLog", "ErgonMark", "ErgonDescribe"]),
         // The command layer itself: per-command help, the scan table cap and the add summary.
         .testTarget(name: "ergonTests", dependencies: ["ergon", "ErgonScan", "ErgonAdd", "ErgonMark"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
+        .testTarget(name: "ErgonDescribeTests", dependencies: ["ErgonDescribe", "ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonConnectTests", dependencies: ["ErgonConnect", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
