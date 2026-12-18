@@ -325,12 +325,9 @@ public struct Workspace {
     }
 
     func defaultDescription(_ candidate: Candidate, app: String) -> String {
-        if let title = candidate.appIntent?.description ?? candidate.appIntent?.title, !title.isEmpty { return title }
-        if let doc = candidate.docComment?.text {
-            let paragraph = doc.components(separatedBy: "\n\n").first ?? doc
-            let text = paragraph.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty { return String(text.prefix(300)) }
-        }
+        // The same text scan judges: an intent's description, title and summary, or the doc
+        // comment's first paragraph and what it says is returned.
+        if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."
     }
 

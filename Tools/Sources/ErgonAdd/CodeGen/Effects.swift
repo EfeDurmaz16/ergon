@@ -26,6 +26,14 @@ extension CodeGenerator {
         return (needsTry ? "try " : "") + (needsAwait ? "await " : "")
     }
 
+    // MARK: Descriptions
+
+    /// Carries what the source says about an input into its plan.
+    func describe(_ plan: inout InputPlan, input: BoundInput, notes: [String: String]) {
+        plan.note = notes[input.name]
+        plan.textSearch = input.textSearch == true
+    }
+
     // MARK: Paging
 
     /// Whether the tool hands out its result one page at a time: a read whose result is an

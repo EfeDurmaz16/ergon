@@ -180,6 +180,7 @@ struct CodeGenerator {
             inputs = inputs.dropFirst()
         }
         var used: Set<String> = ["inputs", "receiver", "value"]
+        let notes = Descriptions.text(for: candidate).parameters
         // Call arguments in declaration order: an input by its variable, or a literal.
         var slots: [(variable: String?, text: String)] = []
         for parameter in candidate.signature.parameters {
@@ -198,6 +199,7 @@ struct CodeGenerator {
             var variable = identifier(parameter.name)
             while used.contains(variable) { variable += "_" }
             used.insert(variable)
+            defer { if !plans.isEmpty { describe(&plans[plans.count - 1], input: input, notes: notes) } }
             plans.append(try inputPlan(json: input.name, variable: variable, label: parameter.label, type: input.type,
                                        mode: mode, subject: "parameter \(parameter.name)"))
             slots.append((mode == .defaulted ? variable : nil, (parameter.label.map { "\($0): " } ?? "") + variable))
