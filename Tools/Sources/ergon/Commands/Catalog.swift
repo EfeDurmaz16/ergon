@@ -106,6 +106,17 @@ func runCatalog(_ arguments: [String]) async {
             }
             let client = options.values["--client"]
             print(try store.deny(id, client: client) ? "Denied \(id)\(client.map { " for \($0)" } ?? "")." : "\(id) was not allowed.")
+        case "expose":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let word = rest.first, options.positional.isEmpty, word == "lazy" || word == "eager" || word == "default" else {
+                fail("ergon catalog expose lazy|eager|default [--client name]", code: 64)
+            }
+            let client = options.values["--client"]
+            let mode = Exposure(rawValue: word)
+            try store.setExposure(mode, client: client)
+            let who = client.map { " for \($0)" } ?? " for every client"
+            print(mode.map { "ergon catalog mcp now lists tools \($0 == .lazy ? "lazily" : "eagerly")\(who). A running session picks it up on its next tools/list." }
+                ?? "Removed the exposure setting\(who).")
         case "pause", "resume":
             let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
@@ -118,8 +129,11 @@ func runCatalog(_ arguments: [String]) async {
                 ? (command == "pause" ? "Paused \(id)\(who). Its grant is kept; resume it with `ergon catalog resume \(id)\(client.map { " --client \($0)" } ?? "")`." : "Resumed \(id)\(who).")
                 : "\(id) was already \(command == "pause" ? "paused" : "active")\(who).")
         case "mcp":
-            guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
-            await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)
+            guard rest.count <= 1, rest.allSatisfy({ $0 == "--lazy" || $0 == "--eager" }) else {
+                fail("ergon catalog mcp takes only --lazy or --eager.", code: 64)
+            }
+            let forced: Exposure? = rest.first.map { $0 == "--lazy" ? .lazy : .eager }
+            await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment, exposure: forced)
             exit(0)
         default:
             fail(usage, code: 64)

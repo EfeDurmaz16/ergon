@@ -116,6 +116,8 @@ public enum ReceiptLogReader {
             if let receipt = try? MirrorReceipt.decoder.decode(MirrorReceipt.self, from: data[offset..<newline]) {
                 if receipt.hash != MirrorReceipt.computeHash(of: receipt.body) {
                     reason = "it was edited, its hash does not match its contents"
+                } else if !receipt.correlationIntact {
+                    reason = "it was edited, its correlation id does not match its receipt id"
                 } else if receipt.prevHash != expectedPrev {
                     reason = line == 1 ? "it does not start the chain" : "it does not link to line \(line - 1)"
                 } else {

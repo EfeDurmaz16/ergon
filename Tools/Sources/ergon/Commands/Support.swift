@@ -36,10 +36,8 @@ usage:
   ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-            [--since when] [--until when]
-  ergon log [app] [--dir folder] --export <file>
-  ergon log verify <file> [--key fingerprint]
-  ergon log --export-key
+  ergon catalog mcp
+  ergon doctor [--project path] [--binary path] [--json | --report]
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
@@ -49,7 +47,8 @@ usage:
   ergon catalog deny <app-id> [--client name]
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
-  ergon catalog mcp
+  ergon catalog expose lazy|eager|default [--client name]
+  ergon catalog mcp [--lazy | --eager]
   ergon doctor [--project path] [--binary path] [--json | --report]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]

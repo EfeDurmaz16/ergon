@@ -109,7 +109,8 @@ public struct ServerEntry: Sendable, Equatable, Codable {
     }
 
     public var isCatalog: Bool {
-        args == Self.catalogArguments && (command as NSString).lastPathComponent == "ergon"
+        (args == Self.catalogArguments || args == Self.catalogArguments + ["--lazy"] || args == Self.catalogArguments + ["--eager"])
+            && (command as NSString).lastPathComponent == "ergon"
     }
 }
 

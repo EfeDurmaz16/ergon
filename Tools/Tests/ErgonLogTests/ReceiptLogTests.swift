@@ -25,6 +25,33 @@ struct ReceiptLogTests {
         // One call in the fixture came from a client that named itself.
         #expect(Set(report.entries.compactMap(\.client)) == ["Codex"])
         #expect(report.entries.contains { $0.client == nil })
+        // The first read belonged to a client turn.
+        #expect(report.entries.map(\.correlation) == ["turn-7", nil, nil, nil, nil])
+    }
+
+    /// The correlation id is outside the hash, so an `ergon log` that predates it verifies the
+    /// chain. This one also checks that the id still determines the receipt's id.
+    @Test func aCorrelationIdIsShownFilteredAndTiedToItsLine() throws {
+        let report = try ReceiptLogReader.read(directory: Self.fixtures)
+        #expect(report.entries.filter { LogFilter(correlation: "turn-7").matches($0) }.map(\.tool) == ["lookupNote"])
+        #expect(report.entries.filter { LogFilter(correlation: "turn-8").matches($0) }.isEmpty)
+        let table = LogRenderer.table(report, limit: nil, timeZone: .gmt)
+        #expect(table.contains("TURN") && table.contains("turn-7"))
+        #expect(try LogRenderer.json(report, limit: nil).contains(#""correlation" : "turn-7""#))
+
+        let original = try String(contentsOf: Self.fixtureLog, encoding: .utf8)
+        try withTemporaryDirectory { directory in
+            try FileManager.default.copyItem(at: Self.fixtureHead, to: directory.appending(path: "receipts.jsonl.head"))
+            for edited in [
+                original.replacingOccurrences(of: #""id":"turn-7""#, with: #""id":"turn-8""#),
+                original.replacing(#/"correlation":\{[^}]*\},/#, with: ""),
+            ] {
+                #expect(edited != original)
+                try edited.write(to: directory.appending(path: "receipts.jsonl"), atomically: true, encoding: .utf8)
+                #expect(try ReceiptLogReader.read(directory: directory).files.first?.chain
+                    == .broken(line: 1, reason: "it was edited, its correlation id does not match its receipt id"))
+            }
+        }
     }
 
     @Test func theClientColumnAppearsOnlyWhenACallNamesItsClient() {

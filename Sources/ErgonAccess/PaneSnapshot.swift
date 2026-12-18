@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 
 /// Renders the pane, or any other view, off screen, for tests and for documentation images. No window is shown.
+@available(macOS 14, *)
 @MainActor
 enum PaneSnapshot {
     static func host<Content: View>(_ view: Content, height: CGFloat? = nil) -> NSHostingView<Content> {

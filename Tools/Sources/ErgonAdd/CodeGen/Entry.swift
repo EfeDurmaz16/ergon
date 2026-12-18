@@ -17,7 +17,7 @@ extension CodeGenerator {
                 @MainActor static func main() {
                     MCPServer.serveIfRequested(
                         name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
-                        prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                        prepare: { try await ErgonActions.prepare() }\(about.map { ", about: \(literal($0))" } ?? ""))
                     \(appType).main()
                 }
             }
@@ -38,7 +38,7 @@ extension CodeGenerator {
                 MCPServer.serveIfRequested(
                     name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
                     liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly,
-                    prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                    prepare: { try await ErgonActions.prepare() }\(about.map { ", about: \(literal($0))" } ?? ""))
                 ErgonActions.serveLiveAfterLaunch()
                 \(appType).main()
             }
@@ -56,7 +56,8 @@ extension CodeGenerator {
             "",
             "    /// Serves these tools to `\(shownName) mcp` from the running app once it has finished launching. Each",
             "    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.",
-            "    @MainActor static func serveLiveAfterLaunch() {",
+            "    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.",
+            "    static func serveLiveAfterLaunch() {",
             "        #if canImport(AppKit)",
             "        _ = NotificationCenter.default.addObserver(",
             "            forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main",

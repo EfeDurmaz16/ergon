@@ -105,7 +105,7 @@ func editMainSwift(_ text: String, appName: String?, live: Bool = false, about: 
         }
     }
     let socket = live ? ", liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly" : ""
-    var call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes\(socket), prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? "")) \(entryMarker)"
+    var call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes\(socket), prepare: { try await ErgonActions.prepare() }\(about.map { ", about: \(literal($0))" } ?? "")) \(entryMarker)"
     if live { call += "\nErgonActions.serveLiveAfterLaunch() \(entryMarker)" }
     let insertion = "import ErgonMCP \(entryMarker)\n" + call
     if insertAt == 0 { return insertion + "\n" + cleaned }
