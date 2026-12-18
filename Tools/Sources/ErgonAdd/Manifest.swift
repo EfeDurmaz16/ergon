@@ -125,6 +125,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var receiver: LiveReceiver?
         /// What a write is pinned to between the approval prompt and the run.
         public var context: Context?
+        /// The approval sheet of a write on a live object shows what it would change: the lines
+        /// it would remove and add. Generated code tries the action without letting it write.
+        public var showChanges: Bool?
 
         public enum LiveReceiver: String, Codable, Sendable {
             /// Ergon finds the front document, window or focused view on each call.
@@ -154,7 +157,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
-                    strong: Bool? = nil, repeats: Repeats? = nil) {
+                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil) {
+            self.showChanges = showChanges
             self.receiver = receiver
             self.context = context
             self.id = id

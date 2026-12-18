@@ -37,6 +37,8 @@ public struct AddRequest: Sendable {
     public var context: String?
     /// `--strong` (true), `--no-strong` (false), or neither.
     public var strong: Bool?
+    /// `--show-changes` (true), `--no-show-changes` (false), or neither.
+    public var showChanges: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
 
@@ -51,7 +53,8 @@ public struct AddRequest: Sendable {
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
-                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil) {
+                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil) {
+        self.showChanges = showChanges
         self.receiver = receiver
         self.context = context
         self.strong = strong
@@ -243,6 +246,13 @@ public struct Workspace {
             throw AddError("--preview is for writes: it sets the text of the approval sheet.")
         }
         let live = try liveChoice(request, existing: existing, candidate: candidate, effect: effect)
+        if request.showChanges == true, effect != .write {
+            throw AddError("--show-changes is for writes: it shows in the approval sheet what the write would change.")
+        }
+        if request.showChanges == true, live.receiver == nil {
+            throw AddError("--show-changes needs --receiver: the action is tried on the live object without letting it write.")
+        }
+        let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
         }
@@ -263,7 +273,7 @@ public struct Workspace {
                                           preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
-                                          repeats: effect == .write ? repeats : nil)
+                                          repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }

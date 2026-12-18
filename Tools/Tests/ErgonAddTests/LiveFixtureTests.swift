@@ -12,15 +12,17 @@ private let repositoryRoot = URL(fileURLWithPath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
 /// The tools the fixture exposes: candidate, effect, and whether the write is pinned to the selection.
-private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned: Bool)] = [
-    ("Sources/Desk/PaperDocument.swift#PaperDocument.wordCount", .read, false),
-    ("Sources/Desk/PaperDocument.swift#PaperDocument.appendSignature()", .write, false),
-    ("Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)", .write, true),
-    ("Sources/Desk/TasksViewController.swift#TasksViewController.selectedTaskTitles", .read, false),
-    ("Sources/Desk/TasksViewController.swift#TasksViewController.completeSelectedTasks()", .write, true),
-    ("Sources/Desk/Library.swift#Library.noteTitles", .read, false),
-    ("Sources/Desk/Library.swift#Library.deleteSelectedNotes()", .write, true),
-    ("Sources/Desk/Draft.swift#Draft.quoteSelection()", .write, true),
+private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned: Bool, changes: Bool)] = [
+    ("Sources/Desk/PaperDocument.swift#PaperDocument.wordCount", .read, false, false),
+    ("Sources/Desk/PaperDocument.swift#PaperDocument.appendSignature()", .write, false, false),
+    ("Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)", .write, true, true),
+    ("Sources/Desk/TasksViewController.swift#TasksViewController.selectedTaskTitles", .read, false, false),
+    ("Sources/Desk/TasksViewController.swift#TasksViewController.completeSelectedTasks()", .write, true, false),
+    ("Sources/Desk/Library.swift#Library.noteTitles", .read, false, false),
+    ("Sources/Desk/Library.swift#Library.deleteSelectedNotes()", .write, true, false),
+    ("Sources/Desk/Draft.swift#Draft.quoteSelection()", .write, true, true),
+    ("Sources/Desk/MemoFile.swift#MemoFile.lineCount", .read, false, false),
+    ("Sources/Desk/MemoFile.swift#MemoFile.removeEmptyLines()", .write, true, true),
 ]
 
 /// A copy of the Desk fixture in a temporary folder, next to a stub ergon checkout or the real one.
@@ -49,7 +51,7 @@ private struct Desk {
             let workspace = try Workspace(root: root.path)
             let manifest = try workspace.add(AddRequest(
                 candidateID: tool.id, effect: tool.effect, ergonPath: ergon.path,
-                receiver: "current", context: tool.pinned ? "selection" : nil))
+                receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
@@ -90,8 +92,8 @@ struct LiveFixtureTests {
         #expect(code.contains("No document is open in Desk. Open one first."))
         #expect(code.contains("Desk has no open window that shows a Library. Open one first."))
         #expect(code.contains(".ergonLive(model)"))
-        #expect(code.components(separatedBy: ".pinned {").count - 1 == 4)
-        #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 4)
+        #expect(code.components(separatedBy: ".pinned {").count - 1 == 5)
+        #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 5)
         // The entry is main.swift here: the marked lines go above the app's own.
         let main = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/main.swift"), encoding: .utf8)
         #expect(main.contains("MCPServer.serveIfRequested(name: \"Desk\""))
@@ -123,7 +125,7 @@ struct LiveFixtureBuildTests {
         let test = try run(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120)
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 17, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 23, "\(test.output)")
     }
 
     /// Runs a process with a deadline; one still running at the deadline is terminated.

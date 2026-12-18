@@ -14,7 +14,7 @@ usage:
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
-            [--context selection|none] [--dry-run] [--force]
+            [--context selection|none] [--show-changes | --no-show-changes] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
@@ -60,6 +60,10 @@ usage:
             --context selection pins a write to the document, text and selection shown in the approval
             prompt. If any of them changed before the write runs, nothing is written and the client
             gets context_changed.
+            --show-changes makes the approval prompt of a live write show the lines it would remove
+            and add. The action is tried first with every change refused, so it has to edit text the
+            way AppKit expects (insertText, or shouldChangeText before the change), or be a mutating
+            member of a value type document, which is tried on a copy. Not for async actions.
             --strong also asks for Touch ID or the account password after the app's prompt, which a
             process pressing buttons through Accessibility cannot answer.
             A write with the same arguments within 10 minutes of a success is refused as a duplicate

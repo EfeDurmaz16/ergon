@@ -265,7 +265,8 @@ extension ErgonContextToken {
             // What the selected rows show is part of what was approved, so a rename counts.
             items = rows.map { "\($0):" + ErgonLiveObject.text(ofRow: $0, in: table).joined(separator: "\u{1F}") }
         }
-        version += held
+        // The value is what the write changes. A view that shows it can lag behind it for a moment.
+        if !held.isEmpty { version = held }
         let document: AnyObject = view.window?.windowController?.document as AnyObject?
             ?? (view as? NSTextView)?.textStorage ?? (object as AnyObject)
         return ErgonContextToken(
