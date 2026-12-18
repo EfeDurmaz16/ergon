@@ -28,6 +28,11 @@ public struct Surface: Codable, Sendable, Equatable {
     public var module: String?
     /// For a command list: the names a caller may pass.
     public var names: [String]?
+    /// For a command list: the enum, how a name becomes a case, and the member that runs one
+    /// (nil when that member needs arguments scan cannot supply).
+    public var type: String? = nil
+    public var lookup: String? = nil
+    public var runner: String? = nil
 }
 
 public struct AppSurfaces: Codable, Sendable, Equatable {
@@ -104,9 +109,17 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                             && ["run", "perform", "execute", "post", "send", "trigger", "invoke", "fire"].contains { member.name.lowercased().hasPrefix($0) }
                     }
                     if let runs {
-                        surfaces.append(Surface(id: "commands:\(simple)", kind: .commandList,
-                                                what: "\(cases.count) named commands, each run with \(simple).\(runs.name)",
-                                                file: container.file, line: container.line, module: container.moduleHint, names: cases))
+                        let raw = container.inherited.contains("String")
+                        let iterable = container.inherited.contains("CaseIterable")
+                        let required = runs.parameters.filter { $0.model.defaultValue == nil }.count
+                        surfaces.append(Surface(
+                            id: "commands:\(simple)", kind: .commandList,
+                            what: "\(cases.count) named commands, each run with \(simple).\(runs.name)",
+                            file: container.file, line: container.line, module: container.moduleHint, names: cases,
+                            type: container.qualifiedName,
+                            lookup: raw ? "\(container.qualifiedName)(rawValue: name)"
+                                : iterable ? "\(container.qualifiedName).allCases.first(where: { \"\\($0)\" == name })" : nil,
+                            runner: required == 0 ? runs.name : nil))
                     }
                 }
             }
@@ -146,6 +159,12 @@ extension ErgonScanner {
     public static func surfaces(root: String, options: ScanOptions = ScanOptions()) throws -> AppSurfaces {
         let walk = try FileWalker.walk(root: root, options: options)
         return surfaces(sources: walk.files, options: options)
+    }
+
+    /// The path and text of the scanned file with this name, if there is one.
+    public static func sourceFile(named name: String, root: String) throws -> (path: String, text: String)? {
+        try FileWalker.walk(root: root, options: ScanOptions()).files
+            .first { ($0.path as NSString).lastPathComponent == name }.map { ($0.path, $0.text) }
     }
 
     public static func surfaces(sources: [SourceFile], options: ScanOptions = ScanOptions()) -> AppSurfaces {
