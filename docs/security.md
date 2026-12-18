@@ -1,6 +1,6 @@
 # What Ergon protects, and what it does not
 
-Read this before you expose a write. It says who can call your app's tools, what the approval prompt is worth, and what the receipt log holds.
+Read this before you expose a write. It says who can call your app's tools, what the approval prompt is worth, and what the receipt log holds. What Ergon stores and what leaves the Mac is on its own page: [privacy.md](privacy.md).
 
 ## Short version
 

@@ -6,6 +6,12 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 First version meant for outside developers. Not tagged yet.
 
+### Privacy
+
+- [docs/privacy.md](docs/privacy.md) lists every file Ergon writes and every case where data leaves the Mac, each tied to a test. A source scan fails the build if network code appears in what ships inside an app or in the `ergon` tool.
+- `AnthropicBackend` keeps tool results on the device by default. `sharing: .ask` adds a consent step for each result and `.always` sends them. This changes the default: an app that relied on results reaching the remote model passes `.always`.
+- A `ServiceDescriptor` read from JSON must use HTTPS (plain HTTP only to this Mac), and gets a stored secret only for a host the credential store lists for it: `InMemoryCredentials(_:hosts:)`, `KeychainCredentials(service:hosts:)`. The name `anthropic-api-key` is only ever sent to api.anthropic.com.
+
 ### Fixes found on real apps
 
 - `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
