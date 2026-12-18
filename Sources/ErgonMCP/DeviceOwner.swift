@@ -30,10 +30,12 @@ public struct DeviceOwnerCheck: Sendable {
         guard !Task.isCancelled, context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return false
         }
+        // LAContext is not Sendable on every SDK; invalidate is documented as safe from any thread.
+        nonisolated(unsafe) let shared = context
         return await withTaskCancellationHandler {
-            (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
+            (try? await shared.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
         } onCancel: {
-            context.invalidate()
+            shared.invalidate()
         }
         #else
         return false
