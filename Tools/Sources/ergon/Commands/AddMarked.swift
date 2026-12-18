@@ -35,6 +35,7 @@ func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
             match.mark.strong.map({ $0 == (action.strong ?? false) }) ?? true,
             match.mark.receiver.map({ $0 == action.receiver?.rawValue }) ?? true,
             match.mark.context.map({ $0 == action.context?.rawValue }) ?? true,
+            match.mark.showChanges.map({ $0 == (action.showChanges ?? false) }) ?? true,
             // A mark that accepts effects is not settled while the function shows one that ergon.json does not record.
             match.mark.acceptEffect != true
                 || Set(match.candidate.effectHints.map(\.code.rawValue)).isSubset(of: action.acceptedEffects ?? [])
@@ -44,7 +45,8 @@ func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
         }
         var request = AddRequest(
             candidateID: match.candidate.id, name: match.mark.name, effect: effect, description: match.mark.description,
-            strong: match.mark.strong, receiver: match.mark.receiver, context: match.mark.context)
+            strong: match.mark.strong, receiver: match.mark.receiver, context: match.mark.context,
+            showChanges: match.mark.showChanges)
         request.acceptEffect = match.mark.acceptEffect == true
         items.append((label: match.mark.name ?? match.candidate.qualifiedName, request: request))
     }

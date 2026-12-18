@@ -26,6 +26,7 @@ ergon add --marked
 | `strong: true` | No | A write also asks for Touch ID or the password after the prompt. As `--strong`. |
 | `receiver: .current` or `.hook` | No | The member runs on the live object the user has open. As `--receiver`. See [live writes](live-writes.md). |
 | `context: .selection` | No | A write is pinned to the selection the prompt showed. As `--context selection`. |
+| `showChanges: true` | No | A live write shows in the prompt the lines it would remove and add. Needs `receiver:`. As `--show-changes`. See [live writes](live-writes.md). |
 | `acceptEffect: true` | No | On a read only. `ergon add --marked` refuses a read in which the scan sees signs of a change, such as a file write or an assignment to state. This says you read the function and it is safe as a read. `ergon.json` records what you accepted. As `--accept-effect`. |
 
 Rules:
