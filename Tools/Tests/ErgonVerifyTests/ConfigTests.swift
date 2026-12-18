@@ -19,7 +19,7 @@ struct ConfigTests {
         #expect(config.contains("[mcp_servers.ergon]\n"))
         #expect(config.contains(#"command = "/Users/me/My Apps/\"Quoted\" Server/server""# + "\n"))
         #expect(config.contains(#"args = ["--root", "/tmp/with space", "back\\slash"]"# + "\n"))
-        #expect(config.contains(#"env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR"]"#))
+        #expect(config.contains(#"env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]"#))
     }
 
     @Test func isolatesTheModelAndHost() {

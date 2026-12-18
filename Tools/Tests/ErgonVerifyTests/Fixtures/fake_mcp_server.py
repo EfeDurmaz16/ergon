@@ -13,10 +13,12 @@ scenario = sys.argv[1] if len(sys.argv) > 1 else "ok"
 home = os.environ.get("HOME", "")
 # The verifier must launch the server in an isolated temporary home, as its cwd.
 # Foundation reads CFFIXED_USER_HOME for ~/Library, and an Ergon app writes receipts to
-# ERGON_RECEIPTS_DIR, so both must point inside that home too.
+# ERGON_RECEIPTS_DIR, so both must point inside that home too. ERGON_LOCAL=1 keeps a live-socket
+# app from relaying to the user's running copy.
 if (not os.path.basename(home.rstrip("/")).startswith("ergon-verify-") or os.path.realpath(os.getcwd()) != os.path.realpath(home)
         or os.environ.get("CFFIXED_USER_HOME") != home
-        or not os.environ.get("ERGON_RECEIPTS_DIR", "").startswith(home + "/")):
+        or not os.environ.get("ERGON_RECEIPTS_DIR", "").startswith(home + "/")
+        or os.environ.get("ERGON_LOCAL") != "1"):
     sys.stderr.write("not isolated: HOME=%s cwd=%s\n" % (home, os.getcwd()))
     sys.exit(9)
 

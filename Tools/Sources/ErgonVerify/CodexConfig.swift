@@ -61,7 +61,7 @@ public func renderCodexConfig(command: [String]) -> String {
         [mcp_servers.\(codexServerName)]
         command = \(tomlString(command[0]))
         args = \(tomlArray(Array(command.dropFirst())))
-        env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR"]
+        env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
 
         """
 }
@@ -100,7 +100,7 @@ struct IsolatedHome {
             "HOME": home, "CODEX_HOME": plain(codex), "CFFIXED_USER_HOME": home,
             "TMPDIR": home, "GIT_CEILING_DIRECTORIES": plain(root.deletingLastPathComponent()),
             "PATH": path, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
-            "NO_PROXY": "127.0.0.1", "ERGON_RECEIPTS_DIR": plain(receipts),
+            "NO_PROXY": "127.0.0.1", "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1",
         ]
     }
 
@@ -112,8 +112,9 @@ struct IsolatedHome {
     func serverEnvironment(path: String) -> [String: String] {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
+        // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
         return ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
-                "ERGON_RECEIPTS_DIR": plain(receipts)]
+                "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]
     }
 
     /// A filesystem path without a trailing slash.
