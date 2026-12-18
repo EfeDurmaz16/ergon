@@ -22,9 +22,12 @@ import SwiftUI
 ///
 /// It needs macOS 14 and no model. A sandboxed app cannot read or edit the client configs; the
 /// pane then offers the setup text to copy instead.
+@available(macOS 14, *)
 public struct ErgonAccessView: View {
     @State private var model: AccessModel
     @State private var adding: AIClient?
+    /// The history groups that are open, by the name the AI app gave ("" for none).
+    @State private var expanded: Set<String>
     private let live: Bool
 
     /// - Parameters:
@@ -50,7 +53,8 @@ public struct ErgonAccessView: View {
     }
 
     /// For tests and previews: a model that is already loaded, and no refresh loop.
-    init(model: AccessModel, live: Bool) {
+    init(model: AccessModel, live: Bool, expanded: Set<String> = []) {
+        _expanded = State(initialValue: expanded)
         _model = State(initialValue: model)
         self.live = live
     }
@@ -156,7 +160,11 @@ public struct ErgonAccessView: View {
             if !model.histories.isEmpty {
                 Section {
                     ForEach(model.histories) { history in
-                        DisclosureGroup {
+                        DisclosureGroup(
+                            isExpanded: Binding(
+                                get: { expanded.contains(history.id) },
+                                set: { if $0 { expanded.insert(history.id) } else { expanded.remove(history.id) } })
+                        ) {
                             ForEach(history.items) { item in
                                 activityRow(item, showsClient: false)
                             }

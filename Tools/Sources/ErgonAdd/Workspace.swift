@@ -42,6 +42,7 @@ public struct AddRequest: Sendable {
     public var strong: Bool?
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
+    public var readContext: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -61,8 +62,10 @@ public struct AddRequest: Sendable {
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
-                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil) {
+                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
+                readContext: Bool? = nil) {
         self.showChanges = showChanges
+        self.readContext = readContext
         self.receiver = receiver
         self.context = context
         self.strong = strong
@@ -134,6 +137,21 @@ public struct Workspace {
 
     // MARK: New manifest
 
+    /// SwiftPM refuses a dependency whose platforms are newer than the package's, after `ergon add`
+    /// has edited it. Say so before anything is written.
+    func checkPackagePlatform(_ package: String) throws {
+        let pattern = #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#
+        guard let match = package.range(of: pattern, options: .regularExpression) else {
+            throw AddError("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13, and ErgonMCP needs macOS \(Self.minimumMacOS). Add `platforms: [.macOS(.v\(Self.minimumMacOS.split(separator: ".")[0]))]` to Package.swift, then run ergon add again.")
+        }
+        let text = String(package[match])
+        let version = text.replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if versionLess(version, Self.minimumMacOS) {
+            throw AddError("Package.swift declares macOS \(version) (\(text)), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the platform in Package.swift, then run ergon add again.")
+        }
+    }
+
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
             throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
@@ -160,6 +178,7 @@ public struct Workspace {
 
         let target: ErgonManifest.TargetInfo
         if isSwiftPM {
+            try checkPackagePlatform(read("Package.swift") ?? "")
             let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
             let chosen: PackageTarget
             if let name = request.target {
@@ -277,6 +296,12 @@ public struct Workspace {
     }
 
     public func add(_ request: AddRequest) throws -> ErgonManifest {
+        try addReporting(request).manifest
+    }
+
+    /// `add`, and the description ergon proposed when the source gave too little to make one
+    /// and the developer passed none. The text is in the manifest; the source is not changed.
+    public func addReporting(_ request: AddRequest) throws -> (manifest: ErgonManifest, proposed: String?) {
         guard let effect = request.effect else {
             throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
         }
@@ -305,7 +330,11 @@ public struct Workspace {
             throw AddError("The name \(name) is already used by \(clash.id). Pass --name.")
         }
         let existing = manifest.actions.first { $0.id == candidate.id }
-        let description = request.description ?? existing?.description ?? defaultDescription(candidate, app: manifest.app)
+        let fallback = "Calls \(candidate.qualifiedName) in \(manifest.app)."
+        // An earlier fallback is replaced; text the developer chose or accepted is kept.
+        let kept = existing?.description == fallback ? nil : existing?.description
+        let description = request.description ?? kept ?? defaultDescription(candidate, app: manifest.app)
+        let proposed = request.description == nil && kept == nil && description == candidate.proposedDescription ? description : nil
         var limits = existing?.limits ?? [:]
         for item in request.limits {
             let (input, limit) = try parseLimit(item, inputs: candidate.binding.inputs)
@@ -321,6 +350,10 @@ public struct Workspace {
         if request.showChanges == true, live.receiver == nil {
             throw AddError("--show-changes needs --receiver: the action is tried on the live object without letting it write.")
         }
+        if request.readContext == true, effect != .write || live.context != .selection {
+            throw AddError("--read-context is for writes with --context selection: it adds a read of what the write is pinned to.")
+        }
+        let readContext = effect == .write && live.context == .selection && (request.readContext ?? existing?.readContext) == true
         let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
@@ -345,7 +378,7 @@ public struct Workspace {
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
-                                          acceptedEffects: accepted)
+                                          readContext: readContext ? true : nil, acceptedEffects: accepted)
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -354,7 +387,7 @@ public struct Workspace {
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
-        return manifest
+        return (manifest, proposed)
     }
 
     public func remove(name: String) throws -> ErgonManifest {
@@ -378,6 +411,8 @@ public struct Workspace {
     func defaultDescription(_ candidate: Candidate, app: String) -> String {
         // The same text scan judges: an intent's description, title and summary, or the doc
         // comment's first paragraph and what it says is returned.
+        // Thin text is filled out with what the declaration shows.
+        if let proposed = candidate.proposedDescription { return proposed }
         if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."
     }
@@ -459,8 +494,10 @@ public struct Workspace {
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
-            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon, root: root),
-                   note: "Adds the ergon package and the ErgonMCP product to \(name).")
+            let edit = try ergonDependencyEdit(text, targetName: name, dependency: manifest.ergon, root: root)
+            change("Package.swift", edit.text, note: "Adds the ergon package and the ErgonMCP product to \(name).")
+            // Recorded once, when ergon writes its lines; later plans find them and add nothing.
+            if edit.text != text, manifest.target.addedCommas == nil { manifest.target.addedCommas = edit.commas }
         }
         change(ErgonManifest.fileName, try manifest.encoded())
         return changes
@@ -495,7 +532,8 @@ public struct Workspace {
                 throw AddError("Refusing to write \(change.path): not a regular file.")
             }
             guard let new = change.new else {
-                guard let old = change.old, stampState(old) != .foreign else {
+                // ergon.json is ergon's own file; `ergon remove --all` deletes it last.
+                guard let old = change.old, change.path == ErgonManifest.fileName || stampState(old) != .foreign else {
                     throw AddError("Refusing to delete \(change.path): ergon deletes only files it generated.")
                 }
                 guard unlink(full) == 0 else { throw AddError("Could not delete \(change.path).") }

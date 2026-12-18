@@ -67,6 +67,8 @@ struct LiveReceiver {
 private let documentBases: Set<String> = ["FileDocument", "NSDocument", "NSPersistentDocument", "NSDocumentController", "NSTextView", "NSText"]
 private let windowBases: Set<String> = ["NSWindow", "NSWindowController", "NSPanel"]
 private let modelBases: Set<String> = ["ObservableObject", "ReferenceFileDocument", "Observable"]
+/// Stored records: a SwiftData `@Model` class or a Core Data entity class.
+private let recordBases: Set<String> = ["PersistentModel", "NSManagedObject"]
 private let appKitOnly = "--receiver current knows AppKit objects only"
 
 extension CodeGenerator {
@@ -89,6 +91,14 @@ extension CodeGenerator {
         if mode == .current, let base = receiver.liveBase, base.hasPrefix("UI") {
             throw NotGeneratable(description: "\(appKitOnly), and \(type) is a \(base). Pass --receiver hook")
         }
+        if let base = receiver.liveBase, recordBases.contains(base) {
+            if mode == .current {
+                throw NotGeneratable(description: "\(type) is a stored record, and no window shows just one of them. Pass --receiver hook and return the one a call means, usually the selected row")
+            }
+            if action.context != nil {
+                throw NotGeneratable(description: "--context selection reads the selection of a view or a model, and a \(type) has none. Leave it out: the write is still pinned to the record your hook returned, so another row selected while the prompt is up means nothing is written")
+            }
+        }
         if action.context != nil, action.effect != .write {
             throw NotGeneratable(description: "--context is for writes: it pins what the user approved. A read has no approval")
         }
@@ -106,6 +116,7 @@ extension CodeGenerator {
     private func nothingOpen(_ live: LiveReceiver) -> String {
         let simple = live.type.split(separator: ".").last.map(String.init) ?? live.type
         if let base = live.base, documentBases.contains(base) { return "No document is open in \(appName). Open one first." }
+        if let base = live.base, recordBases.contains(base) { return "No \(simple) is selected in \(appName). Select one first." }
         if let base = live.base, windowBases.contains(base) { return "\(appName) has no open window. Open one first." }
         if let base = live.base, modelBases.contains(base) { return "\(appName) has no open window that shows a \(simple). Open one first." }
         return "\(appName) has no open \(simple) to act on. Open a document or window first."
@@ -176,8 +187,12 @@ extension CodeGenerator {
     /// `.pinned { ... }` after a write on a live object. With `--context selection` it is pinned to
     /// the object, its content and its selection. Without, to the object alone: a write never
     /// lands on another document than the one that was in front when the user was asked.
-    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect) -> [String] {
+    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect, undoName: String) -> [String] {
         guard let live, effect == .write else { return [] }
+        return [".registersUndo(as: \(literal(undoName))) { try ErgonActions.\(live.accessor)() }"] + pin(live)
+    }
+
+    private func pin(_ live: LiveReceiver) -> [String] {
         if live.context == .selection { return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"] }
         return [".pinnedToReceiver { try ErgonActions.\(live.accessor)() }"]
     }
@@ -274,4 +289,41 @@ extension Workspace {
         }
         return (receiver, context)
     }
+}
+
+extension CodeGenerator {
+    /// The read `--read-context` puts next to a pinned write: what the write would act on now.
+    func contextRead(for candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode? {
+        guard action.readContext == true, action.effect == .write, let live = try liveReceiver(candidate, action: action),
+            live.context == .selection
+        else { return nil }
+        let name = action.name + "Context"
+        let description = "What \(action.name) would act on right now: the document, an excerpt of the selection, and a context value. "
+            + "Pass that value to \(action.name) as `context` and it refuses if anything changed since this read."
+        let expression = [
+            "DynamicTool.liveContext(",
+            "    \(literal(name)), description: \(literal(description))",
+            ") { try ErgonActions.\(live.accessor)() }",
+        ].joined(separator: "\n")
+        return ActionCode(name: name, effect: .read, expression: expression, isIntent: false, wrappers: [:], imports: [])
+    }
+}
+
+/// "deleteDuplicateLines" as the Edit menu would say it: "Delete Duplicate Lines".
+func undoActionName(_ tool: String) -> String {
+    var words: [String] = []
+    var word = ""
+    for character in tool {
+        if character == "_" || character == "-" || character == " " {
+            if !word.isEmpty { words.append(word) }
+            word = ""
+        } else if character.isUppercase, let last = word.last, last.isLowercase || last.isNumber {
+            words.append(word)
+            word = String(character)
+        } else {
+            word.append(character)
+        }
+    }
+    if !word.isEmpty { words.append(word) }
+    return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
 }

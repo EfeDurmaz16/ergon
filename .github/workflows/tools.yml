@@ -15,7 +15,7 @@ concurrency:
 jobs:
   ergon-cli:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Nothing a job runs may write the runner user's own Ergon folders: apps and `ergon` started
     # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
     env:
@@ -62,5 +62,14 @@ jobs:
       # The app is never opened here (`--gui` does that locally) and no write is called.
       - name: Signed sandboxed app end to end
         run: ./scripts/sandbox-check.sh "$(swift build --package-path Tools --show-bin-path)/ergon"
+      # The lowest deployment target ErgonMCP supports, as a SwiftPM package and as an Xcode
+      # project, in Swift 5 and in Swift 6 with complete concurrency checking: ergon add, a build
+      # with no warning in the generated files, and ergon verify --direct and --writes.
+      - name: Lowest deployment target, Swift 5 and Swift 6
+        run: |
+          ergon="$(swift build --package-path Tools --show-bin-path)/ergon"
+          for shape in package project; do
+            for mode in 5 6; do ./scripts/deployment-check.sh "$ergon" "$shape" 13.0 "$mode"; done
+          done
       - name: Real Ergon folders untouched
         run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"

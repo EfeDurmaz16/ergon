@@ -32,7 +32,7 @@ Recheck the name, read effect and user authorization on every call. Invoke the a
 | `inclusiveRange: (1, 5)` | the input's minimum and maximum, unless `--limit` sets its own |
 | `optionsProvider: Options()` | the value is checked against what the provider offers at call time |
 
-Text search uses one match. Several matches are refused with their ids, not their names, so the client asks again with an id. A value the options provider does not offer is refused with the list of values it does offer. A provider that is not a plain `Type()` call is not checked.
+A list of such entities takes an id or text per item. Text search uses one match. Several matches are refused with their ids, not their names, so the client asks again with an id. A value the options provider does not offer is refused with the list of values it does offer. A provider that is not a plain `Type()` call is not checked.
 
 ## Supported shape
 

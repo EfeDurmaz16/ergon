@@ -132,7 +132,7 @@ def approve_then_undo(log):
     results = session(log, [("selectionInfo", {}), ("deleteDuplicateLines", {})], during=[("sheet", ""), ("dump", ""), ("press", "Approve")])
     shown = sheet.read_text() if sheet.exists() else ""
     log.write("the approval sheet showed:\n" + shown + "\n")
-    expect(shown == "dupes.txt: 3 lines removed, from line 3.\n\n- apple\n  plum\n- pear\n- apple", "the sheet shows the lines that go")
+    expect(shown == "dupes.txt: 3 lines removed, from line 3.\n\n- apple\n  plum\n- pear\n- apple\n\nCan be undone: Edit > Undo Delete Duplicate Lines.", "the sheet shows the lines that go, and that Undo takes them back")
     while_shown = (container_tmp / "ergon-dump.txt").read_text()
     expect(while_shown == TEXT, "trying the action for the sheet changes nothing")
     info = json.loads(text_of(results[0]))
@@ -141,10 +141,15 @@ def approve_then_undo(log):
     after = dump()
     log.write("document after approve:\n" + after)
     expect(after == "apple\npear\nplum\n--- below the selection ---\npear\napple\n", "only duplicates inside the selection go")
+    title = container_tmp / "ergon-undo.txt"
+    title.unlink(missing_ok=True)
     hook("undo")
     restored = dump()
     log.write("document after Edit > Undo:\n" + restored)
     expect(restored == TEXT, "Undo restores the text")
+    menu = title.read_text() if title.exists() else ""
+    log.write("\nthe Edit menu item was: " + menu + "\n")
+    expect(menu.startswith("Undo ") and len(menu) > len("Undo "), f"the undo step has a name, got {menu!r}")
 
 
 def deny(log):

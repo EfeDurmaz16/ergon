@@ -48,7 +48,7 @@ private func called(_ call: FunctionCallExprSyntax) -> String {
 /// Replaces the ergon package line that names `old` with the line for `new`, and points every
 /// `.product(name: "ErgonMCP", package: ...)` at the new package identity. Every other byte of
 /// Package.swift stays. Text that already names `new` comes back unchanged.
-func repointErgonDependency(_ text: String, from old: ErgonManifest.Dependency, to new: ErgonManifest.Dependency) throws -> String {
+func repointErgonDependency(_ text: String, from old: ErgonManifest.Dependency, to new: ErgonManifest.Dependency, root: String? = nil) throws -> String {
     guard let source = new.packageExpression else { throw AddError("The new Ergon dependency has no path or url.") }
     let finder = PackageCalls()
     finder.walk(Parser.parse(source: text))
@@ -65,7 +65,18 @@ func repointErgonDependency(_ text: String, from old: ErgonManifest.Dependency, 
     let packages = array.elements.filter { $0.expression.as(FunctionCallExprSyntax.self).map(called) == "package" }
     func names(_ dependency: ErgonManifest.Dependency) -> ArrayElementSyntax? {
         guard let key = dependency.path ?? dependency.url else { return nil }
-        return packages.first { $0.expression.trimmedDescription.contains(literal(key)) }
+        if let exact = packages.first(where: { $0.expression.trimmedDescription.contains(literal(key)) }) { return exact }
+        // The same checkout under another spelling: `../ergon` in the file, an absolute path in ergon.json.
+        guard let wanted = dependency.path, let root else { return nil }
+        func folder(_ path: String) -> String {
+            URL(fileURLWithPath: path.hasPrefix("/") ? path : root + "/" + path).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        return packages.first { element in
+            guard let call = element.expression.as(FunctionCallExprSyntax.self),
+                  let written = call.arguments.first(where: { $0.label?.text == "path" })?.expression.as(StringLiteralExprSyntax.self)?
+                      .segments.compactMap({ $0.as(StringSegmentSyntax.self)?.content.text }).joined() else { return false }
+            return folder(written) == folder(wanted)
+        }
     }
     // The line ergon.json describes, or, when someone already edited Package.swift by hand, the line for the new source.
     guard let line = names(old) ?? names(new) else {
@@ -153,7 +164,7 @@ extension Workspace {
             switch manifest.target.kind {
             case .swiftpm:
                 guard let current = read("Package.swift") else { throw AddError("No Package.swift in \(root).") }
-                packageText = try repointErgonDependency(current, from: manifest.ergon, to: dependency)
+                packageText = try repointErgonDependency(current, from: manifest.ergon, to: dependency, root: root)
             case .xcode:
                 // The reference lives in the project file, which `plan` rewrites. An older
                 // ergon.json that does not name the project gives it nothing to rewrite.

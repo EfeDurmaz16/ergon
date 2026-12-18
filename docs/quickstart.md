@@ -39,6 +39,8 @@ cd ~/Timesheet
 
 ## 3. Run `ergon init`
 
+To try it with no app at all, run `ergon init --example --yes --ergon-path "$ERGON"` in an empty folder instead: it writes Pantry, a small Mac app with two reads and one marked write, and goes on from there.
+
 ```sh
 ergon init --ergon-path "$ERGON"
 ```
@@ -432,7 +434,7 @@ Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mc
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
 
-ergon refuses a target that deploys below macOS 14, builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
+ergon refuses a target that deploys below macOS 13 (or a package whose `platforms` say so), builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
 
 ## After a release is tagged
 

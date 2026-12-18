@@ -193,12 +193,13 @@ public enum ErgonLiveObject {
         return nil
     }
 
-    /// The text a row shows, cell by cell, for rows whose views are loaded. Empty for a row that
-    /// is scrolled out of sight in a view-based table.
+    /// The text a row shows, cell by cell. The row's views are made when they are not loaded:
+    /// right after `reloadData` or for a row out of sight. A token that only read loaded views
+    /// would change by itself when the table caught up, and refuse a write nobody touched.
     static func text(ofRow row: Int, in table: NSTableView) -> [String] {
         guard row >= 0, row < table.numberOfRows else { return [] }
         return (0..<max(table.numberOfColumns, 1)).flatMap { column -> [String] in
-            guard let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) else { return [] }
+            guard let cell = table.view(atColumn: column, row: row, makeIfNecessary: true) else { return [] }
             return labels(in: cell)
         }
     }

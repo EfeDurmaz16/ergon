@@ -76,6 +76,8 @@ public enum Relevance {
         } else if candidate.appIntent?.description != nil {
             add(15, "documented")
         }
+        // A model chooses a tool by its description; one with nothing to say starts behind.
+        if candidate.thinDescription != nil { add(-8, "thin description") }
         if candidate.signature.accessLevel == "public" || candidate.signature.accessLevel == "open" { add(8, "public") }
 
         // The type it lives on.

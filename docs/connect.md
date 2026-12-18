@@ -24,6 +24,27 @@ it again on a project that already has tools keeps them and goes on from where i
 Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
 package and for an Xcode project.
 
+After the reads verify, it offers one write: the functions you marked with
+`// @ErgonAction(.write)` first, then the ones the scan thinks change something. It explains the
+approval sheet before it adds anything. `--write <number or name>` names the write without the
+question; `--yes` never picks one, and `--no-write` skips the step. The flags default to what
+`ergon scan` prints for that function: `--receiver current` for a member of a live document or
+view, and with it `--context selection`, which pins the write to the document and selection the
+sheet showed. `--receiver` and `--context` on the command line change them. The write is then
+checked with the app closed (it is listed as a write, and refused); no write is run. If the build
+fails with the write in it, the write is taken back out and the verified read stays.
+
+No project at hand:
+
+```sh
+ergon init --example          # writes ./Pantry, a small Mac app, then goes on as above
+ergon init --example --yes --write 1
+```
+
+Pantry is a Swift package with two reads and one marked write, and no Ergon code until init adds
+it. Measured from an empty folder to a verified read, a checked write and a catalog call: 48 s.
+`ergon remove --all` takes Ergon back out of it.
+
 ## `ergon doctor`
 
 Run it in the app's project folder when something does not work. It changes nothing.
@@ -177,6 +198,21 @@ To undo, copy the backup over the file, or delete the entry.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
 
+### Taking the entry out again
+
+```sh
+ergon connect codex --remove            # the catalog entry
+ergon connect cursor --remove --per-app # this project's own entry
+```
+
+The diff is shown and the file is backed up first, as when adding. When the file is otherwise as
+`ergon connect` left it, it goes back byte for byte to what it was, and a file that connect
+created is deleted. This holds after an update too. Two things cannot be known afterwards, and the
+simpler start is restored: a file that held only `{}` or an empty `mcpServers` object reads the
+same as no file, and a Codex file gets one final line break. An entry you changed by hand, or one
+with other entries added after it, is cut on its own and the command says so. A Codex feature
+flag set by `--live-list` stays.
+
 ### Check the catalog entry without a model
 
 `ergon connect` adds one entry that starts `ergon catalog mcp`. To see that a client would get
@@ -201,6 +237,24 @@ isolated Codex that starts the catalog with your catalog folder. Outside a proje
 When the catalog would not serve the tool, it says which of these is the case and the command
 that fixes it: not registered, not allowed, registered again from another path, no such tool, or
 allowed for another client only. `--direct` speaks to the catalog without Codex.
+
+## Taking Ergon out of a project
+
+```sh
+ergon remove --all --dry-run   # every file it would change, as a diff
+ergon remove --all             # lists them, asks, then does it
+```
+
+It removes every tool, the two generated files, the entry point change, the package dependency
+and `ergon.json`, then the app's catalog entry and its grants (`--keep-catalog` leaves those).
+`Package.swift` and the Xcode project file go back byte for byte to what they were before the
+first `ergon add`. If their Ergon lines were edited by hand since, they are cut as they are and
+the command says so. A generated file edited by hand stops it before anything is written, unless
+you pass `--force`.
+
+Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
+build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
+build folder, and client config (`ergon connect <client> --remove`).
 
 ## `ergon bundle`
 

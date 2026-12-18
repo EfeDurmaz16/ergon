@@ -12,6 +12,8 @@ public struct ConnectPlan: Sendable, Equatable {
         case update
         /// The entry is already there. Nothing to write.
         case unchanged
+        /// The entry is taken out again.
+        case remove
     }
 
     public var client: Client
@@ -22,10 +24,15 @@ public struct ConnectPlan: Sendable, Equatable {
     /// Exact bytes read at plan time. nil when the file did not exist.
     public var old: String?
     public var new: String
+    /// For `remove`: the file held nothing but this entry, so it is deleted as it did not exist before.
+    public var deletesFile = false
+    /// For `remove`: adding the entry again gives the file back byte for byte, so the result is
+    /// the file as it was before `ergon connect`. false when the entry was changed by hand since.
+    public var restoresOriginal = true
 
     public var diff: String {
         // The diff header adds its own "a/" and "b/", so the leading slash is dropped.
-        action == .unchanged ? "" : unifiedDiff(old: old, new: new, path: String(file.path(percentEncoded: false).drop(while: { $0 == "/" })))
+        action == .unchanged ? "" : unifiedDiff(old: old, new: deletesFile ? nil : new, path: String(file.path(percentEncoded: false).drop(while: { $0 == "/" })))
     }
 }
 
@@ -78,6 +85,35 @@ public enum Connector {
         return ConnectPlan(client: client, entry: entry, file: file, action: action, old: old, new: new)
     }
 
+    /// Works out how to take `entry` back out of the client's config. `unchanged` when the file
+    /// or the entry is not there. The catalog entry is found under whatever name it has.
+    public static func planRemoval(_ client: Client, entry: ServerEntry, environment: ClientEnvironment) throws -> ConnectPlan {
+        let file = environment.configFile(for: client).resolvingSymlinksInPath()
+        let path = file.path(percentEncoded: false)
+        guard let data = FileManager.default.contents(atPath: path) else {
+            return ConnectPlan(client: client, entry: entry, file: file, action: .unchanged, old: nil, new: "")
+        }
+        guard let old = String(data: data, encoding: .utf8) else { throw ConnectError("\(path) is not UTF-8 text.") }
+        var entry = entry
+        let present = try servers(client, environment: environment)
+        if present[entry.name] == nil, entry.isCatalog,
+           let other = present.values.filter(\.isCatalog).sorted(by: { $0.name < $1.name }).first {
+            entry.name = other.name
+        }
+        let removed: (text: String?, exact: Bool)?
+        do {
+            switch client.format {
+            case .toml: removed = TOMLConfig.remove(entry.name, in: old)
+            case .json: removed = try JSONConfig.remove(entry.name, in: old, type: client == .claudeCode ? "stdio" : nil)
+            }
+        } catch let error as ConnectError {
+            throw ConnectError("\(path): \(error.description) Nothing was changed.")
+        }
+        guard let removed else { return ConnectPlan(client: client, entry: entry, file: file, action: .unchanged, old: old, new: old) }
+        return ConnectPlan(client: client, entry: present[entry.name] ?? entry, file: file, action: .remove, old: old,
+                           new: removed.text ?? "", deletesFile: removed.text == nil, restoresOriginal: removed.exact)
+    }
+
     /// The stdio servers the client's config declares now. Empty when there is no file.
     public static func servers(_ client: Client, environment: ClientEnvironment) throws -> [String: ServerEntry] {
         let path = environment.configFile(for: client).path(percentEncoded: false)
@@ -118,6 +154,10 @@ public enum Connector {
                 mode = (try manager.attributesOfItem(atPath: path))[.posixPermissions] ?? 0o600
                 backup = try backupURL(for: plan.file, now: now)
                 try manager.copyItem(at: plan.file, to: backup!)
+            }
+            if plan.deletesFile {
+                try manager.removeItem(at: plan.file)
+                return ConnectResult(plan: plan, backup: backup)
             }
             let temporary = folder.appending(path: ".\(plan.file.lastPathComponent).ergon-\(UUID().uuidString)")
             guard manager.createFile(atPath: temporary.path(percentEncoded: false), contents: Data(plan.new.utf8),

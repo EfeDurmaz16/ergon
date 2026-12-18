@@ -12,6 +12,8 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 ## In one command
 
+No project at hand? In an empty folder, `ergon init --example --yes --ergon-path <checkout>` writes Pantry, a small Mac app, and takes it to a Codex-verified read and a catalog call. It took 46 s on our Mac after install.
+
 From the package root of a SwiftPM or Xcode Mac app that has no Ergon code, after [installing](#install) the CLI:
 
 ```sh
@@ -64,7 +66,7 @@ There are two ways in:
 
 ## Requirements
 
-- An app that runs on macOS 14 or later. The generated code and `ErgonMCP` target macOS 14.
+- An app that runs on macOS 13 or later. The generated code and `ErgonMCP` target macOS 13; the settings pane (`ErgonAccess`) needs macOS 14.
 - Xcode 26 or later to build, because the library uses the macOS 26 SDK. The manifests need Swift tools 6.1. Tested only with Xcode 27.3 and Swift 6.4.4 on macOS 27.2.
 - [Codex CLI](https://github.com/openai/codex) on `PATH` for `ergon verify`. Tested with 0.172.0. Without Codex, `ergon verify --direct` speaks MCP to the app itself.
 - A SwiftPM app or an Xcode project app gets every edit made for it: `Package.swift`, or the `.xcodeproj` (package, `ErgonMCP` link, generated files). `ergon build` builds an Xcode app where `call` and `verify` find it.

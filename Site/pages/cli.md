@@ -13,12 +13,15 @@ Two rules hold for every command that writes:
 
 ```usage
 ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
-           [--project path] [--target name-or-folder] [--dry-run]
+           [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
+           [--example] [--project path] [--target name-or-folder] [--dry-run]
            [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
 ```
 
-From a project folder to a verified tool in one command: scan, pick, add, build, call each read once and keep the result as its example, verify through Codex, then register and allow the app in the catalog. It ends with the one command left, `ergon connect <client>`. It adds reads only. See [the quickstart](../../docs/quickstart.md#3-run-ergon-init) and [what init does, by hand](../../docs/quickstart.md#what-init-does-by-hand).
+From a project folder to a verified tool in one command: scan, pick, add, build, call each read once and keep the result as its example, verify through Codex, then register and allow the app in the catalog. It ends with the one command left, `ergon connect <client>`. Reads are added for you; one write is offered after they verify, never picked by `--yes`. See [the quickstart](../../docs/quickstart.md#3-run-ergon-init) and [what init does, by hand](../../docs/quickstart.md#what-init-does-by-hand).
 
+- **`--write`:** name the write to add after the reads verify, instead of answering the question. Functions marked `// @ErgonAction(.write)` are listed first. `--receiver` and `--context` default to what `ergon scan` prints for it. The write is checked with the app closed; none is run. `--no-write` skips the step.
+- **`--example`:** first write Pantry, a small Mac app with two reads and one marked write, into `./Pantry` (or `--project`), then go on from there.
 - **`--pick`:** choose without the question: a number from the list, a function name or a candidate id, with the arguments for its first call after `=`.
 - **`--yes`:** answer every question yes; with no `--pick`, take the first candidate that shows no sign of changing anything.
 - **`--no-catalog`** stops after verify. **`--direct`** verifies without Codex.
@@ -79,9 +82,10 @@ The [quickstart](../../docs/quickstart.md) walks through `--example`, `--expect`
 
 ```usage
 ergon remove <tool-name> [--project path] [--dry-run] [--force]
+ergon remove --all [--yes] [--keep-catalog] [--project path] [--dry-run] [--force]
 ```
 
-Drop a tool from `ergon.json` and regenerate. Removing the last one undoes the entry change.
+Drop a tool from `ergon.json` and regenerate. Removing the last one undoes the entry change. `--all` takes Ergon out of the project: the generated files, `ergon.json`, the package or project reference and the entry change, and the app's catalog entry. It lists what it will change and asks first. See [taking Ergon out of a project](../../docs/connect.md#taking-ergon-out-of-a-project).
 
 ### `ergon generate`
 
@@ -173,7 +177,7 @@ The apps on this Mac that a client may reach through one MCP entry. The catalog 
 ### `ergon doctor`
 
 ```usage
-ergon doctor [--project path] [--binary path] [--json]
+ergon doctor [--project path] [--binary path] [--json] [--fix [--clients] [--yes] [--dry-run]]
 ```
 
 Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`), the live app, the catalog and each client's config. Every problem has a name and a one-line fix. Changes nothing. Exits 1 when a check fails. The names are listed in [Connect a client](../../docs/connect.md#ergon-doctor).
@@ -182,10 +186,12 @@ Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`
 
 ```usage
 ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
-              [--binary path] [--live-list] [--dry-run] [--yes] [--json]
+              [--binary path] [--live-list] [--remove] [--dry-run] [--yes] [--json]
 ```
 
 Add the MCP entry to a client's config. By default the one catalog entry (`ergon catalog mcp`) that reaches every allowed app; `--per-app` adds this project's app on its own instead. The file is backed up beside itself first, the diff is shown, and you are asked before anything is written (`--yes` skips the question). Other entries are left byte for byte; a second run changes nothing. With no client, shows each one.
+
+`--remove` takes the entry back out. When nothing else was in the file, the file is as it was before, or gone if `connect` created it; a backup is kept either way.
 
 `--live-list` also sets Codex's `features.mcp_tool_list_changed`, so an open Codex session sees an app you allow later. Codex ships it off and marks it as in development.
 

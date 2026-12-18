@@ -7,19 +7,22 @@ import Foundation
 let usage = """
 usage:
   ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
-             [--project path] [--target name-or-folder] [--dry-run]
+             [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
+             [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
-  ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
+  ergon add <candidate-id> (--read | --write) [--name tool] [--describe text] [--target name-or-folder]
             [--scheme name] [--configuration name]
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
-            [--context selection|none] [--show-changes | --no-show-changes] [--dry-run] [--diff] [--force]
+            [--context selection|none] [--show-changes | --no-show-changes]
+            [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
+  ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
   ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
@@ -47,6 +50,7 @@ usage:
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
+  ergon connect <client>... --remove [--per-app] [--project path] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
@@ -65,6 +69,14 @@ usage:
             verify. --direct verifies without Codex. With no --ergon-path or --ergon-url the app
             takes the Ergon package from its repository, branch main. Run it again at any time:
             what is already done is not done twice.
+            After the reads verify it offers one write, the functions you marked with
+            `// @ErgonAction(.write)` first, and says what the approval sheet will do. --write names
+            it without the question; --yes never picks one. --receiver and --context default to
+            what the scan prints for that function: --receiver current for a member of a live
+            document or view, and then --context selection. The write is checked with the app
+            closed (listed as a write, refused); no write is run. --no-write skips the step.
+            --example first writes Pantry, a small Mac app with two reads and one marked write, into
+            ./Pantry (or --project), then goes on from there. For trying ergon with no project.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
             By default it shows the 20 most likely to be useful tools, best first, each with
@@ -94,6 +106,10 @@ usage:
             --context selection pins a write to the document, text and selection shown in the approval
             prompt. If any of them changed before the write runs, nothing is written and the client
             gets context_changed.
+            --read-context adds a read next to a write with --context selection, named <name>Context.
+            It returns the document, an excerpt of the selection and a `context` value. A client
+            passes that value to the write, which then refuses with context_changed if anything
+            moved since the read, before the user is asked.
             --show-changes makes the approval prompt of a live write show the lines it would remove
             and add. The action is tried first with every change refused, so it has to edit text the
             way AppKit expects (insertText, or shouldChangeText before the change), or be a mutating
@@ -108,6 +124,13 @@ usage:
             write, an assignment to state, a save). Add it with --write, or pass --accept-effect
             after reading the code; ergon.json records which hints you accepted.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
+            --all takes Ergon out of the project: every tool, the generated files, the entry
+            point change, the package dependency and ergon.json, then the app's catalog entry and
+            its grants (--keep-catalog leaves those). It lists every file first and asks
+            (--yes skips the question). Package.swift and the Xcode project go back byte for byte
+            to what they were before the first `ergon add`; if their ergon lines were edited since,
+            it says so. Your own code, hooks and marker comments are not touched, and client
+            config is not either: `ergon connect <client> --remove` does that.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
@@ -170,6 +193,9 @@ usage:
             are left byte for byte; a second run changes nothing. With no client, shows each one.
             --live-list also sets Codex's features.mcp_tool_list_changed, so an open Codex session
             sees an app you allow later. Codex ships it off and marks it as in development.
+            --remove takes the entry out again (the catalog entry, or with --per-app this
+            project's). When the file is otherwise as connect left it, it goes back byte for byte
+            to what it was, and a file connect created is deleted. A Codex feature flag stays.
   bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
             and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
             (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).

@@ -37,24 +37,46 @@ public enum ErgonLocalization {
     /// text, so a build that left the catalog out still shows English and never fails.
     package static func text(_ key: String, _ arguments: [CVarArg]) -> String {
         let language = current
-        let format = tables[language]?.localizedString(forKey: key, value: key, table: nil) ?? key
+        let format = tables[language]?[key] ?? key
         guard !arguments.isEmpty else { return format }
         return String(format: format, locale: Locale(identifier: language), arguments: arguments)
     }
 
-    /// One bundle per language, found once.
-    private static let tables: [String: Bundle] = {
-        guard let resources else { return [:] }
-        var tables: [String: Bundle] = [:]
-        // English is the keys themselves, so the catalog compiles to no table for it.
+    /// The texts of each language other than English, by English key, read once.
+    ///
+    /// The catalog reaches the built product in one of two shapes. Xcode and SwiftPM's current
+    /// build system compile it to `tr.lproj/Localizable.strings`. SwiftPM's older "native" build
+    /// system copies `Localizable.xcstrings` as it is. Both are read, so the language does not
+    /// depend on how the app was built.
+    private static let tables: [String: [String: String]] = {
+        guard let folder = resources?.resourceURL else { return [:] }
+        var tables: [String: [String: String]] = [:]
         for language in languages.dropFirst() {
-            guard let folder = resources.resourceURL?.appending(path: language + ".lproj"),
-                FileManager.default.fileExists(atPath: folder.path), let bundle = Bundle(url: folder)
-            else { continue }
-            tables[language] = bundle
+            let compiled = folder.appending(path: language + ".lproj/Localizable.strings")
+            if let table = NSDictionary(contentsOf: compiled) as? [String: String] { tables[language] = table }
+        }
+        if tables.isEmpty, let data = try? Data(contentsOf: folder.appending(path: "Localizable.xcstrings")) {
+            tables = catalogTables(data)
         }
         return tables
     }()
+
+    /// The translated texts in a String Catalog file, by language and then by key.
+    package static func catalogTables(_ data: Data) -> [String: [String: String]] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let strings = root["strings"] as? [String: Any]
+        else { return [:] }
+        var tables: [String: [String: String]] = [:]
+        for (key, entry) in strings {
+            guard let localizations = (entry as? [String: Any])?["localizations"] as? [String: Any] else { continue }
+            for (language, value) in localizations {
+                guard let unit = (value as? [String: Any])?["stringUnit"] as? [String: Any], let text = unit["value"] as? String
+                else { continue }
+                tables[language, default: [:]][key] = text
+            }
+        }
+        return tables
+    }
 
     /// The bundle SwiftPM or Xcode made from this target's resources. Looked for by hand, next
     /// to the executable and inside every loaded bundle: SwiftPM's own `Bundle.module` stops the

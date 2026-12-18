@@ -19,25 +19,36 @@ expect() {
     shift
     OUT="$("$@" 2>&1)" || true
     echo "$OUT"
-    echo "$OUT" | grep -q "$wanted" || { echo "check.sh: expected \"$wanted\" from: $*" >&2; exit 1; }
+    echo "$OUT" | grep -q "$wanted" || fail "expected \"$wanted\" from: $*"
+}
+fail() {
+    echo "check.sh: $*" >&2
+    exit 1
+}
+# How many lines of the tool list match, against how many there must be.
+count() {
+    found="$(echo "$CHECK" | grep -c "$1" || true)"
+    [ "$found" -eq "$2" ] || fail "expected $2 $3 in the tool list, found $found"
 }
 expect "No changes" "$ERGON" generate --dry-run
 expect "5 marked actions are already added as marked" "$ERGON" add --marked --dry-run
 
-"$ERGON" build
-BIN=.build/out/Products/Debug/Sheaf
+"$ERGON" build || fail "the build failed"
+# Ask where the build went: SwiftPM's two build systems use different folders.
+BIN="$(swift build --show-bin-path)/Sheaf"
 
 # Two reads and three writes, and no warning about a missing hook.
-CHECK="$("$BIN" mcp --check 2>&1)"
+[ -x "$BIN" ] || fail "the build left no binary at $BIN"
+CHECK="$("$BIN" mcp --check 2>&1)" || { echo "$CHECK"; fail "\"$BIN mcp --check\" exited with an error"; }
 echo "$CHECK"
-[ "$(echo "$CHECK" | grep -c "	read$")" -eq 2 ]
-[ "$(echo "$CHECK" | grep -c "	write$")" -eq 3 ]
-[ "$(echo "$CHECK" | wc -l | tr -d ' ')" -eq 5 ]
+count "	read$" 2 "reads"
+count "	write$" 3 "writes"
+count "" 5 "lines in all (a sixth line is a warning)"
 
 # Every write is listed with its rules and refused while the app is closed.
-"$ERGON" verify --writes
+"$ERGON" verify --writes || fail "\"ergon verify --writes\" failed"
 
 # Every tool against a document window that is never on screen: the prompt shows the lines that
 # change, Deny writes nothing, and a selection or text that changed while asking writes nothing.
-"$BIN" --self-test
+"$BIN" --self-test || fail "the self-test failed"
 echo "Sheaf showcase: ok"

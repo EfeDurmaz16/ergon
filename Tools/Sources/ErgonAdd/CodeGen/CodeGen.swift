@@ -65,7 +65,10 @@ struct CodeGenerator {
         var codes: [ActionCode] = []
         var problems: [String] = []
         for (action, candidate) in actions.sorted(by: { $0.0.name < $1.0.name }) {
-            do { codes.append(try code(for: candidate, action: action)) }
+            do {
+                codes.append(try code(for: candidate, action: action))
+                if let read = try contextRead(for: candidate, action: action) { codes.append(read) }
+            }
             catch let error as NotGeneratable { problems.append("\(action.name) (\(action.id)): \(error.description)") }
         }
         if !problems.isEmpty {
@@ -275,12 +278,14 @@ struct CodeGenerator {
             body.append("}")
         }
 
-        // The same call as statements, for `--show-changes` to try before the prompt.
+        // The same call as statements, for `--show-changes` to try before the prompt. `_ =` on a
+        // call that returns nothing warns in Swift 6.
+        func discard(_ expression: String) -> String { output.isVoid ? expression : "_ = " + expression }
         var dry: [String] = []
         if action.showChanges == true, live != nil {
             dry += plans.flatMap(decode)
             if defaulted.isEmpty {
-                dry.append("_ = \(call([]))")
+                dry.append(discard(call([])))
             } else {
                 let subjects = defaulted.map(\.variable)
                 dry.append("switch (\(subjects.joined(separator: ", "))\(subjects.count == 1 ? ", ()" : "")) {")
@@ -293,7 +298,7 @@ struct CodeGenerator {
                     }
                     if subjects.count == 1 { patterns.append("_") }
                     dry.append("case (\(patterns.joined(separator: ", "))):")
-                    dry.append("    _ = \(call(present))")
+                    dry.append("    " + discard(call(present)))
                 }
                 dry.append("}")
             }
@@ -330,7 +335,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         // Pinned first, so after approval a changed context is named before the app's own check runs.
-        lines += pinnedModifier(live, effect: action.effect)
+        lines += pinnedModifier(live, effect: action.effect, undoName: undoActionName(action.name))
         lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
         lines += liveHookModifier(live)

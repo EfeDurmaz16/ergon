@@ -124,7 +124,7 @@ A user can allow an app for one client only, with `ergon catalog allow <app> --c
 
 ## Swift client
 
-`ErgonClient` is a library product of the root package for macOS 14 and later. It depends only on Foundation, and is a thin layer over the contract on this page. It starts `ergon catalog mcp`, speaks MCP over stdio, and turns refusals into typed errors.
+`ErgonClient` is a library product of the root package for macOS 13 and later. It depends only on Foundation, and is a thin layer over the contract on this page. It starts `ergon catalog mcp`, speaks MCP over stdio, and turns refusals into typed errors.
 
 ```swift
 import ErgonClient

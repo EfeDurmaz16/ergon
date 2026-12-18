@@ -80,6 +80,10 @@ public struct Candidate: Codable, Sendable, Equatable {
     /// Bindable candidates only: why the description a tool would get is too thin for a model
     /// to choose the tool by, nil when it is good enough. See ``Descriptions``.
     public var thinDescription: String? = nil
+    /// Set with `thinDescription`: a description built only from what the declaration shows
+    /// (its name, labels, types, owner and the owner's doc comment). `ergon add` uses it when
+    /// the developer gives no text. See ``Descriptions/proposal(for:ownerDoc:)``.
+    public var proposedDescription: String? = nil
 }
 
 public struct UntrustedText: Codable, Sendable, Equatable {
