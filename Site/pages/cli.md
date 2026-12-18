@@ -141,7 +141,7 @@ Run one read through the built app's `mcp` over stdio and print its `structuredC
 
 ```usage
 ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
-             [--direct] [--repeat N] [--json]
+             [--direct] [--live] [--repeat N] [--json]
 ergon verify --writes [--live] [--project path] [--binary path] [--json]
 ```
 

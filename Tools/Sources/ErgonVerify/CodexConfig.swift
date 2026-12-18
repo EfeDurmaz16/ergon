@@ -33,8 +33,14 @@ public func tomlArray(_ values: [String]) -> String {
 /// The config.toml for an isolated Codex home: no model provider that can answer (it points
 /// at 127.0.0.1:1), no update checks, analytics, shell, plugins, apps, hooks or browser, and
 /// exactly one stdio MCP server, the one under test. Mirrors Connect/src/verify.ts.
-public func renderCodexConfig(command: [String], passing extra: [String] = []) -> String {
-    let variables = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"] + extra.sorted()
+///
+/// `liveTemporary` is for a check against the running app: the server gets that folder as its
+/// TMPDIR, where the app's socket is, and no ERGON_LOCAL, so `<App> mcp` relays to the app.
+/// Codex itself keeps the isolated TMPDIR.
+public func renderCodexConfig(command: [String], passing extra: [String] = [], liveTemporary: String? = nil) -> String {
+    let own = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
+    let variables = own.filter { liveTemporary == nil || ($0 != "TMPDIR" && $0 != "ERGON_LOCAL") } + extra.sorted()
+    let live = liveTemporary.map { "env = { TMPDIR = \(tomlString($0)) }\n" } ?? ""
     precondition(!command.isEmpty, "command needs an executable")
     return """
         check_for_update_on_startup = false
@@ -63,7 +69,7 @@ public func renderCodexConfig(command: [String], passing extra: [String] = []) -
         command = \(tomlString(command[0]))
         args = \(tomlArray(Array(command.dropFirst())))
         env_vars = \(tomlArray(variables))
-
+        \(live)
         """
 }
 
@@ -75,6 +81,9 @@ struct IsolatedHome {
     /// Variables the server under test gets on top of the isolated ones, such as the catalog
     /// folder for `ergon catalog mcp`. The caller names each one; nothing else passes through.
     var extra: [String: String] = [:]
+    /// Set for a check against the running app: the folder its socket is under (the caller's
+    /// own temporary folder). The server then relays to the app; home and receipts stay isolated.
+    var liveTemporary: String?
     var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
 
     /// `command` is the server command line. When its executable is a signed app that runs in
@@ -129,7 +138,7 @@ struct IsolatedHome {
         let file = codex.appending(path: "config.toml")
         guard
             FileManager.default.createFile(
-                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command, passing: Array(extra.keys)).utf8),
+                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command, passing: Array(extra.keys), liveTemporary: liveTemporary).utf8),
                 attributes: [.posixPermissions: 0o600])
         else {
             throw CocoaError(.fileWriteUnknown)
@@ -157,8 +166,10 @@ struct IsolatedHome {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
         // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
-        return extra.merging(["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
-                              "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]) { $1 }
+        var variables = ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": liveTemporary ?? home, "PATH": path,
+                         "ERGON_RECEIPTS_DIR": plain(receipts)]
+        if liveTemporary == nil { variables["ERGON_LOCAL"] = "1" }
+        return extra.merging(variables) { $1 }
     }
 
     /// A filesystem path without a trailing slash.

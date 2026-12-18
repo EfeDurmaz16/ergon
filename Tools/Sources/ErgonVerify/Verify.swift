@@ -60,6 +60,8 @@ public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringCo
         case protocolError
         /// A write is listed, annotated or refused in a way that breaks the write contract.
         case writeContract
+        /// The tool answers only from the running app, and the app is closed.
+        case appNotRunning
     }
 
     public var kind: Kind
@@ -130,7 +132,7 @@ public let testedCodexVersionPrefix = "0.172."
 public func verifyWithCodex(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
     startupTimeout: Duration = .seconds(180), codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:],
-    progress: (@Sendable (String) -> Void)? = nil
+    live: Bool = false, progress: (@Sendable (String) -> Void)? = nil
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -139,6 +141,7 @@ public func verifyWithCodex(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
         try home.writeCodexConfig(command: command)
     } catch {
@@ -157,7 +160,7 @@ public func verifyWithCodex(
 /// cannot drive. Results are labeled `.direct`; this never claims a Codex verification.
 public func verifyDirect(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30),
-    serverEnvironment: [String: String] = [:]
+    serverEnvironment: [String: String] = [:], live: Bool = false
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -165,6 +168,7 @@ public func verifyDirect(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
     } catch {
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
@@ -362,6 +366,9 @@ struct Outcome {
 /// Reads a `tools/call`-shaped result and compares it with the expectation.
 func evaluate(_ result: [String: JSON], expected: JSON) -> Outcome {
     if let flag = result["isError"], flag != .null, flag != .bool(false) {
+        if errorCode(result) == "app_not_running" {
+            return Outcome(failure: VerifyFailure(.appNotRunning, "The app is not running, and this tool answers only from the running app."))
+        }
         // The app wrote this text for the developer running the check, so show it, cut short.
         let said = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
             guard case .string(let text)? = item.objectValue?["text"] else { return nil }
@@ -816,4 +823,11 @@ final class StartupPhase: @unchecked Sendable {
         get { lock.lock(); defer { lock.unlock() }; return value }
         set { lock.lock(); value = newValue; lock.unlock() }
     }
+}
+
+/// The folder a running app's live socket folder is under: ERGON_SOCKET_DIR when a test run
+/// moved it, else this user's temporary folder. The app's `mcp` entry gets it as TMPDIR, which
+/// puts an entry built before ERGON_SOCKET_DIR existed in the same place.
+public func liveSocketBase(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
 }

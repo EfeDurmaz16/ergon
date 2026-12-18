@@ -1,6 +1,7 @@
 @testable import ErgonAdd
 import ErgonMark
 import ErgonScan
+import ErgonVerify
 import Foundation
 import Testing
 @testable import ergon
@@ -178,5 +179,52 @@ struct InitPlanTests {
         try "edited by hand".write(to: folder.appendingPathComponent("a.swift"), atomically: true, encoding: .utf8)
         try "appeared".write(to: folder.appendingPathComponent("new.swift"), atomically: true, encoding: .utf8)
         #expect(changedSincePlanned(changes, root: folder.path) == ["a.swift", "new.swift"])
+    }
+
+    /// `verify --live` must not take a closed app's fallback answer for the app's own.
+    @Test func aClosedAppIsToldApartFromAnOpenOne() throws {
+        let folder = "/tmp/ergon-live-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: folder + "/ergon-\(getuid())", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let paths = LiveApp.socketPaths(app: "My App!", binary: "/x/MyApp", temporary: folder)
+        #expect(paths == [folder + "/ergon-\(getuid())/MyApp.sock"])
+        #expect(!LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        // A file with nobody listening behind it is a closed app.
+        FileManager.default.createFile(atPath: paths[0], contents: nil)
+        #expect(!LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        try FileManager.default.removeItem(atPath: paths[0])
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in for (index, byte) in paths[0].utf8.enumerated() { buffer[index] = byte } }
+        let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        try #require(bound == 0 && listen(fd, 1) == 0)
+        #expect(LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        #expect(LiveApp.openCommand(binary: "/Apps/My App.app/Contents/MacOS/My App") == "open '/Apps/My App.app'")
+    }
+
+    /// A read marked needsApp goes to the open app, and is named as not checked when it is closed.
+    @Test func readsThatNeedTheAppAreSplitOff() throws {
+        let root = "/tmp/ergon-need-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        #expect(LiveNeed.tools(root: root).isEmpty)
+        try #"{"actions":[{"name":"selected","needsApp":true},{"name":"items"},{"name":"old","needsApp":false}]}"#
+            .write(toFile: root + "/ergon.json", atomically: true, encoding: .utf8)
+        let needing = LiveNeed.tools(root: root)
+        #expect(needing == ["selected"])
+        let cases = ["items", "selected"].map { VerifyCase(tool: $0, arguments: [:], expected: 1) }
+        let open = LiveNeed.split(cases, needing: needing, appIsOpen: true)
+        #expect(open.closed.map(\.tool) == ["items"] && open.live.map(\.tool) == ["selected"] && open.notChecked.isEmpty)
+        let closed = LiveNeed.split(cases, needing: needing, appIsOpen: false)
+        #expect(closed.closed.map(\.tool) == ["items"] && closed.live.isEmpty && closed.notChecked.map(\.tool) == ["selected"])
+        #expect(LiveNeed.notCheckedLine("selected", open: "open X.app").contains("app_not_running"))
+        #expect(LiveNeed.initNote([], app: "Feeds", open: "open X.app") == nil)
+        #expect(LiveNeed.initNote(["selected"], app: "Feeds", open: "open X.app")
+            == "1 tool was not checked (selected): it answers only from the running Feeds, and it is closed. Open it (open X.app), then run `ergon verify --live`.")
+        #expect(LiveNeed.initNote(["a", "b"], app: "Feeds", open: "open X.app")?.hasPrefix("2 tools were not checked (a, b): they answer") == true)
+        #expect(liveSocketBase(["ERGON_SOCKET_DIR": "/tmp/x"]) == "/tmp/x" && liveSocketBase(["ERGON_SOCKET_DIR": ""]) == NSTemporaryDirectory())
     }
 }
