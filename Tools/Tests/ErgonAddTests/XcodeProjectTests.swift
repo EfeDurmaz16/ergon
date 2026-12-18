@@ -44,15 +44,27 @@ struct XcodeFixture {
         try text.write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
     }
 
-    func plan(_ id: String, target: String? = nil) throws -> (ErgonManifest, [FileChange]) {
+    func plan(_ id: String, target: String? = nil, url: String? = nil, branch: String? = nil) throws -> (ErgonManifest, [FileChange]) {
         let workspace = try self.workspace
-        let manifest = try workspace.add(AddRequest(candidateID: id, effect: .read, target: target, ergonPath: ergon.path))
+        let manifest = try workspace.add(AddRequest(candidateID: id, effect: .read, target: target, ergonPath: url == nil ? ergon.path : nil,
+                                                    ergonURL: url, ergonBranch: branch))
         return (manifest, try workspace.plan(manifest))
     }
 
     @discardableResult
-    func add(_ id: String, target: String? = nil) throws -> [FileChange] {
-        let (manifest, changes) = try plan(id, target: target)
+    func add(_ id: String, target: String? = nil, url: String? = nil, branch: String? = nil) throws -> [FileChange] {
+        let (manifest, changes) = try plan(id, target: target, url: url, branch: branch)
+        try workspace.apply(changes, manifest: manifest)
+        return changes
+    }
+
+    /// What `ergon upgrade` does to the project: point ergon.json at another package, then plan.
+    @discardableResult
+    func move(to dependency: ErgonManifest.Dependency) throws -> [FileChange] {
+        let workspace = try self.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.ergon = dependency
+        let changes = try workspace.plan(manifest)
         try workspace.apply(changes, manifest: manifest)
         return changes
     }
@@ -62,6 +74,9 @@ struct XcodeFixture {
         let manifest = try workspace.remove(name: name)
         try workspace.apply(try workspace.plan(manifest), manifest: manifest)
     }
+
+    /// The checkout as `ergon add` records it: with links resolved (/var is /private/var).
+    var ergonRealPath: String { (try? Workspace(root: ergon.path).root) ?? ergon.path }
 
     func cleanUp() { try? FileManager.default.removeItem(at: base) }
 }
@@ -84,6 +99,7 @@ private func expectGolden(_ changes: [FileChange], project: String, golden: Stri
     #expect(change.diff == expected)
 }
 
+private let ergonRepository = "https://github.com/EfeDurmaz16/ergon.git"
 private let greetingID = "Plain/Greeting.swift#greeting(for:)"
 private let wordsID = "Editor/Words.swift#wordCount(of:)"
 private let titleID = "Notes/Titles.swift#title(of:)"
@@ -189,6 +205,62 @@ struct XcodeProjectTests {
         #expect(!added.isEmpty && !added.contains { $0.contains("Share") || $0.contains("Launcher") }, "\(diff)")
         let command = try #require(try fixture.workspace.xcodeBuildCommand(manifest))
         #expect(command.contains(" 'ERGON_BUNDLE_ID_Helpers=dev.ergon.fixture.Helpers.ergon-test' 'ERGON_BUNDLE_ID_Launcher=dev.ergon.fixture.Helpers.ergon-test.Launcher' 'ERGON_BUNDLE_ID_Share=dev.ergon.fixture.Helpers.ergon-test.Share' CODE_SIGNING_ALLOWED=NO "), "\(command)")
+    }
+
+    @Test func localCheckoutMovesToTheRepositoryAndBack() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        let path = "Plain.xcodeproj/project.pbxproj"
+        try fixture.add(greetingID)
+        let local = try #require(fixture.read(path))
+        let linked = try #require(local.split(separator: "\n").first { $0.contains("ErgonMCP in Frameworks */ = {") })
+        let changes = try fixture.move(to: .remote(url: ergonRepository, branch: "main"))
+        try expectGolden(changes, project: "Plain.xcodeproj", golden: "Plain.remote.diff")
+        let remote = try #require(fixture.read(path))
+        #expect(remote.contains("kind = branch;") && remote.contains("branch = main;") && !remote.contains("XCLocalSwiftPackageReference"))
+        // The product stays on the target, linked by the same build file.
+        #expect(remote.contains(String(linked)))
+        #expect(remote.contains("package = ") && remote.contains("productName = ErgonMCP;"))
+        #expect(try fixture.move(to: .remote(url: ergonRepository, branch: "main")).isEmpty)
+        // A version instead of the branch changes the requirement in place.
+        let versioned = try fixture.move(to: .remote(url: ergonRepository, from: "0.2.0"))
+        let body = try #require(versioned.first { $0.path == path }).diff
+        #expect(body.contains("+\t\t\t\tkind = upToNextMajorVersion;") && body.contains("+\t\t\t\tminimumVersion = 0.2.0;"), "\(body)")
+        // And back to the checkout: the project is what the first add wrote.
+        try fixture.move(to: .local(path: fixture.ergonRealPath))
+        #expect(fixture.read(path) == local)
+        #expect(try fixture.move(to: .local(path: fixture.ergonRealPath)).isEmpty)
+    }
+
+    @Test func repositoryMovesToALocalCheckoutAndOtherPackagesStay() throws {
+        let fixture = try XcodeFixture("Packages")
+        defer { fixture.cleanUp() }
+        let path = "Notes.xcodeproj/project.pbxproj"
+        let original = try #require(fixture.read(path))
+        // `ergon add --ergon-url ... --ergon-branch main`: no tag is needed to resolve.
+        let changes = try fixture.add(titleID, url: ergonRepository, branch: "main")
+        try expectGolden(changes, project: "Notes.xcodeproj", golden: "Packages.remote.diff")
+        #expect(try fixture.workspace.loadManifest()?.ergon == .remote(url: ergonRepository, branch: "main"))
+        let swapped = try fixture.move(to: .local(path: fixture.ergonRealPath))
+        try expectGolden(swapped, project: "Notes.xcodeproj", golden: "Packages.local.diff")
+        let local = try #require(fixture.read(path))
+        #expect(local.contains("relativePath = Packages/NotesKit;") && local.contains("relativePath = ../ergon;"))
+        #expect(!local.contains("XCRemoteSwiftPackageReference") && local.contains("ErgonMCP in Frameworks"))
+        #expect(try fixture.move(to: .local(path: fixture.ergonRealPath)).isEmpty)
+        try fixture.remove("title")
+        #expect(fixture.read(path) == original)
+    }
+
+    @Test func branchNeedsARepository() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        #expect { try workspace.add(AddRequest(candidateID: greetingID, effect: .read, ergonPath: fixture.ergon.path, ergonBranch: "main")) } throws: {
+            ($0 as? AddError)?.description.contains("cannot be combined") == true
+        }
+        #expect { try workspace.add(AddRequest(candidateID: greetingID, effect: .read, ergonURL: ergonRepository, ergonFrom: "0.1.0", ergonBranch: "main")) } throws: {
+            ($0 as? AddError)?.description == "Pass --ergon-from <version> or --ergon-branch <name>, not both."
+        }
     }
 
     @Test func severalAppTargetsNeedTarget() throws {

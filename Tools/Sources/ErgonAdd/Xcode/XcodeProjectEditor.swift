@@ -180,45 +180,23 @@ enum XcodeProjectEditor {
 
         // 1. The package and the ErgonMCP product on the target.
         let existing = (target.packageProductDependencies ?? []).filter { $0.productName == product }
-        if active, existing.isEmpty {
+        if active {
+            guard edit.dependency.path != nil || edit.dependency.url != nil else { throw AddError("ergon.json has no ergon path or URL.") }
             let dependency: XCSwiftPackageProductDependency
-            if let path = edit.dependency.path {
-                let relativePath = relative(path, to: projectFolder)
-                if !root.localPackages.contains(where: { isErgonCheckout($0, path: path, projectFolder: projectFolder) }) {
-                    let reference = XCLocalSwiftPackageReference(relativePath: relativePath)
-                    project.add(object: reference)
-                    root.localPackages.append(reference)
-                }
-                // Xcode writes a local package's product without `package`: it resolves by name.
-                dependency = XCSwiftPackageProductDependency(productName: product)
-            } else if let url = edit.dependency.url {
-                let reference: XCRemoteSwiftPackageReference
-                if let found = root.remotePackages.first(where: { $0.repositoryURL == url }) {
-                    reference = found
-                } else {
-                    reference = XCRemoteSwiftPackageReference(
-                        repositoryURL: url, versionRequirement: .upToNextMajorVersion(edit.dependency.from ?? "0.1.0"))
-                    project.add(object: reference)
-                    root.remotePackages.append(reference)
-                }
-                dependency = XCSwiftPackageProductDependency(productName: product, package: reference)
+            if let found = existing.first {
+                dependency = found
             } else {
-                throw AddError("ergon.json has no ergon path or URL.")
+                dependency = XCSwiftPackageProductDependency(productName: product)
+                project.add(object: dependency)
+                if target.packageProductDependencies == nil { target.packageProductDependencies = [] }
+                target.packageProductDependencies?.append(dependency)
             }
-            project.add(object: dependency)
-            if target.packageProductDependencies == nil { target.packageProductDependencies = [] }
-            target.packageProductDependencies?.append(dependency)
-            let buildFile = PBXBuildFile(product: dependency)
-            project.add(object: buildFile)
-            let frameworks = try frameworksPhase()
-            if frameworks.files == nil { frameworks.files = [] }
-            frameworks.files?.append(buildFile)
-        } else if active {
-            // Already declared: make sure it is still linked, in case the line was removed by hand.
-            let dependency = existing[0]
+            // The package reference follows ergon.json: local or remote, URL, version or branch.
+            syncPackage(dependency, edit.dependency, project, root, projectFolder: projectFolder)
+            // Linked, also after the line was removed by hand. An unlinked build file still in
+            // the project is reused, so its id stays.
             let frameworks = try frameworksPhase()
             if !(frameworks.files ?? []).contains(where: { $0.product === dependency }) {
-                // Reuse the unlinked build file when it is still in the project, so its id stays.
                 let buildFile = project.buildFiles.first { $0.product === dependency } ?? PBXBuildFile(product: dependency)
                 if !project.buildFiles.contains(where: { $0 === buildFile }) { project.add(object: buildFile) }
                 if frameworks.files == nil { frameworks.files = [] }
@@ -287,6 +265,63 @@ enum XcodeProjectEditor {
             }
         }
         return XcodeProjectEdited(text: try render(project), ownsFrameworksPhase: ownsFrameworksPhase)
+    }
+
+    /// Makes the project's ergon package reference the one ergon.json names, in place where it
+    /// can (so ids stay), and attaches the ErgonMCP product to it. A local package's product has
+    /// no `package`: Xcode resolves it by name.
+    private static func syncPackage(_ dependency: XCSwiftPackageProductDependency, _ wanted: ErgonManifest.Dependency,
+                                    _ project: PBXProj, _ root: PBXProject, projectFolder: String) {
+        func drop(_ reference: XCRemoteSwiftPackageReference) {
+            let used = project.nativeTargets.contains { ($0.packageProductDependencies ?? []).contains { $0 !== dependency && $0.package === reference } }
+            guard !used else { return }
+            root.remotePackages.removeAll { $0 === reference }
+            project.delete(object: reference)
+        }
+        if let path = wanted.path {
+            if let remote = dependency.package {
+                dependency.package = nil
+                drop(remote)
+            }
+            let relativePath = relative(path, to: projectFolder)
+            let locals = root.localPackages.filter { isErgonCheckout($0, path: path, projectFolder: projectFolder) }
+            if let current = locals.first(where: { $0.relativePath == relativePath }) ?? locals.first {
+                current.relativePath = relativePath
+            } else {
+                let reference = XCLocalSwiftPackageReference(relativePath: relativePath)
+                project.add(object: reference)
+                root.localPackages.append(reference)
+            }
+        } else if let url = wanted.url {
+            let identity = remoteIdentity(url)
+            for reference in root.localPackages where isErgonLocal(reference, identity: identity, projectFolder: projectFolder) {
+                root.localPackages.removeAll { $0 === reference }
+                project.delete(object: reference)
+            }
+            let requirement: XCRemoteSwiftPackageReference.VersionRequirement = wanted.branch.map { .branch($0) }
+                ?? .upToNextMajorVersion(wanted.from ?? "0.1.0")
+            let reference: XCRemoteSwiftPackageReference
+            if let current = dependency.package ?? root.remotePackages.first(where: { $0.repositoryURL == url }) {
+                reference = current
+                if reference.repositoryURL != url { reference.repositoryURL = url }
+                if reference.versionRequirement != requirement { reference.versionRequirement = requirement }
+            } else {
+                reference = XCRemoteSwiftPackageReference(repositoryURL: url, versionRequirement: requirement)
+                project.add(object: reference)
+            }
+            if !root.remotePackages.contains(where: { $0 === reference }) { root.remotePackages.append(reference) }
+            if dependency.package !== reference { dependency.package = reference }
+        }
+    }
+
+    /// A local package that is an ergon checkout, when ergon.json names a URL: it holds
+    /// `Sources/ErgonMCP`, or it points nowhere and has the URL's identity.
+    private static func isErgonLocal(_ reference: XCLocalSwiftPackageReference, identity: String, projectFolder: String) -> Bool {
+        let resolved = reference.relativePath.hasPrefix("/") ? reference.relativePath
+            : (projectFolder as NSString).appendingPathComponent(reference.relativePath)
+        let folder = (resolved as NSString).standardizingPath
+        if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
+        return !FileManager.default.fileExists(atPath: folder) && packageIdentity(reference.relativePath) == identity
     }
 
     /// Drops the Ergon package reference when no target uses one of its products any more.
