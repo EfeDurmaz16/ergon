@@ -8,6 +8,26 @@ public enum MCPCaller {
     @TaskLocal public static var name: String?
 }
 
+/// The other writes waiting behind the one the app is asking about, readable from inside
+/// `confirmWrite` as ``current``. A prompt can show ``waiting`` and offer ``denyAll()``.
+@MainActor
+public final class PendingWrites {
+    /// The line of the server whose write is being confirmed in this task.
+    @TaskLocal public static var current: PendingWrites?
+
+    /// Requests waiting their turn, not counting the one being asked about.
+    public fileprivate(set) var waiting = 0 {
+        didSet { if waiting != oldValue { changed?() } }
+    }
+    /// Called when ``waiting`` changes, so an open prompt can show the new number.
+    public var changed: (@MainActor () -> Void)?
+    fileprivate var denyEverything: @MainActor () -> Void = {}
+
+    /// Deny the write being asked about and every write waiting behind it. None of them runs,
+    /// and the waiting ones are never shown. Requests that arrive later are asked as usual.
+    public func denyAll() { denyEverything() }
+}
+
 /// Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
 /// `isError: true`. The text in `content` is for people and models and may change; the code is
 /// for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
@@ -93,6 +113,15 @@ public final class MCPServer {
     private let deviceOwner: DeviceOwnerCheck
     /// True while a write from any peer waits for its decision or runs.
     package private(set) var writing = false
+    /// The writes waiting behind the one being decided. See ``PendingWrites``.
+    public let pendingWrites = PendingWrites()
+    /// How many writes may wait. One more is refused with `write_pending`.
+    public var maximumWaitingWrites = 8
+    private enum Turn { case go, deniedWithAll, left }
+    private var waiters: [(ticket: UInt64, continuation: CheckedContinuation<Turn, Never>)] = []
+    private var lastTicket: UInt64 = 0
+    /// The question on screen, for ``PendingWrites/denyAll()``.
+    private var asking: Question?
     /// The stdio peer stopped sending. See ``Session/inputClosed``.
     package var inputClosed: Bool {
         get { stdio.inputClosed }
@@ -300,10 +329,6 @@ public final class MCPServer {
             } else if AIPause.isPaused(in: accessDirectory) {
                 problem = Problem(.paused)
                 text = "AI access to \(appName) is paused. Resume it in \(appName), then try again."
-            } else if let wait = rateWait(write: tool.effect == .irreversible, session: session) {
-                let seconds = max(1, Int(wait.rounded(.up)))
-                problem = Problem(.rateLimited, ["retryAfterSeconds": .number(Double(seconds))])
-                text = "\(appName) is getting calls too fast. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds")."
             } else if let unavailableMessage {
                 problem = Problem(.appNotRunning)
                 text = unavailableMessage
@@ -313,6 +338,11 @@ public final class MCPServer {
             } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 problem = Problem(.inputRejected)
                 text = "Arguments do not match the tool schema: " + violation
+            // Counted last, so only a call that would otherwise run uses up the allowance.
+            } else if let wait = rateWait(write: tool.effect == .irreversible, session: session) {
+                let seconds = max(1, Int(wait.rounded(.up)))
+                problem = Problem(.rateLimited, ["retryAfterSeconds": .number(Double(seconds))])
+                text = "\(appName) is getting calls too fast. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds")."
             } else if tool.effect == .irreversible {
                 (text, problem) = await write(tool, arguments: .object(arguments), clientKey: clientKey, session: session)
             } else {
@@ -529,17 +559,52 @@ public final class MCPServer {
         guard !session.inputClosed else {
             return ("The client closed its input. Write not run.", Problem(.clientClosed))
         }
-        guard !writing else {
-            return (
-                "Another write is waiting for a decision in \(self.name). Try again once it is decided.",
-                Problem(.writePending)
-            )
-        }
-        writing = true
         session.writing = true
+        defer { session.writing = false }
+        if writing {
+            // One prompt at a time. This write waits in line; its preview is made when its turn
+            // comes, so it shows the app as it is then.
+            guard waiters.count < maximumWaitingWrites else {
+                let count = waiters.count
+                return (
+                    "\(count) other \(count == 1 ? "write is" : "writes are") already waiting for a decision in \(self.name). "
+                        + "Try again once they are decided.",
+                    Problem(.writePending)
+                )
+            }
+            lastTicket += 1
+            let ticket = lastTicket
+            let turn = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    waiters.append((ticket, continuation))
+                    pendingWrites.waiting = waiters.count
+                }
+            } onCancel: {
+                Task { @MainActor in self.leave(ticket) }
+            }
+            switch turn {
+            case .go: break
+            case .left:
+                return ("The client went away while its write was waiting. Write not run.", Problem(.denied))
+            case .deniedWithAll:
+                // Receipted like any denial. It never held the turn, so it does not pass it on.
+                if let action = try? await runtime.stage(named: name, argumentsJSON: arguments.jsonString, clientKey: clientKey) {
+                    _ = try? await runtime.deny(action.id)
+                }
+                return ("Write denied by host, with the other waiting requests.", Problem(.denied))
+            }
+        } else {
+            writing = true
+        }
+        // Hand the turn to the next in line, or free it.
         defer {
-            writing = false
-            session.writing = false
+            if waiters.isEmpty {
+                writing = false
+            } else {
+                let next = waiters.removeFirst()
+                pendingWrites.waiting = waiters.count
+                next.continuation.resume(returning: .go)
+            }
         }
         do {
             let action: Approval
@@ -600,6 +665,23 @@ public final class MCPServer {
         }
     }
 
+    /// A waiting client went away: give up its place.
+    private func leave(_ ticket: UInt64) {
+        guard let index = waiters.firstIndex(where: { $0.ticket == ticket }) else { return }
+        let waiter = waiters.remove(at: index)
+        pendingWrites.waiting = waiters.count
+        waiter.continuation.resume(returning: .left)
+    }
+
+    private func denyAllPending() {
+        let waiting = waiters
+        waiters = []
+        pendingWrites.waiting = 0
+        for waiter in waiting { waiter.continuation.resume(returning: .deniedWithAll) }
+        asking?.work?.cancel()
+        asking?.finish(false)
+    }
+
     private enum Decision { case approved, denied, timedOut, ownerFailed }
 
     /// Ask the host, then the device owner if the tool needs one. A tool that requires the device
@@ -608,9 +690,15 @@ public final class MCPServer {
     private func decide(_ action: Approval, strong: Bool, session: Session) async -> Decision {
         guard !Task.isCancelled else { return .denied }
         let confirm = confirmWrite
+        pendingWrites.denyEverything = { [weak self] in self?.denyAllPending() }
+        let line = pendingWrites
         let host = await MCPCaller.$name.withValue(session.clientName) {
-            await answer { await confirm(action) }
+            await PendingWrites.$current.withValue(line) {
+                await answer(deniable: true) { await confirm(action) }
+            }
         }
+        // A prompt that is gone must not be told about later changes.
+        pendingWrites.changed = nil
         guard let host else { return .timedOut }
         guard host, !Task.isCancelled else { return .denied }
         guard strong else { return .approved }
@@ -638,9 +726,11 @@ public final class MCPServer {
     /// The question's answer, or nil when `approvalTimeout` passed first. The question runs in
     /// its own task, so a host that never answers and ignores cancellation cannot hold the write
     /// open: the timeout answers for it, and a late answer is dropped.
-    private func answer(_ question: @escaping @MainActor @Sendable () async -> Bool) async -> Bool? {
+    private func answer(deniable: Bool = false, _ question: @escaping @MainActor @Sendable () async -> Bool) async -> Bool? {
         let pending = Question()
         let timeout = approvalTimeout
+        if deniable { asking = pending }
+        defer { if asking === pending { asking = nil } }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pending.continuation = continuation

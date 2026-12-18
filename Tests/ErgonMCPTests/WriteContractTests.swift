@@ -236,7 +236,7 @@ struct WriteContractTests {
         #expect(await call(standIn, "log").code == "app_not_running")
     }
 
-    @Test func aSecondWriteWhileOneWaitsIsWritePendingForAnyPeer() async throws {
+    @Test func aSecondWriteWhileOneWaitsIsNotShownUntilTheFirstIsDecided() async throws {
         defer { cleanup() }
         let host = Host()
         let server = try server(host)
@@ -246,13 +246,20 @@ struct WriteContractTests {
         let second = MCPServer.Session()
         async let slow = call(server, "log", session: first)
         while host.callers.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        let blocked = await call(server, "log", n: 2, session: second)
-        #expect(blocked.isError && blocked.code == "write_pending")
+        async let waiting = call(server, "log", n: 2, session: second)
+        while server.pendingWrites.waiting == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        // One prompt at a time: the second request has not reached the user.
+        #expect(host.callers.count == 1)
         // Reads are not held up by the prompt.
         #expect(await call(server, "peek", session: second).text == "seen")
+        // With no room to wait, a write is told to come back.
+        server.maximumWaitingWrites = 1
+        let refused = await call(server, "log", n: 3, session: MCPServer.Session())
+        #expect(refused.isError && refused.code == "write_pending")
         host.release = true
         #expect(await slow.code == "denied")
-        #expect(host.runs.isEmpty)
+        #expect(await waiting.code == "denied")
+        #expect(host.callers.count == 2 && host.runs.isEmpty)
     }
 
     // MARK: Repeats

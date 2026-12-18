@@ -76,7 +76,10 @@ Each row is a claim and the test that holds it. `Suite.test` names a Swift Testi
 | The client's name is shown as its own claim and cannot pose as the prompt's text. | `PreviewTextTests.thePromptNamesTheClientAsAClaimAndCannotBeSpoofedByItsName` |
 | Nobody answers: denied after the timeout, even if the app's own code never returns. | `WriteContractTests.aHostThatNeverAnswersIsDeniedAfterTheTimeout` |
 | The client disconnects while the prompt is open: denied, never run. | `LiveSocketTests.droppedConnectionDuringApprovalDeniesAndNeverRuns` |
-| One prompt at a time. A second write is told to come back, whoever sent it. | `WriteContractTests.aSecondWriteWhileOneWaitsIsWritePendingForAnyPeer` |
+| One prompt at a time. A second write waits in line and is not shown until the first is decided, whoever sent it. | `WriteContractTests.aSecondWriteWhileOneWaitsIsNotShownUntilTheFirstIsDecided`, `PendingWritesTests.writesFromSeveralClientsWaitInLineAndAreAskedOneAtATimeInOrder` |
+| Deny all denies the request on screen and every waiting one; none runs and each is receipted. | `PendingWritesTests.denyAllDeniesTheOneOnScreenAndEveryOneWaitingAndNoneRuns` |
+| The line is bounded, and a client that leaves gives up its place without being shown. | `PendingWritesTests.theLineHasALimitAndARequestPastItIsToldToComeBack`, `PendingWritesTests.aClientThatLeavesWhileWaitingGivesUpItsPlaceAndIsNeverShown` |
+| The same write waiting twice runs once. | `PendingWritesTests.theSameWriteWaitingTwiceRunsOnce` |
 | A process with no app running (plain `<App> mcp`) denies every write. | `PreviewTextTests.withNoApplicationTheWriteIsDeniedWithoutTouchingNSApp` |
 | A closed app serves reads and refuses writes with `app_not_running`. | `LiveSocketTests.closedAppServesReadsAndRefusesWritesWithAClearMessage` |
 
