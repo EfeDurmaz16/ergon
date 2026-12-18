@@ -98,17 +98,17 @@ A turn that reads from one app and writes to another is two plain calls. Send th
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes__findNote","arguments":{"title":"groceries"},
-  "_meta":{"dev.ergon/correlationId":"turn-42"}}}
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58"}}}
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"tasks__addTask","arguments":{"text":"Buy milk"},
-  "_meta":{"dev.ergon/correlationId":"turn-42","dev.ergon/idempotencyKey":"turn-42-1"}}}
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58","dev.ergon/idempotencyKey":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58-1"}}}
 ```
 
 - Each write is approved by the app that runs it, as always. The id grants nothing: a read does not make a later write approved, and a denied write in one app does not undo a read in another.
 - There is no cross-app transaction. If the second app denies or fails, the first call has already happened; tell the user what ran.
-- The id is your label, not a secret. Use a fresh one per turn; it is 1 to 128 visible ASCII characters.
-- `ergon log <app> --correlation turn-42` shows the turn's calls in each app. Receipt format: [MCP](mcp.md).
+- The id is your label, not a secret and not proof of anything: any client can send any id, the app does not tie it to your session, and the approval prompt does not show it. Use a fresh random one per turn, such as a UUID; it is 1 to 128 visible ASCII characters.
+- `ergon log <app> --correlation 7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58` shows the turn's calls in each app. Receipt format: [MCP](mcp.md).
 
-With the Swift client: `try await ergon.call("tasks__addTask", arguments: [...], correlationId: "turn-42")`. Test: `CrossAppTests` in the root package.
+With the Swift client: `try await ergon.call("tasks__addTask", arguments: [...], correlationId: "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58")`. Test: `CrossAppTests` in the root package.
 
 ## Per-client visibility
 
