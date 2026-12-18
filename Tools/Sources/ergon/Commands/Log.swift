@@ -10,7 +10,7 @@ import Foundation
 func runLog(_ arguments: [String]) {
     let options = parse(
         arguments, flags: ["--json", "--reads", "--writes"],
-        values: ["--dir", "--project", "--limit", "--client", "--since", "--until", "--tool", "--result"])
+        values: ["--dir", "--project", "--limit", "--client", "--correlation", "--since", "--until", "--tool", "--result"])
     // --tool and --result take one name or several with commas between them.
     func list(_ flag: String) -> [String] {
         (options.values[flag] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
@@ -21,7 +21,8 @@ func runLog(_ arguments: [String]) {
         guard let number = Int(text), number > 0 else { fail("--limit needs a whole number above 0.", code: 64) }
         limit = number
     }
-    var filter = LogFilter(client: options.values["--client"], tools: Set(list("--tool")))
+    var filter = LogFilter(
+        client: options.values["--client"], tools: Set(list("--tool")), correlation: options.values["--correlation"])
     for text in list("--result") {
         guard let result = LogFilter.result(text) else {
             fail("--result is one of: " + LogEntry.Result.allCases.map { $0.label.replacingOccurrences(of: " ", with: "-") }.joined(separator: ", ") + ".", code: 64)

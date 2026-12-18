@@ -31,7 +31,7 @@ usage:
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-            [--since when] [--until when]
+            [--since when] [--until when] [--correlation id]
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]

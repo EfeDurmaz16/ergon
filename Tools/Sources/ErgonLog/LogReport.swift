@@ -42,9 +42,16 @@ public struct LogEntry: Codable, Sendable, Equatable {
     /// The name the calling client gave for itself. Its own claim, not proof. nil when it gave
     /// none, for a call made inside the app, and for receipts written before the field existed.
     public var client: String?
+    /// The id the client gave to every call of one turn, the same in each app's log. nil when
+    /// it sent none.
+    public var correlation: String?
 
-    public init(time: Date, tool: String, kind: Kind, result: Result, latencyMS: Int, file: String, client: String? = nil) {
+    public init(
+        time: Date, tool: String, kind: Kind, result: Result, latencyMS: Int, file: String, client: String? = nil,
+        correlation: String? = nil
+    ) {
         self.client = client
+        self.correlation = correlation
         self.time = time
         self.tool = tool
         self.kind = kind
@@ -180,7 +187,8 @@ enum Summarizer {
             }
             return LogEntry(time: receipt.timestamp, tool: receipt.toolName,
                             kind: receipt.decision == .autoRead ? .read : .write,
-                            result: result(receipt), latencyMS: receipt.latencyMS, file: file, client: receipt.client)
+                            result: result(receipt), latencyMS: receipt.latencyMS, file: file, client: receipt.client,
+                            correlation: receipt.correlation?.id)
         }
     }
 
