@@ -2,7 +2,8 @@
 # Walks the write path of a real app, with you at the prompt.
 #
 #   scripts/live-write-check.sh            the whole run: opens the Timesheet example, then asks
-#                                          you to press Deny and Approve, and for Touch ID twice
+#                                          you to press Deny and Approve (six sheets), and for
+#                                          Touch ID twice. About three minutes.
 #   scripts/live-write-check.sh --closed   stops before the app opens: build and contract check only
 #
 # It builds a copy of Examples/Timesheet in a temporary folder with two writes:
@@ -70,15 +71,22 @@ swift build >/dev/null
 APP="$(swift build --show-bin-path)/Timesheet"
 rm -f "$DATA"
 
-step "1/3 App closed: every write is listed with its rules and refused"
+step "1/4 App closed: every write is listed with its rules and refused"
 "$ERGON" verify --writes --binary "$APP"
+
+# The same through the one catalog entry, with a catalog of its own in the temporary folder.
+# ERGON_LOCAL=1 keeps this step away from any Timesheet that happens to be open.
+export ERGON_CATALOG_DIR="$WORK/catalog"
+"$ERGON" catalog register "$APP" >/dev/null
+"$ERGON" catalog allow timesheet --writes >/dev/null
+ERGON_LOCAL=1 /usr/bin/python3 -I "$ROOT/scripts/live-catalog.py" "$ERGON" closed
 
 if [ "${1:-}" = "--closed" ]; then
     echo "Stopped before opening the app (--closed)."
     exit 0
 fi
 
-step "2/3 App open: Deny, Approve and the duplicate rule"
+step "2/4 App open: Deny, Approve and the duplicate rule"
 "$APP" >/dev/null 2>&1 &
 APP_PID=$!
 sleep 3
@@ -86,8 +94,12 @@ echo "Timesheet is open. Watch its window. You will press Deny, then Approve, tw
 echo "and answer Touch ID once (for clearLog)."
 "$ERGON" verify --writes --live --yes --binary "$APP"
 
-step "3/3 Two clients at once"
+step "3/4 Two clients at once"
 rm -f "$DATA"
 /usr/bin/python3 -I "$ROOT/scripts/live-two-clients.py" "$APP"
 
-printf '\nAll three parts passed.\n'
+step "4/4 One approved write through the catalog"
+rm -f "$DATA"
+/usr/bin/python3 -I "$ROOT/scripts/live-catalog.py" "$ERGON" live
+
+printf '\nAll four parts passed.\n'
