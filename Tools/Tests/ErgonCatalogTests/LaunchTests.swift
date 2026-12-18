@@ -25,8 +25,23 @@ struct LaunchTests {
         }
         /// What an Ergon app does when it starts: bind and listen on its live socket.
         func listen(at path: String) throws {
+            let fd = try Self.bound(at: path)
+            guard Darwin.listen(fd, 4) == 0 else { throw CatalogError("listen failed: \(errno)") }
+            lock.withLock { listener = fd }
+        }
+
+        /// What a crashed app leaves behind: a socket file nobody listens on. Bound and closed
+        /// without `listen`, so even a copy of the descriptor that a child process inherited
+        /// cannot accept, unlike a listener closed after it listened.
+        static func staleSocket(at path: String) throws {
+            Darwin.close(try bound(at: path))
+        }
+
+        private static func bound(at path: String) throws -> Int32 {
             unlink(path)
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+            // Close-on-exec, so a child another test spawns does not keep the socket alive.
+            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
             withUnsafeMutableBytes(of: &address.sun_path) { buffer in
@@ -35,9 +50,13 @@ struct LaunchTests {
             let bound = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
             }
-            guard bound == 0, Darwin.listen(fd, 4) == 0 else { throw CatalogError("bind failed: \(errno)") }
-            lock.withLock { listener = fd }
+            guard bound == 0 else {
+                Darwin.close(fd)
+                throw CatalogError("bind failed: \(errno)")
+            }
+            return fd
         }
+
         func close() {
             lock.withLock {
                 if listener >= 0 { Darwin.close(listener) }
@@ -48,10 +67,15 @@ struct LaunchTests {
 
     let catalog = TempCatalog()
     let log: URL
-    let socketPath = "/tmp/ergon-launch-\(UInt32.random(in: 0...UInt32.max)).sock"
+    /// Each test gets its own folder, short enough for a socket path, removed by `removeSocket`.
+    let socketFolder: String
+    let socketPath: String
     let target: LaunchTarget
 
     init() throws {
+        socketFolder = "/tmp/ergon-launch-\(UUID().uuidString.prefix(8))"
+        socketPath = socketFolder + "/app.sock"
+        try FileManager.default.createDirectory(atPath: socketFolder, withIntermediateDirectories: true)
         log = catalog.root.appending(path: "app.log")
         target = LaunchTarget(bundleID: "dev.ergon.fake", appPath: "/Applications/Fake.app", socket: socketPath)
         try catalog.register(fakeEntry())
@@ -96,10 +120,12 @@ struct LaunchTests {
         }
     }
 
+    func removeSocket() { try? FileManager.default.removeItem(atPath: socketFolder) }
+
     func cleanUp(_ recorder: Recorder, _ server: CatalogServer) async {
         await server.shutdown()
         recorder.close()
-        unlink(socketPath)
+        removeSocket()
         catalog.remove()
     }
 
@@ -163,7 +189,10 @@ struct LaunchTests {
     }
 
     @Test func theLaunchGrantNeedsAWriteAndATargetAndIsPinned() throws {
-        defer { catalog.remove() }
+        defer {
+            catalog.remove()
+            removeSocket()
+        }
         #expect(throws: CatalogError.self) { try catalog.store.allow("fake", launch: true) }
         #expect(try catalog.store.allow("fake", writes: true, launch: true).launch == target)
         let entries = { catalog.store.entries().apps }
@@ -185,13 +214,16 @@ struct LaunchTests {
 
     @Test func theDefaultReadinessCheckConnects() throws {
         let recorder = Recorder()
-        defer { unlink(socketPath) }
+        defer { removeSocket() }
         #expect(!AppLauncher.socketAccepts(socketPath))
         try recorder.listen(at: socketPath)
         #expect(AppLauncher.socketAccepts(socketPath))
-        // The app quit without removing its socket file: nothing accepts.
         recorder.close()
-        #expect(FileManager.default.fileExists(atPath: socketPath))
-        #expect(!AppLauncher.socketAccepts(socketPath))
+
+        // The app crashed and left its socket file: nothing accepts.
+        let stale = socketFolder + "/stale.sock"
+        try Recorder.staleSocket(at: stale)
+        #expect(FileManager.default.fileExists(atPath: stale))
+        #expect(!AppLauncher.socketAccepts(stale))
     }
 }
