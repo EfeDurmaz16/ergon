@@ -140,6 +140,21 @@ body {
   color: var(--text-2);
 }
 
+/* The terminal demo. On a phone it keeps a readable size and scrolls sideways. */
+.demo {
+  max-width: 100%;
+  margin: 32px 0 8px;
+  overflow-x: auto;
+  border-radius: 12px;
+}
+.prose .demo img {
+  width: 100%;
+  min-width: 40rem;
+  max-width: none;
+  margin: 0;
+  border: 0;
+}
+
 /* The path chooser on the home page: plain disclosure, one open at a time. */
 .chooser details {
   border-top: 1px solid var(--hairline);

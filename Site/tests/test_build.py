@@ -13,6 +13,7 @@ sys.path.insert(0, str(SITE))
 
 import api  # noqa: E402
 import build  # noqa: E402
+import demo  # noqa: E402
 import check_links  # noqa: E402
 
 REPO_URL = "https://example.test/ergon"
@@ -206,3 +207,23 @@ class ApiTests(unittest.TestCase):
             api.check_docs([], stale),
             ["documented or gone, so delete its line from docs/api/undocumented.txt: ErgonClient var Call.tool"],
         )
+
+
+class DemoTests(unittest.TestCase):
+    def test_what_differs_between_runs_is_taken_out_and_results_are_kept(self):
+        raw = (
+            "== Scan /tmp/s/home/Timesheet\n[19\u2009/\u200967] ErgonMCP\n[Planning deferred tasks]\n"
+            'Build complete! (20,41 sec)\n["Acme","Northwind"]\n'
+            "Server: /tmp/s/home/Timesheet/.build/out/Products/Debug/Timesheet mcp\n--ergon-path /repo\n"
+        )
+        self.assertEqual(
+            demo.normalize(raw, Path("/tmp/s/home"), Path("/repo")),
+            ["== Scan ~/Timesheet", "Build complete!", '["Acme","Northwind"]', "Server: ~/Timesheet/.build/debug/Timesheet mcp", "--ergon-path ~/src/ergon"],
+        )
+
+    def test_the_committed_picture_is_drawn_from_the_committed_run(self):
+        self.assertEqual(demo.main(["draw", "--check"]), 0)
+        picture = demo.draw("$ ergon init\n== Scan <here>\n1/1 verified.\n")
+        self.assertIn('<text class="cmd"', picture)
+        self.assertIn("== Scan &lt;here&gt;", picture)
+        self.assertIn('class="ok"', picture)

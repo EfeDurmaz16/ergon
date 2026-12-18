@@ -34,6 +34,10 @@ Add one line to `pages` in `Site/site.json`:
 
 The page title is the file's first `#` heading.
 
+## Terminal demo
+
+`scripts/render-terminal-demo.sh` runs `ergon init` on a copy of `Examples/Timesheet` in a scratch folder with its own `HOME`, catalog and receipts, writes what it printed to `docs/demo/init.txt` (build progress, timings and local paths taken out), and draws `docs/images/init-demo.svg` from that text. `--check` fails when a new run prints something else. The site tests check that the picture is drawn from the committed text.
+
 ## API reference
 
 `docs/api/*.md` are written by `scripts/render-api-docs.sh` from the compiler's symbol graph of the package, one page for each library an app or a client links. `--check` fails when a page is stale or a public symbol has no doc comment. `docs/api/undocumented.txt` lists the symbols that had none when the check was added; it may only get shorter. The site build itself needs no Swift: it reads the committed pages.
