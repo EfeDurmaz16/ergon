@@ -28,6 +28,9 @@ private let liveObjectBases: Set<String> = [
     "NSPanel", "NSSplitViewController", "NSTabViewController", "NSAlert", "UITableViewController",
     "UICollectionViewController", "UINavigationController", "UITabBarController", "UIScene", "NSStatusItem",
 ]
+/// Protocols of model classes that SwiftUI views observe. Like a document, the instance that
+/// matters is the one a window shows, but unlike one it can often be created freely too.
+private let liveModelBases: Set<String> = ["ObservableObject", "ReferenceFileDocument", "Observable"]
 private let frameworkObjects: Set<String> = [
     "NSWindow", "NSView", "NSViewController", "NSDocument", "NSTextView", "NSImage", "NSColor", "NSFont",
     "UIView", "UIViewController", "UIImage", "UIColor", "UIFont", "View", "Color", "Image", "Font", "Any",
@@ -156,7 +159,14 @@ final class TypeIndex {
 
     /// The live framework class `entry` descends from, such as `NSDocument`, or nil.
     func liveObjectBase(of entry: TypeEntry) -> String? {
-        conformances(of: entry, in: liveObjectBases).first
+        conformances(of: entry, in: liveObjectBases).first ?? liveModelBase(of: entry)
+    }
+
+    /// `ObservableObject`, `ReferenceFileDocument` or `Observable` when `entry` is a model class a
+    /// SwiftUI window shows. The app has one per window or one in all, and a view holds it.
+    func liveModelBase(of entry: TypeEntry) -> String? {
+        if let base = conformances(of: entry, in: liveModelBases).first { return base }
+        return entry.container.attributes.contains { $0 == "@Observable" || $0.hasPrefix("@Observable(") } ? "Observable" : nil
     }
 
     /// Whether `name` is itself a live framework class, for extensions of one.
@@ -507,8 +517,11 @@ struct TypeMapper {
         }
 
         let liveBase = entry.kind == .class ? index.liveObjectBase(of: entry) : nil
-        let liveObject = liveBase != nil
-        if let liveBase {
+        // A model class keeps its other ways in, such as `init()`, and they stay first, so what
+        // bound before binds the same way. Only AppKit objects rule them out.
+        let isModel = liveBase != nil && index.liveModelBase(of: entry) == liveBase
+        let liveObject = liveBase != nil && !isModel
+        if let liveBase, !isModel {
             receiver.strategies.append(.liveObject)
             receiver.liveBase = liveBase
             if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
@@ -522,6 +535,16 @@ struct TypeMapper {
                 if receiver.strategies == [.defaultInit], entry.kind == .class || entry.kind == .actor {
                     receiver.caveat = "every call creates a new \(simple); it does not share state with the instance the app is using"
                 }
+            }
+        }
+
+        if let liveBase, isModel {
+            receiver.strategies.append(.liveObject)
+            receiver.liveBase = liveBase
+            if receiver.strategies == [.liveObject] {
+                receiver.caveat = Self.liveCaveat(simple)
+            } else if receiver.strategies.first == .defaultInit {
+                receiver.caveat = "every call creates a new \(simple); pass `--receiver current` to run on the one a window shows"
             }
         }
 
