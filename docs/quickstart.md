@@ -332,6 +332,15 @@ ergon verify --writes
 
 It starts `<App> mcp` the same isolated way and checks, for every write in `ergon.json`, that the app lists it as a write, that the approval and repeat rules it states match the file (`--strong`, `--exactly-once`, `--repeatable`), and that a call is refused with the code `app_not_running` while the app is closed. A write that answers with a result fails the run, because it ran with nobody approving. It also fails when the app serves a write that `ergon.json` does not list. This is safe in CI.
 
+In your app's own tests you can answer a write without the sheet. The generated `ErgonActions` has two members that exist only in a debug build:
+
+```swift
+ErgonActions.confirmWriteForTesting = { approval in approval.toolName == "addNote" }  // approve this one, deny the rest
+ErgonActions.startLiveForTesting()  // serve now, without waiting for the app to finish launching
+```
+
+A release build has neither, and no environment variable, launch argument or file can set them in any build, so this is not a way around the prompt in the app you ship. Set `confirmWriteForTesting` back to `nil` to get the sheet again.
+
 To see the whole flow once, open the app and run `ergon verify --writes --live`. For each write that has a recorded example it calls the write three times: you press Deny and it expects the code `denied`, you press Approve and it compares the result with the example, and the same call again must come back as `duplicate` without a new prompt (skipped for a repeatable write). You press the buttons; nothing in Ergon approves a write for you, and there is no test switch that does. It changes the app's real data once per write, so it asks you to type `yes` first.
 
 `scripts/live-write-check.sh` in the Ergon checkout does all of this on a throwaway copy of Timesheet: the closed check, the live walk, and two clients connected at once with one strong write. It takes about two minutes and needs you at the prompt.

@@ -1,4 +1,4 @@
-// ergon:generated sha256:0525ec67523e0138b0d444a9df88c1124a57323e320eb15ec8f203b229fffcca. Do not edit; run `ergon generate`.
+// ergon:generated sha256:c63f58ef331b1179bb9a05380867a998ec304339dc1c10742064aede63a982f0. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -145,12 +145,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Sheaf", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Sheaf live server did not start. \(error)\n".utf8))
         }
