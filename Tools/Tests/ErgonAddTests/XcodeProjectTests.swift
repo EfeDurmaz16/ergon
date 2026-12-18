@@ -602,6 +602,75 @@ struct XcodeProjectTests {
         #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
     }
 
+    @Test func whatStopsABuildOnThisMacIsFoundBeforeTheBuild() throws {
+        let fixture = try XcodeFixture("Phases")
+        defer { fixture.cleanUp() }
+        try fixture.add("Phases/Count.swift#count(words:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let path = "/usr/bin:/bin"  // no swiftlint here
+        var problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems == [.init(kind: .scriptTool, problem: "The \"SwiftLint\" phase of Phases runs swiftlint, which is not installed.",
+                                   fix: "brew install swiftlint, or skip it for Ergon builds only: ergon build --stub swiftlint", tool: "swiftlint")])
+        #expect(workspace.xcodePreflight(manifest, stubs: ["swiftlint"], path: path).isEmpty)
+        // A phase that checks first (`if which swiftlint`) does not fail without it.
+        let pbxproj = "Phases.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(pbxproj))
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "shellScript = \"swiftlint lint --quiet\\n\";",
+                                                             with: "shellScript = \"if which swiftlint >/dev/null; then swiftlint lint; fi\\n\";"))
+        #expect(workspace.xcodePreflight(manifest, path: path).isEmpty)
+        // A generator writes code the build needs: no stand-in.
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "swiftgen config run"))
+        problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems.map(\.fix) == ["brew install swiftgen"])
+        #expect(throws: AddError.self) { try workspace.xcodeStubFolder(["swiftgen"]) }
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok"))
+
+        // CocoaPods, Carthage, a missing binary framework and a submodule not checked out.
+        try fixture.write("Podfile", "platform :osx, '14.0'\n")
+        try fixture.write(".gitmodules", "[submodule \"Vendor/Lib\"]\n\tpath = Vendor/Lib\n\turl = https://example.com/lib.git\n")
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("Vendor/Lib"), withIntermediateDirectories: true)
+        try fixture.write("Cartfile", "github \"example/Thing\"\n")
+        let withFrameworks = text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok").replacingOccurrences(
+            of: "/* End PBXFileReference section */",
+            with: "\t\tAAAAAAAAAAAAAAAAAAAAAAA1 /* Thing.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Carthage/Build/Thing.xcframework; sourceTree = \"<group>\"; };\n\t\tAAAAAAAAAAAAAAAAAAAAAAA2 /* Vendor.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/Vendor.xcframework; sourceTree = \"<group>\"; };\n/* End PBXFileReference section */")
+        try fixture.write(pbxproj, withFrameworks)
+        problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems.map(\.kind) == [.cocoaPods, .carthage, .submodule, .binaryFramework], "\(problems)")
+        #expect(problems.first?.fix.hasSuffix("&& pod install") == true)
+        #expect(problems.dropFirst().first?.problem == "The project uses Carthage (Cartfile), and Carthage/Build/Thing.xcframework is not built.")
+        #expect(problems.dropFirst(2).first?.fix.hasSuffix("submodule update --init --recursive") == true)
+        #expect(problems.last?.problem.hasPrefix("The project links Frameworks/Vendor.xcframework, which is not in the folder") == true)
+        // Installed Pods that match the lock are fine.
+        try fixture.write("Podfile.lock", "PODFILE CHECKSUM: 1\n")
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("Pods"), withIntermediateDirectories: true)
+        try fixture.write("Pods/Manifest.lock", "PODFILE CHECKSUM: 2\n")
+        #expect(workspace.xcodePreflight(manifest, path: path).first?.problem.hasPrefix("Pods/Manifest.lock does not match") == true)
+        try fixture.write("Pods/Manifest.lock", "PODFILE CHECKSUM: 1\n")
+        #expect(workspace.xcodePreflight(manifest, path: path).first?.kind == .carthage)
+    }
+
+    @Test func aFailedBuildLogIsReadForItsCause() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let log = """
+        PhaseScriptExecution Run\\ SwiftLint /tmp/x/Script-1.sh (in target 'Phases' from project 'Phases')
+            /bin/sh -c /tmp/x/Script-1.sh
+        /tmp/x/Script-1.sh: line 2: swiftlint: command not found
+        Command PhaseScriptExecution failed with a nonzero exit code
+        /tmp/x/App.swift:1:8: error: no such module 'Kingfisher'
+        ** BUILD FAILED **
+        """
+        let notes = workspace.xcodeBuildFailureNotes(log: log)
+        #expect(notes == [
+            "The script phase \"Run SwiftLint\" failed. It runs swiftlint, which is not installed. Install it, or skip it for Ergon builds only: ergon build --stub swiftlint.",
+            "The build cannot find the module Kingfisher: a dependency that was never fetched (pod install, carthage bootstrap, git submodule update --init) or a package that did not resolve.",
+        ])
+        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("-skipPackagePluginValidation") == true)
+        #expect(workspace.xcodeBuildFailureNotes(log: "** BUILD FAILED **").isEmpty)
+    }
+
     @Test func oneSourceFileGoesInAndOutByteForByte() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }

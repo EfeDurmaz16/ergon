@@ -146,7 +146,13 @@ usage:
             the command and runs nothing. An Xcode build goes to the project's own cache folder in
             ~/Library/Caches/Ergon/Build (ERGON_BUILD_CACHE moves it), outside the source tree and
             apart from Xcode's DerivedData, reused by the next build; its place and size are printed.
-            --clean removes that folder and builds nothing.
+            --clean removes that folder and builds nothing. Before an Xcode build it checks what
+            would stop it on this Mac (a tool a script phase runs, CocoaPods, Carthage, a binary
+            framework, a git submodule) and says how to fix it; --no-preflight builds anyway.
+            --stub swiftlint[,swiftformat] puts a stand-in that does nothing for those tools first
+            on PATH, for this build only. When the build fails, a copy of the project without
+            Ergon's changes is built once to say whether the failure is the project's own;
+            --no-baseline skips that.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
