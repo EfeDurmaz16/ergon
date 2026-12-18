@@ -89,8 +89,9 @@ struct DirectTests {
         let results = try await verifyDirect(
             command: server("slow"), cases: [VerifyCase(tool: "echo", expected: 1)], timeout: .milliseconds(500))
         #expect(results.first?.failure?.kind == .timeout)
-        // The server never answers, so finishing at all proves the kill. The bound allows a loaded CI runner.
-        #expect(clock.now - start < .seconds(30))
+        // The server never answers, so only the timeout ends this. The bound is wide because a busy
+        // CI runner can take many seconds just to launch python.
+        #expect(clock.now - start < .seconds(90))
     }
 
     @Test func rejectsBadInputBeforeLaunching() async throws {

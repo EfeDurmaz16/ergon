@@ -138,11 +138,11 @@ struct AccessModelTests {
             ], receiptsURL: directory.appending(path: "receipts.jsonl"), content: .full)
     }
 
-    private func model(_ sandbox: Sandbox) -> AccessModel {
+    private func model(_ sandbox: Sandbox, catalog: URL? = nil) -> AccessModel {
         AccessModel(
             appName: "Timesheet",
             actions: [("logWork", "Log time on a project", true), ("invoiceTotal", "Invoice total", false)],
-            directory: sandbox.receipts, store: sandbox.store)
+            directory: sandbox.receipts, store: sandbox.store, catalogDirectory: catalog)
     }
 
     @Test func theSwitchesAreWhatAServerReads() throws {
@@ -246,16 +246,29 @@ struct AccessModelTests {
             try await runtime.approve(try await runtime.stage(named: "logWork", argumentsJSON: "{}").id)
             try await runtime.deny(try await runtime.stage(named: "logWork", argumentsJSON: #"{"n":2}"#).id)
         }
-        let model = model(sandbox)
+        let catalog = sandbox.home.appending(path: "Catalog")
+        let command = [sandbox.executable, "mcp"]
+        try CatalogEntry(
+            name: "Timesheet", command: command,
+            tools: [.init(name: "invoiceTotal", effect: "read", description: ""), .init(name: "logWork", effect: "write", description: "")]
+        ).register(in: catalog)
+        let grants: [String: Any] = [
+            "format": 1,
+            "apps": ["timesheet": ["command": command, "tools": ["invoiceTotal": "read", "logWork": "write"]]],
+            "clients": ["codex": ["timesheet": ["command": command, "tools": ["invoiceTotal": "read"]]]],
+        ]
+        try JSONSerialization.data(withJSONObject: grants).write(to: catalog.appending(path: "allowed.json"))
+        let model = model(sandbox, catalog: catalog)
         model.refresh()
+        #expect(model.catalog.grants.map(\.tools) == [["invoiceTotal", "logWork"], ["invoiceTotal"]])
         let view = ErgonAccessView(model: model, live: false)
         let size = PaneSnapshot.host(view).fittingSize
         #expect(size.width >= 480 && size.height >= 560)
         let light = try #require(PaneSnapshot.png(view))
         #expect(light.count > 10_000)
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
-            try light.write(to: URL(filePath: folder).appending(path: "access-light.png"))
-            try PaneSnapshot.png(view, appearance: .darkAqua)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
+            try PaneSnapshot.png(view, height: 880)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
+            try PaneSnapshot.png(view, appearance: .darkAqua, height: 880)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
             model.setEnabled(false)
             try PaneSnapshot.png(ErgonAccessView(model: model, live: false))?.write(
                 to: URL(filePath: folder).appending(path: "access-off.png"))

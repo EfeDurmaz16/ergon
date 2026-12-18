@@ -186,13 +186,33 @@ struct DeclarationTests {
         final class Service { init(token: String) {} ; func ping() -> Bool { true } }
         final class Fresh { var items: [String] = [] ; func total() -> Int { items.count } }
         """)
-        let editor = try candidate(report, "Editor.wordCount")
-        #expect(codes(editor) == [.needsReceiver])
-        #expect(editor.binding.issues.first?.message.contains("live app object") == true)
+        #expect(codes(try candidate(report, "Editor.wordCount")).isEmpty)
         #expect(codes(try candidate(report, "Service.ping")) == [.needsReceiver])
         let fresh = try candidate(report, "Fresh.total")
         #expect(fresh.binding.receiver.strategies == [.defaultInit])
         #expect(fresh.binding.receiver.caveat?.contains("new Fresh") == true)
+    }
+
+    @Test func liveObjectIsAReceiverThatNeedsAChoice() throws {
+        let report = scan("""
+        import AppKit
+        final class Editor: NSTextView { @IBAction func sortLines(_ sender: Any?) {} }
+        final class Notes: NSDocument { static let shared = Notes() ; func wordCount() -> Int { 0 } }
+        extension NSWindow { func tidy() {} }
+        final class Screen: UIViewController { func refresh() {} }
+        """)
+        let editor = try candidate(report, "Editor.sortLines")
+        #expect(editor.binding.status == .bindable)
+        #expect(editor.binding.receiver.strategies == [.liveObject])
+        #expect(editor.binding.receiver.liveBase == "NSTextView")
+        #expect(editor.binding.receiver.caveat?.contains("--receiver") == true)
+        #expect(editor.binding.inputs.isEmpty)
+        // A type with its own way in keeps it first, so nothing that bound before changes.
+        let notes = try candidate(report, "Notes.wordCount").binding.receiver
+        #expect(notes.strategies == [.sharedInstance, .liveObject])
+        #expect(notes.liveBase == "NSDocument")
+        #expect(try candidate(report, "NSWindow.tidy").binding.receiver.strategies == [.liveObject])
+        #expect(try candidate(report, "Screen.refresh").binding.receiver.liveBase == "UIViewController")
     }
 
     @Test func staticFactoryIsAReceiver() throws {

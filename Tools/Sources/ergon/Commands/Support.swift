@@ -12,10 +12,12 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--dry-run] [--force]
+            [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
+            [--context selection|none] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
+  ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
@@ -24,7 +26,7 @@ usage:
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
-  ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...
+  ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
@@ -46,6 +48,12 @@ usage:
               number=none                                removes the limit
             --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
             app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+            --receiver binds a member of a live app object, such as a document, a window or a text view:
+              current   Ergon finds the front one, or the one with focus, on every call
+              hook      your ErgonReceiver<Type> conformance finds it
+            --context selection pins a write to the document, text and selection shown in the approval
+            prompt. If any of them changed before the write runs, nothing is written and the client
+            gets context_changed.
             --strong also asks for Touch ID or the account password after the app's prompt, which a
             process pressing buttons through Accessibility cannot answer.
             A write with the same arguments within 10 minutes of a success is refused as a duplicate
@@ -76,6 +84,7 @@ usage:
                       or only the named tools. New apps are not allowed until you run this.
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
+                      --launch: a write while the app is closed opens it and waits for it first.
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its
@@ -190,7 +199,7 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
+        fail("No built app at \(binary). Build it first: ergon build (runs \(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }

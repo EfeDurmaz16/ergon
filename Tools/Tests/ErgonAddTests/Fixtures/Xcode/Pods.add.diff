@@ -1,0 +1,87 @@
+--- a/Shop.xcodeproj/project.pbxproj
++++ b/Shop.xcodeproj/project.pbxproj
+@@ -7,14 +7,19 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		0633BDAF1B5537899E46E7D7 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20B7193596922AD4B24D7B8 /* ErgonEntry.generated.swift */; };
++		AC3C7EACD5E04AFE558D521E /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBE117E73BEAD9CEB1EEF6F3 /* ErgonActions.generated.swift */; };
+ 		CB091059864A9B628CE7A977 /* Prices.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74F699E4E4F9341162AF8F8 /* Prices.swift */; };
++		F4BA377871D68B54705869BB /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 6C673B1DF848A3A361079EBD /* ErgonMCP */; };
+ 		F8BB73F5B963758A448DC907 /* ShopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62031457EEA76449BAF9B420 /* ShopApp.swift */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
+ 		62031457EEA76449BAF9B420 /* ShopApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopApp.swift; sourceTree = "<group>"; };
+ 		BC2924F3330E2E6ED91966E1 /* Shop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Shop.app; sourceTree = BUILT_PRODUCTS_DIR; };
++		C20B7193596922AD4B24D7B8 /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
+ 		D74F699E4E4F9341162AF8F8 /* Prices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prices.swift; sourceTree = "<group>"; };
++		FBE117E73BEAD9CEB1EEF6F3 /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+ 
+ /* Begin PBXFrameworksBuildPhase section */
+@@ -22,6 +27,7 @@
+ 			isa = PBXFrameworksBuildPhase;
+ 			buildActionMask = 2147483647;
+ 			files = (
++				F4BA377871D68B54705869BB /* ErgonMCP in Frameworks */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -49,6 +55,8 @@
+ 			children = (
+ 				62031457EEA76449BAF9B420 /* ShopApp.swift */,
+ 				D74F699E4E4F9341162AF8F8 /* Prices.swift */,
++				FBE117E73BEAD9CEB1EEF6F3 /* ErgonActions.generated.swift */,
++				C20B7193596922AD4B24D7B8 /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Shop;
+ 			sourceTree = "<group>";
+@@ -69,6 +77,7 @@
+ 			);
+ 			name = Shop;
+ 			packageProductDependencies = (
++				6C673B1DF848A3A361079EBD /* ErgonMCP */,
+ 			);
+ 			productName = Shop;
+ 			productReference = BC2924F3330E2E6ED91966E1 /* Shop.app */;
+@@ -92,6 +101,9 @@
+ 			);
+ 			mainGroup = 7ACC40B78A4790C667220A01;
+ 			minimizedProjectReferenceProxies = 1;
++			packageReferences = (
++				89219CF1C5150A7CDDACEAC3 /* XCLocalSwiftPackageReference "../ergon" */,
++			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = E1B7C71FE431B83F92787F74 /* Products */;
+ 			projectDirPath = "";
+@@ -109,6 +121,8 @@
+ 			files = (
+ 				F8BB73F5B963758A448DC907 /* ShopApp.swift in Sources */,
+ 				CB091059864A9B628CE7A977 /* Prices.swift in Sources */,
++				AC3C7EACD5E04AFE558D521E /* ErgonActions.generated.swift in Sources */,
++				0633BDAF1B5537899E46E7D7 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -184,6 +198,20 @@
+ 			defaultConfigurationName = Release;
+ 		};
+ /* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		89219CF1C5150A7CDDACEAC3 /* XCLocalSwiftPackageReference "../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../ergon;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		6C673B1DF848A3A361079EBD /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
++/* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = C092DDA8D9FC7DAE35EA77B8 /* Project object */;
+ }

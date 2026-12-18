@@ -1,0 +1,85 @@
+--- a/Mac/Nested.xcodeproj/project.pbxproj
++++ b/Mac/Nested.xcodeproj/project.pbxproj
+@@ -7,12 +7,17 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		004923A9844E4659B3FE21C7 /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 9339BB50BB986EACEEA1CC5D /* ErgonMCP */; };
+ 		2D1F42CA4BCD67002AE0A698 /* NestedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3DB93AD2E3D089414E29139 /* NestedApp.swift */; };
++		892085448419E532B629F697 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E0D76C809ADF4D757168D54 /* ErgonEntry.generated.swift */; };
++		B1D15DE64A09F33E93387018 /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FAA708BFA42D642EBE65F72 /* ErgonActions.generated.swift */; };
+ 		F047927F16DE6AA05D389D20 /* Shout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BAF96F77B1EEE4A1C7D271A /* Shout.swift */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
+ 		2BAF96F77B1EEE4A1C7D271A /* Shout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shout.swift; sourceTree = "<group>"; };
++		4FAA708BFA42D642EBE65F72 /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
++		5E0D76C809ADF4D757168D54 /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
+ 		76682F91A51B5D0DEF2E914A /* Nested.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nested.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ 		C3DB93AD2E3D089414E29139 /* NestedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NestedApp.swift; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+@@ -22,6 +27,7 @@
+ 			isa = PBXFrameworksBuildPhase;
+ 			buildActionMask = 2147483647;
+ 			files = (
++				004923A9844E4659B3FE21C7 /* ErgonMCP in Frameworks */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -41,6 +47,8 @@
+ 			children = (
+ 				C3DB93AD2E3D089414E29139 /* NestedApp.swift */,
+ 				2BAF96F77B1EEE4A1C7D271A /* Shout.swift */,
++				4FAA708BFA42D642EBE65F72 /* ErgonActions.generated.swift */,
++				5E0D76C809ADF4D757168D54 /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Nested;
+ 			sourceTree = "<group>";
+@@ -69,6 +77,7 @@
+ 			);
+ 			name = Nested;
+ 			packageProductDependencies = (
++				9339BB50BB986EACEEA1CC5D /* ErgonMCP */,
+ 			);
+ 			productName = Nested;
+ 			productReference = 76682F91A51B5D0DEF2E914A /* Nested.app */;
+@@ -92,6 +101,9 @@
+ 			);
+ 			mainGroup = 01D3827676F405168AF88B8F;
+ 			minimizedProjectReferenceProxies = 1;
++			packageReferences = (
++				6ACAD77B17C4FAE37AC01942 /* XCLocalSwiftPackageReference "../../ergon" */,
++			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = A7A7B031953F8641EB6B7BAC /* Products */;
+ 			projectDirPath = "";
+@@ -109,6 +121,8 @@
+ 			files = (
+ 				2D1F42CA4BCD67002AE0A698 /* NestedApp.swift in Sources */,
+ 				F047927F16DE6AA05D389D20 /* Shout.swift in Sources */,
++				B1D15DE64A09F33E93387018 /* ErgonActions.generated.swift in Sources */,
++				892085448419E532B629F697 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -182,6 +196,20 @@
+ 			defaultConfigurationName = Release;
+ 		};
+ /* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		6ACAD77B17C4FAE37AC01942 /* XCLocalSwiftPackageReference "../../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../../ergon;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		9339BB50BB986EACEEA1CC5D /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
++/* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = 79F7E0F2FECDE5AC8B6A6A85 /* Project object */;
+ }

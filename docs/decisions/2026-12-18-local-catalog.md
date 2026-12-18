@@ -51,10 +51,19 @@ All with Codex CLI 0.172.0 on this Mac, synthetic data, isolated homes. Evidence
 - **`ergon_apps`**, **`list --json`** and the naming contract are documented in [the local catalog](../local-catalog.md) and pinned by tests.
 - **Three apps, one entry, one open session:** Timesheet, Maccy and the CotEditor host (registered with `register --server`), reads only, plus a Timesheet write refused by the app because nobody could approve it. No window or panel was opened. [Evidence](../../Connect/examples/clients/evidence-catalog/README.md).
 
+## Update, third round
+
+- **Two real clients, one catalog.** Codex 0.172 (app-server) and Claude Code 2.1.340 (`claude -p`, subscription login, `--mcp-config` file with `--strict-mcp-config`) ran the same `ergon catalog mcp`. With CotEditor allowed for `codex` only, Claude Code loaded `ergon_apps` and `timesheet__hoursLogged` and its model saw only Timesheet. After `allow coteditor --client claude-code`, its model called `coteditor__countWords` and got `Words: 4`. After `deny --client codex`, Codex lost the tool and a call by name got `unknown_tool`. Claude Code sends `clientInfo.name` `claude-code`; Codex sends `codex-mcp-client`. The MCP servers in `~/.claude.json` and `~/.codex/config.toml` were unchanged. [Evidence](../../Connect/examples/clients/evidence-catalog/README.md#two-clients).
+- **Client names.** `--client` takes the names `ergon connect` takes (`codex`, `claude-code`, `claude-desktop`, `cursor`), and each matches what that client sends. A test fails when `connect` gains a client the table lacks.
+- **`--launch`.** `allow --writes --launch` opens a closed app for a write (`open -b <bundle id>`), waits for a new live socket for 30 s at most, restarts the app's `mcp` so it relays, then forwards. The grant pins the bundle id, app path and socket. Tested headlessly with a fake app that binds a socket; no real app was opened.
+- **`ergon_apps`** now names each app's writes and `writesWhenClosed` (`fail`, `open`, `run`, `none`).
+- **Error codes.** The catalog's own refusals use `dev.ergon/error` codes (`unknown_tool`, `launch_failed`, `launch_timeout`, `app_unreachable`); app results pass through unchanged.
+- **Codex `features.mcp_tool_list_changed`** is documented as optional, with its under-development caveat.
+
 ## Open questions for Efe
 
 Decided: no writes by default, registration on launch with an opt-out, signature pinning later.
 
-1. Should the docs tell Codex users to turn on `features.mcp_tool_list_changed`, an under-development Codex feature?
-2. A Claude Desktop check by hand, with the same single entry.
-3. An approved write through the catalog, run by hand with the app open.
+1. A Claude Desktop check by hand, with the same single entry, to confirm it sends `claude-ai`.
+2. An approved write through the catalog, run by hand with the app open, and one with `--launch` on a closed app.
+3. Should `--launch` bring the app to the front (`open` does now) or open it hidden (`open -g`)? The approval prompt needs the user's eyes either way.

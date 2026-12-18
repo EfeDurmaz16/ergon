@@ -7,6 +7,9 @@ extension CodeGenerator {
         guard live else {
             return stamped("""
             import ErgonMCP
+            #if canImport(AppKit)
+            import AppKit  // an AppDelegate's main() comes from AppKit
+            #endif
 
             /// Starts the MCP server when launched as `\(shownName) mcp`, otherwise the app as before.
             @main
@@ -23,6 +26,9 @@ extension CodeGenerator {
         }
         return stamped("""
         import ErgonMCP
+        #if canImport(AppKit)
+        import AppKit  // an AppDelegate's main() comes from AppKit
+        #endif
 
         /// `\(shownName) mcp` relays to the running app, which shows each write for approval. When the app is
         /// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.

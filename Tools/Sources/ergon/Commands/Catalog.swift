@@ -32,6 +32,9 @@ func runCatalog(_ arguments: [String]) async {
                 let running = open.contains(RunningApps.resolved(status.entry.command[0])) ? ", open" : ""
                 print("\(status.entry.id)\t\(status.entry.name)\t\(state)\(running)")
                 print("\t\(status.entry.command.joined(separator: " "))")
+                if !status.launchFor.isEmpty {
+                    print("\topens for writes: " + status.launchFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", "))
+                }
                 for tool in status.tools {
                     let who = tool.allowedFor.isEmpty ? "-" : "allowed for " + tool.allowedFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", ")
                     print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(who)")
@@ -74,19 +77,21 @@ func runCatalog(_ arguments: [String]) async {
                 .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"
             print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(id)`.")
         case "allow":
-            let options = parse(Array(rest.dropFirst()), flags: ["--writes"], values: ["--only", "--client"])
+            let options = parse(Array(rest.dropFirst()), flags: ["--writes", "--launch"], values: ["--only", "--client"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
                 fail("ergon catalog allow takes one app id.", code: 64)
             }
             let grant = try store.allow(
                 id, writes: options.flags.contains("--writes"), only: Set(options.lists["--only"] ?? []),
-                client: options.values["--client"])
+                client: options.values["--client"], launch: options.flags.contains("--launch"))
             let who = options.values["--client"].map { "for \($0) only" } ?? "for any client"
             print("Allowed \(id) \(who): \(grant.command.joined(separator: " "))")
             for (name, effect) in grant.tools.sorted(by: { $0.key < $1.key }) {
                 print("\t\(CatalogName.compose(app: id, tool: name) ?? name)\t\(effect.rawValue)")
             }
-            if grant.tools.values.contains(.write) {
+            if let launch = grant.launch {
+                print("A write while the app is closed opens it (open \(launch.openArguments.joined(separator: " "))) and waits for it. The write still asks in the app.")
+            } else if grant.tools.values.contains(.write) {
                 print("Writes still ask in the app before they run.")
             }
         case "deny":
