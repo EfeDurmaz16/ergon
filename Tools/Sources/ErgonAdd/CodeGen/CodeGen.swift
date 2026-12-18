@@ -217,8 +217,11 @@ struct CodeGenerator {
             // Last check, with no suspension point before a synchronous change.
             if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
         }
-        // callPrefix covers the member, the way its receiver is made, and actor isolation.
-        let prefix = callPrefix(candidate)
+        // A live object is already in hand, so only the member's own effects count.
+        let effects = candidate.signature
+        let prefix = live == nil
+            ? callPrefix(candidate)
+            : (effects.throwsKind != .none ? "try " : "") + (effects.isAsync ? "await " : "")
 
         func call(_ present: Set<String>) -> String {
             let member = identifier(candidate.signature.name)
