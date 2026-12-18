@@ -68,7 +68,11 @@ public enum LiveSocket {
             close(fd)
             throw Failure.system("connect", code)
         }
-        noSigPipe(fd)
+        guard noSigPipe(fd) else {
+            let code = errno
+            close(fd)
+            throw Failure.system("setsockopt", code)
+        }
         return fd
     }
 
@@ -158,9 +162,12 @@ public enum LiveSocket {
         return address
     }
 
-    static func noSigPipe(_ fd: Int32) {
+    /// Without this option a write to a peer that has gone raises SIGPIPE, which ends the whole
+    /// process. macOS refuses the option on a socket its peer already reset, so the result
+    /// matters: a socket that did not take it must not be written to.
+    static func noSigPipe(_ fd: Int32) -> Bool {
         var on: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        return setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size)) == 0
     }
 
     @discardableResult
@@ -213,7 +220,9 @@ public final class LiveSocketServer {
                 bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0,
+        // The queue is longer than the client limit: connections wait here while the main thread
+        // is busy, and one that finds it full is refused as if the app were closed.
+        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 64) == 0,
             fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0
         else {
             let code = errno
@@ -254,8 +263,9 @@ public final class LiveSocketServer {
             guard fd >= 0 else { return }
             // The accepted socket must block: reads only run when the source says data is ready.
             _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
-            LiveSocket.noSigPipe(fd)
-            guard let uid = LiveSocket.peerUID(fd), acceptPeer(uid) else {
+            // A peer that reset the connection before this point leaves a socket that cannot be
+            // protected from SIGPIPE. It is gone, so there is nobody to answer.
+            guard LiveSocket.noSigPipe(fd), let uid = LiveSocket.peerUID(fd), acceptPeer(uid) else {
                 close(fd)
                 continue
             }
@@ -284,6 +294,14 @@ private final class LiveConnection {
     private let output = DispatchQueue(label: "dev.ergon.live-socket.output")
     private let continuation: AsyncStream<String>.Continuation
     private var buffer: [UInt8] = []
+    /// Bytes at the front of `buffer` already known to hold no newline.
+    private var scanned = 0
+    /// Lines read from the client and not yet taken up by the task below.
+    private var waiting = 0
+    /// Reading stops above the first number and starts again at the second, so a client that
+    /// sends faster than it reads its answers is held back by its own full socket.
+    private static let pauseAt = 256, resumeAt = 32
+    private var inputDone = false
     private var task: Task<Void, Never>?
     private var closed = false
     private var suspended = false
@@ -309,8 +327,11 @@ private final class LiveConnection {
         let session = session
         task = Task { @MainActor [weak self] in
             for await line in lines {
+                self?.took()
                 guard let response = await server.handle(line, session: session) else { continue }
-                self?.send(response)
+                // Wait until the answer has left. A client that does not read is not answered
+                // faster than it reads, and nothing piles up here for it.
+                await self?.send(response)
             }
             self?.finish()
             self?.ended()
@@ -332,11 +353,25 @@ private final class LiveConnection {
     /// write waiting for approval is denied, and no new write starts.
     private func inputEnded() {
         session.inputClosed = true
+        inputDone = true
         if session.writing { return drop() }
         continuation.finish()
         // An EOF stays readable; suspend so it does not spin the main queue.
+        pause()
+    }
+
+    private func pause() {
+        guard !suspended else { return }
         source.suspend()
         suspended = true
+    }
+
+    /// The task took one line. Start reading again once it has caught up.
+    private func took() {
+        waiting -= 1
+        guard suspended, !inputDone, !closed, waiting <= Self.resumeAt else { return }
+        suspended = false
+        source.resume()
     }
 
     private func finish() {
@@ -354,19 +389,36 @@ private final class LiveConnection {
         if count == 0, !closed { return inputEnded() }
         guard count > 0, !closed else { return drop() }
         buffer.append(contentsOf: chunk[0..<count])
-        while let newline = buffer.firstIndex(of: 0x0A) {
-            let line = String(decoding: buffer[..<newline], as: UTF8.self)
-            buffer.removeSubrange(...newline)
-            continuation.yield(line.hasSuffix("\r") ? String(line.dropLast()) : line)
+        // Look for newlines only in what is new, and cut the buffer once. Scanning or shifting all
+        // of it for every chunk makes one long line cost its length squared, on the main thread.
+        var start = 0
+        while let newline = buffer[max(start, scanned)...].firstIndex(of: 0x0A) {
+            var end = newline
+            if end > start, buffer[end - 1] == 0x0D { end -= 1 }
+            continuation.yield(String(decoding: buffer[start..<end], as: UTF8.self))
+            waiting += 1
+            start = newline + 1
+            scanned = start
         }
-        if buffer.count > maximumLine { drop() }
+        if start > 0 { buffer.removeSubrange(..<start) }
+        scanned = buffer.count
+        if buffer.count > maximumLine { return drop() }
+        if waiting >= Self.pauseAt { pause() }
     }
 
-    private func send(_ response: String) {
+    /// Returns once the response is written or the write has failed. The write blocks on the
+    /// output queue, never on the main actor; dropping the connection shuts the socket down,
+    /// which ends a write that is stuck on a client that does not read.
+    private func send(_ response: String) async {
         guard !closed else { return }
         let bytes = Array((response + "\n").utf8)
         let fd = fd
-        output.async { LiveSocket.writeAll(fd, bytes, bytes.count) }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            output.async {
+                LiveSocket.writeAll(fd, bytes, bytes.count)
+                done.resume()
+            }
+        }
     }
 }
 
