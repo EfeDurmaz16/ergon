@@ -52,8 +52,9 @@ extension MCPServer {
     /// With `registerInCatalog`, a normal launch also writes the app's entry in the per-user Ergon
     /// catalog (see ``CatalogEntry``) when it is missing or out of date, and never fails the launch.
     /// `mcp --register` writes it and exits, recording the command line it was given minus
-    /// `--register`. A registered app stays unreachable through `ergon catalog mcp` until the user
-    /// runs `ergon catalog allow`.
+    /// `--register`. With `ERGON_CATALOG_PRINT=1` it prints the entry's JSON instead of writing it.
+    /// A registered app stays unreachable through `ergon catalog mcp` until the user runs
+    /// `ergon catalog allow`.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
@@ -97,6 +98,12 @@ extension MCPServer {
                 let entry = try MainActor.assumeIsolated {
                     _ = validate(actions, reads: reads, writes: writes)
                     return try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: command, liveSocket: liveSocket)
+                }
+                // `ergon catalog register` writes the entry itself: a sandboxed app cannot write
+                // outside its container, where the shared catalog is.
+                if ProcessInfo.processInfo.environment["ERGON_CATALOG_PRINT"] == "1" {
+                    try FileHandle.standardOutput.write(contentsOf: entry.encoded())
+                    exit(0)
                 }
                 let directory = try CatalogEntry.directory()
                 let wrote = try entry.register(in: directory)
