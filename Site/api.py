@@ -73,6 +73,17 @@ class Symbol:
         return "" if first.lstrip().startswith("- ") else " ".join(first.split())
 
 
+def reexported(raw: dict, module: str) -> bool:
+    """A symbol another module declares, listed here because this module exports that import.
+
+    ErgonMCP has `@_exported import ErgonCore`, so its symbol graph repeats ErgonCore's symbols,
+    without their doc comments and without a source location. They are documented once, on
+    their own module's page.
+    """
+    precise = raw.get("identifier", {}).get("precise", "")
+    return "location" not in raw and precise.startswith("s:") and not precise.startswith(f"s:{len(module)}{module}")
+
+
 def load(folder: Path, module: str) -> list[Symbol]:
     """Every public symbol of a module, extensions to other modules' types included."""
     symbols: dict[tuple, Symbol] = {}
@@ -82,6 +93,8 @@ def load(folder: Path, module: str) -> list[Symbol]:
     for file in files:
         extends = file.name.split("@")[1].split(".")[0] if "@" in file.name else None
         for raw in json.loads(file.read_text(encoding="utf-8"))["symbols"]:
+            if reexported(raw, module):
+                continue
             symbol = Symbol(raw, extends)
             # Overloads share a path. The declaration tells them apart.
             symbols[(symbol.name, symbol.kind, symbol.declaration)] = symbol
