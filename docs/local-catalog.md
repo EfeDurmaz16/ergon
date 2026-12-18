@@ -15,7 +15,7 @@ startup_timeout_sec = 30
 | --- | --- |
 | `ergon catalog register <binary> [args]` | Runs `<binary> mcp [args] --register`. The app writes its own entry. Apps built with Ergon also do this when they launch. |
 | `ergon catalog register --server <app-id> <binary> [args]` | For a stdio MCP server that cannot register itself: lists its tools and writes the entry. A tool without `readOnlyHint: true` is a write. |
-| `ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...` | Allows the app's reads, plus writes with `--writes`, or only the named tools. |
+| `ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...` | Allows the app's reads, plus writes with `--writes`, or only the named tools. `--launch`: a write while the app is closed opens it first. |
 | `ergon catalog deny <app-id> [--client name]` | Removes every grant for the app, or one client's. The next call fails. |
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
 | `ergon catalog mcp` | The stdio MCP server the client starts. |
@@ -31,7 +31,18 @@ Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_
 
 ## Per-client grants
 
-`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. Codex 0.172 sends `codex-mcp-client`. For that client, a client grant replaces the every-client grant.
+`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. For that client, a client grant replaces the every-client grant.
+
+Use the names `ergon connect` takes. Each also matches the name that client sends:
+
+| `--client` and `ergon connect` | `clientInfo.name` sent | Source |
+| --- | --- | --- |
+| `codex` | `codex-mcp-client` | Recorded from Codex 0.172 ([two-clients.json](../Connect/examples/clients/evidence-catalog/two-clients.json)) |
+| `claude-code` | `claude-code` | Recorded from Claude Code 2.1.340 (same file) |
+| `claude-desktop` | `claude-ai` | Not checked here |
+| `cursor` | `cursor-vscode` | Not checked here |
+
+`CatalogClientNamesTests` in `Tools` fails when `ergon connect` gains a client this table lacks.
 
 This is a **visibility preference, not a security boundary.** A client names itself, and any local process can claim any name.
 
@@ -49,10 +60,42 @@ Tests pin both sides: `CatalogEntryTests` in the root package, `NamingContractTe
 A read with no arguments. `structuredContent.value` is an array, one item per app this client may use:
 
 ```json
-[{"id": "timesheet", "name": "Timesheet", "tools": 1, "running": false}]
+[{"id": "timesheet", "name": "Timesheet", "tools": 2, "running": false,
+  "writes": ["timesheet__logMinutes"], "writesWhenClosed": "fail"}]
 ```
 
-`tools` counts the allowed tools. `running` is true when a process runs the app's executable and was neither started as `<binary> mcp` nor by `ergon catalog mcp`. The call starts no app.
+`tools` counts the allowed tools. `running` is true when a process runs the app's executable and was neither started as `<binary> mcp` nor by `ergon catalog mcp`. `writes` names the allowed writes. `writesWhenClosed` says what a write does while the app is closed, so a model can tell the user before it calls:
+
+| Value | Meaning |
+| --- | --- |
+| `fail` | The app approves writes in its window. The call fails with `app_not_running` until the user opens it. |
+| `open` | Allowed with `--launch`: the catalog opens the app, then the app asks the user. |
+| `run` | The app registered no live socket, so its own `mcp` process handles the write. |
+| `none` | No write is allowed. |
+
+Every write still asks the user in the app. The call starts no app.
+
+## Opening a closed app for a write
+
+`ergon catalog allow <app-id> --writes --launch` lets a write reach a closed app. On such a write the catalog:
+
+1. runs `open -b <bundle id>`, or `open <app path>` when the entry has no bundle id;
+2. waits, 30 s at most, until the app's live socket is a socket file created after step 1. It does not connect to check, because the app may serve one client at a time;
+3. restarts the app's `mcp` process, which decided at start that the app was closed, so it now relays;
+4. forwards the call. The app asks the user as usual.
+
+Reads never open an app. The grant pins the bundle id, app path and socket from the entry. If the app re-registers with others, its reads and writes stay allowed and the opening stops until `allow --launch` runs again. `--launch` is refused for an entry without a live socket or without a way to open it, and without a write in the grant. An app built with Ergon records `bundleID`, `appPath` and `socket` itself when it runs inside an `.app` bundle with a live socket.
+
+## Error codes
+
+The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]` included ([the app's codes](mcp.md#what-a-client-can-rely-on)). Its own refusals use the same scheme:
+
+| Code | Where | Meaning | Did anything run? |
+| --- | --- | --- | --- |
+| `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, not allowed for this client, or changed since it was allowed | No |
+| `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
+| `launch_timeout` | `_meta`, with `isError` | `--launch`: the app was not ready in time | No |
+| `app_unreachable` | `_meta`, with `isError` | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
 
 ## `ergon catalog list --json`
 
@@ -68,6 +111,10 @@ A read with no arguments. `structuredContent.value` is an array, one item per ap
       "sdk": "0.1.0",
       "state": "allowed",
       "running": false,
+      "bundleID": "com.example.Timesheet",
+      "appPath": "/Applications/Timesheet.app",
+      "socket": "/var/folders/.../T/ergon-501/Timesheet.sock",
+      "launchFor": [],
       "tools": [
         {
           "name": "hoursLogged",
@@ -88,6 +135,8 @@ A read with no arguments. `structuredContent.value` is an array, one item per ap
 | `format` | `1`. A change that removes or renames a field raises it. |
 | `apps[].state` | `allowed` (some grant matches the current command), `not-allowed` (no grant), `command-changed` (grants exist for another command). |
 | `apps[].running` | As in `ergon_apps`. |
+| `apps[].bundleID`, `appPath`, `socket` | From the app's entry, or `null`. |
+| `apps[].launchFor` | `*` or client keys whose grant opens the closed app for a write. |
 | `tools[].exposedName` | The catalog name, or `null` when it would exceed 64 characters. |
 | `tools[].allowedFor` | `*` for every client and client keys, sorted. Empty: not served. |
 | `problems` | Entry files that were ignored, with the reason. |
@@ -95,5 +144,7 @@ A read with no arguments. `structuredContent.value` is an array, one item per ap
 The test `listJSONFollowsTheDocumentedShape` checks these keys.
 
 ## Codex and `tools/list_changed`
+
+The setting below is optional. Codex marks it under development, so it may change or go away in a later Codex release.
 
 Codex 0.172 re-lists a server after `notifications/tools/list_changed` only with the feature `features.mcp_tool_list_changed = true`, which is marked under development and off by default ([features](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/features/src/lib.rs), [refresh](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/codex-mcp/src/connection_manager.rs)). Without it, an open session keeps its first list; calls by name still reach the catalog, which checks the allowlist on each call, and a new session sees the change. With it, an open session saw each allow and deny ([evidence](../Connect/examples/clients/evidence-catalog/README.md)).
