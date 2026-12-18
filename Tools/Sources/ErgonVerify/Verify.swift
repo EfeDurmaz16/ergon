@@ -141,7 +141,7 @@ public func verifyWithCodex(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
-        if live { created.liveTemporary = NSTemporaryDirectory() }
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
         try home.writeCodexConfig(command: command)
     } catch {
@@ -168,7 +168,7 @@ public func verifyDirect(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
-        if live { created.liveTemporary = NSTemporaryDirectory() }
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
     } catch {
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
@@ -823,4 +823,11 @@ final class StartupPhase: @unchecked Sendable {
         get { lock.lock(); defer { lock.unlock() }; return value }
         set { lock.lock(); value = newValue; lock.unlock() }
     }
+}
+
+/// The folder a running app's live socket folder is under: ERGON_SOCKET_DIR when a test run
+/// moved it, else this user's temporary folder. The app's `mcp` entry gets it as TMPDIR, which
+/// puts an entry built before ERGON_SOCKET_DIR existed in the same place.
+public func liveSocketBase(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
 }

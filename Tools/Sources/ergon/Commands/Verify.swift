@@ -283,7 +283,7 @@ enum LiveApp {
 
     /// Where the app listens: `<temporary folder>/ergon-<uid>/<name>.sock`, the rule in
     /// ErgonMCP's LiveSocket. A sandboxed app's temporary folder is in its container.
-    static func socketPaths(app: String, binary: String, temporary: String = NSTemporaryDirectory(), home: String = NSHomeDirectory()) -> [String] {
+    static func socketPaths(app: String, binary: String, temporary: String = liveSocketBase(), home: String = NSHomeDirectory()) -> [String] {
         let safe = app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
         let file = "ergon-\(getuid())/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
         var bases = [temporary]
@@ -297,7 +297,7 @@ enum LiveApp {
 
     /// True when something accepts a connection on one of the app's socket paths. A socket file
     /// with nobody behind it (the app quit without cleaning up) does not count.
-    static func isListening(app: String, binary: String, temporary: String = NSTemporaryDirectory()) -> Bool {
+    static func isListening(app: String, binary: String, temporary: String = liveSocketBase()) -> Bool {
         socketPaths(app: app, binary: binary, temporary: temporary).contains(where: accepts)
     }
 
@@ -323,6 +323,14 @@ enum LiveNeed {
         -> (closed: [VerifyCase], live: [VerifyCase], notChecked: [VerifyCase]) {
         let needs = cases.filter { needing.contains($0.tool) }
         return (cases.filter { !needing.contains($0.tool) }, appIsOpen ? needs : [], appIsOpen ? [] : needs)
+    }
+
+    /// What `ergon init` says at its end about reads it could not check, or nil.
+    static func initNote(_ tools: [String], app: String, open: String) -> String? {
+        guard !tools.isEmpty else { return nil }
+        let subject = tools.count == 1 ? "1 tool was not checked" : "\(tools.count) tools were not checked"
+        return "\(subject) (\(tools.joined(separator: ", "))): \(tools.count == 1 ? "it answers" : "they answer") only from the running \(app), and it is closed. "
+            + "Open it (\(open)), then run `ergon verify --live`."
     }
 
     static func notCheckedLine(_ tool: String, open: String) -> String {
