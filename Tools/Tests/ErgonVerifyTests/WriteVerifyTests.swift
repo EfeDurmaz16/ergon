@@ -16,7 +16,7 @@ private let writes = [
     WriteExpectation(tool: "ping", repeats: .repeatable, expected: "saved"),
 ]
 
-@Suite("Write verification", .enabled(if: FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"))
+@Suite("Write verification", .serialized, .enabled(if: FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"))
 struct WriteVerifyTests {
     @Test func aClosedAppThatRefusesEveryWriteVerifies() async throws {
         let results = try await verifyWritesClosed(command: server("closed"), writes: writes, reads: ["peek"])

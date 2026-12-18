@@ -203,7 +203,7 @@ package actor ReceiptStore {
             id: UUID(), timestamp: Date(), intent: intent, toolName: toolName,
             argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
             decision: decision, outcome: outcome, latencyMS: latencyMS,
-            prevHash: lastHash))
+            client: ReceiptClient.name, prevHash: lastHash))
         var line = try Receipt.canonicalEncoder.encode(receipt)
         line.append(0x0A)
         try handle.write(contentsOf: line)

@@ -249,6 +249,8 @@ It starts `<App> mcp` the same isolated way and checks, for every write in `ergo
 
 To see the whole flow once, open the app and run `ergon verify --writes --live`. For each write that has a recorded example it calls the write three times: you press Deny and it expects the code `denied`, you press Approve and it compares the result with the example, and the same call again must come back as `duplicate` without a new prompt (skipped for a repeatable write). You press the buttons; nothing in Ergon approves a write for you, and there is no test switch that does. It changes the app's real data once per write, so it asks you to type `yes` first.
 
+`scripts/live-write-check.sh` in the Ergon checkout does all of this on a throwaway copy of Timesheet: the closed check, the live walk, and two clients connected at once with one strong write. It takes about two minutes and needs you at the prompt.
+
 Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
 
 The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
