@@ -61,6 +61,8 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
         line = re.sub(r"Build complete! \(.*\)", "Build complete!", line)
         # How long the app build took differs on every run.
         line = re.sub(r"^Built in \d+ s\.$", "Built.", line)
+        # Timings of the direct check differ on every run too.
+        line = re.sub(r"^Startup: [\d.]+ s, tool list \d+ ms$", "Startup: 0.0 s, tool list 0 ms", line)
         # SwiftPM's two build systems put the binary in different folders.
         line = re.sub(r"\.build/\S*?/?(\w+) mcp$", r".build/debug/\1 mcp", line)
         if len(line) > WIDTH:
