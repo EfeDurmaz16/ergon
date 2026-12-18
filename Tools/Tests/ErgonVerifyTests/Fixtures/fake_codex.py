@@ -19,11 +19,13 @@ import sys
 
 home, codex_home = os.environ.get("HOME", ""), os.environ.get("CODEX_HOME", "")
 allowed = {"HOME", "CODEX_HOME", "CFFIXED_USER_HOME", "TMPDIR", "GIT_CEILING_DIRECTORIES", "PATH",
-           "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "__CF_USER_TEXT_ENCODING",
+           "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ERGON_RECEIPTS_DIR", "__CF_USER_TEXT_ENCODING",
            # Added by the /usr/bin/python3 developer-tools shim, not by the verifier.
            "CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "LC_CTYPE"}
 if (not codex_home.startswith(home + "/") or not set(os.environ) <= allowed
         or os.environ.get("HTTPS_PROXY") != "http://127.0.0.1:1"
+        or os.environ.get("CFFIXED_USER_HOME") != home
+        or not os.environ.get("ERGON_RECEIPTS_DIR", "").startswith(home + "/")
         or os.path.realpath(os.getcwd()) != os.path.realpath(home)):
     sys.stderr.write("environment is not isolated: %s\n" % sorted(os.environ))
     sys.exit(1)

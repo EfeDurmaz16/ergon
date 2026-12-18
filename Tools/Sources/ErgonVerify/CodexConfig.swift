@@ -61,7 +61,7 @@ public func renderCodexConfig(command: [String]) -> String {
         [mcp_servers.\(codexServerName)]
         command = \(tomlString(command[0]))
         args = \(tomlArray(Array(command.dropFirst())))
-        env_vars = ["HOME", "TMPDIR"]
+        env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR"]
 
         """
 }
@@ -100,14 +100,20 @@ struct IsolatedHome {
             "HOME": home, "CODEX_HOME": plain(codex), "CFFIXED_USER_HOME": home,
             "TMPDIR": home, "GIT_CEILING_DIRECTORIES": plain(root.deletingLastPathComponent()),
             "PATH": path, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
-            "NO_PROXY": "127.0.0.1",
+            "NO_PROXY": "127.0.0.1", "ERGON_RECEIPTS_DIR": plain(receipts),
         ]
     }
+
+    /// Where the server under test writes receipts. Without it an Ergon app would append to its
+    /// real log in ~/Library/Application Support/<App>/Ergon.
+    var receipts: URL { root.appending(path: "receipts", directoryHint: .isDirectory) }
 
     /// The environment for a server launched directly.
     func serverEnvironment(path: String) -> [String: String] {
         let home = plain(root)
-        return ["HOME": home, "TMPDIR": home, "PATH": path]
+        // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
+        return ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
+                "ERGON_RECEIPTS_DIR": plain(receipts)]
     }
 
     /// A filesystem path without a trailing slash.
