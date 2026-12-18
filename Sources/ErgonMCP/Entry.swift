@@ -129,10 +129,12 @@ extension MCPServer {
         }
         var unavailable: String?
         var writesUnavailable: String?
+        var appClosed: String?
         #if canImport(Darwin)
         if liveSocket != nil, options.isEmpty, ProcessInfo.processInfo.environment["ERGON_LOCAL"] == "1" {
             writesUnavailable =
                 "ERGON_LOCAL=1 serves reads only. Open \(name) and call it without ERGON_LOCAL to approve this write."
+            appClosed = "ERGON_LOCAL=1 does not reach the running \(name) app, and this tool needs it. Call it without ERGON_LOCAL."
             note("ERGON_LOCAL=1: not relaying to the running \(name) app. Serving reads only from this process.")
         } else if let liveSocket, options.isEmpty {
             do {
@@ -158,6 +160,7 @@ extension MCPServer {
                     note(reason + " Listing its tools; every call fails until it is reachable.")
                 case .readsOnly:
                     writesUnavailable = "\(name) is not running. Open \(name) to approve this write."
+                    appClosed = "\(name) is not running, and this tool reads what the running app holds. Open \(name) and try again."
                     note(reason + " Serving reads only from this process. Writes fail until it is open.")
                 }
             } catch {
@@ -196,6 +199,7 @@ extension MCPServer {
                         receiptContent: receiptContent, confirmWrite: confirmWrite)
                 }
                 server.writesUnavailableMessage = writesUnavailable
+                server.appClosedMessage = appClosed
                 server.about = about
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")

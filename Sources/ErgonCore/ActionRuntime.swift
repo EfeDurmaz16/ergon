@@ -29,6 +29,8 @@ public final class ActionRuntime {
         public let approval: DynamicTool.ApprovalPolicy
         /// When a write with the same arguments counts as a repeat.
         public let duplicates: DynamicTool.DuplicatePolicy
+        /// See ``DynamicTool/runningAppOnly()``.
+        public let needsRunningApp: Bool
     }
 
     /// Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
@@ -93,7 +95,7 @@ public final class ActionRuntime {
             return Action(
                 name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
                 outputSchema: tool.outputSchema, effect: tool.effect, approval: tool.approval,
-                duplicates: tool.duplicates)
+                duplicates: tool.duplicates, needsRunningApp: tool.needsRunningApp)
         }
     }
 

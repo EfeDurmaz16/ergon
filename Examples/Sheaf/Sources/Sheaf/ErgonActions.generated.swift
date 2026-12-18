@@ -1,4 +1,4 @@
-// ergon:generated sha256:c63f58ef331b1179bb9a05380867a998ec304339dc1c10742064aede63a982f0. Do not edit; run `ergon generate`.
+// ergon:generated sha256:add27548df1c069416116e1ed62a827f8f7e134ebad6a2a916bfef2e003f1afb. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -33,6 +33,8 @@ enum ErgonActions {
             )
             .registersUndo(as: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("removeDuplicateLines:", title: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -43,6 +45,7 @@ enum ErgonActions {
                     return receiver.selectedText
                 }
             )
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -68,6 +71,8 @@ enum ErgonActions {
             )
             .registersUndo(as: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("sortSelectedLines:", title: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -93,6 +98,8 @@ enum ErgonActions {
             )
             .registersUndo(as: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("uppercaseSelection:", title: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -103,6 +110,7 @@ enum ErgonActions {
                     return receiver.wordCount
                 }
             )
+            .runningAppOnly()
         )
         return tools
     }
@@ -145,29 +153,12 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
-    #if DEBUG
-    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
-    /// debug build. A release build has no such member, and in no build can anything outside the
-    /// process (an environment variable, a launch argument, a file) set it.
-    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
-
-    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
-    @MainActor static func startLiveForTesting() { startLive() }
-    #endif
-
-    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
-        #if DEBUG
-        if let answer = confirmWriteForTesting { return await answer(approval) }
-        #endif
-        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
-    }
-
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Sheaf", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await confirmWrite($0) })
+                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Sheaf live server did not start. \(error)\n".utf8))
         }

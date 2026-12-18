@@ -36,6 +36,14 @@ ergon scan [path] [--json] [--include-tests]
 
 Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions, methods, computed properties, and App Intents that could become MCP tools.
 
+### `ergon menus`
+
+```usage
+ergon menus [path] [--filter text] [--json]
+```
+
+List the commands of the app's main menu that a storyboard, a xib or SwiftUI `Commands` declare (files only). `ergon add "menu:File > Export" --write` exposes one as a tool: the app asks Approve or Deny, runs it as if it was chosen from the menu, and refuses while the menu item is disabled. See [menu commands](../../docs/live-context.md#menu-commands).
+
 ### `ergon add`
 
 ```usage

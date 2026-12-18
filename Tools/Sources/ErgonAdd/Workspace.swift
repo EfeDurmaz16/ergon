@@ -43,6 +43,8 @@ public struct AddRequest: Sendable {
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
     public var readContext: Bool?
+    /// `--needs-app` (true), `--no-needs-app` (false), or neither.
+    public var needsApp: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -292,6 +294,29 @@ public struct Workspace {
         return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
     }
 
+    /// Whether the action is stored as needing the running app. A live receiver says it already.
+    /// Nothing else sets it without being asked: `ergon call` and `ergon verify` run a tool in
+    /// their own process, and a tool marked this way refuses there.
+    func needsApp(_ request: AddRequest, existing: ErgonManifest.Action?, candidate: Candidate,
+                  receiver: ErgonManifest.Action.LiveReceiver?) throws -> Bool? {
+        if receiver != nil {
+            if request.needsApp == false {
+                throw AddError("A tool with --receiver runs on an object of the running app, so it always needs the app. Leave --no-needs-app out.")
+            }
+            return nil
+        }
+        if let asked = request.needsApp { return asked ? true : nil }
+        return existing?.needsApp == true ? true : nil
+    }
+
+    /// The object the tool runs on, when it is one the app keeps for its whole run, such as
+    /// `Player.shared`. In the `mcp` process that expression makes a second object.
+    public static func appOwnedObject(_ candidate: Candidate) -> String? {
+        let receiver = candidate.binding.receiver
+        guard receiver.strategies.first == .sharedInstance, let type = receiver.type else { return nil }
+        return "\(type).\(receiver.instanceName ?? "shared")"
+    }
+
     // MARK: Add and remove
 
     /// The text to record for `--about`, or nil when it is empty. The server cuts and cleans
@@ -423,7 +448,8 @@ public struct Workspace {
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
-                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil,
+                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -498,7 +524,9 @@ public struct Workspace {
         }
 
         let active = !manifest.actions.isEmpty
-        let live = manifest.actions.contains { $0.effect == .write }
+        // The running app serves every write, for the approval, and every tool that answers from
+        // what the app holds in memory.
+        let live = manifest.actions.contains { $0.effect == .write || $0.needsRunningApp }
         var actionsText: String?
         if active {
             let report = try scan(manifest)

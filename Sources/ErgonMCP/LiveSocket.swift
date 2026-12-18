@@ -44,7 +44,10 @@ public enum LiveSocket {
     /// In a container the path is often longer than the 104 bytes of `sun_path`; ``connect(to:)``
     /// and the server reach such a path from inside its directory (see ``withAddress(_:_:)``).
     public static func path(for name: String, in base: URL? = nil) throws -> String {
-        let root = base ?? URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
+        // ERGON_SOCKET_DIR moves it for a test run, so the run cannot meet an app of the same name
+        // that is open on the machine. The app and its `mcp` relay must both have it.
+        let override = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+        let root = base ?? URL(filePath: override ?? NSTemporaryDirectory(), directoryHint: .isDirectory)
         let directory = root.appending(path: "ergon-\(getuid())", directoryHint: .isDirectory).path
         let safe = name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
         let path = directory + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"

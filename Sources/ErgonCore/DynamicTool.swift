@@ -63,6 +63,9 @@ public struct DynamicTool: Sendable {
     public private(set) var duplicates: DuplicatePolicy = .within(DuplicatePolicy.defaultWindow)
     /// How a write is approved. The host's prompt unless set.
     public private(set) var approval: ApprovalPolicy = .prompt
+    /// The tool answers from what the running app holds, so it never runs in the `mcp` process.
+    /// See ``runningAppOnly()``.
+    public private(set) var needsRunningApp = false
 
     package struct Call: Sendable {
         package let preview: @Sendable () -> ActionPreview
@@ -147,6 +150,7 @@ public struct DynamicTool: Sendable {
         hooks = tool.hooks
         duplicates = tool.duplicates
         approval = tool.approval
+        needsRunningApp = tool.needsRunningApp
     }
 
     /// The same tool, recording that its binding asks the app for `name`, such as
@@ -178,6 +182,16 @@ public struct DynamicTool: Sendable {
     public func duplicates(within seconds: TimeInterval) -> DynamicTool {
         var copy = self
         copy.duplicates = .within(max(0, seconds))
+        return copy
+    }
+
+    /// The same tool, served only by the running app. Use it for a tool that reads or changes
+    /// what the app holds in memory: an open document, the app delegate, a shared object. While
+    /// the app is closed the `mcp` process would build a second copy of that state and answer
+    /// from it, so there the call fails with `app_not_running` and none of the tool's code runs.
+    public func runningAppOnly() -> DynamicTool {
+        var copy = self
+        copy.needsRunningApp = true
         return copy
     }
 

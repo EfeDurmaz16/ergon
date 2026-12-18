@@ -79,7 +79,8 @@ struct CodeGenerator {
 
         var imports: Set<String> = ["ErgonMCP", "Foundation"]
         for code in codes { imports.formUnion(code.imports) }
-        let live = codes.contains { $0.effect == .write }
+        // The same rule as the entry point: a write, or a tool only the running app can answer.
+        let live = codes.contains { $0.effect == .write } || actions.contains { $0.0.needsRunningApp }
         var lines: [String] = []
         lines += imports.sorted().map { "import \($0)" }
         if live { lines += ["#if canImport(AppKit)", "import AppKit", "#endif"] }
