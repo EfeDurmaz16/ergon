@@ -250,7 +250,7 @@ struct AccessModelTests {
         model.refresh()
         let view = ErgonAccessView(model: model, live: false)
         let size = PaneSnapshot.host(view).fittingSize
-        #expect(size.width >= 460 && size.height >= 420)
+        #expect(size.width >= 480 && size.height >= 560)
         let light = try #require(PaneSnapshot.png(view))
         #expect(light.count > 10_000)
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {

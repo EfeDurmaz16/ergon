@@ -4,6 +4,8 @@
 
 It needs macOS 14 and no model. It is in the `ErgonAccess` library.
 
+![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, and three recent calls](images/access-pane.png)
+
 ## Add it
 
 Add the `ErgonAccess` product to your app target, next to `ErgonMCP`:

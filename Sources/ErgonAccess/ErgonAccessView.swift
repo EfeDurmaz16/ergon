@@ -112,7 +112,8 @@ public struct ErgonAccessView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 460, idealWidth: 500, minHeight: 420)
+        // A settings window opens at its default size clamped to these bounds, so the bounds are the design.
+        .frame(minWidth: 480, idealWidth: 520, maxWidth: 560, minHeight: 560, idealHeight: 640, maxHeight: .infinity)
         .confirmationDialog(
             "Add \(model.appName) to \(adding?.displayName ?? "")?", isPresented: Binding(get: { adding != nil }, set: { if !$0 { adding = nil } }),
             presenting: adding
