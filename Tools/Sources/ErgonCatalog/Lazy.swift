@@ -20,6 +20,8 @@ extension CatalogServer {
 
     /// Adds apps to the active set. Sends `tools/list_changed` when the set grew.
     func activateApps(_ ids: [String]) {
+        // 2026-07-28 requests keep no state: the list does not grow, see Modern.swift.
+        guard ModernRequest.current == nil else { return }
         let new = ids.filter { !active.contains($0) }
         guard !new.isEmpty else { return }
         active += new
@@ -77,13 +79,16 @@ extension CatalogServer {
             }
         }
         hits.sort { ($0.score, $1.app.id, $1.tool) > ($1.score, $0.app.id, $0.tool) }
-        let value = JSON.array(hits.prefix(limit).compactMap { hit in
+        // 2026-07-28 keeps no active set, so `active` is left out there.
+        let stateful = ModernRequest.current == nil
+        let value = JSON.array(hits.prefix(limit).compactMap { hit -> JSON? in
             guard let exposed = CatalogName.compose(app: hit.app.id, tool: hit.tool) else { return nil }
-            return [
+            var fields: [String: JSON] = [
                 "app": .string(hit.app.id), "appName": .string(hit.app.name), "tool": .string(exposed),
                 "effect": .string(hit.effect.rawValue), "description": .string(hit.description),
-                "active": .bool(active.contains(hit.app.id)),
             ]
+            if stateful { fields["active"] = .bool(active.contains(hit.app.id)) }
+            return .object(fields)
         })
         return Self.success(id, [
             "structuredContent": ["value": value],
@@ -91,7 +96,7 @@ extension CatalogServer {
         ])
     }
 
-    func activate(_ id: JSON, _ arguments: JSON?) -> String {
+    func activate(_ id: JSON, _ arguments: JSON?) async -> String {
         guard let requested = arguments?["apps"]?.arrayValue?.compactMap(\.stringValue), !requested.isEmpty else {
             return Self.failure(id, -32602, "ergon_activate needs apps: a list of app ids from ergon_apps or ergon_search.")
         }
@@ -110,7 +115,16 @@ extension CatalogServer {
         let tools = apps.filter { requested.contains($0.id) }.flatMap { app in
             app.tools.keys.sorted().compactMap { CatalogName.compose(app: app.id, tool: $0) }
         }
-        let value: JSON = ["active": .array(active.map(JSON.string)), "tools": .array(tools.map(JSON.string))]
+        var fields: [String: JSON] = ["active": .array(active.map(JSON.string)), "tools": .array(tools.map(JSON.string))]
+        if ModernRequest.current != nil {
+            // No active set on 2026-07-28. The tools come back here instead, with their schemas,
+            // and each can be called by name.
+            fields["active"] = []
+            var listed: [JSON] = []
+            for app in apps where requested.contains(app.id) { listed += await descriptors(of: app) }
+            fields["descriptors"] = .array(listed)
+        }
+        let value = JSON.object(fields)
         return Self.success(id, [
             "structuredContent": ["value": value],
             "content": [["type": "text", "text": .string(value.compactText)]],
@@ -140,7 +154,7 @@ extension CatalogServer {
                     "type": "array",
                     "items": [
                         "type": "object", "additionalProperties": false,
-                        "required": ["app", "appName", "tool", "effect", "description", "active"],
+                        "required": ["app", "appName", "tool", "effect", "description"],
                         "properties": [
                             "app": ["type": "string"], "appName": ["type": "string"], "tool": ["type": "string"],
                             "effect": ["type": "string", "enum": ["read", "write"]], "description": ["type": "string"],
@@ -171,6 +185,7 @@ extension CatalogServer {
                     "properties": [
                         "active": ["type": "array", "items": ["type": "string"]],
                         "tools": ["type": "array", "items": ["type": "string"]],
+                        "descriptors": ["type": "array", "items": ["type": "object"]],
                     ],
                 ]
             ],

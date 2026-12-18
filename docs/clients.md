@@ -84,9 +84,13 @@ The catalog also sends `notifications/resources/list_changed` at the same moment
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 
+## Protocol revisions
+
+The catalog answers MCP 2026-07-28 per request (`server/discover`, `subscriptions/listen`, no handshake) and 2025-11-25 after `initialize`. On 2026-07-28, name your client in `_meta["io.modelcontextprotocol/clientInfo"].name` on every request: grants are per client name, and a request without it sees only what is allowed for every client. Details: [the local catalog](local-catalog.md#mcp-revisions).
+
 ## Lazy exposure
 
-If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
+If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. On 2026-07-28 the list never grows; `ergon_activate` returns the tools with their schemas in `descriptors` instead. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
 
 ## Cross-app turns
 
