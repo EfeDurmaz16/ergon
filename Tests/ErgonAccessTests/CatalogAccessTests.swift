@@ -59,6 +59,28 @@ import Testing
         #expect(read() == CatalogAccess(state: .commandChanged))
     }
 
+    /// `allow --launch` pins how the app is opened. The row says so only while the entry still
+    /// names the same bundle id, app path and socket, as the catalog itself requires.
+    @Test func aGrantOpensTheAppOnlyWhileItsLaunchTargetIsTheRegisteredOne() throws {
+        func write(socket: String) throws {
+            try CatalogEntry(
+                name: "Timesheet", command: command, tools: [.init(name: "logWork", effect: "write", description: "")],
+                bundleID: "com.example.Timesheet", appPath: "/Applications/Timesheet.app", socket: socket
+            ).register(in: directory)
+        }
+        try write(socket: "/tmp/live.sock")
+        let cmd = #"["/Applications/Timesheet.app/Contents/MacOS/Timesheet","mcp"]"#
+        let launch = #"{"appPath":"/Applications/Timesheet.app","bundleID":"com.example.Timesheet","socket":"/tmp/live.sock"}"#
+        try allow(
+            """
+            {"format":1,"apps":{"timesheet":{"command":\(cmd),"tools":{"logWork":"write"},"launch":\(launch)}},
+             "clients":{"codex":{"timesheet":{"command":\(cmd),"tools":{"logWork":"write"}}}}}
+            """)
+        #expect(read().grants.map(\.opensApp) == [true, false])
+        try write(socket: "/tmp/other.sock")
+        #expect(read().grants.map(\.opensApp) == [false, false])
+    }
+
     /// Format 1 may gain optional keys, such as a grant's `launch`. They must not hide the grant.
     @Test func keysThePaneDoesNotKnowAreIgnored() throws {
         try register()
