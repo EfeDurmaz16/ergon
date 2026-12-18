@@ -1,0 +1,119 @@
+import Foundation
+
+/// An AI client whose config file `ergon connect` can edit.
+public enum Client: String, CaseIterable, Sendable, Codable {
+    case codex
+    case claudeDesktop = "claude-desktop"
+    case claudeCode = "claude-code"
+    case cursor
+
+    public var displayName: String {
+        switch self {
+        case .codex: "Codex"
+        case .claudeDesktop: "Claude Desktop"
+        case .claudeCode: "Claude Code"
+        case .cursor: "Cursor"
+        }
+    }
+
+    public enum Format: Sendable { case toml, json }
+
+    public var format: Format { self == .codex ? .toml : .json }
+
+    /// What the user does after the file changed, so the client picks the entry up.
+    public var reloadHint: String {
+        switch self {
+        case .codex: "Start a new Codex session. Running sessions keep the old list."
+        case .claudeDesktop: "Quit and reopen Claude Desktop."
+        case .claudeCode: "Start a new Claude Code session, then run /mcp to see it."
+        case .cursor: "Open Cursor Settings > MCP and check that the server is on."
+        }
+    }
+}
+
+/// Where client configs live. Nothing in this module reads the real home on its own: the
+/// caller passes it, so tests and dry runs can point at a throwaway folder.
+public struct ClientEnvironment: Sendable {
+    public var home: URL
+    /// Only CODEX_HOME and CLAUDE_CONFIG_DIR are read.
+    public var variables: [String: String]
+
+    public init(home: URL, variables: [String: String] = [:]) {
+        self.home = home
+        self.variables = variables
+    }
+
+    /// The process environment: $HOME when set, so a caller can redirect every path.
+    public static func current() -> ClientEnvironment {
+        let variables = ProcessInfo.processInfo.environment
+        let home = variables["HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory()
+        return ClientEnvironment(home: URL(filePath: home, directoryHint: .isDirectory), variables: variables)
+    }
+
+    private func override(_ name: String) -> URL? {
+        guard let value = variables[name], !value.isEmpty else { return nil }
+        return URL(filePath: (value as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+    }
+
+    /// The folder whose existence means the client was used on this Mac.
+    public func folder(for client: Client) -> URL {
+        switch client {
+        case .codex: override("CODEX_HOME") ?? home.appending(path: ".codex", directoryHint: .isDirectory)
+        case .claudeDesktop: home.appending(path: "Library/Application Support/Claude", directoryHint: .isDirectory)
+        case .claudeCode: override("CLAUDE_CONFIG_DIR") ?? home
+        case .cursor: home.appending(path: ".cursor", directoryHint: .isDirectory)
+        }
+    }
+
+    public func configFile(for client: Client) -> URL {
+        let folder = folder(for: client)
+        return switch client {
+        case .codex: folder.appending(path: "config.toml")
+        case .claudeDesktop: folder.appending(path: "claude_desktop_config.json")
+        case .claudeCode: folder.appending(path: ".claude.json")
+        case .cursor: folder.appending(path: "mcp.json")
+        }
+    }
+
+    /// True when the client left a trace on this Mac. Claude Code keeps its file in the home
+    /// folder itself, so the file is the trace.
+    public func isInstalled(_ client: Client) -> Bool {
+        let path = (client == .claudeCode ? configFile(for: client) : folder(for: client)).path(percentEncoded: false)
+        return FileManager.default.fileExists(atPath: path)
+    }
+}
+
+/// One stdio MCP server as a client config names it.
+public struct ServerEntry: Sendable, Equatable, Codable {
+    public var name: String
+    public var command: String
+    public var args: [String]
+
+    public init(name: String, command: String, args: [String]) {
+        self.name = name
+        self.command = command
+        self.args = args
+    }
+
+    /// The single entry that reaches every app the user allowed.
+    public static let catalogName = "ergon"
+    public static let catalogArguments = ["catalog", "mcp"]
+
+    public static func catalog(ergon: String) -> ServerEntry {
+        ServerEntry(name: catalogName, command: ergon, args: catalogArguments)
+    }
+
+    /// One app served by its own binary.
+    public static func app(name: String, binary: String) -> ServerEntry {
+        ServerEntry(name: name, command: binary, args: ["mcp"])
+    }
+
+    public var isCatalog: Bool {
+        args == Self.catalogArguments && (command as NSString).lastPathComponent == "ergon"
+    }
+}
+
+public struct ConnectError: Error, CustomStringConvertible, Equatable {
+    public var description: String
+    public init(_ description: String) { self.description = description }
+}
