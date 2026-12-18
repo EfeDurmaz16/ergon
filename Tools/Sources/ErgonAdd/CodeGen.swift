@@ -40,6 +40,8 @@ struct ActionCode {
     var isIntent: Bool
     var wrappers: [String: String]
     var imports: Set<String>
+    /// Uses the generated `runsInBackground` helper.
+    var checksBackground = false
 }
 
 struct CodeGenerator {
@@ -95,6 +97,30 @@ struct CodeGenerator {
             lines.append("        }")
             lines.append("    }")
         }
+        if codes.contains(where: \.checksBackground) {
+            lines.append("")
+            lines.append("    /// The adapter's rule: `supportedModes` from macOS 26 and iOS 26, `openAppWhenRun` before.")
+            lines.append("    private static func runsInBackground<I: AppIntent>(_ type: I.Type) -> Bool {")
+            lines.append("        if #available(macOS 26.0, iOS 26.0, *) { return type.supportedModes == .background }")
+            lines.append("        return !type.openAppWhenRun")
+            lines.append("    }")
+        }
+        lines.append("")
+        lines.append("    /// Runs `ErgonSetup.setUp()` when the app conforms `ErgonActions` to it, once, before the first request.")
+        lines.append("    @MainActor static func prepare() async throws {")
+        lines.append("        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }")
+        lines.append("    }")
+        lines.append("}")
+        lines.append("")
+        lines.append("/// Optional app setup for `\(appName) mcp`, such as loading a store the actions read. Conform in your own file:")
+        lines.append("///")
+        lines.append("///     extension ErgonActions: ErgonSetup {")
+        lines.append("///         static func setUp() async throws { try await Store.shared.load() }")
+        lines.append("///     }")
+        lines.append("///")
+        lines.append("/// If it throws, the server exits with the error on stderr before answering anything.")
+        lines.append("protocol ErgonSetup {")
+        lines.append("    @MainActor static func setUp() async throws")
         lines.append("}")
         var wrappers: [String: String] = [:]
         for code in codes { wrappers.merge(code.wrappers) { first, _ in first } }
@@ -114,7 +140,8 @@ struct CodeGenerator {
         enum ErgonEntry {
             @MainActor static func main() {
                 MCPServer.serveIfRequested(
-                    name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes)
+                    name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
+                    prepare: ErgonActions.prepare)
                 \(appType).main()
             }
         }
@@ -373,13 +400,20 @@ struct CodeGenerator {
             var optional = false
             if case let .optional(inner) = type { type = inner; optional = true }
             let swift: String
+            let id = identifier(property.name)
+            var copy = "value.\(id)"
             if let scalar = scalar(type) { swift = scalar }
             else if case let .array(element) = type, let scalar = scalar(element) { swift = "[\(scalar)]" }
-            else { throw NotGeneratable(description: "field \(name).\(property.name) is \(property.type.shortDescription); result fields must be String, Bool, Int, Double, or arrays of them") }
-            let id = identifier(property.name)
+            else if case .string(swift: "URL", format: _) = type {
+                // A URL is a JSON string: the path for a file URL, the whole URL otherwise.
+                swift = "String"
+                copy = optional ? "value.\(id).map { $0.isFileURL ? $0.path : $0.absoluteString }"
+                    : "value.\(id).isFileURL ? value.\(id).path : value.\(id).absoluteString"
+            }
+            else { throw NotGeneratable(description: "field \(name).\(property.name) is \(property.type.shortDescription); result fields must be String, Bool, Int, Double, URL, or arrays of them") }
             stored.append("    let \(id): \(swift)\(optional ? "?" : "")")
             fields.append("        .\(optional ? "optional" : "required")(\(literal(property.name)), \(swift).self),")
-            copies.append("        \(id) = value.\(id)")
+            copies.append("        \(id) = \(copy)")
         }
         wrappers[wrapper] = ([
             "/// The JSON result for `\(name)`. Copies its fields; `\(name)` itself is not changed.",
@@ -412,8 +446,11 @@ struct CodeGenerator {
             throw NotGeneratable(description: "the intent returns no value; AppIntentAdapter needs ReturnsValue<T>")
         }
         let inputs = candidate.binding.inputs
-        guard inputs.count <= 1 else {
-            throw NotGeneratable(description: "the intent has \(inputs.count) parameters; this version binds intents with at most one")
+        if inputs.count > 1 {
+            guard action.effect == .read else {
+                throw NotGeneratable(description: "the intent has \(inputs.count) parameters; intent writes need exactly one in this version")
+            }
+            return try multiInputIntentCode(candidate, action: action, info: info)
         }
         if action.effect == .write, inputs.count != 1 {
             throw NotGeneratable(description: "intent writes need exactly one parameter in this version")
@@ -462,6 +499,59 @@ struct CodeGenerator {
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         return ActionCode(name: action.name, effect: action.effect, expression: String(expression), isIntent: true,
                           wrappers: wrappers, imports: imports)
+    }
+
+    /// A read intent with several parameters. AppIntentAdapter binds one input, so this sets each
+    /// `@Parameter` on a fresh intent itself, after the same checks the adapter makes. A parameter
+    /// left out keeps the intent's own default.
+    private func multiInputIntentCode(_ candidate: Candidate, action: ErgonManifest.Action, info: AppIntentInfo) throws -> ActionCode {
+        let type = candidate.qualifiedName
+        var plans: [InputPlan] = []
+        var used: Set<String> = ["inputs", "intent", "value"]
+        for input in candidate.binding.inputs {
+            let plan = try inputType(input.type, subject: "parameter \(input.name)")
+            var variable = identifier(input.name)
+            while used.contains(variable) { variable += "_" }
+            used.insert(variable)
+            plans.append(InputPlan(json: input.name, variable: variable, label: input.name, swiftType: plan.swift,
+                                   choices: plan.choices, enumType: plan.enumType, mode: input.required ? .required : .passthrough))
+        }
+        var wrappers: [String: String] = [:]
+        let output = candidate.binding.output ?? .void
+        let outputType: String
+        let result: String
+        if let scalar = scalar(output) {
+            (outputType, result) = (scalar, "value")
+        } else {
+            switch output {
+            case let .array(element) where scalar(element) != nil:
+                (outputType, result) = ("[\(scalar(element)!)]", "value")
+            case let .entity(name, properties), let .object(name, properties):
+                let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
+                (outputType, result) = (wrapper, "\(wrapper)(value)")
+            default:
+                throw NotGeneratable(description: "the intent returns \(output.shortDescription); this version maps scalars, arrays of them, entities, and structs")
+            }
+        }
+
+        // Inputs are `@Parameter` properties only, whose setters do not mutate the intent.
+        var body = ["let intent = \(type)()"]
+        for plan in plans {
+            body += decode(plan)
+            let property = identifier(plan.json)
+            body.append(plan.mode == .required ? "intent.\(property) = \(plan.variable)"
+                                                : "if let \(plan.variable) { intent.\(property) = \(plan.variable) }")
+        }
+        body.append("guard let value = try await intent.perform().value else { throw ErgonError.generation(\"The intent returned no value.\") }")
+        body.append("return \(result)")
+
+        let check = "guard \(type).authenticationPolicy == .alwaysAllowed, runsInBackground(\(type).self) else { "
+            + "throw ErgonError.generation(\"Only background intents without system authentication can run directly.\") }"
+        let expression = check + "\nreturn " + tool(action: action, schema: plans.map(schemaEntry), outputType: outputType, body: body)
+        var imports: Set<String> = ["AppIntents"]
+        if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
+        return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,
+                          wrappers: wrappers, imports: imports, checksBackground: true)
     }
 }
 

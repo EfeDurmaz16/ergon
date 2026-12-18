@@ -144,6 +144,22 @@ enum ErgonActions {
 
     static let reads: Set<String> = ["hoursLogged", "invoiceTotal"]
     static let writes: Set<String> = []
+
+    /// Runs `ErgonSetup.setUp()` when the app conforms `ErgonActions` to it, once, before the first request.
+    @MainActor static func prepare() async throws {
+        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
+    }
+}
+
+/// Optional app setup for `Timesheet mcp`, such as loading a store the actions read. Conform in your own file:
+///
+///     extension ErgonActions: ErgonSetup {
+///         static func setUp() async throws { try await Store.shared.load() }
+///     }
+///
+/// If it throws, the server exits with the error on stderr before answering anything.
+protocol ErgonSetup {
+    @MainActor static func setUp() async throws
 }
 
 """
@@ -163,7 +179,7 @@ struct GeneratorTests {
         let entry = try #require(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift"))
         #expect(entry.contains("@main\nenum ErgonEntry"))
         #expect(entry.contains("TimesheetApp.main()"))
-        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes"))
+        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,\n            prepare: ErgonActions.prepare)"))
 
         // The only edit to the developer's app file is the @main line.
         #expect(fixture.read("Sources/Timesheet/App.swift") == appSwift.replacingOccurrences(of: "@main\n", with: ""))
@@ -424,5 +440,70 @@ struct VerifyPlanTests {
         let read = action("search", .read, nil)
         let command = recordExampleCommand(read, arguments: ["query": "it's"], value: ["Bob's list", 5.25])
         #expect(command == #"ergon add 'Sources/Notes/Store.swift#Store.search()' --read --example '{"query":"it'\''s"}' --expect '["Bob'\''s list",5.25]'"#)
+    }
+}
+
+/// Shaped like Maccy's `Get`: two defaulted parameters and an entity with URL fields.
+private let pickIntentSwift = """
+import AppIntents
+
+struct Pick: AppIntent {
+    static let title: LocalizedStringResource = "Pick an entry"
+    @Parameter(title: "Selected", default: true)
+    var selected: Bool
+    @Parameter(title: "Number", default: 1)
+    var number: Int
+    @Parameter(title: "Label")
+    var label: String
+
+    func perform() async throws -> some IntentResult & ReturnsValue<PickedEntity> { .result(value: PickedEntity()) }
+}
+
+struct PickedEntity: TransientAppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Entry")
+    @Property(title: "File")
+    var file: URL?
+    @Property(title: "Text")
+    var text: String?
+    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "Entry") }
+}
+
+"""
+
+@Suite("App Intents")
+struct IntentGenerationTests {
+    @Test func readIntentWithSeveralParametersSetsEachOne() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Pick.swift", pickIntentSwift)
+        try fixture.add("Sources/Timesheet/Pick.swift#Pick", .read)
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        for line in [
+            "        tools += intent(\"pick\") {",
+            "            guard Pick.authenticationPolicy == .alwaysAllowed, runsInBackground(Pick.self) else { throw ErgonError.generation(\"Only background intents without system authentication can run directly.\") }",
+            "                    .input(\"selected\", Bool.self, optional: true),",
+            "                    .input(\"number\", Int.self, optional: true),",
+            "                    .input(\"label\", String.self),",
+            "                    let intent = Pick()",
+            "                    let selected: Bool? = try inputs.optional(\"selected\")",
+            "                    if let selected { intent.selected = selected }",
+            "                    let label: String = try inputs.required(\"label\")",
+            "                    intent.label = label",
+            "                    guard let value = try await intent.perform().value else { throw ErgonError.generation(\"The intent returned no value.\") }",
+            "                    return ErgonPickedEntityOutput(value)",
+            "    private static func runsInBackground<I: AppIntent>(_ type: I.Type) -> Bool {",
+            "    let file: String?",
+            "        file = value.file.map { $0.isFileURL ? $0.path : $0.absoluteString }",
+            "        .optional(\"file\", String.self),",
+        ] {
+            #expect(actions.contains(line + "\n"), "missing: \(line)")
+        }
+    }
+
+    @Test func writeIntentWithSeveralParametersIsReported() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Pick.swift", pickIntentSwift)
+        #expect(throws: AddError.self) { try fixture.add("Sources/Timesheet/Pick.swift#Pick", .write) }
     }
 }

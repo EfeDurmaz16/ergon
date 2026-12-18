@@ -94,7 +94,7 @@ func editMainSwift(_ text: String, appName: String?) -> String {
             insertAt = item.endPositionBeforeTrailingTrivia.utf8Offset
         }
     }
-    let call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes) \(entryMarker)"
+    let call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes, prepare: ErgonActions.prepare) \(entryMarker)"
     let insertion = "import ErgonMCP \(entryMarker)\n" + call
     if insertAt == 0 { return insertion + "\n" + cleaned }
     return splice(cleaned, [(insertAt, insertAt, "\n" + insertion)])
