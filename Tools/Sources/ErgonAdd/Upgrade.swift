@@ -143,11 +143,11 @@ extension Workspace {
 
         var packageText: String?
         if let dependency, dependency != manifest.ergon {
-            guard manifest.target.kind == .swiftpm else {
-                throw AddError("This project is built with Xcode. ergon cannot yet change the package an .xcodeproj already has. In Xcode, remove the ergon package from Package Dependencies and add \(dependency.url ?? dependency.path ?? "the new one"); then set the `ergon` entry of ergon.json to match.")
+            // An Xcode project keeps the reference in its project file, which `plan` rewrites.
+            if manifest.target.kind == .swiftpm {
+                guard let current = read("Package.swift") else { throw AddError("No Package.swift in \(root).") }
+                packageText = try repointErgonDependency(current, from: manifest.ergon, to: dependency)
             }
-            guard let current = read("Package.swift") else { throw AddError("No Package.swift in \(root).") }
-            packageText = try repointErgonDependency(current, from: manifest.ergon, to: dependency)
             steps.append("Ergon dependency: \(manifest.ergon.summary) becomes \(dependency.summary)")
             manifest.ergon = dependency
         }

@@ -24,9 +24,7 @@ extension Doctor {
             return [Finding("dependency", .ok, "Ergon package", manifest.ergon.summary)]
         }
         let absolute = path.hasPrefix("/") ? path : workspace.root + "/" + path
-        let upgrade = manifest.target.kind == .swiftpm
-            ? "ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main"
-            : "In Xcode, replace the local ergon package under Package Dependencies with https://github.com/EfeDurmaz16/ergon.git, then set \"ergon\" in ergon.json to that url."
+        let upgrade = "ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main"
         guard FileManager.default.fileExists(atPath: absolute + "/Package.swift") else {
             return [Finding("dependency_checkout_missing", .failure, "Ergon package",
                             "ergon.json points at a local checkout that is not there: \(path). The app does not build.",

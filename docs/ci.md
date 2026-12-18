@@ -64,5 +64,5 @@ ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branc
 
 It prints the diff first: one `.package` line in `Package.swift` and the `ergon` entry of
 `ergon.json`. `--ergon-from 0.1.0` pins a tagged version instead of a branch, once one exists.
-`ergon upgrade --ergon-path <checkout>` goes back. Xcode project apps are not covered yet: change
-the package in Xcode.
+`ergon upgrade --ergon-path <checkout>` goes back. For an Xcode project app the diff is in
+`project.pbxproj` instead: the package reference is swapped and the app keeps its link to `ErgonMCP`.

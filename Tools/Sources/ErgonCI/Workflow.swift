@@ -145,10 +145,7 @@ public enum CIInit {
 
         var notes: [String] = []
         if let path = manifest.ergon.path {
-            // ergon upgrade edits Package.swift only. An Xcode project keeps its package reference in the project file.
-            let fix = manifest.target.kind == .xcode
-                ? "In Xcode, replace the local ergon package under Package Dependencies with \(CIWorkflow.repository), then set \"ergon\" in ergon.json to that url."
-                : "Fix it with: ergon upgrade --ergon-url \(CIWorkflow.repository) --ergon-branch main"
+            let fix = "Fix it with: ergon upgrade --ergon-url \(CIWorkflow.repository) --ergon-branch main"
             notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder, so the build step fails there. " + fix)
         }
         let examples = manifest.actions.filter { $0.effect == .read && $0.verify != nil }.count

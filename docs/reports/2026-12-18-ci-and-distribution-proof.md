@@ -69,8 +69,24 @@ branch is not on GitHub's `main`. Five unit tests cover both directions byte for
 repository with another name, a `Package.swift` edited by hand, the format steps and the Xcode
 refusal.
 
-Not done: an `.xcodeproj` app. The package reference there is written by the Xcode editor, which
-does not replace an existing reference or know `branch` yet; `ergon upgrade` says so and stops.
+### `ergon upgrade` on an Xcode project
+
+An unmodified Maccy clone with Ergon added from a local checkout, fake `HOME`.
+
+| Step | Result |
+| --- | --- |
+| `ergon doctor` | warn `dependency_local_path`, fix: the `ergon upgrade` command |
+| `ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch <branch> --dry-run` | diff in `project.pbxproj`: the local package reference becomes a remote one with `kind = branch`; nothing written |
+| the same without `--dry-run` | 2 files written: `project.pbxproj`, `ergon.json` |
+| the same again | "No changes" |
+| `ergon doctor` | ok: package from the URL, `Maccy links ErgonMCP` |
+| `ergon ci init --dry-run` | no local-checkout note |
+| `ergon build` | xcodebuild fetched `https://github.com/EfeDurmaz16/ergon.git` from GitHub, checked out the branch at `279036a`, `** BUILD SUCCEEDED **` |
+| `ergon verify --direct` | `1/1 verified` |
+
+No URL rewrite here: the branch requirement resolved over the network, and `Package.resolved`
+records the branch and revision. One test moves the `Plain` fixture project to the repository and
+back and checks the app keeps its `ErgonMCP` link.
 
 ## The generated workflow on an Xcode project
 
@@ -90,8 +106,8 @@ starts `Maccy mcp`, which answers before any window exists. The workflow builds 
 for both project kinds now, so it has no separate `swift build` or `xcodebuild` line to keep right.
 
 Not proven: the same job on a GitHub-hosted runner. The copy still used a local Ergon checkout,
-which a hosted runner does not have; `ergon upgrade` cannot change an Xcode project's package
-reference yet, and `ci init` and `doctor` say what to do by hand.
+which a hosted runner does not have. `ergon upgrade` now moves an Xcode project to the repository
+URL (section above), and `ci init` and `doctor` name that command.
 
 ## `ergon doctor`: states added on 18 December
 
