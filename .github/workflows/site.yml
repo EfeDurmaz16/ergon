@@ -1,0 +1,32 @@
+name: Site
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+# Builds the documentation site from docs/ and checks it. Nothing is deployed or published.
+jobs:
+  build-and-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 --version
+      - name: Build the site
+        run: python3 Site/build.py
+      - name: Test the build
+        run: python3 -m unittest discover Site/tests
+      # Fails on a broken link, anchor or image, a repository path that does not exist,
+      # or a CLI reference that differs from the usage text of ergon. External links are not fetched.
+      - name: Check links
+        run: python3 Site/check_links.py
