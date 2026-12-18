@@ -76,6 +76,40 @@ enum XcodeProjectEditor {
         }
     }
 
+    /// What decides how an app target signs: its team, the frameworks it embeds, its bundle id.
+    struct Signing: Equatable {
+        var team: String?
+        var embeddedFrameworks: [String]
+        var bundleID: String?
+    }
+
+    static func signing(_ text: String, target name: String) throws -> Signing {
+        let project = try parse(text)
+        guard let root = try project.rootProject(),
+              let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else {
+            throw AddError("The Xcode project has no app target named \(name).")
+        }
+        func setting(_ key: String) -> String? {
+            let configurations = [target.buildConfigurationList?.buildConfigurations ?? [], root.buildConfigurationList.buildConfigurations]
+            for list in configurations {
+                // Debug first: that is the configuration ergon builds.
+                let sorted = list.sorted { ($0.name == "Debug" ? 0 : 1) < ($1.name == "Debug" ? 0 : 1) }
+                if let value = sorted.lazy.compactMap({ $0.buildSettings[key]?.stringValue }).first(where: { !$0.isEmpty }) { return value }
+            }
+            return nil
+        }
+        var embedded: [String] = []
+        for phase in target.buildPhases {
+            guard let copy = phase as? PBXCopyFilesBuildPhase, copy.dstSubfolderSpec == .frameworks else { continue }
+            for file in copy.files ?? [] {
+                if let product = file.product { embedded.append(product.productName) }
+                if let path = file.file?.path ?? file.file?.name { embedded.append((path as NSString).lastPathComponent) }
+            }
+        }
+        let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
+        return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"))
+    }
+
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
     /// returns the same text.
     static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> String {

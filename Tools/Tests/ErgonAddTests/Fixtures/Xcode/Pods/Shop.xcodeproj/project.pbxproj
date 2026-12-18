@@ -1,0 +1,189 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		CB091059864A9B628CE7A977 /* Prices.swift in Sources */ = {isa = PBXBuildFile; fileRef = D74F699E4E4F9341162AF8F8 /* Prices.swift */; };
+		F8BB73F5B963758A448DC907 /* ShopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62031457EEA76449BAF9B420 /* ShopApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		62031457EEA76449BAF9B420 /* ShopApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopApp.swift; sourceTree = "<group>"; };
+		BC2924F3330E2E6ED91966E1 /* Shop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Shop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D74F699E4E4F9341162AF8F8 /* Prices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Prices.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		087FCDD60750A27CD9332EC2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		7ACC40B78A4790C667220A01 = {
+			isa = PBXGroup;
+			children = (
+				FD2F110508E6CD7D0A5B38E5 /* Shop */,
+				E1B7C71FE431B83F92787F74 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E1B7C71FE431B83F92787F74 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BC2924F3330E2E6ED91966E1 /* Shop.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		FD2F110508E6CD7D0A5B38E5 /* Shop */ = {
+			isa = PBXGroup;
+			children = (
+				62031457EEA76449BAF9B420 /* ShopApp.swift */,
+				D74F699E4E4F9341162AF8F8 /* Prices.swift */,
+			);
+			path = Shop;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		0F18C1314705C376AA0311FC /* Shop */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1449C471D5DE2774E62E6210 /* Build configuration list for PBXNativeTarget "Shop" */;
+			buildPhases = (
+				C8B63CC7608AF4EC5A403194 /* Sources */,
+				087FCDD60750A27CD9332EC2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Shop;
+			packageProductDependencies = (
+			);
+			productName = Shop;
+			productReference = BC2924F3330E2E6ED91966E1 /* Shop.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C092DDA8D9FC7DAE35EA77B8 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = EB2F0E2998D55139B9777676 /* Build configuration list for PBXProject "Shop" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 7ACC40B78A4790C667220A01;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E1B7C71FE431B83F92787F74 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0F18C1314705C376AA0311FC /* Shop */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C8B63CC7608AF4EC5A403194 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F8BB73F5B963758A448DC907 /* ShopApp.swift in Sources */,
+				CB091059864A9B628CE7A977 /* Prices.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		087EFF3B15124B1AA8DC25D0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		1B4478629AB988263DBC7CB0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = ABCDE12345;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Shop;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		290074785E08E10191B21485 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = ABCDE12345;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Shop;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		5049CD084E2DC5D5463CF7C4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1449C471D5DE2774E62E6210 /* Build configuration list for PBXNativeTarget "Shop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1B4478629AB988263DBC7CB0 /* Debug */,
+				290074785E08E10191B21485 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		EB2F0E2998D55139B9777676 /* Build configuration list for PBXProject "Shop" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5049CD084E2DC5D5463CF7C4 /* Debug */,
+				087EFF3B15124B1AA8DC25D0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C092DDA8D9FC7DAE35EA77B8 /* Project object */;
+}
