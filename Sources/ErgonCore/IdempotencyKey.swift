@@ -10,14 +10,21 @@ package enum IdempotencyKey {
     /// a tool whose JSON key order varies between processes cannot dodge
     /// idempotency; fields are length-prefixed so no crafted delimiter can
     /// make two different calls collide.
-    package static func derive(intent: String, toolName: String, argumentsJSON: String) -> String {
+    ///
+    /// `scope` separates calls that share tool and arguments: a key the client sent, a nonce
+    /// for a repeatable write, the app state a call is pinned to. With `secret` the key is an HMAC, so a reader of the log cannot
+    /// confirm a guess of short arguments by hashing it. A log that keeps plain arguments passes
+    /// no secret, and then both engines derive the same key.
+    package static func derive(
+        intent: String, toolName: String, argumentsJSON: String, scope: [String] = [], secret: SymmetricKey? = nil
+    ) -> String {
         var material = Data()
-        for field in [intent, toolName, canonicalJSON(argumentsJSON)] {
+        for field in [intent, toolName, canonicalJSON(argumentsJSON)] + scope {
             let bytes = Data(field.utf8)
             material.append(Data("\(bytes.count):".utf8))
             material.append(bytes)
         }
-        return SHA256.hash(data: material).map { String(format: "%02x", $0) }.joined()
+        return ReceiptContent.hex(material, secret: secret)
     }
 
     package static func canonicalJSON(_ raw: String) -> String {

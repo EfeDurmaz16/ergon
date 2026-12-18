@@ -82,6 +82,51 @@ allow a fresh request. A third call with the same arguments must report a duplic
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"saveDraft","arguments":{"text":"demo"}}}
 ```
 
+## What a client can rely on
+
+This is the contract for code that calls an Ergon app. The text in `content` is written for people and models and may change. The fields below will not change without a version bump.
+
+**Error codes.** A failed `tools/call` has `isError: true` and a code in `_meta["dev.ergon/error"].code`:
+
+| Code | Meaning | Did anything run? |
+|---|---|---|
+| `app_not_running` | The app is closed and this call needs it open | No |
+| `input_rejected` | The arguments do not match the schema, or the app's own check refused them | No |
+| `denied` | The user said no, or the client went away while the prompt was open | No |
+| `approval_timeout` | Nobody answered the prompt in time (300 s by default) | No |
+| `strong_auth_failed` | Approved in the app, but Touch ID or the password did not succeed | No |
+| `duplicate` | The same write already ran. `windowSeconds` is set when a time window applies | Not again |
+| `unresolved` | An earlier run of the same write never recorded how it ended | Unknown, check the app |
+| `write_pending` | Another write is waiting for a decision. Retry after it is decided | No |
+| `client_closed` | The client closed its input before the write started | No |
+| `context_changed` | Approved, but the app's state changed meanwhile | No |
+| `tool_failed` | The tool ran and failed. By contract it changed nothing | No effect |
+| `unverified` | The outcome could not be recorded or read back | Unknown, check the app |
+
+An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase letters, digits and underscores.
+
+**Repeats.** Each listed write states its rules in `_meta["dev.ergon/write"]`:
+
+```json
+{"approval": "prompt", "duplicates": "window", "windowSeconds": 600, "clientKey": true}
+```
+
+- `duplicates: "window"`: the same tool and arguments within `windowSeconds` of a success is a `duplicate`. Later it can run again, after a new approval.
+- `duplicates: "exactlyOnce"`: the same tool and arguments never runs twice.
+- `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved.
+- `approval: "deviceOwner"`: after the prompt in the app, the system asks for Touch ID or the password.
+
+**Client keys.** Where `clientKey` is true, a write call may name its operation:
+
+```json
+{"method": "tools/call", "params": {"name": "logWork", "arguments": {"minutes": 30},
+  "_meta": {"dev.ergon/idempotencyKey": "9f1c2e7a"}}}
+```
+
+The key is 1 to 128 visible ASCII characters. The same key with the same tool and arguments is the same operation: a retry is a `duplicate` for as long as the receipt log lives. A new key is a new operation, so the same arguments can run again inside the window, after the user approves again. Without a key the window decides. `exactlyOnce` tools ignore the key.
+
+**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check.
+
 ## Typed read results
 
 For [typed Swift reads](swift-actions.md) returning a scalar, an array of supported scalars, or an `ActionOutputObject` (scalar, nullable, array and one level of nested object fields), both protocol revisions advertise an object output schema. Optional fields use `"type": ["string", "null"]` and are left out of `required`. Every result is checked against the schema first; a mismatch is a tool error, never partial structured content. A successful call returns the original text plus `structuredContent` with a `value` field. String results remain strings, including text like `true`. Integers outside the exact JSON range fail this check. Writes, legacy tools and custom output shapes outside this subset retain text results only.

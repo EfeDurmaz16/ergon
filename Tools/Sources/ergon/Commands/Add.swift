@@ -44,7 +44,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  ergon call <tool> --arguments '{...}'   (shows the real result to paste into --expect)")
     print("  ergon verify")
     print("")
-    print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold digests only, never arguments or results.")
+    print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold keyed digests, not argument or result text; the key is receipts.jsonl.key in the same folder.")
     print("")
     let client = clientConfigName(manifest.app)
     print("Claude Desktop (claude_desktop_config.json, under \"mcpServers\"):")

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -23,6 +24,57 @@ package actor ReceiptStore {
     private var receipts: [Receipt]
     private var successByKey: [String: Receipt] = [:]
     private var unresolvedPendingKeys: Set<String> = []
+    private var secret: SymmetricKey?
+
+    package static func keyURL(for url: URL) -> URL {
+        url.appendingPathExtension("key")
+    }
+
+    /// The random key that seals digests and idempotency keys for this log, created on first use.
+    ///
+    /// It lives in `<log>.key`: 32 bytes, mode 0600. The file must be a regular file owned by this
+    /// user; a symlink, another owner or another length is refused, because sealing under a key
+    /// someone else chose or can read protects nothing. A new key is written to a temporary file
+    /// and hard-linked into place, so two processes starting together agree on one key.
+    package func digestKey() throws -> SymmetricKey {
+        if let secret { return secret }
+        let path = Self.keyURL(for: url).path
+        func refuse(_ why: String) -> ErgonError { .receiptKeyUnusable("\(path): \(why)") }
+        func existing() throws -> SymmetricKey? {
+            let fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else {
+                if errno == ENOENT { return nil }
+                throw refuse(errno == ELOOP ? "it is a symbolic link" : String(cString: strerror(errno)))
+            }
+            defer { close(fd) }
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw refuse("it is not a regular file") }
+            guard info.st_uid == getuid() else { throw refuse("it belongs to another user") }
+            guard info.st_size == 32 else { throw refuse("it is not 32 bytes") }
+            if info.st_mode & 0o077 != 0, fchmod(fd, 0o600) != 0 { throw refuse("its mode cannot be set to 0600") }
+            var bytes = [UInt8](repeating: 0, count: 32)
+            guard read(fd, &bytes, 32) == 32 else { throw refuse("it cannot be read") }
+            return SymmetricKey(data: bytes)
+        }
+        if let key = try existing() {
+            secret = key
+            return key
+        }
+        let temporary = path + ".\(getpid()).\(UUID().uuidString.prefix(8)).tmp"
+        let fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw refuse(String(cString: strerror(errno))) }
+        defer { unlink(temporary) }
+        let fresh = SymmetricKey(size: .bits256).withUnsafeBytes { Array($0) }
+        let written = fresh.withUnsafeBytes { write(fd, $0.baseAddress, 32) }
+        let synced = fsync(fd)
+        close(fd)
+        guard written == 32, synced == 0 else { throw refuse("a new key cannot be written") }
+        // link fails if another process got there first. Either way, use the key now in place.
+        if link(temporary, path) != 0, errno != EEXIST { throw refuse(String(cString: strerror(errno))) }
+        guard let key = try existing() else { throw refuse("a new key cannot be read back") }
+        secret = key
+        return key
+    }
 
     struct Head: Codable, Equatable {
         let count: Int
@@ -180,8 +232,10 @@ package actor ReceiptStore {
     /// claims the user approved something they were never asked about.
     package func reserve(intent: String, toolName: String, argumentsJSON: String,
                  idempotencyKey: String,
-                 decision: Receipt.Decision = .approved) throws -> Reservation {
-        if let prior = successByKey[idempotencyKey] {
+                 decision: Receipt.Decision = .approved,
+                 successSince: Date = .distantPast) throws -> Reservation {
+        // A success older than `successSince` is outside the caller's duplicate window.
+        if let prior = successByKey[idempotencyKey], prior.timestamp >= successSince {
             return .alreadySucceeded(prior)
         }
         if unresolvedPendingKeys.contains(idempotencyKey) {

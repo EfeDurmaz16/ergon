@@ -10,15 +10,15 @@ No critical or high finding. Five issues fixed, each with a test that failed bef
 |----|----------|------|--------|----------|
 | F1 | Medium | Approval prompt | Fixed `10d1ecb` | `WriteAlertTextTests`: a U+202E in title or detail rendered raw before the fix |
 | F2 | Medium | Approval prompt | Fixed `01c950e` | `WriteAlertArmTests`: Approve was enabled the moment the sheet existed |
-| F3 | Medium | Approval, socket | Open, design | By construction: AX id `ergon.approve`, same-uid peer check only |
-| F4 | Medium | Receipts | Open, design | `ReceiptContent.digest` and `IdempotencyKey.derive` are unsalted SHA-256 |
-| F5 | Medium | Write correctness | Open, design | `ActionRuntime.stage`: key is (empty intent, tool, args), success is kept forever |
+| F3 | Medium | Approval, socket | Opt-in fix `57d4e0c`, rest documented | By construction: AX id `ergon.approve`, same-uid peer check only |
+| F4 | Medium | Receipts | Fixed `9bbfc47` | `ReceiptContent.digest` and `IdempotencyKey.derive` are unsalted SHA-256 |
+| F5 | Medium | Write correctness | Fixed `1c123e9`, `9bbfc47` | `ActionRuntime.stage`: key is (empty intent, tool, args), success is kept forever |
 | F6 | Low | Receipts | Fixed `ae911be` | `ReceiptPermissionTests`: log and head were 0644 |
 | F7 | Low | Receipts | Fixed `b19ca1a` | `DefaultReceiptContentTests`: `MCPServer(...)` as in docs/mcp.md wrote the argument in plain text |
 | F8 | Low | `ergon add` codegen | Fixed `afa2bf0` | `appNameCannotBreakOutOfGeneratedCode`: a name with a quote and newline became a code line |
-| F9 | Low | Fallback | Open | `Entry.swift`: `.refuse` opens `$TMPDIR/ergon-refuse-<pid>.jsonl` and `.head` on every run and never removes them |
-| F10 | Low | Socket | Open, design | `LiveSocketServer.acceptPending`: a second AI client gets "Another client is connected." with `id: null` |
-| F11 | Info | Examples | Open | `Examples/CotEditor/Live/ErgonEditor.swift` `DemoHooks`: DEBUG plus `ERGON_DEMO_HOOKS=1` lets any local process press Approve by distributed notification |
+| F9 | Low | Fallback | Fixed `69bf40f` | `Entry.swift`: `.refuse` opens `$TMPDIR/ergon-refuse-<pid>.jsonl` and `.head` on every run and never removes them |
+| F10 | Low | Socket | Fixed `c404a6f`, `a74f15c` | `LiveSocketServer.acceptPending`: a second AI client gets "Another client is connected." with `id: null` |
+| F11 | Info | Examples | Warning added | `Examples/CotEditor/Live/ErgonEditor.swift` `DemoHooks`: DEBUG plus `ERGON_DEMO_HOOKS=1` lets any local process press Approve by distributed notification |
 
 ### F1. Invisible and bidi characters could make the prompt say something other than what runs
 
@@ -35,6 +35,18 @@ The log was created with the default mode (0644). It was private only because th
 ### F8. App name in generated Swift
 
 The app name comes from a SwiftPM target or Xcode folder name. It went raw into generated doc comments and one string literal. A quote, backslash or newline broke the file or became code. The developer owns this input, so the risk is low; a cloned project already runs its own code. Fix: every place that is not already `literal(appName)` uses the escaped form.
+
+## Follow-up, 2026-12-18 evening
+
+The design decisions below were taken and built. The sections are kept as written for the record.
+
+- F3: `DynamicTool.requiringDeviceOwner()` asks for Touch ID or the password after the app's prompt (`DeviceOwnerApprovalTests`). It is opt-in per write. The rest is by design and documented: any process of the same user can call reads.
+- F4: digests and idempotency keys of a `.digests` log are HMAC-SHA256 under a random key in `<log>.key`, mode 0600 (`KeyedDigestTests`: the plain SHA-256 of a guessed value was in the log before the fix). Whoever reads the key file as well can still test guesses, so the folder stays 0700.
+- F5: a 10 minute duplicate window by default, `exactlyOnce()` and `repeatable()` per tool, and a client key in `_meta["dev.ergon/idempotencyKey"]` (`DuplicateWindowTests`, `WriteContractTests`).
+- F9: the refusing stand-in removes its files (`RefusingStandInTests`).
+- F10: several clients are served at once, each with its own handshake, with one write lock (`LiveSocketTests`: four tests fail with the limit set back to one).
+- F11: installing the CotEditor demo hooks logs a fault and prints a warning to stderr.
+- New: a failed call carries a stable code in `_meta["dev.ergon/error"].code`, and a prompt nobody answers is denied by the server after 300 s even when the host's own UI never returns.
 
 ## Design decisions needed
 
