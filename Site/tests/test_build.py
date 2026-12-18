@@ -11,6 +11,7 @@ sys.dont_write_bytecode = True
 SITE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SITE))
 
+import api  # noqa: E402
 import build  # noqa: E402
 import check_links  # noqa: E402
 
@@ -172,3 +173,36 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(pages, {page["output"] for page in config["pages"]})
             self.assertNotIn("</", script)
             self.assertTrue((out / "search.js").is_file())
+
+
+class ApiTests(unittest.TestCase):
+    def graph(self, folder: Path, symbols: list[dict]) -> None:
+        for module in api.MODULES:
+            own = symbols if module == "ErgonClient" else []
+            (folder / f"{module}.symbols.json").write_text(__import__("json").dumps({"symbols": own}), encoding="utf-8")
+
+    def symbol(self, kind: str, path: list[str], declaration: str, doc: str = "") -> dict:
+        lines = [{"text": line} for line in doc.split("\n")] if doc else []
+        return {"kind": {"identifier": kind}, "pathComponents": path, "declarationFragments": [{"spelling": declaration}], "docComment": {"lines": lines}}
+
+    def test_a_public_symbol_without_a_comment_is_named_and_a_protocol_member_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.graph(Path(tmp), [
+                self.symbol("swift.struct", ["Call"], "struct Call", "One call.\n\nMore."),
+                self.symbol("swift.property", ["Call", "tool"], "var tool: String"),
+                self.symbol("swift.init", ["Call", "init(from:)"], "init(from: any Decoder) throws"),
+            ])
+            missing = api.undocumented(Path(tmp))
+            self.assertEqual(missing, ["ErgonClient\tvar Call.tool"])
+            self.assertEqual(api.check_docs(missing, []), ["no doc comment: ErgonClient var Call.tool"])
+            self.assertEqual(api.check_docs(missing, missing), [])
+            page = api.render("ErgonClient", "About.", api.load(Path(tmp), "ErgonClient"))
+            self.assertIn("## Call\n\n```swift\nstruct Call\n```\n\nOne call.\n\nMore.\n\n- `var tool: String`\n", page)
+            self.assertNotIn("init(from", page)
+
+    def test_the_list_of_undocumented_symbols_may_only_get_shorter(self):
+        stale = ["ErgonClient\tvar Call.tool"]
+        self.assertEqual(
+            api.check_docs([], stale),
+            ["documented or gone, so delete its line from docs/api/undocumented.txt: ErgonClient var Call.tool"],
+        )

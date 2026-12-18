@@ -34,6 +34,10 @@ Add one line to `pages` in `Site/site.json`:
 
 The page title is the file's first `#` heading.
 
+## API reference
+
+`docs/api/*.md` are written by `scripts/render-api-docs.sh` from the compiler's symbol graph of the package, one page for each library an app or a client links. `--check` fails when a page is stale or a public symbol has no doc comment. `docs/api/undocumented.txt` lists the symbols that had none when the check was added; it may only get shorter. The site build itself needs no Swift: it reads the committed pages.
+
 ## Search
 
 The build writes `search-index.js` next to the pages: one entry for each heading, with the text under it, code included. `search.js` loads it the first time the box is used and lists the entries that contain every word typed, headings first. It is a script and not JSON to fetch, so search also works when the site is opened from a folder. Nothing is sent anywhere.

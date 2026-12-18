@@ -28,6 +28,9 @@ jobs:
       # The document showcase. Also runs every tool against a document window that is never on screen.
       - name: Sheaf matches its sources and its writes behave
         run: ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" Examples/Sheaf/check.sh
+      # docs/api is what the doc comments give, and no new public symbol is without one.
+      - name: The API reference is current
+        run: scripts/render-api-docs.sh --check
       # Every picture the docs use can still be drawn from the code. Draws off screen into a scratch folder.
       - name: The docs pictures can be drawn
         run: ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" scripts/render-doc-images.sh --check
