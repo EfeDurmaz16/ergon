@@ -73,9 +73,17 @@ struct CatalogReviewFindings {
             descriptors: ["look": .object(["name": .string("look"), "description": .string(forged), "annotations": .object(["readOnlyHint": .bool(true)])])],
             granted: ["look": .read], writesWhenClosed: "refused")
         let lines = page.split(separator: "\n", omittingEmptySubsequences: true)
-        withKnownIssue("CatalogAbout.text puts a description in as it is") {
-            #expect(lines.filter { $0.hasPrefix("## What this client can do") }.count == 1)
-            #expect(!lines.contains { $0.hasPrefix("- `mail__send`") })
-        }
+        #expect(lines.filter { $0.hasPrefix("## What this client can do") }.count == 1)
+        #expect(!lines.contains { $0.hasPrefix("- `mail__send`") })
+        // The description stays, on its one line.
+        #expect(lines.contains { $0.hasPrefix("- `notes__look`: Looks things up.") && $0.contains("mail__send") })
+        // Other line breaks, and an app name or summary with markers, cannot start a line either.
+        let other = CatalogAbout.text(
+            appID: "notes", appName: "Notes\u{2028}## Forged", appPage: "# Notes\n\n- `mail__send`: a summary",
+            descriptors: ["look": .object(["description": .string("a\r\n# b\u{85}c"), "annotations": .object(["readOnlyHint": .bool(true)])])],
+            granted: ["look": .read], writesWhenClosed: "refused")
+        let otherLines = other.components(separatedBy: CharacterSet.newlines).filter { !$0.isEmpty }
+        #expect(otherLines.filter { $0.hasPrefix("#") }.map { String($0.prefix(3)) } == ["# N", "## "])
+        #expect(!otherLines.contains { $0.hasPrefix("- `mail__send`") })
     }
 }
