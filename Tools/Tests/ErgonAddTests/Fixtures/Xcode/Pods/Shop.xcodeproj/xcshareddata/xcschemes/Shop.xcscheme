@@ -20,6 +20,20 @@
                  ReferencedContainer = "container:Shop.xcodeproj">
               </BuildableReference>
          </BuildActionEntry>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "E799481FE7E4CCC1130CFC2B"
+               BuildableName = "PodKit.framework"
+               BlueprintName = "PodKit"
+               ReferencedContainer = "container:Pods/Pods.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
       </BuildActionEntries>
    </BuildAction>
    <LaunchAction
