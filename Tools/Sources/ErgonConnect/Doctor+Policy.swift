@@ -157,10 +157,13 @@ extension Doctor {
                                     "\(action.name) is repeatable: a client that retries after a timeout runs it a second time once the user approves again.",
                                     fix: "If a second run would do harm: ergon add '\(action.id)' --write --window (or --exactly-once)"))
         }
-        for action in writes where action.receiver != nil && action.context == nil {
-            findings.append(Finding("write_not_pinned", .warning, "write rules",
-                                    "\(action.name) runs on whatever document or selection is in front when the user approves, which can differ from what the prompt showed.",
-                                    fix: "ergon add '\(action.id)' --write --receiver \(action.receiver!.rawValue) --context selection"))
+        // A hint, not a warning: only the developer knows whether the write acts on a selection.
+        // "Create a new note" on a live object is right without pinning.
+        let unpinned = writes.filter { $0.receiver != nil && $0.context == nil }.map(\.name)
+        if !unpinned.isEmpty {
+            findings.append(Finding("write_not_pinned", .ok, "write rules",
+                                    "Hint: \(unpinned.joined(separator: ", ")) \(unpinned.count == 1 ? "runs" : "run") on the document or window in front at approval. "
+                                        + "That is right for a write that does not act on a selection. If it acts on the selected text or rows, pin it: ergon add <id> --write --context selection"))
         }
         let strong = writes.filter { $0.strong == true }.map(\.name)
         if !strong.isEmpty, let available = inputs.deviceOwnerAvailable, !available() {

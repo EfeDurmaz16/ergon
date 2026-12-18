@@ -67,7 +67,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `catalog_no_launch` | warn | writes are allowed, but no grant lets the catalog open the closed app. Fix: `--launch` |
 | `example_missing` | warn | a read has no recorded example, so `ergon verify` and CI do not check it |
 | `write_repeatable` | warn | a write is `--repeatable`: a client retry runs it again after a second approval |
-| `write_not_pinned` | warn | a write on a live object has no `--context selection`, so it runs on whatever is in front at approval |
+| `write_not_pinned` | ok, a hint | a write on a live object has no `--context selection`. Right for a write that does not act on a selection, such as "create a new note"; pin one that does |
 | `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
 | `receiver_hook_missing` | FAIL | `--receiver hook` generated an `ErgonReceiver<Type>` protocol nothing conforms to |
 | `live_object_needs_app` | warn | an action runs on an open document, window or view, and the app is closed |

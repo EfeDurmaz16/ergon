@@ -171,4 +171,25 @@ struct DoctorPolicyTests {
         let invalid = try #require(site.findings()["mark_invalid"])
         #expect(invalid.detail.contains("Sources/Timesheet/Timesheet.swift:"))
     }
+
+    @Test func anUnpinnedWriteOnALiveObjectIsAHintNotAWarning() throws {
+        let site = try Site()
+        defer { site.remove() }
+        try site.select()
+        let workspace = try Workspace(root: site.project.path(percentEncoded: false))
+        var manifest = try #require(try workspace.loadManifest())
+        let write = try #require(manifest.actions.firstIndex { $0.name == "logWork" })
+        // "Add a note" on the open document: no selection is involved, so nothing is wrong.
+        manifest.actions[write].receiver = .current
+        var found = Doctor.checkActions(workspace, manifest: manifest, appOpen: true, inputs: site.inputs)
+        let hint = try #require(found.first { $0.id == "write_not_pinned" })
+        #expect(hint.status == .ok)
+        #expect(hint.detail.contains("logWork") && hint.detail.contains("--context selection"))
+        #expect(!Doctor.render(found).contains("warn"))
+
+        manifest.actions[write].context = .selection
+        found = Doctor.checkActions(workspace, manifest: manifest, appOpen: true, inputs: site.inputs)
+        #expect(!found.contains { $0.id == "write_not_pinned" })
+        #expect(found.first { $0.id == "write_rules" }?.detail.contains("pinned to the approved selection") == true)
+    }
 }
