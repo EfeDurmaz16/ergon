@@ -1,5 +1,7 @@
 # Discover registered tools
 
+This page is about tools inside one Swift process. To let a client reach several installed apps through one MCP entry, see `ergon catalog` in the [quickstart](quickstart.md#one-entry-for-every-app).
+
 A capability describes one tool in a host's Swift process. Build a snapshot from the same toolsets you plan to give the engine. No model, permission request, service call or receipt directory is needed.
 
 ```swift
