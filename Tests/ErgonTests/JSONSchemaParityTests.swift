@@ -20,8 +20,13 @@ struct JSONSchemaParityTests {
         ])),
     ])
 
+    /// macOS 26 encodes string choices as `anyOf` with `$defs` references; macOS 27 and later encode
+    /// them as a plain `enum`, which is what ErgonCore renders and MCP clients read. Parity is only
+    /// meaningful against the encoder ErgonCore follows.
+    static let plainEnumEncoder = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+
     @available(macOS 26.0, iOS 26.1, *)
-    @Test(arguments: [
+    @Test(.enabled(if: plainEnumEncoder, "macOS 26 encodes choices as anyOf; ErgonCore follows macOS 27"), arguments: [
         ErgonSchema.object(name: "empty", properties: []),
         .object(name: "scalars", properties: [
             SchemaProperty(name: "text", description: "Value", schema: .string(oneOf: [])),
