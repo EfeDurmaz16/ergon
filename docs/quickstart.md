@@ -326,8 +326,9 @@ The diff is 23 added lines in `Maccy.xcodeproj/project.pbxproj` and one removed 
 
 ```sh
 xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
-  -derivedDataPath .build/xcode/DerivedData \
-  PRODUCT_BUNDLE_IDENTIFIER=org.p0deje.Maccy.ergon-test CODE_SIGNING_ALLOWED=NO \
+  -derivedDataPath .build/xcode/DerivedData -clonedSourcePackagesDirPath .build/xcode/SourcePackages \
+  'PRODUCT_BUNDLE_IDENTIFIER=$(inherited)$(ERGON_BUNDLE_SUFFIX_$(TARGET_NAME:c99extidentifier))' \
+  ERGON_BUNDLE_SUFFIX_Maccy=.ergon-test CODE_SIGNING_ALLOWED=NO \
   COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=.build/xcode build
 ```
 
@@ -335,7 +336,8 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 
 - **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
-- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks in an Embed Frameworks phase, or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) under the bundle id plus `.ergon-test`. A team needs its certificate; a vendor-signed framework such as Sparkle does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. `ergon add` prints which of these applies.
+- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. Only the app target gets it: other targets expand `ERGON_BUNDLE_SUFFIX_<their name>` to nothing, so Pods, extensions and package resource bundles keep their own ids. `ergon add` prints which of these applies.
+- **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
 The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
 
@@ -343,7 +345,7 @@ Where the project is:
 
 - One `.xcodeproj` in the folder: that one.
 - None in the folder, and exactly one a folder down (such as `sources/App.xcodeproj`): that one. `ergon.json` stays in the folder you ran from. [LocalizationEditor](https://github.com/igorkulman/iOSLocalizationEditor) works this way from its repository root.
-- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project, so pass the same `--project` to later commands.
+- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project. Later commands run from the repository root find it there when it is the only `ergon.json` one folder down, so `--project` is needed only on `add`.
 - Several app targets: pass `--target <name>`.
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
