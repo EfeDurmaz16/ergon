@@ -32,6 +32,7 @@ Generated files carry an `ergon:generated` hash line; a hand-edited one is refus
 """
 
 func fail(_ message: String, code: Int32 = 1) -> Never {
+    fflush(stdout)  // Notes printed before the failure stay above it when both streams are piped.
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(code)
 }
