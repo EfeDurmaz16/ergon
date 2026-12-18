@@ -1,0 +1,56 @@
+diff --git a/Mac/NetNewsWireAnswers.swift b/Mac/NetNewsWireAnswers.swift
+new file mode 100644
+index 0000000..5a0d09c
+--- /dev/null
++++ b/Mac/NetNewsWireAnswers.swift
+@@ -0,0 +1,50 @@
++import Foundation
++import Account
++import Articles
++
++/// What an AI client may ask NetNewsWire, bound with `ergon add`. Each call goes through
++/// `AccountManager.shared`, the same object the windows of the running app read from.
++@MainActor enum NetNewsWireAnswers {
++	struct ArticleLine: Codable {
++		var articleID: String
++		var accountID: String
++		var title: String
++		var feed: String
++		var link: String
++		var published: Date?
++	}
++
++	struct NotFound: Error, CustomStringConvertible {
++		var description: String
++	}
++
++	/// The newest unread articles across all active accounts, newest first.
++	static func unreadArticles(limit: Int) async -> [ArticleLine] {
++		let articles = await AccountManager.shared.fetchArticlesAsync(.unread(max(1, min(limit, 200))))
++		return articles
++			.sorted { ($0.datePublished ?? .distantPast) > ($1.datePublished ?? .distantPast) }
++			.map {
++				ArticleLine(
++					articleID: $0.articleID, accountID: $0.accountID, title: $0.title ?? "", feed: $0.feed?.nameForDisplay ?? "",
++					link: $0.rawLink ?? "", published: $0.datePublished)
++			}
++	}
++
++	/// Marks one article as read. Pass the articleID and accountID that unreadArticles returned.
++	static func markAsRead(articleID: String, accountID: String) async throws -> String {
++		guard let account = AccountManager.shared.existingAccount(accountID: accountID) else {
++			throw NotFound(description: "NetNewsWire has no account with that id. Read the unread articles again.")
++		}
++		try await account.markArticles(articleIDs: [articleID], statusKey: .read, flag: true)
++		return "Marked as read."
++	}
++
++	/// Subscribes to a feed in the default account. NetNewsWire downloads the address first and refuses one that is not a feed.
++	static func addFeed(url: String) async throws -> String {
++		let account = AccountManager.shared.defaultAccount
++		let feed: Feed = try await withCheckedThrowingContinuation { continuation in
++			account.createFeed(url: url, name: nil, container: account, validateFeed: true) { continuation.resume(with: $0) }
++		}
++		return "Added \(feed.nameForDisplay)."
++	}
++}
