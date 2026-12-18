@@ -77,6 +77,34 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 
 Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
 
+### `ergon doctor --fix`
+
+Some states have a fix that is one safe command. `--fix` shows each one, asks, runs it, and
+checks again:
+
+```
+Fixes, in this order:
+  ergon generate --project /Users/you/Timesheet   [generated_stale]
+  ergon build --project /Users/you/Timesheet   [app_not_built]
+  ergon catalog register /Users/you/Timesheet/.build/debug/Timesheet   [catalog_not_registered]
+
+Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
+```
+
+| It runs | For |
+| --- | --- |
+| `ergon add --marked` | `mark_not_added` |
+| `ergon generate` | `generated_stale`, `xcode_not_linked`, `mcp_check_failed` |
+| `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
+| `chmod 700 <folder>` | `socket_folder_unsafe` |
+| `ergon catalog register <binary>` | `catalog_not_registered` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
+
+`--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,
+never changes the Ergon dependency and never writes code: those states keep their line of advice.
+Without `--clients` it does not touch an AI client's config file, and says which command it left out.
+
 ## `ergon connect`
 
 ```console

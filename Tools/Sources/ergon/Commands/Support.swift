@@ -38,6 +38,7 @@ usage:
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
+  ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
@@ -147,6 +148,12 @@ usage:
   doctor    Check the toolchain, ergon.json, generated files, the built app (`mcp --check`), the live
             app, the catalog and each client's config. Every problem has a name and a one-line fix.
             Changes nothing. Exits 1 when a check fails.
+            --fix runs the fixes that are one safe command: regenerate, add marked functions,
+            build, register and allow reads in the catalog, tighten a folder. Each command is
+            shown first and you are asked before it runs (--yes skips the question, --dry-run
+            only lists them). It never grants a write and never changes the Ergon dependency. A
+            fix that edits an AI client's config file runs only with --clients as well. It checks
+            again afterwards and prints what is left.
   connect   Add the MCP entry to a client's config. By default the one catalog entry
             (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
             app on its own instead. The file is backed up beside itself first, the diff is shown,
