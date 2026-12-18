@@ -55,6 +55,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var path: String?
         public var url: String?
         public var from: String?
+        /// A branch of `url` to follow in place of a version, for the time before a release is tagged.
+        public var branch: String?
 
         /// The name a local checkout is declared under: `.package(name: "ergon", path: ...)`.
         /// SwiftPM's identity for a path dependency is the folder name, lowercased, so a checkout

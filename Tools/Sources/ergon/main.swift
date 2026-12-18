@@ -17,6 +17,8 @@ case "catalog": await runCatalog(Array(arguments.dropFirst()))
 case "doctor": runDoctor(Array(arguments.dropFirst()))
 case "connect": runConnect(Array(arguments.dropFirst()))
 case "bundle": runBundle(Array(arguments.dropFirst()))
+case "ci": runCI(Array(arguments.dropFirst()))
+case "upgrade": runUpgrade(Array(arguments.dropFirst()))
 case "log": runLog(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }
