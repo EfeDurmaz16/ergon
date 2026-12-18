@@ -20,7 +20,7 @@ usage:
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
-  ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...
+  ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
 
@@ -52,6 +52,7 @@ usage:
                       or only the named tools. New apps are not allowed until you run this.
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
+                      --launch: a write while the app is closed opens it and waits for it first.
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its

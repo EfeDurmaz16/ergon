@@ -30,18 +30,30 @@ public actor CatalogServer {
     /// Executables of allowed apps that are open, from the last check.
     private var open: Set<String> = []
     private let openExecutables: @Sendable () -> Set<String>
+    private let launcher: @Sendable (LaunchTarget) async throws -> Void
+    private let socketReady: @Sendable (_ socket: String, _ since: Date) -> Bool
+    private let launchTimeout: Duration
 
     /// - Parameters:
     ///   - environment: passed to every app process. The catalog's own caller decides it.
     ///   - notify: writes one server-initiated message line.
     ///   - callTimeout: how long a call may take. A write waits for a person in the app.
+    ///   - launcher: opens a closed app for a write the user allowed with `--launch`.
+    ///   - socketReady: whether the app's live socket was created since a time, so its `mcp` can relay.
+    ///   - launchTimeout: how long to wait for that after opening the app.
     public init(
         store: CatalogStore, environment: [String: String], callTimeout: Duration = .seconds(600),
         notify: @escaping @Sendable (String) -> Void,
         log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
-        openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables
+        openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables,
+        launcher: @escaping @Sendable (LaunchTarget) async throws -> Void = AppLauncher.open,
+        socketReady: @escaping @Sendable (String, Date) -> Bool = AppLauncher.socketCreated,
+        launchTimeout: Duration = .seconds(30)
     ) {
         self.openExecutables = openExecutables
+        self.launcher = launcher
+        self.socketReady = socketReady
+        self.launchTimeout = launchTimeout
         self.store = store
         self.environment = environment
         self.callTimeout = callTimeout
@@ -72,6 +84,7 @@ public actor CatalogServer {
         case "initialize":
             let requested = params["protocolVersion"]?.stringValue ?? ""
             clientName = params["clientInfo"]?["name"]?.stringValue
+            log("ergon catalog: client \(clientName.map { "\"\($0)\"" } ?? "without a name") connected.")
             return Self.success(
                 id,
                 [
@@ -145,6 +158,12 @@ public actor CatalogServer {
         }
         let arguments = params["arguments"] ?? .object([:])
         guard case .object = arguments else { return Self.failure(id, -32602, "Expected an arguments object") }
+        let executable = RunningApps.resolved(app.command[0])
+        if effect == .write, let launch = app.launch, !openExecutables().contains(executable) {
+            if let refusal = await openApp(app, launch, executable: executable) {
+                return Self.toolError(id, refusal.text, code: refusal.code)
+            }
+        }
         do {
             let process = try await process(for: app)
             // The app's own list decides the effect; a tool that changed effect since it was allowed is refused.
@@ -157,11 +176,39 @@ public actor CatalogServer {
             if case .object(let error)? = reply["error"] {
                 return Self.encode(["jsonrpc": "2.0", "id": id, "error": .object(error)])
             }
-            return Self.toolError(id, "\(app.name) sent a reply without a result.")
+            return Self.toolError(id, "\(app.name) sent a reply without a result.", code: ErrorCode.appUnreachable)
         } catch {
             log("ergon catalog: \(exposed) failed. \(error)")
-            return Self.toolError(id, "\(app.name) did not answer. \(error)")
+            return Self.toolError(id, "\(app.name) did not answer. \(error)", code: ErrorCode.appUnreachable)
         }
+    }
+
+    /// Opens the closed app and waits until its live socket is new, then drops the app's `mcp`
+    /// process, which decided at start that the app was closed. Nil when the app is ready.
+    private func openApp(_ app: AllowedApp, _ launch: LaunchTarget, executable: String) async -> (code: String, text: String)? {
+        let since = Date()
+        log("ergon catalog: opening \(app.name) for a write (open \(launch.openArguments.joined(separator: " "))).")
+        do {
+            try await launcher(launch)
+        } catch {
+            return (ErrorCode.launchFailed, "Could not open \(app.name). Nothing ran. \(error)")
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: launchTimeout)
+        while !socketReady(launch.socket, since) {
+            guard clock.now < deadline else {
+                return (
+                    ErrorCode.launchTimeout,
+                    "\(app.name) did not become ready within \(launchTimeout.components.seconds) s. Nothing ran. Open \(app.name) and try again."
+                )
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // The socket file appears at bind; give the app a moment to start listening.
+        try? await Task.sleep(for: .milliseconds(200))
+        open.insert(executable)
+        if let stale = processes.removeValue(forKey: app.id) { await stale.stop() }
+        return nil
     }
 
     private func process(for app: AllowedApp) async throws -> AppProcess {
@@ -196,7 +243,13 @@ public actor CatalogServer {
 
     static let appsDescriptor: JSON = [
         "name": .string(appsTool),
-        "description": "List the Mac apps this client may use through Ergon: id, name, how many tools each exposes, and whether the app is open.",
+        "description": """
+            List the Mac apps this client may use through Ergon: id, name, how many tools each exposes, whether \
+            the app is open, which tools are writes, and what a write does while the app is closed: \
+            "fail" (the user must open the app first), "open" (Ergon opens the app, then the app asks the user), \
+            "run" (the app's server handles it without the open app), or "none" (no writes allowed). \
+            Every write still asks the user in the app.
+            """,
         "inputSchema": ["type": "object", "properties": [:], "additionalProperties": false],
         "annotations": ["readOnlyHint": true],
         "outputSchema": [
@@ -206,10 +259,12 @@ public actor CatalogServer {
                     "type": "array",
                     "items": [
                         "type": "object", "additionalProperties": false,
-                        "required": ["id", "name", "tools", "running"],
+                        "required": ["id", "name", "tools", "running", "writes", "writesWhenClosed"],
                         "properties": [
                             "id": ["type": "string"], "name": ["type": "string"],
                             "tools": ["type": "integer"], "running": ["type": "boolean"],
+                            "writes": ["type": "array", "items": ["type": "string"]],
+                            "writesWhenClosed": ["type": "string", "enum": ["fail", "open", "run", "none"]],
                         ],
                     ],
                 ]
@@ -221,9 +276,15 @@ public actor CatalogServer {
     private func appsResult() async -> [String: JSON] {
         let openNow = openExecutables()
         let apps: [JSON] = allowedApps().map { app in
-            [
+            let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
+                CatalogName.compose(app: app.id, tool: $0)
+            }
+            let whenClosed =
+                writes.isEmpty ? "none" : app.launch != nil ? "open" : app.socket != nil ? "fail" : "run"
+            return [
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
+                "writes": .array(writes.map(JSON.string)), "writesWhenClosed": .string(whenClosed),
             ]
         }
         let value = JSON.array(apps)
@@ -274,8 +335,22 @@ public actor CatalogServer {
         encode(["jsonrpc": "2.0", "id": id, "error": ["code": .integer(code), "message": .string(message)]])
     }
 
-    static func toolError(_ id: JSON, _ text: String) -> String {
-        success(id, ["isError": true, "content": [["type": "text", "text": .string(text)]]])
+    /// A failed call. `code` goes in `_meta["dev.ergon/error"].code`, the same place an Ergon app
+    /// puts its own codes, so a client reads one contract.
+    static func toolError(_ id: JSON, _ text: String, code: String? = nil) -> String {
+        var result: [String: JSON] = ["isError": true, "content": [["type": "text", "text": .string(text)]]]
+        if let code { result["_meta"] = ["dev.ergon/error": ["code": .string(code)]] }
+        return success(id, result)
+    }
+
+    /// Codes for refusals the catalog itself makes. An app's own codes pass through unchanged.
+    public enum ErrorCode {
+        /// `--launch`: `open` failed. Nothing ran.
+        public static let launchFailed = "launch_failed"
+        /// `--launch`: the app did not create its live socket in time. Nothing ran.
+        public static let launchTimeout = "launch_timeout"
+        /// The app's server did not answer or exited. A write may or may not have run: check the app.
+        public static let appUnreachable = "app_unreachable"
     }
 }
 
