@@ -134,7 +134,16 @@ extension Doctor {
     /// A client entry that starts the sandboxed app inside another sandbox: the app's own sandbox set up then crashes.
     static func nestedSandbox(_ servers: [ServerEntry], client: Client, facts: ShippingFacts) -> [Finding] {
         guard facts.sandboxed else { return [] }
-        return servers.filter { ($0.command as NSString).lastPathComponent == "sandbox-exec" && $0.args.contains(facts.binary) }.map {
+        // The same file can be spelled /tmp/... or /private/tmp/...: compare where the paths lead.
+        func resolved(_ path: String) -> String {
+            let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            for folder in ["/tmp", "/var", "/etc"] where real.hasPrefix("/private" + folder + "/") { return String(real.dropFirst("/private".count)) }
+            return real
+        }
+        let binary = resolved(facts.binary)
+        return servers.filter { server in
+            (server.command as NSString).lastPathComponent == "sandbox-exec" && server.args.contains { $0.hasPrefix("/") && resolved($0) == binary }
+        }.map {
             Finding("nested_sandbox_client", .failure, client.displayName,
                     "Entry \"\($0.name)\" starts the sandboxed \(facts.app) under sandbox-exec. Its own sandbox set up crashes there (SIGTRAP).",
                     fix: "Start it without the wrapper: ergon connect \(client.rawValue) --per-app")
@@ -158,7 +167,7 @@ extension Doctor {
         var facts = ShippingFacts(
             app: manifest.app, binary: binary, bundleID: info?["CFBundleIdentifier"] as? String,
             signature: .parse(details: details.stderr + details.stdout, entitlementsXML: Data((xml?.stdout ?? "").utf8)),
-            home: inputs.environment.home.path(percentEncoded: false).trimmingSuffix("/"), userID: inputs.userID)
+            home: inputs.accountHome ?? inputs.environment.home.path(percentEncoded: false).trimmingSuffix("/"), userID: inputs.userID)
         if let project = manifest.target.project,
            let text = try? String(contentsOfFile: workspace.root + "/" + project + "/project.pbxproj", encoding: .utf8) {
             facts.projectSetsEntitlements = text.contains("CODE_SIGN_ENTITLEMENTS")

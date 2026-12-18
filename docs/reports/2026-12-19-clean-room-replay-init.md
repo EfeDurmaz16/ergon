@@ -37,3 +37,29 @@ the home folder, which differs in every isolated home, so the command took it ba
 - `ergon init` without `--ergon-path` (the repository dependency at `main`): the branch is not on
   `main` yet, so that path was not run.
 - Maccy without `--pick`: the developer named the function and its arguments.
+
+## Second replay, with a write and the sample app
+
+Same rules as above: a fresh clone of the branch (37368ae), `scripts/install.sh` into a scratch
+prefix, a fake `HOME`, the catalog and the receipts in scratch folders, `ERGON_CATALOG_REGISTER=0`.
+No app window was opened and no write was run.
+
+| Step | Command | Time | Result |
+|---|---|---|---|
+| Install | `PREFIX=... ./scripts/install.sh` | 5 min 27 s | `ergon 0.1.0` |
+| Timesheet | `ergon init --yes --ergon-path ../ergon` | 25 s | `projects` verified through Codex, then through the catalog |
+| Sample app and a write | `ergon init --example --yes --write 1 --ergon-path ...` | 30 s | Pantry written, `items` verified through Codex, `add` listed as a write and refused with `app_not_running`, `pantry__items` verified through the catalog |
+| Doctor in Pantry | `ergon doctor` | | 0 failures, 1 warning |
+
+The times are with a warm SwiftPM cache on this Mac; the first run of the day was 192 s.
+
+Sandbox and signing states, on the `Sandboxed` fixture built Release and signed ad hoc with its
+entitlements: `ergon doctor --binary` reported the container receipts, `sandbox_catalog_register`,
+`get_task_allow` and `no_timestamp`. Signed again without entitlements it reported
+`entitlements_dropped` and `hardened_runtime_off`. A Codex entry wrapping it in `sandbox-exec`
+reported `nested_sandbox_client`. Two bugs came out of this run and are fixed: the container was
+named under `$HOME` instead of the account's home, and a wrapped binary spelled `/private/tmp/...`
+was not matched against `/tmp/...`.
+
+Still not proven: the approval sheet in an open app, a model turn through the catalog, Claude
+Desktop itself, and `ergon init` with the default repository dependency.

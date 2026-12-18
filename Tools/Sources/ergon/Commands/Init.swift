@@ -178,7 +178,9 @@ func runInit(_ arguments: [String]) async {
 
         if !items.isEmpty {
             step("Add")
-            let result = try addEach(items, workspace: workspace, options: options)
+            var ask: ((String) -> String?)?
+            if !yes, !dryRun { ask = askForDescription }
+            let result = try addEach(items, workspace: workspace, options: options, replaceDescription: ask)
             if dryRun {
                 print("\nDry run: nothing was written, built or registered.")
                 exit(0)

@@ -5,12 +5,11 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// `allow --writes --launch`, headless: the launcher is a closure that binds a Unix socket, the
 /// stand-in for an app opening. No real app is opened and no approval UI is shown.
-@Suite("Opening a closed app for a write", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Opening a closed app for a write", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct LaunchTests {
     final class Recorder: @unchecked Sendable {
         private let lock = NSLock()

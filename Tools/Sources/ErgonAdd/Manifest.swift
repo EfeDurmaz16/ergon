@@ -163,6 +163,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// Effect hint codes the developer saw on this read and accepted with `--accept-effect`,
         /// sorted. A hint outside this list means the function gained a side effect since.
         public var acceptedEffects: [String]?
+        /// Something a person might type that this tool should be chosen for, such as "How
+        /// many hours did I log on Acme?". Used by `ergon verify --selection`.
+        public var prompt: String?
         /// When the same write call counts as a duplicate. Absent means the 10 minute window.
         public var repeats: Repeats?
         /// True when `ergon add` chose `repeatable` because the write takes no arguments, and the
@@ -180,7 +183,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil, repeatsInferred: Bool? = nil) {
+                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil) {
+            self.prompt = prompt
             self.repeatsInferred = repeatsInferred
             self.showChanges = showChanges
             self.readContext = readContext

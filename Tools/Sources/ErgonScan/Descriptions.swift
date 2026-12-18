@@ -121,7 +121,7 @@ public enum Descriptions {
     }
 
     /// A JSON-facing type in words a model reads as a value, not as Swift.
-    static func typeWords(_ type: ErgonType) -> String {
+    public static func typeWords(_ type: ErgonType) -> String {
         switch type {
         case .string(swift: "Data", format: _): return "bytes as base64"
         case let .string(_, format):

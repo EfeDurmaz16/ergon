@@ -41,12 +41,13 @@ func runWithTimeout(_ executable: String, _ arguments: [String], environment ext
 }
 
 func runDoctor(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--json", "--fix", "--clients", "--yes", "--dry-run"], values: ["--project", "--binary"])
+    let options = parse(arguments, flags: ["--json", "--report", "--fix", "--clients", "--yes", "--dry-run"], values: ["--project", "--binary"])
     guard options.positional.isEmpty else { fail("ergon doctor takes no arguments\n\n" + usageForThisCommand(), code: 64) }
     let fixing = options.flags.contains("--fix")
     if !fixing, let extra = ["--clients", "--yes", "--dry-run"].first(where: options.flags.contains) {
         fail("\(extra) goes with --fix.", code: 64)
     }
+    if options.flags.contains("--report"), fixing || options.flags.contains("--json") { fail("--report goes alone: it prints one text to paste.", code: 64) }
     if fixing, options.flags.contains("--json") { fail("--fix prints what it does as text. Run ergon doctor --json after it.", code: 64) }
     let catalog: URL
     do { catalog = try CatalogStore.standard().directory } catch { fail("Cannot find the catalog folder: \(error)", code: 70) }
@@ -55,15 +56,34 @@ func runDoctor(_ arguments: [String]) {
     }
     let project = options.values["--project"] ?? FileManager.default.currentDirectoryPath
     func check() -> [Finding] {
-        Doctor.run(DoctorInputs(
+        var inputs = DoctorInputs(
             project: project,
             environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
             binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
             run: { runWithTimeout($0, $1, environment: $2) },
             // Asks whether a prompt could be shown. It shows none.
-            deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }))
+            deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) })
+        // Containers follow the account record, not $HOME.
+        inputs.accountHome = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) }
+        return Doctor.run(inputs)
     }
     var findings = check()
+    if options.flags.contains("--report") {
+        let account = getpwuid(getuid())
+        let accountHome = account.flatMap { $0.pointee.pw_dir }.map { String(cString: $0) }
+        var machine = utsname()
+        uname(&machine)
+        let arch = withUnsafeBytes(of: &machine.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let xcode = runWithTimeout("/usr/bin/xcodebuild", ["-version"], environment: [:])?.stdout.split(separator: "\n").first.map(String.init)
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let places = DoctorReport.Places(
+            project: URL(filePath: project, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false),
+            homes: [NSHomeDirectory()] + (accountHome.map { [$0] } ?? []) + (ProcessInfo.processInfo.environment["HOME"].map { [$0] } ?? []),
+            temporary: [NSTemporaryDirectory(), catalog.path(percentEncoded: false)],
+            user: account.flatMap { $0.pointee.pw_name }.map { String(cString: $0) })
+        print(DoctorReport.render(findings, system: "macOS \(os.majorVersion).\(os.minorVersion).\(os.patchVersion), \(arch)" + (xcode.map { ", \($0)" } ?? ""), places: places))
+        exit(findings.contains { $0.status == .failure } ? 1 : 0)
+    }
     if options.flags.contains("--json") { printJSON(findings) } else { print(Doctor.render(findings)) }
     if fixing { findings = repair(findings, project: project, options: options, check: check) }
     exit(findings.contains { $0.status == .failure } ? 1 : 0)

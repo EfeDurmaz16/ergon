@@ -122,6 +122,9 @@ func initOfferWrite(workspace: Workspace, manifest: ErgonManifest, report: ScanR
         print("No write added. Later: ergon add \(ReportRenderer.shellQuoted(chosen.candidate.id)) \(chosen.flags.joined(separator: " "))")
         return nil
     }
-    let result = try addEach([(ReportRenderer.shellQuoted(chosen.candidate.id), chosen.request)], workspace: workspace, options: options)
+    let items = [(label: ReportRenderer.shellQuoted(chosen.candidate.id), request: chosen.request)]
+    var ask: ((String) -> String?)?
+    if !yes { ask = askForDescription }
+    let result = try addEach(items, workspace: workspace, options: options, replaceDescription: ask)
     return result.manifest
 }

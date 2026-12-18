@@ -2,6 +2,8 @@
 
 Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.
 
+![A recorded run of ergon init on the Timesheet example: scan, add, build, first call, verify through Codex, catalog](docs/images/init-demo.svg)
+
 **Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
 | You are | Start here |

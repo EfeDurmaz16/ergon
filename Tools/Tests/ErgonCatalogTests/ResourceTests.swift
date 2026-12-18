@@ -4,13 +4,12 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// MCP resources through `ergon catalog mcp`. Two copies of the fake app, `fake` and `other`, each
 /// serve their own `ergon://fake/about` (both fixtures are named "fake"), so a read that reached
 /// the wrong app would show the wrong log path. Headless: no app is opened.
-@Suite("Resources through the catalog", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Resources through the catalog", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct ResourceTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()

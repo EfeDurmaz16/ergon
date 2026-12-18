@@ -62,6 +62,8 @@ enum SelfTest {
         } catch {
             return check("server starts", false, "\(error)")
         }
+        // The self-test sends its writes back to back; the rate limit is for AI clients, not this check.
+        server.limits = .unlimited
         _ = await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"self-test","version":"1"}}}"#)
         _ = await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
 
