@@ -231,11 +231,48 @@ struct DeclarationTests {
         #expect(c.binding.inputs.map(\.swiftLabel) == ["on"])
     }
 
-    @Test func nsRangeMapsToLocationAndLength() throws {
-        let c = try candidate(scan("import Foundation\nfunc word(in range: NSRange) -> String { \"\" }"), "word")
-        #expect(c.binding.inputs.first?.type == .object(name: "NSRange", properties: [
+    @Test func rangesAndGeometryAreResultsOnly() throws {
+        let report = scan("""
+        import Foundation
+        func word(in range: NSRange) -> String { "" }
+        func selection() -> NSRange { NSRange() }
+        func frame() -> NSRect { .zero }
+        func resize(to size: CGSize) {}
+        """)
+        #expect(try candidate(report, "selection").binding.output == .object(name: "NSRange", properties: [
             ObjectProperty(name: "location", type: .integer(swift: "Int")), ObjectProperty(name: "length", type: .integer(swift: "Int")),
         ]))
+        let numbers = { (names: [String]) in names.map { ObjectProperty(name: $0, type: .number(swift: "CGFloat")) } }
+        #expect(try candidate(report, "frame").binding.output == .object(name: "CGRect", properties: [
+            ObjectProperty(name: "origin", type: .object(name: "CGPoint", properties: numbers(["x", "y"]))),
+            ObjectProperty(name: "size", type: .object(name: "CGSize", properties: numbers(["width", "height"]))),
+        ]))
+        // Both encode themselves as bare arrays, so a client could not send the named fields back.
+        for name in ["word", "resize"] {
+            let c = try candidate(report, name)
+            #expect(c.binding.status == .notBindable)
+            #expect(c.binding.issues.first?.fix.contains("separate parameters") == true)
+        }
+    }
+
+    @Test func untypedStoredPropertiesTakeTheTypeOfAPlainInitialValue() throws {
+        let c = try candidate(scan("""
+        import Foundation
+        struct Item: Codable {
+            var title = ""
+            var count = 0
+            var ratio = 1.5
+            var done = false
+            let id = UUID()
+            var tags = [String]()
+            var link = URL(string: "x")
+        }
+        func first() -> Item { Item() }
+        func plain() -> Plain { Plain() }
+        struct Plain: Codable { var title = ""; var id = UUID() }
+        """), "plain")
+        guard case let .object(_, properties)? = c.binding.output else { Issue.record("not an object"); return }
+        #expect(properties.map(\.type) == [.string(swift: "String", format: nil), .string(swift: "UUID", format: "uuid")])
     }
 
     @Test func crossModuleNeedsPublic() throws {
