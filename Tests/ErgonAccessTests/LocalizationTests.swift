@@ -140,4 +140,17 @@ import Testing
         // A language Ergon has no text for falls back to English.
         ErgonLocalization.$scoped.withValue("de") { #expect(AccessModel.historyName(nil) == "AI apps that gave no name") }
     }
+
+    /// SwiftPM's older build system ships the catalog file as it is, not compiled. It is read
+    /// then too, and gives the same texts as the compiled table.
+    @Test func theCatalogFileItselfIsReadWhenItWasNotCompiled() throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appending(path: "Sources/ErgonCore/Resources/Localizable.xcstrings"))
+        let turkish = try #require(ErgonLocalization.catalogTables(data)["tr"])
+        #expect(turkish["Deny"] == "Reddet")
+        #expect(turkish.count > 90)
+        ErgonLocalization.$scoped.withValue("tr") {
+            for (key, text) in turkish where !key.contains("%") { #expect(L(key) == text) }
+        }
+    }
 }

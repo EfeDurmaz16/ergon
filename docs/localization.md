@@ -4,6 +4,10 @@ The text Ergon itself shows a person is in English and Turkish: the approval pro
 
 All of it is in one String Catalog, [Localizable.xcstrings](../Sources/ErgonCore/Resources/Localizable.xcstrings). The key of each entry is the English text.
 
+## How the catalog reaches your app
+
+The catalog is a resource of the `ErgonCore` target, so it travels with the package. Xcode and SwiftPM's current build system compile it into `tr.lproj/Localizable.strings`. SwiftPM's older build system (`--build-system native`, still the default in some toolchains) copies `Localizable.xcstrings` as it is. Ergon reads either, so the language does not depend on how the app was built. The tests run under both.
+
 ## Which language is shown
 
 | Setting | Language |

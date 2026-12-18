@@ -24,7 +24,8 @@ expect "No changes" "$ERGON" generate --dry-run
 expect "5 marked actions are already added as marked" "$ERGON" add --marked --dry-run
 
 "$ERGON" build
-BIN=.build/out/Products/Debug/Notebook
+# Ask where the build went: SwiftPM's two build systems use different folders.
+BIN="$(swift build --show-bin-path)/Notebook"
 
 # Two reads and three writes, and no warning about a missing hook.
 CHECK="$("$BIN" mcp --check 2>&1)"
