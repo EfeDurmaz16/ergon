@@ -49,6 +49,19 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
         self.items = items.sorted()
     }
 
+    /// The context of a write that only has to land on the same object: `object` itself, with no
+    /// version and no selection. Nil when there is no object. See ``DynamicTool/pinnedToReceiver(_:)``.
+    public static func receiver(_ object: Any?) -> ErgonContextToken? {
+        guard let object else { return nil }
+        // A value has no identity to compare: every copy is "the same one". Only its presence counts.
+        guard type(of: object) is AnyClass else {
+            let name = String(reflecting: type(of: object))
+            return ErgonContextToken(object: name, document: name, window: nil, version: "", selection: [])
+        }
+        let identity = String(UInt(bitPattern: ObjectIdentifier(object as AnyObject).hashValue), radix: 16)
+        return ErgonContextToken(object: identity, document: identity, window: nil, version: "", selection: [])
+    }
+
     /// The token of a model object that keeps its own selection, for ``ErgonContextProviding``.
     ///
     /// `selected` holds the ids of the selected items. `content` is anything that changes when

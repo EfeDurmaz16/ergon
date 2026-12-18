@@ -56,7 +56,8 @@ struct LiveReceiverTests {
         #expect(code.contains("guard let object = ErgonLiveObject.current(Editor.self) else { throw InputRejected(\"No document is open in Timesheet. Open one first.\") }"))
         #expect(code.contains("let receiver = try ErgonActions.currentEditor()"))
         #expect(code.contains("receiver.sortLines(nil)"))
-        #expect(!code.contains(".pinned"))
+        // No selection pin, but the write still has to land on the object it was approved for.
+        #expect(!code.contains(".pinned {") && code.contains(".pinnedToReceiver { try ErgonActions.currentEditor() }"))
         #expect(!code.contains(" Editor()"))
     }
 

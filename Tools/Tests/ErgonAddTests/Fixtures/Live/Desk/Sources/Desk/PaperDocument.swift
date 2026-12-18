@@ -1,4 +1,5 @@
 import AppKit
+import ErgonMCP
 
 /// A plain text document. Its window shows one `PaperTextView`.
 final class PaperDocument: NSDocument {
@@ -11,13 +12,10 @@ final class PaperDocument: NSDocument {
 
     /// Add a signature line at the end of the document.
     func appendSignature() {
-        // The way AppKit expects a change made by code: ask, change the storage, tell. Undo and
-        // `--show-changes` both depend on the asking.
+        // Not insertText: that is typing, and the user's dash substitution would turn "--" into a
+        // dash a moment later.
         let end = NSRange(location: (textView.string as NSString).length, length: 0)
-        let signature = "\n-- Sent from Desk"
-        guard textView.shouldChangeText(in: end, replacementString: signature) else { return }
-        textView.textStorage?.replaceCharacters(in: end, with: signature)
-        textView.didChangeText()
+        ErgonLiveObject.replace(end, in: textView, with: "\n-- Sent from Desk", actionName: "Append Signature")
     }
 
     override func makeWindowControllers() {

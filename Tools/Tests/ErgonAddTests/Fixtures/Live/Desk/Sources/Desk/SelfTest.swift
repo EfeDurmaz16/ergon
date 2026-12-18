@@ -109,6 +109,9 @@ enum SelfTest {
         result = await write("appendSignature")
         check("NSDocument: approved write", result.code == nil && paper.textView.string.hasSuffix("-- Sent from Desk"), result.text + " / " + paper.textView.string.debugDescription)
 
+        await twoDocuments()
+        window.orderFrontRegardless()
+
         paper.textView.string = "hello world"
         paper.textView.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("uppercaseSelection")
@@ -122,6 +125,58 @@ enum SelfTest {
         paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
         result = await write("uppercaseSelection") { paper.textView.string = "HELLO there" }
         check("NSTextView: text edited while asking", result.code == "context_changed" && paper.textView.string == "HELLO there", result.text)
+    }
+
+    // Two documents: a write lands on the one that was in front when the user was asked, or nowhere.
+    private static func twoDocuments() async {
+        func open(_ text: String) -> (document: PaperDocument, window: NSWindow) {
+            let document = PaperDocument()
+            document.textView.string = text
+            let window = self.window(document.textView)
+            document.addWindowController(NSWindowController(window: window))
+            return (document, window)
+        }
+
+        // New documents: the one above already got its signature, so the same call on it within
+        // 10 minutes would be refused as a duplicate before anyone is asked.
+        let (first, firstWindow) = open("first")
+        defer {
+            firstWindow.orderOut(nil)
+            first.close()
+        }
+
+        // Another document comes to the front while the prompt is up, and stays there.
+        var other: (document: PaperDocument, window: NSWindow)?
+        var result = await write("appendSignature") { other = open("second") }
+        guard let second = other else { return check("two documents: the second one opens", false) }
+        check("two documents: the other one in front at approval", result.code == "context_changed" && first.textView.string == "first" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + second.document.textView.string)
+
+        // The user looks at the other document and comes back before approving.
+        firstWindow.orderFrontRegardless()
+        result = await write("appendSignature") {
+            second.window.orderFrontRegardless()
+            firstWindow.orderFrontRegardless()
+        }
+        check("two documents: back on the first one at approval", result.code == nil && first.textView.string == "first\n-- Sent from Desk" && second.document.textView.string == "second", result.text + " / " + first.textView.string)
+        result = await call("wordCount")
+        check("two documents: a read follows the front document", result.text == "5", result.text)
+
+        // The same call on the other document is another write. On the same one it is a duplicate.
+        second.window.orderFrontRegardless()
+        result = await write("appendSignature")
+        check("two documents: the same call on the other document runs", result.code == nil && second.document.textView.string == "second\n-- Sent from Desk", result.text + " / " + second.document.textView.string)
+        result = await write("appendSignature")
+        check("two documents: the same call on the same document is a duplicate", result.code == "duplicate" && second.document.textView.string == "second\n-- Sent from Desk", "\(result)")
+
+        // The document the user was asked about is closed while the prompt is up.
+        let third = open("third")
+        result = await write("appendSignature") {
+            third.window.orderOut(nil)
+            third.document.close()
+        }
+        check("two documents: the approved one closed while asking", result.code == "context_changed" && second.document.textView.string == "second\n-- Sent from Desk" && first.textView.string == "first\n-- Sent from Desk", result.text)
+        second.window.orderOut(nil)
+        second.document.close()
     }
 
     // A table in a view controller: the selected rows.
