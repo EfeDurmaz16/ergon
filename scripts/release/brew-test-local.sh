@@ -43,7 +43,7 @@ trap cleanup EXIT
 
 git -C "$root" branch --force "$branch" HEAD >/dev/null
 mkdir -p "$tap_dir/Formula"
-sed -e "s|head \"https://github.com/EfeDurmaz16/ergon.git\", branch: \"main\"|head \"file://$root\", branch: \"$branch\"|" \
+sed -e "s|head \"https://github.com/EfeDurmaz16/ergon.git\", branch: \"main\"|head \"file://$root\", using: :git, branch: \"$branch\"|" \
   "$formula" > "$tap_dir/Formula/ergon.rb"
 grep -q "file://$root" "$tap_dir/Formula/ergon.rb" || { echo "Formula/ergon.rb has no head line this script knows how to redirect." >&2; exit 1; }
 git -C "$tap_dir" init --quiet
