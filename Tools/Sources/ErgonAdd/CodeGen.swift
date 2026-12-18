@@ -819,6 +819,15 @@ public func limitsLiteral(_ limit: ErgonManifest.Limit) -> String {
     return "InputLimits(\(parts.joined(separator: ", ")))"
 }
 
+/// A limit as `ergon add --limit` takes it, such as `1...1000` or `Acme|Northwind`.
+public func limitsSpec(_ limit: ErgonManifest.Limit) -> String {
+    if let allowed = limit.allowed { return allowed.joined(separator: "|") }
+    if let count = limit.maxItems { return "...\(count)" }
+    let low = limit.minimum.map(numberLiteral) ?? limit.minLength.map(String.init) ?? ""
+    let high = limit.maximum.map(numberLiteral) ?? limit.maxLength.map(String.init) ?? ""
+    return "\(low)...\(high)"
+}
+
 func numberLiteral(_ value: Double) -> String {
     value.rounded() == value && abs(value) <= 9_007_199_254_740_991 ? String(Int(value)) : "\(value)"
 }

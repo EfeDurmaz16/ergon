@@ -328,6 +328,12 @@ struct PolicyGeneratorTests {
         #expect(try parse("title=1...80") == .init(minLength: 1, maxLength: 80))
         #expect(try parse("title=a|b") == .init(allowed: ["a", "b"]))
         #expect(try parse("unit=hours") == .init(allowed: ["hours"]))
+        // `ergon list` prints each limit back in the syntax `--limit` takes.
+        for spec in ["count=1...10", "count=1...", "rate=...2.5", "title=1...80", "title=a|b"] {
+            let value = String(spec.split(separator: "=", maxSplits: 1)[1])
+            let limit = try #require(try parse(spec))
+            #expect(limitsSpec(limit) == value)
+        }
         #expect(try parse("tags=...3") == .init(maxItems: 3))
         #expect(try parse("count=none") == nil)
         for bad in ["count=10...1", "count=1.5...", "count=a|b", "title=-1...", "unit=weeks", "unit=1...3",

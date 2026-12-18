@@ -228,7 +228,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {
-                    print("\tlimit \(input): \(limitsLiteral(limit))")
+                    print("\tlimit \(input)=\(limitsSpec(limit))")
                 }
                 let hook = action.name.prefix(1).uppercased() + action.name.dropFirst()
                 if action.check == true { print("\tcheck: ErgonCheck\(hook)") }
