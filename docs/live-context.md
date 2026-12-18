@@ -125,6 +125,8 @@ ergon add 'Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)
 | `uppercaseSelectionContext` | A read. Returns `document` (its name), `excerpt` (the selected text or rows, at most 2,000 characters), `truncated`, and `context`, a short opaque value. |
 | `uppercaseSelection` | Takes `context` as an optional argument. When the document, its content or the selection is no longer what that read saw, it refuses with `context_changed` before anyone is asked. |
 
+`ergon add` refuses when another tool already has the name `<tool>Context`, and when a new tool asks for the name of a generated read.
+
 The value is only good in the launch that gave it out and only for the same object. A client that passes no `context` gets the behavior it had before. Every write with `--context selection` accepts the argument, also without the generated read; `DynamicTool.liveContext(_:description:limit:of:)` is the read for handwritten tools.
 
 ## Undo
@@ -133,7 +135,7 @@ Ergon does not register undo. Your action does, the same way it does when the us
 
 | What the action left | What Ergon does |
 |---|---|
-| An undo step without a name | Names it after the action: `deleteSelectedNotes` becomes Edit > Undo Delete Selected Notes. |
+| An undo step without a name | Names it when its group opens, after the action: `deleteSelectedNotes` becomes Edit > Undo Delete Selected Notes. |
 | An undo step with a name | Leaves the name alone. The next prompt uses that name. |
 | Nothing | Remembers it. The next prompt for this tool says so. |
 
@@ -203,7 +205,6 @@ Quotes behave the same way with smart quotes on.
 | A file changed on disk by another program | Not seen. The check is about the app's state. | Your document's own file coordination. |
 | A value type that is not `FileDocument` | Not found by `--receiver current`. | `--receiver hook`, or make the action a member of the model class that owns the value. |
 | A write that starts while an undo group is open | It joins that undo step. Ergon cannot tell whether it registered anything, and does not name the step. AppKit closes the group at the end of the event that opened it. A Core Data or SwiftData context in an app that gets no events can keep one open for seconds. | Nothing in the app. The prompt line falls back to what the last run left. |
-| SwiftData splits one change over two undo groups | Seen about once in fifty runs on macOS 27: the named step is on top and the change is in the one below, so it takes Undo twice. The same happens to the user's own edits. | Nothing. |
 | An action that registers undo after it returns | Ergon looked too early and says nothing was left to undo. | Register inside the action. |
 | A `context` value from before a relaunch | Refused as changed. | Read again. |
 | A hook that returns a struct | The object pin can only check that there is one, not which. | Return a class instance when identity matters. |

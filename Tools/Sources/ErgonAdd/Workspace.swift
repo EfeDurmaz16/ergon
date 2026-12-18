@@ -260,6 +260,10 @@ public struct Workspace {
         if let clash = manifest.actions.first(where: { $0.name == name && $0.id != candidate.id }) {
             throw AddError("The name \(name) is already used by \(clash.id). Pass --name.")
         }
+        // A write added with --read-context also owns the name of its read.
+        if let clash = manifest.actions.first(where: { $0.readContext == true && $0.name + "Context" == name && $0.id != candidate.id }) {
+            throw AddError("The name \(name) is already used by the read that --read-context generated for \(clash.name). Pass --name.")
+        }
         let existing = manifest.actions.first { $0.id == candidate.id }
         let description = request.description ?? existing?.description ?? defaultDescription(candidate, app: manifest.app)
         var limits = existing?.limits ?? [:]
@@ -281,6 +285,15 @@ public struct Workspace {
             throw AddError("--read-context is for writes with --context selection: it adds a read of what the write is pinned to.")
         }
         let readContext = effect == .write && live.context == .selection && (request.readContext ?? existing?.readContext) == true
+        if readContext {
+            let readName = name + "Context"
+            if let clash = manifest.actions.first(where: { ($0.name == readName || ($0.readContext == true && $0.name + "Context" == readName)) && $0.id != candidate.id }) {
+                throw AddError("--read-context would add a read named \(readName), and \(clash.name == readName ? clash.id : "the read of \(clash.name)") already has that name. Pass --name for this write, or --no-read-context.")
+            }
+            guard readName.count <= 64 else {
+                throw AddError("--read-context would add a read named \(readName), which is longer than 64 characters. Pass a shorter --name.")
+            }
+        }
         let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
