@@ -100,8 +100,16 @@ public final class ErgonUndoStep {
         level = manager?.groupingLevel ?? 0
         guard let manager else { return }
         // With the run loop's own grouping, the first registration of a pass opens a group.
+        // The step is named here, while its group is open, and not after the write: an async
+        // write returns over several passes of the run loop, and the group can be closed by then.
+        // A name set with no group open would land on a new, empty step above the real one. The
+        // app's own `setActionName` comes after its registration, so it still wins.
         observer = NotificationCenter.default.addObserver(forName: .NSUndoManagerDidOpenUndoGroup, object: manager, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.opened += 1 }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.opened += 1
+                if self.opened == 1, self.level == 0 { self.manager?.setActionName(self.actionName) }
+            }
         }
     }
 
@@ -123,7 +131,7 @@ public final class ErgonUndoStep {
             // A group was already open, so a registration into it made no sound. Not known.
             outcome = nil
         }
-        if outcome == .registered, manager.undoActionName.isEmpty { manager.setActionName(actionName) }
+        if outcome == .registered, manager.groupingLevel > 0, manager.undoActionName.isEmpty { manager.setActionName(actionName) }
         if let outcome { Self.outcomes[tool] = outcome }
         // The app's own name wins, and the next prompt should say what the menu will.
         if outcome == .registered { Self.names[tool] = manager.undoActionName }

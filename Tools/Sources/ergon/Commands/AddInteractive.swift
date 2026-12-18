@@ -51,7 +51,9 @@ func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
         return
     }
 
-    let result = try addEach(choices.map { (label: $0.name, request: $0.request) }, workspace: workspace, options: options)
+    var ask: ((String) -> String?)?
+    if !options.flags.contains("--dry-run") { ask = askForDescription }
+    let result = try addEach(choices.map { (label: $0.name, request: $0.request) }, workspace: workspace, options: options, replaceDescription: ask)
     let added = choices.filter { result.added.contains($0.name) }
     let (failed, manifest) = (result.failed, result.manifest)
     let dryRun = options.flags.contains("--dry-run")
@@ -73,7 +75,18 @@ func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
 
 /// Adds several candidates through the same path as `ergon add <id>`, one at a time, so one
 /// that the generator refuses does not lose the others. Project flags are copied to each request.
-func addEach(_ items: [(label: String, request: AddRequest)], workspace: Workspace, options: Options) throws
+/// Asks at the terminal for the developer's own description. Enter keeps what ergon wrote.
+func askForDescription(_ proposed: String) -> String? {
+    guard isatty(STDIN_FILENO) != 0 else { return nil }
+    print("Your own words, or Enter to keep it: ", terminator: "")
+    fflush(stdout)
+    return readLine()?.trimmingCharacters(in: .whitespaces)
+}
+
+/// `replaceDescription` is asked when ergon had to write a tool's description itself, with the
+/// text it proposed. It returns the developer's own text, or nil to keep the proposal.
+func addEach(_ items: [(label: String, request: AddRequest)], workspace: Workspace, options: Options,
+             replaceDescription: ((_ proposed: String) -> String?)? = nil) throws
     -> (added: [String], failed: [String], manifest: ErgonManifest?)
 {
     var added: [String] = []
@@ -92,7 +105,19 @@ func addEach(_ items: [(label: String, request: AddRequest)], workspace: Workspa
         request.ergonBranch = options.values["--ergon-branch"]
         do {
             // Each one is written before the next is planned: `add` starts from ergon.json on disk.
-            let next = try workspace.add(request)
+            var (next, proposed) = try workspace.addReporting(request)
+            if let text = proposed {
+                // The AI client chooses a tool by this sentence, so the developer sees it before it is kept.
+                print("The source says little about this one, so ergon wrote its description:")
+                print("  \(text)")
+                if let own = replaceDescription?(text), !own.isEmpty {
+                    request.description = own
+                    (next, proposed) = try workspace.addReporting(request)
+                } else {
+                    let effect = request.effect == .write ? "--write" : "--read"
+                    print("To use your own words: ergon add \(ReportRenderer.shellQuoted(request.candidateID)) \(effect) --describe \"...\"")
+                }
+            }
             _ = try applyPlan(workspace, next, options: options)
             manifest = next
             added.append(item.label)

@@ -217,7 +217,7 @@ enum SelfTest {
             await front(opened.window)
             other = opened
         }
-        guard let second = other else { return check("two documents: the second one opens", false) }
+        guard let second = other else { return check("two documents: the second one opens", false, "nobody was asked: " + result.text + " / " + order()) }
         check("two documents: the other one in front at approval", result.code == "context_changed" && first.textView.string == "first" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + second.document.textView.string + " / " + order())
 
         // The user looks at the other document and comes back before approving.

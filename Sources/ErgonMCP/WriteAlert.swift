@@ -63,8 +63,25 @@ public enum WriteAlert {
         private var finished = false
         /// Set while the standalone panel is up.
         private var answer: CheckedContinuation<Bool, Never>?
+        /// The writes waiting behind this one. See ``PendingWrites``.
+        private let pending: PendingWrites?
+        private let waitingLabel = NSTextField(labelWithString: "")
+        enum Choice { case deny, approve, denyAll }
 
-        init(_ approval: Approval, requester: String) {
+        /// What the prompt says about the line behind it. Empty when nothing waits.
+        static func waitingText(_ waiting: Int) -> String {
+            switch waiting {
+            case ...0: ""
+            case 1: L("1 more request is waiting. Deny All denies this one and that one.")
+            default: L("%lld more requests are waiting. Deny All denies this one and all of those.", waiting)
+            }
+        }
+
+        var waitingText: String { waitingLabel.stringValue }
+        var denyAllButton: NSButton { alert.buttons[2] }
+
+        init(_ approval: Approval, requester: String, pending: PendingWrites? = PendingWrites.current) {
+            self.pending = pending
             super.init()
             alert.alertStyle = .warning
             alert.messageText = PreviewText.visible(approval.preview.title)
@@ -78,7 +95,45 @@ public enum WriteAlert {
             approve.isEnabled = false
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
-            alert.accessoryView = Self.detailView(PreviewText.visible(approval.preview.detail))
+            // Shown only while other requests wait. Never the default, never reachable by Tab.
+            let denyAll = alert.addButton(withTitle: L("Deny All"))
+            denyAll.keyEquivalent = ""
+            denyAll.refusesFirstResponder = true
+            denyAll.setAccessibilityIdentifier("ergon.denyAll")
+            let detail = Self.detailView(PreviewText.visible(approval.preview.detail))
+            waitingLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+            waitingLabel.lineBreakMode = .byTruncatingTail
+            waitingLabel.setAccessibilityIdentifier("ergon.waiting")
+            // The line has its place from the start, so the prompt does not change size, and the
+            // buttons do not move under the pointer, when a request joins the line.
+            waitingLabel.frame = NSRect(x: 0, y: 0, width: detail.frame.width, height: 18)
+            detail.setFrameOrigin(NSPoint(x: 0, y: 24))
+            let box = NSView(frame: NSRect(x: 0, y: 0, width: detail.frame.width, height: detail.frame.height + 24))
+            box.addSubview(detail)
+            box.addSubview(waitingLabel)
+            alert.accessoryView = box
+            refreshWaiting()
+            pending?.changed = { [weak self] in self?.refreshWaiting() }
+        }
+
+        private func refreshWaiting() {
+            let waiting = finished ? 0 : (pending?.waiting ?? 0)
+            waitingLabel.stringValue = Self.waitingText(waiting)
+            denyAllButton.isHidden = waiting == 0
+        }
+
+        /// What a button means. Deny All also denies every waiting request.
+        func choose(_ choice: Choice) {
+            if choice == .denyAll { pending?.denyAll() }
+            finish(approved: choice == .approve)
+        }
+
+        private func choice(for button: NSButton) -> Choice {
+            switch alert.buttons.firstIndex(of: button) {
+            case 1: .approve
+            case 2: .denyAll
+            default: .deny
+            }
         }
 
         /// As a sheet on `window`.
@@ -89,6 +144,7 @@ public enum WriteAlert {
                 watchEscape()
                 alert.beginSheetModal(for: window) { [weak self] response in
                     self?.cleanUp()
+                    if response == .alertThirdButtonReturn { self?.pending?.denyAll() }
                     continuation.resume(returning: response == .alertSecondButtonReturn)
                 }
                 // Keyboard focus starts on Deny too.
@@ -131,7 +187,7 @@ public enum WriteAlert {
         }
 
         @objc private func pressed(_ sender: NSButton) {
-            finish(approved: sender === alert.buttons.last)
+            choose(choice(for: sender))
         }
 
         /// Let Approve be clicked. Called once the prompt has been on screen for ``armDelay``.

@@ -1,0 +1,4 @@
+[mcp_servers.ergon]
+command = "/path/to/ergon"
+args = ["catalog", "mcp"]
+startup_timeout_sec = 30

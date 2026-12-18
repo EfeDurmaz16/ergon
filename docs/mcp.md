@@ -99,12 +99,14 @@ This is the contract for code that calls an Ergon app. The text in `content` is 
 | `strong_auth_failed` | Approved in the app, but Touch ID or the password did not succeed | No |
 | `duplicate` | The same write already ran. `windowSeconds` is set when a time window applies | Not again |
 | `unresolved` | An earlier run of the same write never recorded how it ended | Unknown, check the app |
-| `write_pending` | Another write is waiting for a decision. Retry after it is decided | No |
+| `write_pending` | Too many other writes are waiting for a decision. Retry after they are decided | No |
 | `client_closed` | The client closed its input before the write started | No |
 | `context_changed` | Approved, but the app's state changed meanwhile | No |
 | `tool_failed` | The tool ran and failed. By contract it changed nothing | No effect |
 | `unverified` | The outcome could not be recorded or read back | Unknown, check the app |
 | `access_off` | The user turned AI access, or this tool, off in the app's settings | No |
+| `paused` | The user paused AI access to the app | After they resume |
+| `rate_limited` | Too many calls in a short time. `retryAfterSeconds` says how long to wait | Yes, after that time |
 
 An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase letters, digits and underscores.
 
@@ -130,7 +132,48 @@ The key is 1 to 128 visible ASCII characters. The same key with the same tool an
 
 **Correlation id.** A client can send `_meta["dev.ergon/correlationId"]` on any `tools/call`, read or write: one id for every call of one turn, 1 to 128 visible ASCII characters (anything else is a JSON-RPC `-32602` and nothing runs). Each receipt the call writes, including a write's pending marker, carries it as `correlation: {id, seal}`. It changes nothing about approval: each write is still approved in the app that runs it. The field sits outside `hash`, so an `ergon log` built before it verifies the chain and ignores the field. It is tied to the line through `id` instead: a receipt with a correlation has a version 8 `id`, the first 16 bytes of SHA-256 over `dev.ergon/correlation/v1`, the id and the random `seal`, joined by newlines. Changing, adding or removing a correlation then breaks that line for the store and for `ergon log`, which reports "its correlation id does not match its receipt id". `ergon log --correlation <id>` shows one turn's calls in an app's log.
 
-**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. A client that sends requests faster than it reads the answers is held back: the app stops reading from it until its answers have left, and other clients are served meanwhile. A line longer than 8 MiB closes that connection. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
+**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write is put to the user at a time across all clients. A write that arrives meanwhile waits in line, up to eight of them (`MCPServer.maximumWaitingWrites`), and is shown when its turn comes, with a preview made then; one more gets `write_pending` at once. The sheet says how many are waiting and offers Deny All, which denies the request on screen and every waiting one. A waiting write whose client goes away gives up its place and is never shown. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. A client that sends requests faster than it reads the answers is held back: the app stops reading from it until its answers have left, and other clients are served meanwhile. A line longer than 8 MiB closes that connection. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
+
+## Your own approval prompt and the line behind it
+
+`WriteAlert.confirm` shows the count and Deny All for you. A prompt of your own reads the same from `PendingWrites.current` inside `confirmWrite`:
+
+```swift
+confirmWrite: { approval in
+    let line = PendingWrites.current        // nil outside confirmWrite
+    line?.changed = { updateBadge(line?.waiting ?? 0) }
+    switch await myPrompt(approval, waiting: line?.waiting ?? 0) {
+    case .approve: return true
+    case .deny: return false
+    case .denyAll:
+        line?.denyAll()
+        return false
+    }
+}
+```
+
+`denyAll()` denies the write being asked about and every write waiting behind it. None runs, the waiting ones are never shown, and each gets a denied receipt. A request that arrives later is asked as usual.
+
+## Call limits and the pause switch
+
+Each client may make 60 reads at once and 10 a second after that, and 5 writes at once and one every two seconds after that. All clients together have four times one client's allowance, so reconnecting does not buy a new one for long. A call over the limit fails with `rate_limited` and `retryAfterSeconds`. It does not run, and for a write nobody is asked. Listing, `ping` and malformed requests are not counted.
+
+```swift
+server.limits = CallLimits(reads: .init(burst: 20, perMinute: 120), writes: .init(burst: 2, perMinute: 6))
+server.limits = .unlimited
+```
+
+`limits` is a property of `MCPServer`. The generated code uses the standard limits.
+
+The pause switch stops every call until it is turned back on. Bind it to a menu item:
+
+```swift
+Toggle("Pause AI access", isOn: Binding(
+    get: { AIPause.isPaused(app: "Timesheet") },
+    set: { try? AIPause.set($0, app: "Timesheet") }))
+```
+
+While paused, each call fails with `paused` and the text "AI access to Timesheet is paused. Resume it in Timesheet, then try again." Tools stay listed. The switch is an empty file named `paused` next to the receipt log, so it holds for a client's own `<App> mcp` process too, and it stays set when the app quits. Use the app name you gave `serveIfRequested`.
 
 ## The about resource
 
@@ -167,6 +210,16 @@ An error from the app's own code reaches the client as a sentence and a `dev.erg
   [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
   supports `server/discover` and requires protocol version and client capabilities
   in each request's `params._meta`.
+- A 2026-07-28 client needs no handshake: it may send `server/discover` first, or go straight
+  to `tools/list` and `tools/call`. Each result carries `resultType: "complete"`, and the lists
+  and `server/discover` carry `ttlMs: 0` and `cacheScope: "private"`, because what is listed
+  follows the user's switches. The client is named from `io.modelcontextprotocol/clientInfo`
+  in the request's `_meta`, for the prompt and the receipt, as its own claim.
+- One connection may use both: a client can probe `server/discover` and then still `initialize`.
+  A version the server does not speak gets `-32022` with `data.supported` and `data.requested`.
+  Modern per-request fields without the version get `-32602`. `ping` and the handshake exist
+  only in 2025-11-25. Not there in either revision: `subscriptions/listen` and list-changed
+  notifications, so a client learns of a changed tool list at its next `tools/list`.
 - Both support `tools/list` (one page) and `tools/call` (text results). Tool
   arguments are flat objects containing strings, booleans, numbers, or integers.
   Unknown fields are rejected. Use string IDs for large values. Numeric request IDs

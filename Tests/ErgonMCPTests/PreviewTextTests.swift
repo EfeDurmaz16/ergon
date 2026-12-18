@@ -30,7 +30,7 @@ struct WriteAlertTextTests {
             preview: ActionPreview(title: "Send \u{202E}evil", detail: #"{"to":"\#u{202E}moc.live@bob"}"#),
             isReversible: false, argumentsJSON: "{}", idempotencyKey: "k")
         let prompt = WriteAlert.Prompt(approval, requester: "An AI client")
-        let scroll = try #require(prompt.alert.accessoryView as? NSScrollView)
+        let scroll = try #require(prompt.alert.accessoryView?.subviews.compactMap { $0 as? NSScrollView }.first)
         let detail = try #require(scroll.documentView as? NSTextView).string
         #expect(prompt.alert.messageText == #"Send \u{202E}evil"#)
         #expect(detail == #"{"to":"\u{202E}moc.live@bob"}"#)

@@ -180,6 +180,46 @@ Check the value is right, then record it (only ergon.json changes):
 
 Check that the value is correct before you run the printed line. Only `ergon.json` changes, so no rebuild is needed. Run `ergon verify` again and both tools are checked. `call` refuses writes.
 
+## Descriptions a model can choose by
+
+A model picks a tool by its description. `ergon add` uses the doc comment, or builds a sentence from the declaration when there is none. That sentence says what the tool takes and returns. It cannot say when to call it.
+
+Two commands help, and both are opt-in. They ask a model through your own `codex` or `claude` command line login, so Ergon holds no key and the calls count against your own plan. Neither runs on its own, and both refuse to run in CI.
+
+```sh
+ergon describe hoursLogged --with codex
+```
+
+The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
+
+```sh
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read \
+  --prompt "How many hours have I put into Acme so far?"
+ergon verify --selection --with codex
+```
+
+`--prompt` stores something a person might type that this tool should be chosen for. `verify --selection` shows the model every tool's name, description and inputs, then each request, and asks which tool it would call. No tool is called, so writes are safe to check.
+
+```
+picked  hoursLogged  "How many hours have I put into Acme so far?"
+missed  projects     "What am I working on?"   0/1, the model chose hoursLogged
+```
+
+A miss names the tool the model chose instead: those two descriptions are the ones to tell apart. `--repeat 3` asks three times per tool, since a model's answer can vary. The command exits 1 when any tool is missed.
+
+That check is fast and only asks for a name. `--real` is slower and truer: Codex is connected to your app's own MCP server and the tools it actually calls are recorded.
+
+```sh
+ergon verify --selection --real --with codex
+```
+
+```
+picked  addNote      "Jot down a note called Groceries that says milk and eggs."
+picked  hoursLogged  "How many hours have I put into Acme so far?"   after calling projects
+```
+
+The server runs with empty home, catalog and receipts folders and never reaches your open app. Reads run in it. Writes are listed, cannot run there and are never approved. Each run stops when the wanted tool or any write is called, so a model that looks something up first is shown as such and not counted as a miss. Codex runs without your config and without its shell tool; only its login is used. `--real` works with `--with codex` only.
+
 ## Limits
 
 Some functions trap or misbehave on inputs their types allow, such as an index past the end of a list or a rate of zero. Put the bounds next to the binding:
@@ -275,7 +315,7 @@ This is how a write runs:
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
 - A denied write does not run and leaves a `denied` receipt. An approved write runs once. The same call with the same arguments within 10 minutes is refused as a duplicate, so a client's retry never runs twice; after that it can run again, after a new approval. For a write that must never repeat, such as a payment, call `.exactlyOnce()` on the tool. For a write whose repeat is the point, such as adding one more line, call `.repeatable()`. A prompt nobody answers for five minutes is denied.
 - When the app is closed, `Timesheet mcp` serves your reads itself. Writes stay listed, and each call fails without running with `Timesheet is not running. Open Timesheet to approve this write.`
-- Several AI clients can stay connected to the running app at once, such as Codex and Claude Desktop. Reads from all of them are answered. One write waits for your decision at a time; a write from any client while the sheet is open fails at once with the code `write_pending`, and the sheet says which client asked, by the name that client gave.
+- Several AI clients can stay connected to the running app at once, such as Codex and Claude Desktop. Reads from all of them are answered. You are asked about one write at a time; a write from any client while the sheet is open waits in line, the sheet says how many are waiting and has a Deny All button, and it says which client asked, by the name that client gave.
 - Every failed call carries a stable code in `_meta["dev.ergon/error"].code`, such as `denied`, `duplicate` or `app_not_running`. [docs/mcp.md](mcp.md#what-a-client-can-rely-on) lists them.
 
 To see the sheet, start the app with `.build/debug/Timesheet`, then ask your client to call `logWork`. The sample write stores data in `~/Library/Application Support/Timesheet/entries.json`. Delete that file to go back to the sample entries.

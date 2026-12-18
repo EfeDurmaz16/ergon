@@ -18,7 +18,7 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|none]
             [--context selection|none] [--show-changes | --no-show-changes]
             [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
@@ -32,9 +32,12 @@ usage:
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
+  ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-            [--since when] [--until when] [--correlation id]
+  ergon catalog mcp
+  ergon doctor [--project path] [--binary path] [--json | --report]
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
@@ -46,7 +49,7 @@ usage:
   ergon catalog resume <app-id> [--client name]
   ergon catalog expose lazy|eager|default [--client name]
   ergon catalog mcp [--lazy | --eager]
-  ergon doctor [--project path] [--binary path] [--json]
+  ergon doctor [--project path] [--binary path] [--json | --report]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
@@ -54,6 +57,7 @@ usage:
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon completions [zsh | bash | fish]
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
 
@@ -61,7 +65,7 @@ usage:
             most likely to work as a first read, let you pick, add them, build the app, call each
             read once and record what it returned as its example, verify through Codex, then
             register the app in the catalog and allow its reads. It ends with the one command
-            left: ergon connect <client>. It adds reads only; a write is added with ergon add.
+            left: ergon connect <client>. Reads are added for you; one write is offered, never picked.
             --pick chooses without the question: a number from the list, a function name, or a
             candidate id, with the arguments for its first call after `=` when the generated
             ones would not do. --yes answers every question yes, and with no --pick takes the
@@ -148,6 +152,24 @@ usage:
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;
             you press the buttons, and it changes real data once per write.
+            --selection asks a model, through your own `codex` or `claude` command line login,
+            which tool it would call for each tool's own request (`ergon add ... --prompt "..."`),
+            among all the app's tools. It reports per tool and names the tool a miss went to, so
+            you see which descriptions a model confuses. The model is sent tool names,
+            descriptions, inputs and your requests. No tool is called. It never runs in CI.
+            --real is the slower, truer form: Codex is connected to the app's own MCP server
+            and the tools it calls for each request are recorded. The server runs with empty
+            home, catalog and receipts folders and never reaches the open app. Reads run in it;
+            writes are listed, cannot run there and are never approved. Each run stops when
+            the wanted tool or any write is called.
+  describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
+            command line login. Ergon holds no key. The model is sent the declaration, doc
+            comment, body and up to five callers from your source files, and nothing else: it
+            runs in an empty folder with its tools off. The draft is printed next to the
+            description built from the declaration alone. It is stored in ergon.json only when
+            you answer yes, or pass --accept; your source is never changed. For a candidate that
+            is not a tool yet, it prints the `ergon add` line with the draft. It never runs on
+            its own and never in CI.
   log       Show what AI clients did through an app: time, tool, read or write, result and
             duration, and the client's own name for itself when it gave one. Arguments and results are never printed. The app is the one named, else
             the one in this project's ergon.json, else the only app with a log. --dir reads a
@@ -160,6 +182,11 @@ usage:
               --reads, --writes              one kind
               --since 2h, --until 2026-12-18 a time ago (30m, 2h, 7d) or a local date, with a time if you like
             The chain is always checked over the whole log, whatever the filters.
+            --export <file> writes every receipt of the app to one signed file for someone else to
+            check, and prints the key's fingerprint. ergon log verify <file> checks such a file from
+            the file alone: the signature, each log's digest and every chain. Pass --key with the
+            fingerprint the exporter gave you, or the check cannot tell who signed. --export-key
+            prints this Mac's fingerprint. The file holds the receipts as the app stored them.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
@@ -180,12 +207,18 @@ usage:
   doctor    Check the toolchain, ergon.json, generated files, the built app (`mcp --check`), the live
             app, the catalog and each client's config. Every problem has a name and a one-line fix.
             Changes nothing. Exits 1 when a check fails.
+            --report prints the result as text to paste into an issue: versions, the shape of
+            the project and every state that is not ok, with the project folder, your home
+            folder, temporary folders and your account name replaced.
             --fix runs the fixes that are one safe command: regenerate, add marked functions,
             build, register and allow reads in the catalog, tighten a folder. Each command is
             shown first and you are asked before it runs (--yes skips the question, --dry-run
             only lists them). It never grants a write and never changes the Ergon dependency. A
             fix that edits an AI client's config file runs only with --clients as well. It checks
             again afterwards and prints what is left.
+  completions  Print the completion script for a shell, made from this usage text. For zsh, save
+            it as _ergon in a folder on $fpath; for bash, source it; for fish, save it as
+            ~/.config/fish/completions/ergon.fish.
   connect   Add the MCP entry to a client's config. By default the one catalog entry
             (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
             app on its own instead. The file is backed up beside itself first, the diff is shown,

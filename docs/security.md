@@ -76,7 +76,10 @@ Each row is a claim and the test that holds it. `Suite.test` names a Swift Testi
 | The client's name is shown as its own claim and cannot pose as the prompt's text. | `PreviewTextTests.thePromptNamesTheClientAsAClaimAndCannotBeSpoofedByItsName` |
 | Nobody answers: denied after the timeout, even if the app's own code never returns. | `WriteContractTests.aHostThatNeverAnswersIsDeniedAfterTheTimeout` |
 | The client disconnects while the prompt is open: denied, never run. | `LiveSocketTests.droppedConnectionDuringApprovalDeniesAndNeverRuns` |
-| One prompt at a time. A second write is told to come back, whoever sent it. | `WriteContractTests.aSecondWriteWhileOneWaitsIsWritePendingForAnyPeer` |
+| One prompt at a time. A second write waits in line and is not shown until the first is decided, whoever sent it. | `WriteContractTests.aSecondWriteWhileOneWaitsIsNotShownUntilTheFirstIsDecided`, `PendingWritesTests.writesFromSeveralClientsWaitInLineAndAreAskedOneAtATimeInOrder` |
+| Deny all denies the request on screen and every waiting one; none runs and each is receipted. | `PendingWritesTests.denyAllDeniesTheOneOnScreenAndEveryOneWaitingAndNoneRuns` |
+| The line is bounded, and a client that leaves gives up its place without being shown. | `PendingWritesTests.theLineHasALimitAndARequestPastItIsToldToComeBack`, `PendingWritesTests.aClientThatLeavesWhileWaitingGivesUpItsPlaceAndIsNeverShown` |
+| The same write waiting twice runs once. | `PendingWritesTests.theSameWriteWaitingTwiceRunsOnce` |
 | A process with no app running (plain `<App> mcp`) denies every write. | `PreviewTextTests.withNoApplicationTheWriteIsDeniedWithoutTouchingNSApp` |
 | A closed app serves reads and refuses writes with `app_not_running`. | `LiveSocketTests.closedAppServesReadsAndRefusesWritesWithAClearMessage` |
 
@@ -127,7 +130,7 @@ Not guaranteed: anything once the receipt folder is deleted, because the folder 
 | The default log holds no argument, result or failure text. | `ReceiptContentTests.digestReceiptsNeverHoldTheUsersData` |
 | A guessed short value cannot be matched against the log without the key. | `KeyedDigestTests.aGuessedShortValueDoesNotMatchAnythingInTheLog` |
 | The key, the log and its head are readable only by the user; a key file that is a link, or someone else's, is refused. | `KeyedDigestTests.theKeyFileIsPrivateAndStableAcrossOpens`, `KeyedDigestTests.aKeyFileThatIsNotAPrivateRegularFileIsRefused`, `ReceiptPermissionTests.theLogAndItsHeadAreReadableOnlyByTheUser` |
-| Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled` |
+| Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled`, `ProtocolVersionsTests.aModernClientIsNamedFromItsRequestInThePromptAndTheReceipt` |
 | `ergon log` never prints arguments or results. | `ReceiptLogTests.outputNeverHoldsArgumentsOrResults` |
 | A changed byte or a deleted line is reported at that line, and the lines before it are kept. | `ReceiptLogTests.aChangedByteOrDeletedLineBreaksTheChainThereAndKeepsTheLinesBefore` |
 | Lines in another order, a repeated line and a line from another log are reported. | `TamperTests.linesInAnotherOrderAreCaughtAtTheFirstMovedLine`, `TamperTests.aRepeatedLineIsCaught`, `TamperTests.aLineFromAnotherLogIsCaught` |
@@ -136,6 +139,30 @@ Not guaranteed: anything once the receipt folder is deleted, because the folder 
 | A file that is not a log is reported, not a crash. | `TamperTests.aLogThatIsNotALogIsReportedNotThrown` |
 | Damage in an archived log fails the report and names the file. | `TamperTests.damageInAnArchivedLogFailsTheWholeReportAndNamesTheFile` |
 | A log over 4 MiB is set aside at the next start, nothing is deleted, and its writes still count. | `ReceiptRotationTests.aLargeLogIsSetAsideAtOpenAndItsWritesStillCount` |
+| An export verifies from the file alone, and making it changes nothing in the receipt folder. | `ExportTests.anExportVerifiesOnItsOwnAndTheLogFolderIsOnlyRead` |
+| A changed receipt in an export is caught, also when its digest is fixed. | `ExportTests.aChangedReceiptIsCaughtEvenWhenItsDigestIsFixed` |
+| Removed receipts, a removed log, a removed or changed head, and changed labels are caught. | `ExportTests.removedReceiptsARemovedLogAndChangedLabelsAreCaught` |
+| A log that was already broken exports as broken. | `ExportTests.aLogThatWasAlreadyBrokenIsExportedAndReportedBroken` |
+| The signing key is made once, readable only by the user, never in the export, and never replaced when damaged. | `ExportTests.theKeyIsMadeOnceKeptPrivateAndNeverReplaced` |
+| An export signed again with another key passes on its own and fails against the fingerprint. | `ExportTests.aFileSignedAgainByAnotherKeyIsCaughtOnlyWithTheFingerprint` |
+
+#### Exporting receipts for someone else
+
+```
+ergon log Timesheet --export timesheet-receipts.json
+ergon log verify timesheet-receipts.json --key "5978 643c c98c 3cb9 8ff9 5a79 b50f 9f94"
+```
+
+The export is one JSON file with every receipt line of every log of the app, byte for byte, and an Ed25519 signature. `verify` runs on any Mac with `ergon` and needs nothing but the file. It checks the signature, each log's digest, and every hash chain again, and exits 1 when anything fails.
+
+What a passing check shows, and what it does not:
+
+| Shown | Not shown |
+|---|---|
+| The file is what the holder of the key exported; no receipt was changed, removed or added afterwards. | Whose key it is. The file carries its own public key, so a changed file signed with a new key passes without `--key`. Send the fingerprint (`ergon log --export-key`) another way than with the file. |
+| Each log in it is one whole chain that agrees with its head. | That the log was honest before the export. A person who can write the receipt folder can rebuild a chain, as `TamperTests.aPersonWhoRedoesTheHashesIsNotCaught` records. |
+
+The key is a file readable only by the user, `~/Library/Application Support/Ergon/export-key` or `$ERGON_EXPORT_KEY`. It is not in the Keychain and not tied to a person or a device, so it is as safe as the user's account. The export holds the receipts as the app stored them: digests by default, the arguments and results themselves if the app set `receiptContent: .full`. An export is always the whole log; the filters of `ergon log` do not apply.
 
 Not guaranteed, and tested as such in `TamperTests.aPersonWhoRedoesTheHashesIsNotCaught`: the chain is plain SHA-256 and its head sits next to the log. Someone who can write the folder can add a receipt with a correct hash, remove the ending together with the head, or write the whole log again. The log shows damage and careless edits. It is not evidence against the user, or against a program running as the user.
 
@@ -150,7 +177,9 @@ Size: a receipt is about 0.5 KB. Nothing is deleted automatically; `receipts-arc
 | Settings that cannot be read turn everything off. | `AccessGateTests.settingsThatCannotBeReadTurnEverythingOff` |
 | The about resource follows the same switches. | `AboutResourceTests.theTextFollowsTheUsersSwitchesAndTheAppBeingClosed` |
 
-Not guaranteed: the switches are a file in the user's own folder. They express what the user wants. A program running as the user can change the file.
+| Paused, every call is refused with a reason, also by another process of the app, and nothing runs. | `CallLimitTests.pausingRefusesEveryCallWithAReasonUntilResumed`, `CallLimitTests.aPauseHoldsForAnotherProcessOfTheAppAndAcrossARestart` |
+
+Not guaranteed: the switches and the pause are files in the user's own folder. They express what the user wants. A program running as the user can change them.
 
 ### The socket and the protocol
 
@@ -165,8 +194,11 @@ Not guaranteed: the switches are a file in the user's own folder. They express w
 | A line that never ends is cut off and other clients are still served. | `LiveSocketRobustnessTests.aLineThatNeverEndsIsCutOffAndOthersAreServed` |
 | A client that leaves at any point, also by resetting the connection, frees its slot and does not end the app. | `LiveSocketRobustnessTests.aClientThatLeavesMidRequestOrMidAnswerFreesItsSlot` |
 | Clients past the limit are refused with a reason. | `LiveSocketRobustnessTests.clientsPastTheLimitAreRefusedAndASlotFreedIsUsable` |
+| A burst of calls is cut off with `rate_limited` and a wait time; a refused call does not run. | `CallLimitTests.aBurstOfReadsIsCutOffAndRefillsWithTime` |
+| A write over the limit never reaches the user, and denied writes count. | `CallLimitTests.writesHaveTheirOwnSmallerAllowanceAndARefusedOneNeverAsksTheUser` |
+| A client that reconnects for a new allowance runs into the app's total. | `CallLimitTests.eachClientHasItsOwnAllowanceAndReconnectingDoesNotResetTheAppsTotal` |
 
-Not guaranteed: any limit on a program running as the user. It can connect, call every read, and fill the client slots; there is no idle timeout.
+Not guaranteed: more than a slowdown for a program running as the user. It can connect, fill the client slots and use the app's whole call allowance, which makes other clients wait; there is no idle timeout. The limits are counted per process, so a client's own `<App> mcp` process has its own.
 
 ### `ergon add`
 

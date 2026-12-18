@@ -210,7 +210,7 @@ public enum ErgonLiveObject {
     }
 
     static func identity(_ object: AnyObject) -> String {
-        String(UInt(bitPattern: ObjectIdentifier(object).hashValue), radix: 16)
+        ErgonObjectIdentity.of(object)
     }
 }
 

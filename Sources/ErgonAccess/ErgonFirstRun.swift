@@ -11,6 +11,7 @@ public enum ErgonFirstRun {
         !defaults.bool(forKey: key(name))
     }
 
+    /// Records that the explainer was shown and closed, so it is not due again.
     public static func markSeen(name: String, defaults: UserDefaults = .standard) {
         defaults.set(true, forKey: key(name))
     }
