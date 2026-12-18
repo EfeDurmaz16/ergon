@@ -39,6 +39,10 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The user turned AI access, or this tool, off in the app's settings. Do not retry; the
     /// text says where the switch is.
     case accessOff = "access_off"
+    /// The user paused AI access to the app. Do not retry until they resume it.
+    case paused
+    /// Too many calls in a short time. Retry after `retryAfterSeconds`.
+    case rateLimited = "rate_limited"
 }
 
 /// The host chooses the tools and owns all write confirmations. One server can answer several
@@ -62,6 +66,9 @@ public final class MCPServer {
         package fileprivate(set) var writing = false
         /// `clientInfo.name` from the peer's `initialize`, exactly as the peer stated it.
         public fileprivate(set) var clientName: String?
+        /// This peer's own allowances. See ``CallLimits``.
+        fileprivate var readBucket: CallBucket?
+        fileprivate var writeBucket: CallBucket?
 
         public init() {}
     }
@@ -71,6 +78,15 @@ public final class MCPServer {
     /// How long a write waits for the host's answer, and then for the device owner, before it
     /// is denied. This holds even when the host's `confirmWrite` never returns.
     public var approvalTimeout: Duration = .seconds(300)
+    /// How often clients may call. Set it before serving.
+    public var limits = CallLimits.standard {
+        didSet { (sharedReads, sharedWrites) = (nil, nil) }
+    }
+    /// The clock the limits use. Tests replace it.
+    package var now: () -> Date = { Date() }
+    /// What all clients together have left.
+    private var sharedReads: CallBucket?
+    private var sharedWrites: CallBucket?
     private let runtime: ActionRuntime
     private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
@@ -257,27 +273,12 @@ public final class MCPServer {
             guard case .object(let arguments) = params["arguments"] ?? .object([:]) else {
                 return failure(id, -32602, "Expected an arguments object")
             }
-            let text: String
-            var problem: Problem?
-            if let refusal = accessRefusal(name, access) {
-                // The user turned this off in the app's settings. Its own code, so a client does not
-                // ask again as it might after a refused prompt.
-                problem = Problem(.accessOff)
-                text = refusal
-            } else if let unavailableMessage {
-                problem = Problem(.appNotRunning)
-                text = unavailableMessage
-            } else if tool.effect == .irreversible, let writesUnavailableMessage {
-                problem = Problem(.appNotRunning)
-                text = writesUnavailableMessage
-            } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
-                problem = Problem(.inputRejected)
-                text = "Arguments do not match the tool schema: " + violation
-            } else if tool.effect == .irreversible {
+            // A malformed write is a client bug. Say so before anything else is decided or counted.
+            var clientKey: String?
+            if tool.effect == .irreversible {
                 guard params.keys.allSatisfy({ ["name", "arguments", "_meta"].contains($0) }) else {
                     return failure(id, -32602, "Unexpected write parameters")
                 }
-                var clientKey: String?
                 if let sent = meta[Self.idempotencyKeyField] {
                     // A key is a short opaque token. Anything else is a client bug, so say so.
                     guard let key = sent.stringValue, (1...128).contains(key.utf8.count),
@@ -288,6 +289,31 @@ public final class MCPServer {
                     }
                     clientKey = key
                 }
+            }
+            let text: String
+            var problem: Problem?
+            if let refusal = accessRefusal(name, access) {
+                // The user turned this off in the app's settings. Its own code, so a client does not
+                // ask again as it might after a refused prompt.
+                problem = Problem(.accessOff)
+                text = refusal
+            } else if AIPause.isPaused(in: accessDirectory) {
+                problem = Problem(.paused)
+                text = "AI access to \(appName) is paused. Resume it in \(appName), then try again."
+            } else if let wait = rateWait(write: tool.effect == .irreversible, session: session) {
+                let seconds = max(1, Int(wait.rounded(.up)))
+                problem = Problem(.rateLimited, ["retryAfterSeconds": .number(Double(seconds))])
+                text = "\(appName) is getting calls too fast. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds")."
+            } else if let unavailableMessage {
+                problem = Problem(.appNotRunning)
+                text = unavailableMessage
+            } else if tool.effect == .irreversible, let writesUnavailableMessage {
+                problem = Problem(.appNotRunning)
+                text = writesUnavailableMessage
+            } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
+                problem = Problem(.inputRejected)
+                text = "Arguments do not match the tool schema: " + violation
+            } else if tool.effect == .irreversible {
                 (text, problem) = await write(tool, arguments: .object(arguments), clientKey: clientKey, session: session)
             } else {
                 do {
@@ -360,6 +386,22 @@ public final class MCPServer {
     public nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
     public nonisolated static let writeField = "dev.ergon/write"
+
+    /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
+    /// against the peer and against the app's total.
+    private func rateWait(write: Bool, session: Session) -> Double? {
+        guard let rate = write ? limits.writes : limits.reads else { return nil }
+        let now = now()
+        var own = (write ? session.writeBucket : session.readBucket) ?? CallBucket(rate, now: now)
+        var shared = (write ? sharedWrites : sharedReads) ?? CallBucket(rate, factor: CallLimits.sharedFactor, now: now)
+        let waits = [own.wait(now: now), shared.wait(now: now)].compactMap { $0 }
+        if waits.isEmpty {
+            own.take()
+            shared.take()
+        }
+        if write { (session.writeBucket, sharedWrites) = (own, shared) } else { (session.readBucket, sharedReads) = (own, shared) }
+        return waits.max()
+    }
 
     /// Why a call failed, for `_meta["dev.ergon/error"]`.
     private struct Problem {

@@ -105,6 +105,8 @@ This is the contract for code that calls an Ergon app. The text in `content` is 
 | `tool_failed` | The tool ran and failed. By contract it changed nothing | No effect |
 | `unverified` | The outcome could not be recorded or read back | Unknown, check the app |
 | `access_off` | The user turned AI access, or this tool, off in the app's settings | No |
+| `paused` | The user paused AI access to the app | After they resume |
+| `rate_limited` | Too many calls in a short time. `retryAfterSeconds` says how long to wait | Yes, after that time |
 
 An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase letters, digits and underscores.
 
@@ -129,6 +131,27 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 The key is 1 to 128 visible ASCII characters. The same key with the same tool and arguments is the same operation: a retry is a `duplicate` for as long as the receipt log lives. A new key is a new operation, so the same arguments can run again inside the window, after the user approves again. Without a key the window decides. `exactlyOnce` tools ignore the key.
 
 **Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. A client that sends requests faster than it reads the answers is held back: the app stops reading from it until its answers have left, and other clients are served meanwhile. A line longer than 8 MiB closes that connection. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
+
+## Call limits and the pause switch
+
+Each client may make 60 reads at once and 10 a second after that, and 5 writes at once and one every two seconds after that. All clients together have four times one client's allowance, so reconnecting does not buy a new one for long. A call over the limit fails with `rate_limited` and `retryAfterSeconds`. It does not run, and for a write nobody is asked. Listing, `ping` and malformed requests are not counted.
+
+```swift
+server.limits = CallLimits(reads: .init(burst: 20, perMinute: 120), writes: .init(burst: 2, perMinute: 6))
+server.limits = .unlimited
+```
+
+`limits` is a property of `MCPServer`. The generated code uses the standard limits.
+
+The pause switch stops every call until it is turned back on. Bind it to a menu item:
+
+```swift
+Toggle("Pause AI access", isOn: Binding(
+    get: { AIPause.isPaused(app: "Timesheet") },
+    set: { try? AIPause.set($0, app: "Timesheet") }))
+```
+
+While paused, each call fails with `paused` and the text "AI access to Timesheet is paused. Resume it in Timesheet, then try again." Tools stay listed. The switch is an empty file named `paused` next to the receipt log, so it holds for a client's own `<App> mcp` process too, and it stays set when the app quits. Use the app name you gave `serveIfRequested`.
 
 ## The about resource
 

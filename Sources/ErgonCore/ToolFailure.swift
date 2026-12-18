@@ -64,7 +64,7 @@ public struct ToolFailure: ToolRefusal, Equatable {
     /// Codes the runtime gives its own meaning to. An app's case with the same name gets `app_` in front.
     static let reserved: Set<String> = [
         "app_not_running", "input_rejected", "denied", "approval_timeout", "strong_auth_failed", "duplicate", "unresolved",
-        "write_pending", "client_closed", "context_changed", "tool_failed", "unverified", "access_off",
+        "write_pending", "client_closed", "context_changed", "tool_failed", "unverified", "access_off", "paused", "rate_limited",
     ]
 
     // MARK: Shapes

@@ -150,7 +150,9 @@ Size: a receipt is about 0.5 KB. Nothing is deleted automatically; `receipts-arc
 | Settings that cannot be read turn everything off. | `AccessGateTests.settingsThatCannotBeReadTurnEverythingOff` |
 | The about resource follows the same switches. | `AboutResourceTests.theTextFollowsTheUsersSwitchesAndTheAppBeingClosed` |
 
-Not guaranteed: the switches are a file in the user's own folder. They express what the user wants. A program running as the user can change the file.
+| Paused, every call is refused with a reason, also by another process of the app, and nothing runs. | `CallLimitTests.pausingRefusesEveryCallWithAReasonUntilResumed`, `CallLimitTests.aPauseHoldsForAnotherProcessOfTheAppAndAcrossARestart` |
+
+Not guaranteed: the switches and the pause are files in the user's own folder. They express what the user wants. A program running as the user can change them.
 
 ### The socket and the protocol
 
@@ -165,8 +167,11 @@ Not guaranteed: the switches are a file in the user's own folder. They express w
 | A line that never ends is cut off and other clients are still served. | `LiveSocketRobustnessTests.aLineThatNeverEndsIsCutOffAndOthersAreServed` |
 | A client that leaves at any point, also by resetting the connection, frees its slot and does not end the app. | `LiveSocketRobustnessTests.aClientThatLeavesMidRequestOrMidAnswerFreesItsSlot` |
 | Clients past the limit are refused with a reason. | `LiveSocketRobustnessTests.clientsPastTheLimitAreRefusedAndASlotFreedIsUsable` |
+| A burst of calls is cut off with `rate_limited` and a wait time; a refused call does not run. | `CallLimitTests.aBurstOfReadsIsCutOffAndRefillsWithTime` |
+| A write over the limit never reaches the user, and denied writes count. | `CallLimitTests.writesHaveTheirOwnSmallerAllowanceAndARefusedOneNeverAsksTheUser` |
+| A client that reconnects for a new allowance runs into the app's total. | `CallLimitTests.eachClientHasItsOwnAllowanceAndReconnectingDoesNotResetTheAppsTotal` |
 
-Not guaranteed: any limit on a program running as the user. It can connect, call every read, and fill the client slots; there is no idle timeout.
+Not guaranteed: more than a slowdown for a program running as the user. It can connect, fill the client slots and use the app's whole call allowance, which makes other clients wait; there is no idle timeout. The limits are counted per process, so a client's own `<App> mcp` process has its own.
 
 ### `ergon add`
 
