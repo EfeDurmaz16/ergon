@@ -1,9 +1,11 @@
 >> {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw-driver", "version": "1"}}}
 << {"id":1,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/sdk":{"version":"0.1.0"}},"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"CotEditor","version":"0.1.0"}}}
 >> {"jsonrpc": "2.0", "method": "notifications/initialized"}
->> {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
-<< {"id":2,"jsonrpc":"2.0","result":{"tools":[{"annotations":{"destructiveHint":true,"idempotentHint":false,"readOnlyHint":false},"description":"Ask the user to delete duplicate lines in the current non-empty selection of the frontmost CotEditor document. CotEditor shows the lines before and after and runs it only if the user clicks Approve. Requires the token from selectionInfo.","inputSchema":{"additionalProperties":false,"properties":{"token":{"description":"The token selectionInfo returned for this selection","type":"string"}},"required":["token"],"title":"deleteDuplicateLines","type":"object","x-order":["token"]},"name":"deleteDuplicateLines"},{"annotations":{"readOnlyHint":true},"description":"Describe the selection in the frontmost CotEditor document: line count, duplicate line count and a token. Pass the token to deleteDuplicateLines.","inputSchema":{"additionalProperties":false,"properties":{},"required":[],"title":"selectionInfo","type":"object","x-order":[]},"name":"selectionInfo"}]}}
->> {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "selectionInfo", "arguments": {}}}
-<< {"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"CotEditor is not running. Open it and try again.","type":"text"}],"isError":true}}
-stderr: CotEditor is not running. Listing its tools; every call fails until it is open.
-exit: 0
+>> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "selectionInfo", "arguments": {}}}
+<< {"id":2,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"input_rejected"}},"content":[{"text":"No document is open in CotEditor. Open one first.","type":"text"}],"isError":true}}
+(answered after 0.0s)
+>> {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {}}}
+<< {"id":3,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"app_not_running"}},"content":[{"text":"CotEditor is not running. Open CotEditor to approve this write.","type":"text"}],"isError":true}}
+(answered after 0.0s)
+stderr: No CotEditor server is listening. If CotEditor is open, its Ergon live server failed to start; quit and reopen it, and check its log for the reason. Serving reads only from this process. Writes fail until it is open.
+PASS

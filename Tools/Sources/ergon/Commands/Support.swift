@@ -12,7 +12,8 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--dry-run] [--force]
+            [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
+            [--context selection|none] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
@@ -47,6 +48,12 @@ usage:
               number=none                                removes the limit
             --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
             app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+            --receiver binds a member of a live app object, such as a document, a window or a text view:
+              current   Ergon finds the front one, or the one with focus, on every call
+              hook      your ErgonReceiver<Type> conformance finds it
+            --context selection pins a write to the document, text and selection shown in the approval
+            prompt. If any of them changed before the write runs, nothing is written and the client
+            gets context_changed.
             --strong also asks for Touch ID or the account password after the app's prompt, which a
             process pressing buttons through Accessibility cannot answer.
             A write with the same arguments within 10 minutes of a success is refused as a duplicate

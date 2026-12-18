@@ -255,6 +255,24 @@ Undo is your app's own. Ergon does not generate it. If your write registers its 
 
 The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
 
+### Actions on the open document
+
+Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type> (--receiver)` and `ergon add` asks you to choose:
+
+```sh
+ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --write \
+    --receiver current --context selection
+```
+
+- `--receiver current` finds the object again on every call: the front document, the front window or its controller, or the view with focus in the front window. It is AppKit only. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
+- `--receiver hook` generates an `ErgonReceiver<Type>` protocol instead. Conform `ErgonActions` to it and return the object yourself, or nil when there is none. Use it for UIKit and for objects the front window does not lead to.
+- An `@IBAction` parameter such as `sender: Any?` is not an input. The generated call passes nil.
+- `--check` and `--preview` hooks of such an action get the object as their first parameter, `receiver:`.
+
+`--context selection` pins a write to what the user approved. When the write is staged, Ergon records the document, the window, a hash of the text and the selected ranges. After Approve it reads them again, and once more on the main actor inside the handler, right before your method runs. If anything differs, nothing is written and the client gets the code `context_changed` with the reason: the selection moved, the text was edited, another document or window is in front, or it was closed. The client should read the state again and ask again. The same call on another selection is a new write, not a duplicate.
+
+Without `--preview`, the sheet of a pinned write shows the document name and the selected text.
+
 ### Approve writes in a hand-written entry
 
 Without `ergon add`, wire the same thing yourself:

@@ -128,7 +128,7 @@ public struct DynamicTool: Sendable {
         self.check = nil
     }
 
-    private init(copying tool: DynamicTool, arguments: [SchemaProperty], prepare: @escaping @Sendable (ToolArguments) throws -> Call,
+    package init(copying tool: DynamicTool, arguments: [SchemaProperty], prepare: @escaping @Sendable (ToolArguments) throws -> Call,
                  check: (@Sendable (ActionInputs) async throws -> Void)?) {
         name = tool.name
         description = tool.description
@@ -231,10 +231,10 @@ public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible
     public var description: String { reason }
 }
 
-/// An app conformance a generated binding asks for: a check that runs before the app's code, or
-/// a preview that writes the approval prompt.
+/// An app conformance a generated binding asks for: a check that runs before the app's code, a
+/// preview that writes the approval prompt, or a receiver that finds the object to act on.
 public struct AppHook: Sendable, Equatable {
-    public enum Kind: String, Sendable { case check, preview }
+    public enum Kind: String, Sendable { case check, preview, receiver }
     public let kind: Kind
     /// The protocol name, such as `ErgonCheckLogTime`.
     public let name: String

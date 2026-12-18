@@ -1,0 +1,10 @@
+>> {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw-driver", "version": "1"}}}
+<< {"id":1,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/sdk":{"version":"0.1.0"}},"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"CotEditor","version":"0.1.0"}}}
+>> {"jsonrpc": "2.0", "method": "notifications/initialized"}
+>> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {}}}
+(while the request is shown: select 0,11)
+(while the request is shown: press Approve)
+<< {"id":2,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"context_changed"}},"content":[{"text":"Approved, but not run: The selection changed after the request was shown. Nothing was written. Read the current state and ask again.","type":"text"}],"isError":true}}
+(answered after 3.4s)
+stderr: Relaying to the running CotEditor app at ~/Library/Containers/dev.ergon.demo.CotEditor/Data/tmp/ergon-501/CotEditor.sock.
+PASS

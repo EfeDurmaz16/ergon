@@ -84,6 +84,7 @@ public enum ReportRenderer {
             return "\(receiver.type ?? "").\(factory.name)\(factory.isFunction ? "()" : "")"
         case .defaultInit: return "\(receiver.type ?? "")()"
         case .sharedInstance: return "\(receiver.type ?? "").\(receiver.instanceName ?? "shared")"
+        case .liveObject: return "current \(receiver.type ?? "") (--receiver)"
         }
     }
 }
