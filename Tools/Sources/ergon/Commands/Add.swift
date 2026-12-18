@@ -121,7 +121,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window", "--marked", "--accept-effect"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -153,6 +153,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 strong: rules.strong, repeats: rules.repeats,
                 receiver: options.values["--receiver"], context: options.values["--context"])
             request.acceptEffect = options.flags.contains("--accept-effect")
+            request.about = options.values["--about"]
             let manifest = try workspace.add(request)
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
@@ -161,11 +162,13 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
             _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
         case "generate":
-            guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
+            guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
+            if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
             _ = try applyPlan(workspace, manifest, options: options)
         case "list":
             guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
             if manifest.actions.isEmpty { print("No tools selected.") }
+            if let about = manifest.about { print("about: \(about)") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {

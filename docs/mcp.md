@@ -132,16 +132,17 @@ The key is 1 to 128 visible ASCII characters. The same key with the same tool an
 
 ## The about resource
 
-Off by default. Pass `about:` to `MCPServer.serveIfRequested` and `serveOverSocket`, or set `MCPServer.about`, with a sentence or two on what the app is:
+Off by default. Turn it on with a sentence or two on what the app is:
 
-```swift
-MCPServer.serveIfRequested(name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads,
-                           about: "Tracks hours per project for freelancers.")
+```bash
+ergon generate --about 'Tracks hours per project for freelancers.'
 ```
+
+`ergon add` takes the same `--about`. The text is kept in `ergon.json` and passed to every generated server call; `--about ''` removes it. In hand-written code, pass `about:` to `MCPServer.serveIfRequested` and `serveOverSocket`, or set `MCPServer.about`.
 
 The server then declares the `resources` capability and serves one resource, `ergon://<app>/about` (the app's name in lowercase letters, digits and hyphens), as `text/markdown`: the app's name, your summary, and every exposed action with its description and rules. `resources/list` returns that one entry, `resources/templates/list` is empty, and `resources/read` of any other address is an error (`-32602`, or `-32002` for a 2025-11-25 client).
 
-The text holds nothing `tools/list` does not: it follows the user's access switches and says when the app is closed. It is read with nobody asked, so write only what you would put on the app's website. The summary is cut to 2000 characters and stripped of control and format characters. There are no subscriptions and no other resources. `ergon catalog mcp` does not forward it yet, and `ergon add` does not generate the `about:` argument; add it to the generated call by hand.
+The text holds nothing `tools/list` does not: it follows the user's access switches and says when the app is closed. It is read with nobody asked, so write only what you would put on the app's website. The summary is cut to 2000 characters and stripped of control and format characters. There are no subscriptions and no other resources. `ergon catalog mcp` does not forward it yet.
 
 ## Typed read results
 

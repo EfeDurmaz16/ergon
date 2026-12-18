@@ -51,6 +51,9 @@ struct ActionCode {
 struct CodeGenerator {
     var appName: String
     var targetModule: String?
+    /// ergon.json's `about`, passed to every generated server call when present.
+    var about: String?
+    /// `about: "<text>", ` for a generated call, or nothing.
 
     /// `appName` escaped as inside a Swift string literal, for comments and string literals in
     /// generated code. A target or folder name with a quote, a backslash or a newline stays text.

@@ -464,4 +464,52 @@ struct PolicyGeneratorTests {
         #expect(manifest.actions.first?.acceptedEffects == nil)
         #expect(EffectGate.findings(manifest, report: try fixture.workspace.scan(manifest)).isEmpty)
     }
+
+    // MARK: The about text
+
+    @Test func theAboutTextReachesEveryGeneratedServerCall() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Log.swift", logSwift)
+        let entry = "Sources/Timesheet/ErgonEntry.generated.swift"
+        let actions = "Sources/Timesheet/ErgonActions.generated.swift"
+
+        // Without it, no generated line mentions it.
+        try fixture.add(AddRequest(candidateID: hoursID, effect: .read))
+        #expect(fixture.read(entry)?.contains("about") == false)
+        #expect(try fixture.workspace.loadManifest()?.about == nil)
+
+        // A read only: the one call in the entry carries it, escaped as a Swift string.
+        var request = AddRequest(candidateID: hoursID, effect: .read)
+        request.about = "  Tracks \"hours\"\n per project.  "
+        try fixture.add(request)
+        #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#)
+        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+
+        // With a write, the relay call and the live server in the app carry the same text.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write))
+        #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#, "a later add keeps it")
+        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+        #expect(fixture.read(actions)?.contains(#"writes: writes, about: "Tracks \"hours\" per project.","#) == true)
+
+        // Empty removes it from ergon.json and from every call.
+        request.about = ""
+        try fixture.add(request)
+        #expect(try fixture.workspace.loadManifest()?.about == nil)
+        #expect(fixture.read(entry)?.contains("about") == false)
+        #expect(fixture.read(actions)?.contains("about:") == false)
+    }
+
+    @Test func theAboutTextMustBeShortPlainText() throws {
+        #expect(try Workspace.aboutText(" a\n\tb ") == "a b")
+        #expect(try Workspace.aboutText("   ") == nil)
+        #expect(try Workspace.aboutText(String(repeating: "a", count: 2000))?.count == 2000)
+        #expect(throws: AddError.self) { try Workspace.aboutText(String(repeating: "a", count: 2001)) }
+        #expect(throws: AddError.self) { try Workspace.aboutText("hidden\u{202E}text") }
+        #expect(throws: AddError.self) { try Workspace.aboutText("bell\u{0007}") }
+        // main.swift apps get the same argument on their inserted line.
+        let edited = editMainSwift("import AppKit\nrun()\n", appName: "Notes", about: "Keeps notes.")
+        #expect(edited.contains(#"prepare: ErgonActions.prepare, about: "Keeps notes.") "#))
+        #expect(editMainSwift(edited, appName: "Notes") == editMainSwift("import AppKit\nrun()\n", appName: "Notes"))
+    }
 }

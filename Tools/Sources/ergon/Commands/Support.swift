@@ -13,10 +13,10 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--receiver current|hook|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
             [--context selection|none] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
-  ergon generate [--project path] [--dry-run] [--force]
+  ergon generate [--project path] [--about text] [--dry-run] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
@@ -64,6 +64,8 @@ usage:
             process pressing buttons through Accessibility cannot answer.
             A write with the same arguments within 10 minutes of a success is refused as a duplicate
             (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
+            --about records a sentence or two on what the app is. The app then serves it, with the
+            list of exposed actions, as the MCP resource ergon://<app>/about. --about '' removes it.
             --read is refused when the scan found signs that the function changes something (a file
             write, an assignment to state, a save). Add it with --write, or pass --accept-effect
             after reading the code; ergon.json records which hints you accepted.

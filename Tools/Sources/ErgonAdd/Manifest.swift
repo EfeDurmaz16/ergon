@@ -22,6 +22,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     public var entry: EntryInfo?
     /// Sorted by name.
     public var actions: [Action]
+    /// A sentence or two on what the app is, set with `--about`. When present, the generated
+    /// server calls pass it as `about:`, which turns on the `ergon://<app>/about` resource.
+    public var about: String?
 
     public struct TargetInfo: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case swiftpm, xcode }
