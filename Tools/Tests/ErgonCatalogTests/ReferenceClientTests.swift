@@ -16,17 +16,23 @@ private let ergon: String? = {
     return FileManager.default.isExecutableFile(atPath: path) ? path : nil
 }()
 
+/// Set in CI, where a skipped suite would hide a broken client: missing tools then fail the run.
+private let required = ProcessInfo.processInfo.environment["ERGON_REQUIRE_CLIENT_TESTS"] == "1"
+
 /// Examples/CatalogClient against the real `ergon catalog mcp` and the fake app. Headless: the
 /// fake app's write is refused as if the app were closed, so no approval UI can appear.
 @Suite(
     "Reference client",
-    .enabled(if: FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
-    .enabled(if: ergon != nil, "needs the ergon product built next to the tests"))
+    .enabled(if: required || FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
+    .enabled(if: required || ergon != nil, "needs the ergon product built next to the tests"))
 struct ReferenceClientTests {
     let catalog = TempCatalog()
 
     @Test func listsCallsAReadAndExplainsARefusedWrite() async throws {
         defer { catalog.remove() }
+        // Reached without them only when ERGON_REQUIRE_CLIENT_TESTS=1: fail, do not skip.
+        try #require(ergon != nil, "ERGON_REQUIRE_CLIENT_TESTS=1 but ergon is not built next to the tests")
+        try #require(FileManager.default.isExecutableFile(atPath: python), "ERGON_REQUIRE_CLIENT_TESTS=1 but no \(python)")
         try FileManager.default.createDirectory(at: catalog.root, withIntermediateDirectories: true)
         let log = catalog.root.appending(path: "app.log").path(percentEncoded: false)
         let environment = ["PATH": "/usr/bin:/bin", "FAKE_APP_SOCKET": catalog.root.appending(path: "none.sock").path(percentEncoded: false)]
