@@ -182,16 +182,31 @@ public struct CatalogStore: Sendable {
 
     public init(directory: URL) { self.directory = directory }
 
-    /// `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. Same rule as ErgonMCP.
-    public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) throws
-        -> CatalogStore
-    {
+    /// `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. Same rule as ErgonMCP,
+    /// including the test default: inside a test process, `$TMPDIR/ergon-test-<pid>/Catalog`.
+    public static func standard(
+        environment: [String: String] = ProcessInfo.processInfo.environment, testRun: Bool = isTestRun
+    ) throws -> CatalogStore {
         if let override = environment["ERGON_CATALOG_DIR"], !override.isEmpty {
             return CatalogStore(directory: URL(filePath: override, directoryHint: .isDirectory))
+        }
+        if testRun {
+            return CatalogStore(
+                directory: FileManager.default.temporaryDirectory.appending(
+                    path: "ergon-test-\(ProcessInfo.processInfo.processIdentifier)/Catalog", directoryHint: .isDirectory))
         }
         let base = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         return CatalogStore(directory: base.appending(path: "Ergon/Catalog", directoryHint: .isDirectory))
+    }
+
+    /// True under XCTest or Swift Testing. A copy of `ErgonCore.TestFolders.isTestRun`, which this
+    /// package does not link.
+    public static var isTestRun: Bool {
+        let info = ProcessInfo.processInfo
+        return NSClassFromString("XCTestCase") != nil || info.environment["XCTestConfigurationFilePath"] != nil
+            || info.processName.hasSuffix("PackageTests") || info.processName == "xctest"
+            || info.processName == "swiftpm-testing-helper"
     }
 
     var appsDirectory: URL { directory.appending(path: "apps", directoryHint: .isDirectory) }

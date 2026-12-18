@@ -1,3 +1,4 @@
+import ErgonCore
 import Foundation
 
 extension MCPServer {
@@ -51,6 +52,8 @@ extension MCPServer {
     ///
     /// With `registerInCatalog`, a normal launch also writes the app's entry in the per-user Ergon
     /// catalog (see ``CatalogEntry``) when it is missing or out of date, and never fails the launch.
+    /// `ERGON_CATALOG_REGISTER=0` in the environment skips that write, for test runs, self-tests and
+    /// CI steps that launch the app; `mcp --register` still writes, to `$ERGON_CATALOG_DIR`.
     /// `mcp --register` writes it and exits, recording the command line it was given minus
     /// `--register`. A registered app stays unreachable through `ergon catalog mcp` until the user
     /// runs `ergon catalog allow`.
@@ -69,7 +72,9 @@ extension MCPServer {
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
         guard arguments.count >= 2, arguments[1] == "mcp" else {
-            if registerInCatalog, Thread.isMainThread, let executable = ownExecutable() {
+            if registerInCatalog, ProcessInfo.processInfo.environment["ERGON_CATALOG_REGISTER"] != "0",
+                Thread.isMainThread, let executable = ownExecutable()
+            {
                 // Best effort: a launch never fails because the catalog cannot be written.
                 do {
                     let actions = actions()
@@ -232,8 +237,12 @@ extension MCPServer {
         } else if let env = ProcessInfo.processInfo.environment["ERGON_RECEIPTS_DIR"], !env.isEmpty {
             directory = URL(filePath: env, directoryHint: .isDirectory)
         } else {
-            let base = try FileManager.default.url(
-                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            // Inside a test process, never the developer's own folder.
+            let base =
+                TestFolders.isTestRun
+                ? TestFolders.root
+                : try FileManager.default.url(
+                    for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             let safe = name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
             directory = base.appending(path: safe.isEmpty ? "App" : safe).appending(path: "Ergon")
         }
