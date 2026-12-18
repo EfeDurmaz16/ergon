@@ -100,7 +100,13 @@ struct Assessor {
                                 fix: "bind the declaration that replaced it"))
         }
 
-        let receiver = mapper.receiver(for: member, issues: &issues)
+        // A member the system calls is not a tool, whatever its types are. Say that once, in
+        // place of a list of type problems that would suggest it could be fixed.
+        let callback = SystemCallbacks.reason(for: member)
+        if let callback { issues = [callback] }
+
+        var ignored: [BindingIssue] = []
+        let receiver = callback == nil ? mapper.receiver(for: member, issues: &issues) : mapper.receiver(for: member, issues: &ignored)
         let generics = Set(signature.genericParameters.map(\.name)).union(member.enclosingGenericParameters)
         let context = { (subject: String, direction: Direction) in
             MapContext(enclosing: member.enclosingPath, file: member.file, module: member.moduleHint,
@@ -137,6 +143,10 @@ struct Assessor {
             case let .fail(problem):
                 if model.defaultValue != nil || (model.name == "sender" && parameter.type.isOptional) {
                     omitted.append(model.name)
+                } else if callback != nil {
+                    continue
+                } else if let sender = SystemCallbacks.senderIssue(member, parameter: model) {
+                    issues.append(sender)
                 } else {
                     issues.append(problem)
                 }
@@ -149,7 +159,7 @@ struct Assessor {
             case let .ok(type): output = type
             case let .fail(problem):
                 output = nil
-                issues.append(problem)
+                if callback == nil { issues.append(problem) }
             }
         }
 
