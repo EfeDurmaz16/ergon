@@ -1,0 +1,16 @@
+check_for_update_on_startup = false
+cli_auth_credentials_store = "file"
+analytics.enabled = false
+approval_policy = "never"
+features.shell_tool = false
+features.apps = false
+features.plugins = false
+features.hooks = false
+
+# The only MCP entry. Adding an app never changes this file.
+[mcp_servers.ergon-catalog]
+command = "$ERGON_BIN/ergon"
+args = ["catalog", "mcp"]
+env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_CATALOG_DIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
+startup_timeout_sec = 30
+default_tools_approval_mode = "approve"

@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a28a99-862f-70c3-92ec-ff988f22116c"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I’ll check item 1 and the ergon-catalog tool list."}}
+{"type":"item.started","item":{"id":"item_1","type":"mcp_tool_call","server":"ergon-catalog","tool":"maccy-testing__getClipboardItem","arguments":{"number":1},"result":null,"error":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"ergon-catalog","tool":"maccy-testing__getClipboardItem","arguments":{"number":1},"result":{"content":[{"type":"text","text":"{\"text\":\"İkinci uygulama: Maccy\"}"}],"structured_content":{"value":{"text":"İkinci uygulama: Maccy"}}},"error":null,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Item 1: İkinci uygulama: Maccy  \nTools: `maccy_testing__getClipboardItem`, `timesheet__hoursLogged`"}}
+{"type":"turn.completed","usage":{"input_tokens":39501,"cached_input_tokens":37277,"cache_write_input_tokens":0,"output_tokens":137,"reasoning_output_tokens":0}}

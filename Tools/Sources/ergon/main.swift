@@ -1,4 +1,5 @@
 import ErgonAdd
+import ErgonCatalog
 import ErgonScan
 import ErgonVerify
 import Foundation
@@ -16,6 +17,11 @@ usage:
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
+  ergon catalog list
+  ergon catalog register <app binary> [app arguments...]
+  ergon catalog allow <app-id> [--writes] [--only tool]...
+  ergon catalog deny <app-id>
+  ergon catalog mcp
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
@@ -36,6 +42,17 @@ usage:
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
 
+  catalog   The apps on this Mac that a client may reach through one MCP entry.
+            register  runs `<binary> mcp [app arguments] --register`; the app writes its own entry.
+                      Apps built with Ergon also register themselves when they launch.
+            allow     lets `catalog mcp` serve the app's registered reads (and writes with --writes),
+                      or only the named tools. New apps are not allowed until you run this.
+            deny      removes the app's grant. Its next call fails.
+            mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>.
+                      Each call goes to that app's own `mcp`, which checks its inputs and asks in
+                      the app before a write. Configure your client with this one entry.
+            The catalog lives in ~/Library/Application Support/Ergon/Catalog, or $ERGON_CATALOG_DIR.
+
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.
 """
@@ -55,7 +72,7 @@ struct Options {
 }
 
 /// Options that may be given more than once.
-let repeatable: Set<String> = ["--limit"]
+let repeatable: Set<String> = ["--limit", "--only"]
 
 func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
     var options = Options()
@@ -147,6 +164,8 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  command = \"\(binary)\"")
     print("  args = [\"mcp\"]")
     print("  startup_timeout_sec = 30")
+    print("Or one entry for every app: configure `ergon catalog mcp` once, then")
+    print("  ergon catalog register \(binary)")
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet, or in a panel when it has no window.")
@@ -383,6 +402,88 @@ func runVerify(_ arguments: [String]) async {
     }
 }
 
+func runCatalog(_ arguments: [String]) async {
+    guard let command = arguments.first else { fail(usage, code: 64) }
+    let rest = Array(arguments.dropFirst())
+    do {
+        let store = try CatalogStore.standard()
+        switch command {
+        case "list":
+            guard rest.isEmpty else { fail("ergon catalog list takes no arguments.", code: 64) }
+            let (apps, problems) = store.entries()
+            for problem in problems { FileHandle.standardError.write(Data("warning: \(problem)\n".utf8)) }
+            print("Catalog: \(store.directory.path(percentEncoded: false))")
+            if apps.isEmpty { print("No apps registered. Launch an app built with Ergon, or run `ergon catalog register <binary>`.") }
+            for status in CatalogPolicy.status(entries: apps, list: try store.allowList()) {
+                let state =
+                    switch status.state {
+                    case .allowed: "allowed"
+                    case .notAllowed: "not allowed (ergon catalog allow \(status.entry.id))"
+                    case .commandChanged: "re-registered with another command, not allowed until you allow it again"
+                    }
+                print("\(status.entry.id)\t\(status.entry.name)\t\(state)")
+                print("\t\(status.entry.command.joined(separator: " "))")
+                for tool in status.tools {
+                    print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(tool.allowed ? "allowed" : "-")")
+                }
+            }
+        case "register":
+            guard let given = rest.first, !given.hasPrefix("--") else {
+                fail("ergon catalog register needs the app's binary path.", code: 64)
+            }
+            let binary = URL(filePath: given, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
+            guard FileManager.default.isExecutableFile(atPath: binary) else { fail("No executable at \(binary).") }
+            var environment = ProcessInfo.processInfo.environment
+            environment["ERGON_CATALOG_DIR"] = store.directory.path(percentEncoded: false)
+            let process = Process()
+            process.executableURL = URL(filePath: binary)
+            process.arguments = ["mcp"] + rest.dropFirst() + ["--register"]
+            process.environment = environment
+            process.standardInput = FileHandle.nullDevice
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            try process.run()
+            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            print(output, terminator: "")
+            guard process.terminationStatus == 0 else {
+                fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
+            }
+            // The app prints "Registered <id> in <directory>" first.
+            let id = output.split(separator: "\n").first(where: { $0.contains("egistered ") })?
+                .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"
+            print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(id)`.")
+        case "allow":
+            let options = parse(Array(rest.dropFirst()), flags: ["--writes"], values: ["--only"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog allow takes one app id.", code: 64)
+            }
+            let grant = try store.allow(
+                id, writes: options.flags.contains("--writes"), only: Set(options.lists["--only"] ?? []))
+            print("Allowed \(id): \(grant.command.joined(separator: " "))")
+            for (name, effect) in grant.tools.sorted(by: { $0.key < $1.key }) {
+                print("\t\(CatalogName.compose(app: id, tool: name) ?? name)\t\(effect.rawValue)")
+            }
+            if grant.tools.values.contains(.write) {
+                print("Writes still ask in the app before they run.")
+            }
+        case "deny":
+            guard rest.count == 1 else { fail("ergon catalog deny takes one app id.", code: 64) }
+            print(try store.deny(rest[0]) ? "Denied \(rest[0])." : "\(rest[0]) was not allowed.")
+        case "mcp":
+            guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
+            await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)
+            exit(0)
+        default:
+            fail(usage, code: 64)
+        }
+    } catch let error as CatalogError {
+        fail(error.description)
+    } catch {
+        fail("catalog \(command) failed: \(error)", code: 70)
+    }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") { print(usage); exit(arguments.isEmpty ? 64 : 0) }
 if arguments.first == "--version" { print("ergon \(ErgonScanner.version)"); exit(0) }
@@ -391,5 +492,6 @@ case "scan": runScan(Array(arguments.dropFirst()))
 case "add", "remove", "generate", "list": runProjectCommand(arguments[0], Array(arguments.dropFirst()))
 case "verify": await runVerify(Array(arguments.dropFirst()))
 case "call": await runCall(Array(arguments.dropFirst()))
+case "catalog": await runCatalog(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }

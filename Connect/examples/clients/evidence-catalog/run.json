@@ -1,0 +1,122 @@
+{
+  "A1_status": {
+    "status": "connected",
+    "tools": [
+      "timesheet__hoursLogged"
+    ]
+  },
+  "A1_timesheet": {
+    "isError": false,
+    "structuredContent": {
+      "value": 5
+    },
+    "text": [
+      "5"
+    ]
+  },
+  "A2_maccy_before_allow": {
+    "error": {
+      "code": -32602,
+      "message": "Unknown tool"
+    }
+  },
+  "A3_maccy": {
+    "isError": false,
+    "structuredContent": {
+      "value": {
+        "text": "İkinci uygulama: Maccy"
+      }
+    },
+    "text": [
+      "{\"text\":\"İkinci uygulama: Maccy\"}"
+    ]
+  },
+  "A3_maccy_out_of_range": {
+    "isError": true,
+    "structuredContent": null,
+    "text": [
+      "Tool call failed."
+    ]
+  },
+  "A3_status_after_allow": {
+    "status": "connected",
+    "tools": [
+      "timesheet__hoursLogged"
+    ]
+  },
+  "B_maccy": {
+    "isError": false,
+    "structuredContent": {
+      "value": {
+        "text": "Ergon synthetic item two"
+      }
+    },
+    "text": [
+      "{\"text\":\"Ergon synthetic item two\"}"
+    ]
+  },
+  "B_status": {
+    "status": "connected",
+    "tools": [
+      "maccy-testing__getClipboardItem",
+      "timesheet__hoursLogged"
+    ]
+  },
+  "B_timesheet": {
+    "isError": false,
+    "structuredContent": {
+      "value": 5
+    },
+    "text": [
+      "5"
+    ]
+  },
+  "C_maccy_after_deny": {
+    "error": {
+      "code": -32602,
+      "message": "Unknown tool"
+    }
+  },
+  "C_status_after_deny": {
+    "status": "connected",
+    "tools": [
+      "timesheet__hoursLogged"
+    ]
+  },
+  "cli": [
+    {
+      "cli": "ergon catalog register $APPS/Timesheet/.build/out/Products/Debug/Timesheet",
+      "status": 0,
+      "stdout": "Registered timesheet in $PROOF/catalog/\nhoursLogged\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow <app-id>`."
+    },
+    {
+      "cli": "ergon catalog allow timesheet",
+      "status": 0,
+      "stdout": "Allowed timesheet: $APPS/Timesheet/.build/out/Products/Debug/Timesheet mcp\n\ttimesheet__hoursLogged\tread"
+    },
+    {
+      "cli": "ergon catalog register $APPS/Maccy/.build/out/Products/Debug/Maccy enable-testing",
+      "status": 0,
+      "stdout": "Registered maccy-testing in $PROOF/catalog/\ngetClipboardItem\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow <app-id>`."
+    },
+    {
+      "cli": "ergon catalog list",
+      "status": 0,
+      "stdout": "Catalog: $PROOF/catalog/\nmaccy-testing\tMaccyTesting\tnot allowed (ergon catalog allow maccy-testing)\n\t$APPS/Maccy/.build/out/Products/Debug/Maccy mcp enable-testing\n\tgetClipboardItem\tread\t-\ntimesheet\tTimesheet\tallowed\n\t$APPS/Timesheet/.build/out/Products/Debug/Timesheet mcp\n\thoursLogged\tread\tallowed"
+    },
+    {
+      "cli": "ergon catalog allow maccy-testing",
+      "status": 0,
+      "stdout": "Allowed maccy-testing: $APPS/Maccy/.build/out/Products/Debug/Maccy mcp enable-testing\n\tmaccy-testing__getClipboardItem\tread"
+    },
+    {
+      "cli": "ergon catalog deny maccy-testing",
+      "status": 0,
+      "stdout": "Denied maccy-testing."
+    }
+  ],
+  "codex": "codex-cli 0.172.0",
+  "configSha256After": "1e59969b2603c0db61cc28d3abf57813fe7447575b34a70955a0db76b8f70477",
+  "configSha256Before": "1e59969b2603c0db61cc28d3abf57813fe7447575b34a70955a0db76b8f70477",
+  "configUnchanged": true
+}
