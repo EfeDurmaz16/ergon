@@ -56,3 +56,21 @@ struct WriteAlertArmTests {
     }
 }
 #endif
+
+#if canImport(AppKit)
+@MainActor
+@Suite(.serialized)
+struct WriteAlertWithoutAppKitTests {
+    /// `<App> mcp` without a live socket never starts AppKit, so NSApp is nil there. Reading it
+    /// trapped; a prompt that cannot be shown must deny instead.
+    @Test func withNoApplicationTheWriteIsDeniedWithoutTouchingNSApp() async {
+        let saved = WriteAlert.applicationIsRunning
+        WriteAlert.applicationIsRunning = { false }
+        defer { WriteAlert.applicationIsRunning = saved }
+        let approval = Approval(
+            id: UUID(), intent: "", toolName: "save", preview: ActionPreview(title: "Save", detail: "x"),
+            isReversible: false, argumentsJSON: "{}", idempotencyKey: "k")
+        #expect(await WriteAlert.confirm(approval, attachedTo: nil) == false)
+    }
+}
+#endif
