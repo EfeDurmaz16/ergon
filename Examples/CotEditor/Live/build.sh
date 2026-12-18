@@ -45,7 +45,7 @@ cp "$source_dir/CotEditor/CotEditor-AdHoc.entitlements" "$entitlements"
 packages=()
 [[ -n ${ERGON_SOURCE_PACKAGES:-} ]] && packages=(-clonedSourcePackagesDirPath "$ERGON_SOURCE_PACKAGES")
 xcodebuild -project "$source_dir/CotEditor.xcodeproj" -scheme CotEditor -configuration Debug \
-    -derivedDataPath "$derived" "${packages[@]}" -skipPackagePluginValidation -skipMacroValidation \
+    -derivedDataPath "$derived" ${packages[@]+"${packages[@]}"} -skipPackagePluginValidation -skipMacroValidation \
     CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
     build
 echo "$derived/Build/Products/Debug/CotEditor.app"
