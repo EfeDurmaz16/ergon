@@ -1,4 +1,4 @@
-// ergon:generated sha256:05d5bfeeeab0188ced37ba8b13b9bcf5832fd262278cee05cd3bce905afd443d. Do not edit; run `ergon generate`.
+// ergon:generated sha256:add27548df1c069416116e1ed62a827f8f7e134ebad6a2a916bfef2e003f1afb. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -34,6 +34,7 @@ enum ErgonActions {
             .registersUndo(as: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
             .enabledLikeItsMenuItem("removeDuplicateLines:", title: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -44,6 +45,7 @@ enum ErgonActions {
                     return receiver.selectedText
                 }
             )
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -70,6 +72,7 @@ enum ErgonActions {
             .registersUndo(as: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
             .enabledLikeItsMenuItem("sortSelectedLines:", title: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -96,6 +99,7 @@ enum ErgonActions {
             .registersUndo(as: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
             .enabledLikeItsMenuItem("uppercaseSelection:", title: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -106,6 +110,7 @@ enum ErgonActions {
                     return receiver.wordCount
                 }
             )
+            .runningAppOnly()
         )
         return tools
     }

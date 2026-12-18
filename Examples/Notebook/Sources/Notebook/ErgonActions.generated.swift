@@ -1,4 +1,4 @@
-// ergon:generated sha256:7af787da5d8e00a9aa5191797e84a38f101855a08249a47037c71c113d0b1621. Do not edit; run `ergon generate`.
+// ergon:generated sha256:1210244869a28e96aec9b4daea7a84bb949b1eef0fb7a90f8e709828f1f8864d. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -30,6 +30,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Add Note") { try ErgonActions.currentNotebook() }
             .pinnedToReceiver { try ErgonActions.currentNotebook() }
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -59,6 +60,7 @@ enum ErgonActions {
             .registersUndo(as: "Archive Selected Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewArchiveSelectedNotes", found: (ErgonActions.self as Any) is ErgonPreviewArchiveSelectedNotes.Type)
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -88,6 +90,7 @@ enum ErgonActions {
             .registersUndo(as: "Delete Archived Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewDeleteArchivedNotes", found: (ErgonActions.self as Any) is ErgonPreviewDeleteArchivedNotes.Type)
+            .runningAppOnly()
             .requiringDeviceOwner()
         )
         tools.append(
@@ -104,6 +107,7 @@ enum ErgonActions {
                     return ResultPage.page(receiver.noteTitles, limit: pageLimit, offset: pageOffset)
                 }
             )
+            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -121,6 +125,7 @@ enum ErgonActions {
                     return ResultPage.page(receiver.search(for: text), limit: pageLimit, offset: pageOffset)
                 }
             )
+            .runningAppOnly()
         )
         return tools
     }
