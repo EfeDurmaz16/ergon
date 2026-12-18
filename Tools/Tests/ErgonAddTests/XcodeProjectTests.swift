@@ -646,7 +646,14 @@ struct XcodeBuildTests {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        // A built fixture app must never write to the developer's catalog or receipts folders.
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-xcodebuild-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let isolated = [
+            "ERGON_CATALOG_DIR": scratch.appendingPathComponent("catalog").path,
+            "ERGON_RECEIPTS_DIR": scratch.appendingPathComponent("receipts").path, "ERGON_CATALOG_REGISTER": "0",
+        ]
+        process.environment = ProcessInfo.processInfo.environment.merging(isolated) { $1 }.merging(environment) { $1 }
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-xcodebuild-\(UUID().uuidString).log")
         FileManager.default.createFile(atPath: output.path, contents: nil)
         let handle = try FileHandle(forWritingTo: output)

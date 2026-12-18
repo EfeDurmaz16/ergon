@@ -22,10 +22,21 @@ startup_timeout_sec = 30
 
 Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow` and `deny`.
 
+## Tests, self-tests and CI
+
+An app built with Ergon registers itself on every normal launch. A test that launches one, or `ergon`, would otherwise write the developer's own catalog and receipts. So:
+
+- `ERGON_CATALOG_REGISTER=0` skips the registration on launch. `mcp --register` and `ergon catalog register` still write, to `$ERGON_CATALOG_DIR`.
+- `ERGON_CATALOG_DIR` and `ERGON_RECEIPTS_DIR` move the catalog and the receipts.
+- Inside a test process (XCTest or Swift Testing, the same check that keeps Touch ID off screen in tests), the defaults move to `$TMPDIR/ergon-test-<pid>/`. A process the test starts is not a test process, so the test sets all three variables for it.
+- CI sets the three variables for every job and ends with `scripts/check-real-folders.sh check`. Locally, `scripts/check-real-folders.sh run swift test --package-path Tools` does the same.
+- The `.realFoldersUntouched` test trait fails a test that changes the real catalog or creates a real `<app>/Ergon` receipts folder.
+
 ## Rules
 
 - **Deny by default.** A registered app is not served until `allow`. Registering grants nothing.
-- **A grant pins the command and each tool's effect.** A moved or replaced binary voids the grant. A tool added later stays hidden until allowed. A read that becomes a write is hidden.
+- **A grant pins the command and each tool's effect.** A binary registered from another path voids the grant. A tool added later stays hidden until allowed. A tool whose effect changes, a read that becomes a write or the reverse, is hidden until allowed again; the catalog also checks the effect the running app lists, so an app updated before it registers again cannot slip a write through a read grant.
+- **An update in place keeps the grant.** Same path, same tools and effects: the grant still applies. The catalog notices that the executable file changed and restarts the app's `mcp` process on the next call, so no call reaches the old version.
 - **The app keeps its policy.** Arguments and results pass through unchanged. Input limits, checks and in-app write approval run in the app. A write that nobody approves fails in the app.
 - **Changes apply at once.** The allowlist is read on every list and call. The server checks every second and sends `notifications/tools/list_changed` when the allowlist or a registration changes, or an allowed app opens or quits. On open or quit it also restarts that app's `mcp` process on next use, because an app's `mcp` decides at launch whether to relay to the open app.
 
@@ -61,10 +72,10 @@ A read with no arguments. `structuredContent.value` is an array, one item per ap
 
 ```json
 [{"id": "timesheet", "name": "Timesheet", "tools": 2, "running": false,
-  "writes": ["timesheet__logMinutes"], "writesWhenClosed": "fail"}]
+  "writes": ["timesheet__logMinutes"], "writesWhenClosed": "fail", "installed": true}]
 ```
 
-`tools` counts the allowed tools. `running` is true when a process runs the app's executable and was neither started as `<binary> mcp` nor by `ergon catalog mcp`. `writes` names the allowed writes. `writesWhenClosed` says what a write does while the app is closed, so a model can tell the user before it calls:
+`tools` counts the allowed tools. `installed` is false when the registered executable is gone (the app was moved or deleted); its calls fail with `app_missing`. `running` is true when a process runs the app's executable and was neither started as `<binary> mcp` nor by `ergon catalog mcp`. `writes` names the allowed writes. `writesWhenClosed` says what a write does while the app is closed, so a model can tell the user before it calls:
 
 | Value | Meaning |
 | --- | --- |
@@ -119,6 +130,8 @@ Readers outside `ergon`, such as the in-app access pane, read both files with th
 | grant `tools` | object | yes | Tool name to `read` or `write` |
 | grant `launch` | object | no | `{bundleID?, appPath?, socket}` from `--launch`. Missing means a write never opens the app |
 
+Writers (`allow` and `deny`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
+
 Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`.
 
 ## Error codes
@@ -127,7 +140,11 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 
 | Code | Where | Meaning | Did anything run? |
 | --- | --- | --- | --- |
-| `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, not allowed for this client, or changed since it was allowed | No |
+| `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, or not allowed for this client | No |
+| `command_changed` | JSON-RPC error `-32602`, in `error.data` | This client's grant is for another command: the app moved, or another copy registered | No |
+| `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
+| `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
+| `app_missing` | `_meta`, with `isError` | The registered executable is gone: moved or deleted | No |
 | `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
 | `launch_timeout` | `_meta`, with `isError` | `--launch`: the app was not ready in time | No |
 | `app_unreachable` | `_meta`, with `isError` | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
@@ -172,9 +189,13 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `apps[].running` | As in `ergon_apps`. |
 | `apps[].bundleID`, `appPath`, `socket` | From the app's entry, or `null`. |
 | `apps[].launchFor` | `*` or client keys whose grant opens the closed app for a write. |
+| `apps[].installed` | False when the registered executable is gone. |
+| `apps[].staleCommands` | Commands of grants that no longer match the registered one, such as the old path of a moved app. |
+| `tools[].effectChangedFor` | `*` or client keys whose grant names this tool with the other effect. Not served to them. |
+| `unregisteredGrants` | App ids with a grant but no usable entry, such as a deleted app. `deny` removes them. |
 | `tools[].exposedName` | The catalog name, or `null` when it would exceed 64 characters. |
 | `tools[].allowedFor` | `*` for every client and client keys, sorted. Empty: not served. |
-| `problems` | Entry files that were ignored, with the reason. |
+| `problems` | Entry files that were ignored, with the reason. One bad file never hides the others. |
 
 The test `listJSONFollowsTheDocumentedShape` checks these keys.
 
@@ -183,3 +204,29 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 The setting below is optional. Codex marks it under development, so it may change or go away in a later Codex release.
 
 Codex 0.172 re-lists a server after `notifications/tools/list_changed` only with the feature `features.mcp_tool_list_changed = true`, which is marked under development and off by default ([features](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/features/src/lib.rs), [refresh](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/codex-mcp/src/connection_manager.rs)). Without it, an open session keeps its first list; calls by name still reach the catalog, which checks the allowlist on each call, and a new session sees the change. With it, an open session saw each allow and deny ([evidence](../Connect/examples/clients/evidence-catalog/README.md)).
+
+## What you see when...
+
+Each case has a test in `LifecycleTests` (`Tools/Tests/ErgonCatalogTests/LifecycleTests.swift`).
+
+**The app is updated in place.** Nothing changes for the user. The grant still applies. The catalog sees that the executable file changed and starts a new `mcp` process on the next call. If the update changed a tool's effect, see the last case.
+
+**The app is moved.** When the app launches from its new place, it registers again with the new path. `ergon catalog list` shows `registered from another place, not allowed until you run ergon catalog allow <app-id> again` and a line `allowed before as: <old command>`. The app's tools leave `tools/list` and `ergon_apps`. A call gets `command_changed`. Until the moved app launches, the entry still names the old path; see "the app is deleted".
+
+**Two copies of one app are installed.** They share one app id and one entry file, so the copy that launched last is the one the catalog sees. A grant pins one copy. While the other copy is the registered one, `list` shows `registered from another place` with the allowed copy's path, and calls get `command_changed`. When the allowed copy launches again, its grant applies again. `ergon catalog allow` moves the grant to the copy registered now; one client never has both.
+
+**The app is deleted while it has grants.** While its entry is still there: `list` shows `allowed, missing (moved or deleted; ...)`, `ergon_apps` shows `"installed": false`, its tools leave `tools/list`, and a call gets `app_missing` with nothing started. If the entry is removed too: `list` ends with `Allowed but not registered: <app-id>`, `list --json` has it in `unregisteredGrants`, and a call gets `unknown_tool`. The grant stays until `ergon catalog deny <app-id>`; an app that registers again with the same command and tools gets it back.
+
+**A registration file is stale or damaged.** A file that is not JSON, is truncated or empty, has another format number, has an id that does not match its name, or has a bad effect is skipped on its own: `list` prints `warning: <file>: ...` and `list --json` puts it in `problems`. Every other app keeps working. A stale binary is the deleted case above. A stale socket, a socket file nobody listens on, counts as closed: without `--launch` the app's own `app_not_running` comes back, with `--launch` the catalog opens the app and waits (`launch_timeout` if it never listens).
+
+**`allowed.json` is damaged or has another format.** This is the one file everything depends on, so the catalog fails closed and serves nothing. `list`, `allow` and `deny` stop with `... is not a valid allowlist. Fix or remove it.` (or `allowed.json has format N.`). `tools/list` lists only `ergon_apps`, `ergon_apps` fails with `allowlist_unreadable`, and an app call gets `allowlist_unreadable`. Once the file is fixed or removed, the next call works.
+
+**Two `allow` or `deny` runs happen at once.** They take turns on `allowed.json.lock`. Both changes are kept and no reader sees a half-written file.
+
+**The app quits during a session.** A call in flight, or the next one, gets `app_unreachable`. For a write, check the app: it may or may not have run. The next call starts a new `mcp` process, so it works as soon as the app can serve again.
+
+**The app restarts with a new socket.** It registers again with the new socket. Within a second the catalog replaces the app's `mcp` process and sends `notifications/tools/list_changed`. Reads and writes stay allowed. A `--launch` grant pinned the old socket, so `writesWhenClosed` turns from `open` to `fail` until `ergon catalog allow <app-id> --writes --launch` runs again.
+
+**The catalog restarts, or the client does.** The catalog keeps nothing but the two files, so a new `ergon catalog mcp` serves the same apps at once. The open app is not affected.
+
+**A tool changes from read to write in a new version.** The grant pinned the tool as a read, so it no longer covers it. `list` shows the tool as `-; was allowed as a read for <who>, now a write: allow it again`, and `list --json` has `effectChangedFor`. The tool leaves `tools/list`, and a call gets `effect_changed` with nothing run. `ergon catalog allow <app-id>` allows reads only, so it does not cover the write; `allow <app-id> --writes` or `--only <tool>` does. A write that becomes a read also needs a new grant. If the app is updated but has not registered again yet, the catalog compares against the effect the running app lists, and refuses the same way.

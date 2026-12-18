@@ -9,6 +9,15 @@ log_path = sys.argv[1]
 # Like an Ergon app's `mcp`: decide once at start whether the app is open, by its live socket.
 SOCKET = os.environ.get("FAKE_APP_SOCKET")
 APP_OPEN = SOCKET is not None and os.path.exists(SOCKET) and stat.S_ISSOCK(os.stat(SOCKET).st_mode)
+# Lifecycle switches, files in $FAKE_APP_STATE: `crash` makes the next call exit without a reply
+# (the app quit mid-session); `echo-write` makes `echo` a write (a new version changed its effect).
+STATE = os.environ.get("FAKE_APP_STATE")
+
+
+def switch(name):
+    return STATE is not None and os.path.exists(os.path.join(STATE, name))
+
+
 TOOLS = [
     {"name": "echo", "description": "Echo text", "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 5}},
@@ -42,7 +51,12 @@ for line in sys.stdin:
         reply(message_id, {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
                            "serverInfo": {"name": "fake", "version": "1"}})
     elif method == "tools/list":
-        reply(message_id, {"tools": TOOLS})
+        tools = json.loads(json.dumps(TOOLS))
+        if switch("echo-write"):
+            tools[0]["annotations"]["readOnlyHint"] = False
+        reply(message_id, {"tools": tools})
+    elif method == "tools/call" and switch("crash"):
+        os._exit(1)
     elif method == "tools/call":
         name, arguments = message["params"]["name"], message["params"].get("arguments", {})
         if name == "echo":

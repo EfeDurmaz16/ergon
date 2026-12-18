@@ -25,7 +25,7 @@ struct NamingContractTests {
     }
 }
 
-@Suite("Per-client grants")
+@Suite("Per-client grants", .realFoldersUntouched)
 struct ClientGrantTests {
     @Test func clientKeysFoldAndMatchByPrefix() {
         #expect(ClientKey.fold("Codex MCP Client") == "codex-mcp-client")
@@ -83,7 +83,7 @@ struct ClientGrantTests {
     }
 }
 
-@Suite("Apps tool, open apps and plain servers", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Apps tool, open apps and plain servers", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct AppsToolTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()
@@ -135,7 +135,7 @@ struct AppsToolTests {
         let list = try await request(codex, 2, "tools/list")
         #expect(list["result"]?["tools"]?.arrayValue?.first?["name"] == .string(CatalogServer.appsTool))
         let apps = try await request(codex, 3, "tools/call", ["name": .string(CatalogServer.appsTool), "arguments": [:]])
-        #expect(apps["result"]?["structuredContent"]?["value"] == [["id": "fake", "name": "Fake", "tools": 2, "running": true, "writes": ["fake__save"], "writesWhenClosed": "run"]])
+        #expect(apps["result"]?["structuredContent"]?["value"] == [["id": "fake", "name": "Fake", "tools": 2, "running": true, "writes": ["fake__save"], "writesWhenClosed": "run", "installed": true]])
 
         // Another client sees no apps: the grant is for codex.
         let claude = try await server(Box(), client: "claude-ai")
@@ -186,13 +186,13 @@ struct AppsToolTests {
         let statuses = CatalogPolicy.status(entries: catalog.store.entries().apps, list: try catalog.store.allowList())
         let text = try catalogListJSON(store: catalog.store, statuses: statuses, open: [], problems: ["p"])
         let document = try JSON.parse(text)
-        #expect(Set(document.objectValue!.keys) == ["format", "catalog", "apps", "problems"])
+        #expect(Set(document.objectValue!.keys) == ["format", "catalog", "apps", "problems", "unregisteredGrants"])
         let app = try #require(document["apps"]?[0])
-        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "bundleID", "appPath", "socket", "launchFor", "tools"])
+        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "bundleID", "appPath", "socket", "launchFor", "installed", "staleCommands", "tools"])
         #expect(app["state"] == "allowed")
         #expect(app["running"] == false)
         let tool = try #require(app["tools"]?[0])
-        #expect(Set(tool.objectValue!.keys) == ["name", "exposedName", "effect", "description", "allowedFor"])
+        #expect(Set(tool.objectValue!.keys) == ["name", "exposedName", "effect", "description", "allowedFor", "effectChangedFor"])
         #expect(tool["exposedName"] == "fake__echo")
         #expect(tool["allowedFor"] == ["codex"])
         #expect(app["tools"]?[1]?["allowedFor"] == [])

@@ -45,7 +45,7 @@ struct NameTests {
     }
 }
 
-@Suite("Registry and allowlist")
+@Suite("Registry and allowlist", .realFoldersUntouched)
 struct StoreTests {
     /// A sandboxed app may not write the shared catalog, so `ergon catalog register` writes the
     /// entry the app prints. An app built with an older Ergon prints its own "Registered" line.
@@ -137,7 +137,7 @@ struct StoreTests {
     }
 }
 
-@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct ServerTests {
     final class Sink: @unchecked Sendable {
         private let lock = NSLock()
