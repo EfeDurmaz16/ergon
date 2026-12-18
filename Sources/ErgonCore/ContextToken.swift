@@ -123,6 +123,8 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
         case content
         /// The selection moved.
         case selection
+        /// What the client read before the call is not what is there now.
+        case read
     }
 
     /// The code a client can match on.
@@ -154,6 +156,7 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
             case .window: "Another window is in front than the one it was approved for."
             case .content: "The content was edited after the request was shown."
             case .selection: "The selection changed after the request was shown."
+            case .read: "The document, its content or the selection is not what was read."
             }
         return "\(what) Nothing was written. Read the current state and ask again."
     }
