@@ -138,12 +138,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Timesheet", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Timesheet live server did not start. \(error)\n".utf8))
         }
@@ -321,6 +338,32 @@ struct PolicyGeneratorTests {
         #expect(try fixture.add(AddRequest(candidateID: moveID, effect: .write)).isEmpty)
         try fixture.add(AddRequest(candidateID: moveID, effect: .write, repeats: .repeatable))
         #expect(try action("moveLeft").repeats == .repeatable && action("moveLeft").repeatsInferred == nil)
+    }
+
+    /// The seam an app's own tests use to answer a write must not be a way around the prompt in a
+    /// shipped app. In the generated file every mention of it is compiled only under DEBUG, the
+    /// path outside DEBUG is the prompt, and nothing generated reads the environment or the launch
+    /// arguments to decide.
+    @Test func theApprovalTestSeamExistsOnlyUnderDEBUGAndNothingOutsideTheProcessSetsIt() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        var depth: [Bool] = []  // one entry per open #if: is it a DEBUG block
+        var releaseLines: [String] = []
+        for line in actions.split(separator: "\n", omittingEmptySubsequences: false).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if line.hasPrefix("#if ") { depth.append(line == "#if DEBUG"); continue }
+            if line.hasPrefix("#else") || line.hasPrefix("#elseif") { depth[depth.count - 1] = false; continue }
+            if line == "#endif" { depth.removeLast(); continue }
+            if !depth.contains(true), !line.hasPrefix("//") { releaseLines.append(line) }
+        }
+        #expect(depth.isEmpty)
+        let release = releaseLines.joined(separator: "\n")
+        #expect(actions.contains("confirmWriteForTesting") && !release.contains("ForTesting"))
+        #expect(release.contains("return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)"))
+        #expect(release.contains("confirmWrite: { await confirmWrite($0) })"))
+        for word in ["ProcessInfo", "getenv", "CommandLine", "UserDefaults", "environment"] {
+            #expect(!release.contains(word), "generated code reads \(word)")
+        }
     }
 
     @Test func strongApprovalAndRepeatRulesAreForWritesOnly() throws {

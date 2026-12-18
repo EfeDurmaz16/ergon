@@ -234,6 +234,17 @@ public final class ActionRuntime {
         return (result.receipt, result.output)
     }
 
+    /// Run an approved write and say how far it got.
+    ///
+    /// Throws when nothing ran: the app's check refused after the approval, or the log refused
+    /// the call. Returns `failure` when the write's own code ran and threw a ``ToolRefusal``,
+    /// and a receipt whose outcome is a failure with no `failure` when it threw anything else.
+    /// A caller can then tell "approved but not run" from "ran and failed".
+    public func approveReportingFailure(_ id: UUID) async throws -> (receipt: Receipt, output: String?, failure: (any ToolRefusal)?) {
+        let result = try await run(id)
+        return (result.receipt, result.output, result.refusal)
+    }
+
     private func run(_ id: UUID) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
         let (approval, entry) = try consume(id)
         return try await Self.asStaged(entry) { try await self.run(approval, entry) }
@@ -309,6 +320,17 @@ public final class ActionRuntime {
                 argumentsJSON: self.content.arguments(approval.argumentsJSON, secret: secret),
                 idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
         }
+    }
+
+    /// Give up on a staged write nobody answered in time. Nothing executes. The receipt says it
+    /// expired (``Receipt/isExpired``), not that the person denied it.
+    @discardableResult
+    public func expire(_ id: UUID) async throws -> Receipt {
+        let (approval, _) = try consume(id)
+        let secret = try await secret()
+        return try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
+            idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .failure(Receipt.expiredReason), latencyMS: 0)
     }
 
     /// The verified receipt trail, oldest first.

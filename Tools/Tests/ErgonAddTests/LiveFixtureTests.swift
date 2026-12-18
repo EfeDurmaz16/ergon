@@ -276,6 +276,29 @@ struct LiveFixtureBuildTests {
     }
 }
 
+/// The approval test seam in generated code, checked on real builds: a debug build of the fixture
+/// has it, a release build has no trace of it, so nothing can replace the prompt there.
+@Suite("The approval test seam is not in a release build", .enabled(if: ProcessInfo.processInfo.environment["ERGON_LIVE_BUILD_TESTS"] == "1"))
+struct ApprovalSeamBuildTests {
+    @Test func aReleaseBuildHasNoSeamAndADebugBuildDoes() throws {
+        let desk = try Desk(realErgon: true)
+        defer { desk.cleanUp() }
+        _ = try desk.addAll()
+        func symbols(_ configuration: String) throws -> String {
+            let build = try runWithDeadline(
+                "/usr/bin/swift", ["build", "--package-path", desk.root.path, "-c", configuration], timeout: 1800)
+            #expect(build.status == 0, "\(build.output.suffix(4000))")
+            let binary = desk.root.appendingPathComponent(".build/\(configuration)/Desk").path
+            return try runWithDeadline("/usr/bin/nm", [binary], timeout: 120).output
+                + runWithDeadline("/usr/bin/strings", ["-a", binary], timeout: 120).output
+        }
+        #expect(try symbols("debug").contains("confirmWriteForTesting"))
+        let release = try symbols("release")
+        #expect(release.contains("startLive") || release.contains("serveLiveAfterLaunch"), "the release build has no live server to check")
+        #expect(!release.contains("ForTesting"))
+    }
+}
+
 /// Runs a process with a deadline; one still running at the deadline is terminated.
 func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                  environment: [String: String] = [:]) throws -> (status: Int32, output: String) {

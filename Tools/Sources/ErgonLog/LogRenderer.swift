@@ -88,6 +88,8 @@ public enum LogRenderer {
         var parts = [count(entries.count, "call", "calls") + who]
         parts.append(changed == 0 ? "nothing changed" : count(changed, "change made", "changes made"))
         if denied > 0 { parts.append("\(denied) denied") }
+        let expired = entries.filter { $0.result == .expired }.count
+        if expired > 0 { parts.append("\(expired) expired unanswered") }
         return parts.joined(separator: ", ") + ". Last call " + formatter.string(from: last.time) + "."
     }
 
@@ -99,7 +101,7 @@ public enum LogRenderer {
     /// Nothing ran for a denied, refused or interrupted call, so a latency would mislead.
     private static func latency(_ entry: LogEntry) -> String {
         switch entry.result {
-        case .denied, .notRun, .interrupted: "-"
+        case .denied, .expired, .notRun, .interrupted: "-"
         case .ran, .approved, .failed, .undone: "\(entry.latencyMS) ms"
         }
     }
