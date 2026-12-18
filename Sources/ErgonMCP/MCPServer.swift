@@ -22,6 +22,10 @@ public final class PendingWrites {
     /// Called when ``waiting`` changes, so an open prompt can show the new number.
     public var changed: (@MainActor () -> Void)?
     fileprivate var denyEverything: @MainActor () -> Void = {}
+    /// True once the request being asked about has run out of time. A prompt with its own timer
+    /// sets it before it answers `false`, so the server records "expired" and not "denied"; the
+    /// server sets it when its own timer ends first, so the prompt can tell the person.
+    public var expired = false
 
     /// Deny the write being asked about and every write waiting behind it. None of them runs,
     /// and the waiting ones are never shown. Requests that arrive later are asked as usual.
@@ -672,7 +676,7 @@ public final class MCPServer {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", Problem(.denied))
             case .timedOut:
-                try await runtime.deny(action.id)
+                try await runtime.expire(action.id)
                 let seconds = max(1, Int(approvalTimeout.components.seconds))
                 return (
                     "Nobody answered in \(self.name) within \(seconds) seconds. Write denied.",
@@ -752,6 +756,7 @@ public final class MCPServer {
         guard !Task.isCancelled else { return .denied }
         let confirm = confirmWrite
         pendingWrites.denyEverything = { [weak self] in self?.denyAllPending() }
+        pendingWrites.expired = false
         let line = pendingWrites
         let host = await MCPCaller.$name.withValue(session.clientName) {
             await PendingWrites.$current.withValue(line) {
@@ -761,6 +766,8 @@ public final class MCPServer {
         // A prompt that is gone must not be told about later changes.
         pendingWrites.changed = nil
         guard let host else { return .timedOut }
+        // The prompt's own timer ended first: nobody said no.
+        if !host, line.expired, !Task.isCancelled { return .timedOut }
         guard host, !Task.isCancelled else { return .denied }
         guard strong else { return .approved }
         let check = deviceOwner
@@ -802,6 +809,7 @@ public final class MCPServer {
                 pending.timer = Task { @MainActor in
                     try? await Task.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
+                    if deniable { self.pendingWrites.expired = true }
                     pending.work?.cancel()
                     pending.finish(nil)
                 }

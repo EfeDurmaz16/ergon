@@ -51,17 +51,89 @@ public enum WriteAlert {
         let visible = NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
         let host = (window?.isVisible == true ? window : nil) ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visible
         let prompt = Prompt(approval, requester: requester)
+        let line = PendingWrites.current
+        let title = prompt.alert.messageText
         let expiry = Task { @MainActor in
             try? await Task.sleep(for: timeout)
-            if !Task.isCancelled { prompt.cancel() }
+            guard !Task.isCancelled else { return }
+            line?.expired = true
+            prompt.cancel()
         }
         defer { expiry.cancel() }
-        return await withTaskCancellationHandler {
+        let approved = await withTaskCancellationHandler {
             if let host { return await prompt.present(on: host) }
             return await prompt.presentStandalone()
         } onCancel: {
             Task { @MainActor in prompt.cancel() }
         }
+        // The prompt closed because time ran out, here or in the server: the person did not
+        // answer and must not come back to an app that shows nothing happened.
+        if !approved, line?.expired == true { ExpiredNotice.shared.add(title: title, requester: requester) }
+        return approved
+    }
+
+    /// Tells the person that requests ran out of time while they were away. It is a small panel
+    /// of its own, not a sheet, so it does not block the app or the next request. Requests that
+    /// expire while it is up are added to it.
+    @MainActor
+    final class ExpiredNotice: NSObject {
+        static let shared = ExpiredNotice()
+        private(set) var titles: [String] = []
+        private var requester = ""
+        private var alert: NSAlert?
+        /// Puts the panel on screen. Tests replace it; nothing is shown from a test.
+        var show: @MainActor (ExpiredNotice) -> Void = { $0.present() }
+
+        var messageText: String {
+            titles.count == 1 ? L("A request expired") : L("%lld requests expired", titles.count)
+        }
+
+        var informativeText: String {
+            let app = WriteAlert.appName()
+            if titles.count == 1 {
+                return L("%1$@ asked %2$@ for \"%3$@\". Nobody answered in time, so it was not run. Nothing changed.", requester, app, titles[0])
+            }
+            let shown = titles.prefix(5).map { "\"\($0)\"" }.joined(separator: ", ")
+            return L("AI clients asked %1$@ for: %2$@. Nobody answered in time, so none of them ran. Nothing changed.", app, shown)
+        }
+
+        func add(title: String, requester: String) {
+            titles.append(title)
+            self.requester = requester
+            show(self)
+        }
+
+        func dismiss() {
+            alert?.window.orderOut(nil)
+            alert = nil
+            titles = []
+        }
+
+        private func present() {
+            guard WriteAlert.applicationIsRunning() else { return }
+            let alert = self.alert ?? NSAlert()
+            alert.alertStyle = .informational
+            alert.messageText = messageText
+            alert.informativeText = informativeText
+            if self.alert == nil {
+                let ok = alert.addButton(withTitle: L("OK"))
+                ok.target = self
+                ok.action = #selector(pressedOK)
+                self.alert = alert
+            }
+            alert.layout()
+            let panel = alert.window
+            panel.title = WriteAlert.appName()
+            panel.level = .floating
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
+            (panel as? NSPanel)?.styleMask.insert(.nonactivatingPanel)
+            if !panel.isVisible { panel.center() }
+            // In front, without taking the keyboard from what the person is doing.
+            panel.orderFrontRegardless()
+        }
+
+        @objc private func pressedOK() { dismiss() }
     }
 
     @MainActor

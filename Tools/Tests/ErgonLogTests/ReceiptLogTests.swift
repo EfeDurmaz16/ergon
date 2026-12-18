@@ -27,6 +27,21 @@ struct ReceiptLogTests {
         #expect(report.entries.contains { $0.client == nil })
     }
 
+    /// Nobody answered in time: the store writes a denial with a fixed marker, and the report
+    /// calls it expired, so "the person said no" and "nobody was there" read differently.
+    @Test func aRequestNobodyAnsweredIsExpiredNotDenied() throws {
+        try withTemporaryDirectory { directory in
+            try writeLog([
+                Spec("save", .denied, .denied, key: "a"),
+                Spec("save", .denied, .failure("ergon:expired"), key: "b"),
+            ], to: directory.appending(path: "receipts.jsonl"))
+            let report = try ReceiptLogReader.read(directory: directory)
+            #expect(report.entries.map(\.result) == [.denied, .expired])
+            let table = LogRenderer.table(report, limit: nil, timeZone: .gmt)
+            #expect(table.contains("1 denied, 1 expired unanswered") && table.contains("expired"))
+        }
+    }
+
     @Test func theClientColumnAppearsOnlyWhenACallNamesItsClient() {
         let time = Date(timeIntervalSince1970: 1_767_323_045)
         let report = LogReport(

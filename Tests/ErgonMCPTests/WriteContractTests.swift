@@ -167,6 +167,10 @@ struct WriteContractTests {
         let reply = await call(server, "log")
         #expect(reply.isError && reply.code == "approval_timeout")
         #expect(host.lateAnswers == 0, "the write waited for the host instead of the timeout")
+        // The log says it expired, not that the person said no. An older reader sees a denial.
+        let expired = try String(contentsOf: directory.appending(path: "log.jsonl"), encoding: .utf8)
+        #expect(expired.contains(#""decision":"denied""#) && expired.contains("ergon:expired") && !expired.contains(#""decision":"approved""#))
+        #expect(server.pendingWrites.expired, "a prompt could not tell that time ran out")
         // The host says yes afterwards. Too late: nothing runs.
         host.release = true
         while host.lateAnswers == 0 { try await Task.sleep(for: .milliseconds(10)) }
@@ -176,6 +180,24 @@ struct WriteContractTests {
         #expect(log.contains(#""decision":"denied""#) && !log.contains(#""decision":"approved""#))
         // The lock is free again.
         host.neverAnswer = false
+        #expect(await call(server, "log").text == "log 1")
+    }
+
+    /// A prompt with its own timer answers `false` when time runs out. That is not a denial: the
+    /// prompt says so on the line it was given, and the client and the log hear "expired".
+    @Test func aPromptWhoseOwnTimerEndsIsExpiredNotDenied() async throws {
+        defer { cleanup() }
+        let host = Host()
+        let server = try server(host)
+        host.approve = false
+        host.onAsk = { PendingWrites.current?.expired = true }
+        let expired = await call(server, "log")
+        #expect(expired.code == "approval_timeout" && host.runs.isEmpty)
+        // The next real "no" is a denial again: the mark does not stick.
+        host.onAsk = nil
+        #expect(await call(server, "log", n: 2).code == "denied")
+        // And the expired call is free to be asked again.
+        host.approve = true
         #expect(await call(server, "log").text == "log 1")
     }
 

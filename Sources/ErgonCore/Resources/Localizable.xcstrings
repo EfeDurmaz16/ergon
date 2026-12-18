@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%1$@ asked %2$@ for \"%3$@\". Nobody answered in time, so it was not run. Nothing changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ uygulamasından \"%3$@\" istedi. Zamanında yanıt verilmediği için çalıştırılmadı. Hiçbir şey değişmedi."
+          }
+        }
+      }
+    },
     "%1$@ asked %2$@ to do this. Nothing changes unless you approve.": {
       "localizations": {
         "tr": {
@@ -231,6 +241,16 @@
         }
       }
     },
+    "%lld requests expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld isteğin süresi doldu"
+          }
+        }
+      }
+    },
     "1 entry in the activity log cannot be read and is not shown.": {
       "localizations": {
         "tr": {
@@ -311,6 +331,16 @@
         }
       }
     },
+    "A request expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir isteğin süresi doldu"
+          }
+        }
+      }
+    },
     "AI Apps": {
       "localizations": {
         "tr": {
@@ -357,6 +387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eklediğiniz yapay zeka uygulamaları %1$@ verilerini okuyabilir. Verilerinizi değiştiren her işlem önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "AI clients asked %1$@ for: %2$@. Nobody answered in time, so none of them ran. Nothing changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zekâ istemcileri %1$@ uygulamasından şunları istedi: %2$@. Zamanında yanıt verilmediği için hiçbiri çalıştırılmadı. Hiçbir şey değişmedi."
           }
         }
       }

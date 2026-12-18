@@ -179,7 +179,7 @@ usage:
             The first line sums up the calls shown. Filters choose them, and all that are given must match:
               --client codex                 the client's own name, any case; - for calls with no name
               --tool logWork,invoiceTotal    one tool or several
-              --result denied,failed         ran, approved, denied, not-run, failed, interrupted, undone
+              --result denied,failed         ran, approved, denied, expired, not-run, failed, interrupted, undone
               --reads, --writes              one kind
               --since 2h, --until 2026-12-18 a time ago (30m, 2h, 7d) or a local date, with a time if you like
             The chain is always checked over the whole log, whatever the filters.

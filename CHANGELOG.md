@@ -14,6 +14,7 @@ First version meant for outside developers. Not tagged yet.
 
 ### Fixes found on real apps
 
+- An approval nobody answered is recorded and shown as expired, not as denied. The person finds a small panel saying which request expired and that nothing ran, in English and Turkish; the receipt is a denial with the marker `ergon:expired` (`Receipt.isExpired`), so older readers still read it; `ergon log` shows `expired` and counts it apart from denials. Nothing runs without approval, as before.
 - Generated code has a test seam for approvals: `ErgonActions.confirmWriteForTesting` and `startLiveForTesting()`, compiled only under `DEBUG`. A release build of the fixture is checked to hold no trace of them. Run `ergon generate` to get it.
 - A write that fails says how far it got: `dev.ergon/error.stage` is `refused`, `not_run` or `ran`, and the text of a write whose own code threw reads "Approved and run in <App>, but it failed: ..." instead of "Approved, but not run". The error's sentence still follows the `ToolFailure` rules; an error with only a `description` is not sent.
 - A menu bar or agent app with no window gets the approval prompt as a panel made for that case: it comes to the space the person is on, also over a full screen app, takes the keyboard without the app having to activate, is titled with the app's name, and hands the keyboard back to the app the person was in once answered. The prompt names the app by its display name, not its executable.

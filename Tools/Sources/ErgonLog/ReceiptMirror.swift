@@ -25,6 +25,9 @@ struct MirrorReceipt: Codable {
         case denied
     }
 
+    /// The store's marker for a request nobody answered in time (`Receipt.expiredReason`).
+    static let expiredReason = "ergon:expired"
+
     let id: UUID
     let timestamp: Date
     let intent: String

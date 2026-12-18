@@ -290,6 +290,17 @@ public final class ActionRuntime {
             idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
     }
 
+    /// Give up on a staged write nobody answered in time. Nothing executes. The receipt says it
+    /// expired (``Receipt/isExpired``), not that the person denied it.
+    @discardableResult
+    public func expire(_ id: UUID) async throws -> Receipt {
+        let (approval, _) = try consume(id)
+        let secret = try await secret()
+        return try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
+            idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .failure(Receipt.expiredReason), latencyMS: 0)
+    }
+
     /// The verified receipt trail, oldest first.
     public func receipts() async -> [Receipt] {
         await store.all()
