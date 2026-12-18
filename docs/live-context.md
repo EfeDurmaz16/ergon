@@ -221,6 +221,26 @@ ergon add 'Sources/Desk/DeskDelegate.swift#DeskDelegate.openedFileCount' --read 
 
 With SwiftUI's `@NSApplicationDelegateAdaptor`, `NSApp.delegate` is SwiftUI's own object. Use `--receiver hook` there and return the adaptor's delegate.
 
+### Tools that need the running app
+
+`<App> mcp` is a second process. While the app is closed it serves reads by itself, and a read of something the app holds only in memory (a global, `Player.shared`, a manager the delegate owns) would be answered from a fresh copy that knows nothing. Mark such a tool:
+
+```bash
+ergon add 'Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()' --read --needs-app
+```
+
+| | Without the mark | With `--needs-app` |
+|---|---|---|
+| App running | `<App> mcp` relays to the app only if the project has a write | Always relays to the app, also in a project with reads only |
+| App closed | The read runs in the `mcp` process on its own copy | `app_not_running`, and none of the tool's code runs |
+| `ergon.json` | | `"needsApp": true` on the action |
+| Generated code | | `.runningAppOnly()` on the tool |
+| `tools/list` | | `"_meta": { "dev.ergon/needsApp": true }` |
+
+A tool with `--receiver current`, `hook` or `menu` needs the app without the flag. `ergon add` says so in one line. The app serves its tools from the moment it has finished launching; the generated entry point sets that up, and no code of yours changes.
+
+`ergon call` and `ergon verify` run tools in a process of their own and never reach your open app, so a tool marked this way answers `app_not_running` there.
+
 ## Change text from code
 
 An action that changes a text view from code should ask the view, change the storage, and tell the view:

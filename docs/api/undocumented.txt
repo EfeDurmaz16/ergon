@@ -267,6 +267,11 @@ ErgonMCP	case ErgonError.receiptLogInUse(_:)
 ErgonMCP	case ErgonError.unknownApproval
 ErgonMCP	case ErgonError.unresolvedExecution(idempotencyKey:)
 ErgonMCP	case ErgonError.unsupportedLanguage
+ErgonMCP	case ErgonMenuUnavailable.Cause.ambiguous
+ErgonMCP	case ErgonMenuUnavailable.Cause.disabled
+ErgonMCP	case ErgonMenuUnavailable.Cause.missing
+ErgonMCP	case ErgonMenuUnavailable.Cause.needsFocus
+ErgonMCP	case ErgonMenuUnavailable.Cause.notACommand
 ErgonMCP	case ErgonSchema.array(of:)
 ErgonMCP	case ErgonSchema.boolean
 ErgonMCP	case ErgonSchema.formatted(_:)
@@ -320,6 +325,7 @@ ErgonMCP	enum ErgonContextChanged.Cause
 ErgonMCP	enum ErgonError
 ErgonMCP	enum ErgonLiveObject
 ErgonMCP	enum ErgonLocalization
+ErgonMCP	enum ErgonMenuUnavailable.Cause
 ErgonMCP	enum ErgonPinnedContext
 ErgonMCP	enum ErgonSchema
 ErgonMCP	enum ErgonUnavailableReason
@@ -348,6 +354,7 @@ ErgonMCP	func ActionRuntime.stage(named:argumentsJSON:)
 ErgonMCP	func ActionRuntime.stage(named:argumentsJSON:clientKey:)
 ErgonMCP	func DynamicTool.checked(_:)
 ErgonMCP	func DynamicTool.duplicates(within:)
+ErgonMCP	func DynamicTool.enabledLikeItsMenuItem(_:title:of:)
 ErgonMCP	func DynamicTool.exactlyOnce()
 ErgonMCP	func DynamicTool.hook(_:_:found:)
 ErgonMCP	func DynamicTool.limited(_:)
@@ -356,8 +363,10 @@ ErgonMCP	func DynamicTool.pinnedToReceiver(_:)
 ErgonMCP	func DynamicTool.registersUndo(as:on:)
 ErgonMCP	func DynamicTool.repeatable()
 ErgonMCP	func DynamicTool.requiringDeviceOwner()
+ErgonMCP	func DynamicTool.runningAppOnly()
 ErgonMCP	func ErgonContextProviding.contextToken()
 ErgonMCP	func ErgonLiveValue.rebind(get:set:)
+ErgonMCP	func ErgonMenuCommand.perform()
 ErgonMCP	func ErgonUndoStep.finish()
 ErgonMCP	func SchemaProperty.limited(_:)
 ErgonMCP	func StringFormat.accepts(_:)
@@ -422,6 +431,8 @@ ErgonMCP	static func DynamicTool.approvalRequired(_:description:arguments:previe
 ErgonMCP	static func DynamicTool.approvalRequired(_:description:inputs:preview:run:)
 ErgonMCP	static func DynamicTool.approvalRequired(_:description:preview:run:)
 ErgonMCP	static func DynamicTool.liveContext(_:description:limit:of:)
+ErgonMCP	static func DynamicTool.menuCommand(_:description:action:title:)
+ErgonMCP	static func DynamicTool.menuCommand(_:description:path:)
 ErgonMCP	static func DynamicTool.read(_:description:argument:run:)
 ErgonMCP	static func DynamicTool.read(_:description:arguments:run:)
 ErgonMCP	static func DynamicTool.read(_:description:inputs:run:)
@@ -438,6 +449,9 @@ ErgonMCP	static func ErgonLiveObject.name(of:)
 ErgonMCP	static func ErgonLiveObject.replace(_:in:with:actionName:)
 ErgonMCP	static func ErgonLiveObject.tableView(for:)
 ErgonMCP	static func ErgonLiveObject.textView(for:)
+ErgonMCP	static func ErgonMenuCommand.find(_:in:windows:)
+ErgonMCP	static func ErgonMenuCommand.find(action:title:in:windows:)
+ErgonMCP	static func ErgonMenuCommand.name(_:)
 ErgonMCP	static func ErgonPinnedContext.verify()
 ErgonMCP	static func ErgonUndoStep.note(for:tool:actionName:)
 ErgonMCP	static func ErgonUndoStep.undoManager(for:)
@@ -514,6 +528,8 @@ ErgonMCP	struct ErgonContextChanged
 ErgonMCP	struct ErgonContextToken
 ErgonMCP	struct ErgonContextToken.Selection
 ErgonMCP	struct ErgonLiveContext
+ErgonMCP	struct ErgonMenuCommand
+ErgonMCP	struct ErgonMenuUnavailable
 ErgonMCP	struct InputLimits
 ErgonMCP	struct InputRejected
 ErgonMCP	struct OutputField
@@ -542,6 +558,7 @@ ErgonMCP	var ActionRuntime.Action.duplicates
 ErgonMCP	var ActionRuntime.Action.effect
 ErgonMCP	var ActionRuntime.Action.inputSchema
 ErgonMCP	var ActionRuntime.Action.name
+ErgonMCP	var ActionRuntime.Action.needsRunningApp
 ErgonMCP	var ActionRuntime.Action.outputSchema
 ErgonMCP	var ActionRuntime.actions
 ErgonMCP	var ActionRuntime.pendingApprovals
@@ -568,6 +585,7 @@ ErgonMCP	var DynamicTool.duplicates
 ErgonMCP	var DynamicTool.effect
 ErgonMCP	var DynamicTool.hooks
 ErgonMCP	var DynamicTool.name
+ErgonMCP	var DynamicTool.needsRunningApp
 ErgonMCP	var DynamicTool.outputSchema
 ErgonMCP	var DynamicTool.schema
 ErgonMCP	var ErgonContextChanged.cause
@@ -587,6 +605,15 @@ ErgonMCP	var ErgonLiveContext.document
 ErgonMCP	var ErgonLiveContext.excerpt
 ErgonMCP	var ErgonLiveContext.truncated
 ErgonMCP	var ErgonLiveValue.value
+ErgonMCP	var ErgonMenuCommand.isEnabled
+ErgonMCP	var ErgonMenuCommand.item
+ErgonMCP	var ErgonMenuCommand.name
+ErgonMCP	var ErgonMenuCommand.target
+ErgonMCP	var ErgonMenuCommand.window
+ErgonMCP	var ErgonMenuUnavailable.cause
+ErgonMCP	var ErgonMenuUnavailable.code
+ErgonMCP	var ErgonMenuUnavailable.command
+ErgonMCP	var ErgonMenuUnavailable.reason
 ErgonMCP	var InputLimits.allowed
 ErgonMCP	var InputLimits.isEmpty
 ErgonMCP	var InputLimits.maxItems

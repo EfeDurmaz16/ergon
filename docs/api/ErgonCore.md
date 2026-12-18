@@ -213,6 +213,8 @@ A serializable description of one action. No callbacks.
 - `let inputSchema: JSONValue`  
   JSON Schema for the arguments object.
 - `let name: String`
+- `let needsRunningApp: Bool`  
+  See ``DynamicTool/runningAppOnly()``.
 - `let outputSchema: JSONValue?`  
   Schema of a typed action's result. Legacy registrations omit it.
 
@@ -409,6 +411,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
 - `func duplicates(within seconds: TimeInterval) -> DynamicTool`  
   The same write with another duplicate window, in seconds.
 - `let effect: Effect`
+- `func enabledLikeItsMenuItem(_ selector: String, title: String, of receiver: @escaping @MainActor @Sendable () throws -> AnyObject?) -> DynamicTool`  
+  The same tool, refused before anyone is asked when the app would show the action's menu item disabled. For an action bound with `--receiver` that is also a menu command, such as an `@IBAction`: `receiver` is the object the action runs on, and it is asked the way the menu asks it, with `validateMenuItem(_:)` or `validateUserInterfaceItem(_:)`.
 - `func exactlyOnce() -> DynamicTool`  
   The same write, run at most once per distinct call for the life of the receipt log. Use it where repeating the same call is never right, such as sending one payment.
 - `func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool`  
@@ -420,7 +424,13 @@ whether the call runs during generation, stops to ask, or offers an undo.
   The same tool with static limits on named arguments, advertised in its schema and checked before anything else of the tool runs. Throws if a name is not one of its arguments.
 - `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
   A read of what a pinned write would act on. `ergon add --read-context` generates one next to the write.
+- `static func menuCommand(_ name: String, description: String, action: String, title: String) -> DynamicTool`  
+  The same for a command known by the action it sends, such as `sortLines:`. This is what `ergon add --receiver menu` generates for an `@IBAction`: it keeps working when the menu is in another language. `title` is the English name for the prompt and for Undo.
+- `static func menuCommand(_ name: String, description: String, path: [String]) -> DynamicTool`  
+  A write that runs one command of the app's main menu, after approval.
 - `let name: String`
+- `var needsRunningApp: Bool { get }`  
+  The tool answers from what the running app holds, so it never runs in the `mcp` process. See ``runningAppOnly()``.
 - `let outputSchema: JSONValue?`  
   The schema of a typed Swift action's result, if known.
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`  
@@ -439,6 +449,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
   The same write, never refused as a duplicate. Every call still needs its own approval. Use it where the same arguments twice in a row is a normal request, such as appending a line or starting a timer. A client's blind retry then runs twice if the user approves twice.
 - `func requiringDeviceOwner() -> DynamicTool`  
   The same write, approved only after the device owner authenticates. See ``ApprovalPolicy/deviceOwner``.
+- `func runningAppOnly() -> DynamicTool`  
+  The same tool, served only by the running app. Use it for a tool that reads or changes what the app holds in memory: an open document, the app delegate, a shared object. While the app is closed the `mcp` process would build a second copy of that state and answer from it, so there the call fails with `app_not_running` and none of the tool's code runs.
 - `var schema: ErgonSchema { get }`  
   The argument shape as one object schema, which is what a model backend needs to constrain generation.
 
@@ -713,6 +725,78 @@ English. Text your app passes in, such as a preview from your own hook, is shown
   The languages Ergon has text for. The first is the one the keys are written in.
 - `static var scoped: String? { get }`  
   The language for the current task, above `language`. For tests and snapshots that render more than one language in one process.
+
+## ErgonMenuCommand
+
+```swift
+@MainActor struct ErgonMenuCommand
+```
+
+One command of the app's main menu, found by its titles: `["Text", "Sort Lines"]`.
+
+A mature app already has its features in the menu bar, each with a title, an action and a
+rule for when it is enabled. A tool made from a menu command runs exactly what the menu item
+runs, on what the menu item would run it on, and refuses when the menu item is disabled.
+
+The target is found the way AppKit finds it, with one difference: the search starts at the
+app's front window even when the app is not the active one. An AI client asks while the user
+is in another app, where `NSApp.keyWindow` is nil and AppKit itself would disable every
+command that acts on a document.
+
+- `@MainActor static func find(_ path: [String], in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`  
+  Finds the command and asks the app whether it is enabled, as opening the menu would.
+- `@MainActor static func find(action: String, title: String, in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`  
+  Finds the command by the action its menu item sends, such as `sortLines:`. Titles change with the user's language; the action does not.
+- `@MainActor let isEnabled: Bool`  
+  What the app would show for the item right now: enabled or greyed out.
+- `@MainActor let item: NSMenuItem`  
+  The menu item, which is also what the action gets as its sender.
+- `@MainActor var name: String { get }`  
+  The item's titles from the menu bar down, as the user reads them.
+- `nonisolated static func name(_ path: [String]) -> String`  
+  The titles joined the way the user reads them.
+- `@MainActor func perform() throws`  
+  Sends the item's action to its target, as a click on the item would.
+- `@MainActor let target: AnyObject?`  
+  What the action is sent to. Nil when nothing handles it.
+- `@MainActor let window: NSWindow?`  
+  The window the command acts in, when it goes through a window's responder chain.
+
+## ErgonMenuUnavailable
+
+```swift
+struct ErgonMenuUnavailable
+```
+
+The app's menu command cannot run right now. Nothing was done and nobody was asked.
+
+- `let cause: Cause`  
+  Why the command cannot run.
+- `var code: String { get }`  
+  `command_unavailable`, the code a client gets.
+- `let command: String`  
+  The path as the user reads it, such as `Text > Sort Lines`.
+- `var reason: String { get }`  
+  One sentence for the client's user.
+
+## ErgonMenuUnavailable.Cause
+
+```swift
+enum Cause
+```
+
+Why the command cannot run.
+
+- `case ambiguous`  
+  Several menu items send the same action, and they differ only in what the action reads from the item, such as its tag.
+- `case disabled`  
+  The app says the item is disabled: its target's validation returned false, or nothing in the front window handles it.
+- `case missing`  
+  The main menu has no item at that path.
+- `case needsFocus`  
+  A SwiftUI command that follows the focused window, asked for while the app is not the one in front. SwiftUI turns such a command off until the app is active again.
+- `case notACommand`  
+  The item is a submenu or a separator, or it has no action.
 
 ## ErgonPinnedContext
 

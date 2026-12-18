@@ -130,6 +130,7 @@ struct Action
 - `let effect: DynamicTool.Effect`
 - `let inputSchema: JSONValue`
 - `let name: String`
+- `let needsRunningApp: Bool`
 - `let outputSchema: JSONValue?`
 
 ## ActionRuntime.ConfigurationError
@@ -356,13 +357,17 @@ struct DynamicTool
 - `var duplicates: DynamicTool.DuplicatePolicy { get }`
 - `func duplicates(within seconds: TimeInterval) -> DynamicTool`
 - `let effect: DynamicTool.Effect`
+- `func enabledLikeItsMenuItem(_ selector: String, title: String, of receiver: @escaping @MainActor @Sendable () throws -> AnyObject?) -> DynamicTool`
 - `func exactlyOnce() -> DynamicTool`
 - `func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool`
 - `var hooks: [AppHook] { get }`
 - `init(name: String, description: String, arguments: [SchemaProperty], effect: DynamicTool.Effect, preview: (@Sendable (ToolArguments) -> ActionPreview)? = nil, run: @escaping @Sendable (ToolArguments) async throws -> String, undo: (@Sendable (ToolArguments) async throws -> String)? = nil)`
 - `func limited(_ limits: [String : InputLimits]) throws -> DynamicTool`
 - `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`
+- `static func menuCommand(_ name: String, description: String, action: String, title: String) -> DynamicTool`
+- `static func menuCommand(_ name: String, description: String, path: [String]) -> DynamicTool`
 - `let name: String`
+- `var needsRunningApp: Bool { get }`
 - `let outputSchema: JSONValue?`
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`
 - `func pinnedToReceiver(_ receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`
@@ -373,6 +378,7 @@ struct DynamicTool
 - `func registersUndo(as actionName: String, on receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`
 - `func repeatable() -> DynamicTool`
 - `func requiringDeviceOwner() -> DynamicTool`
+- `func runningAppOnly() -> DynamicTool`
 - `var schema: ErgonSchema { get }`
 
 ## DynamicTool.ApprovalPolicy
@@ -536,6 +542,45 @@ enum ErgonLocalization
 - `static var language: String? { get set }`
 - `static let languages: [String]`
 - `static var scoped: String? { get }`
+
+## ErgonMenuCommand
+
+```swift
+@MainActor struct ErgonMenuCommand
+```
+
+- `@MainActor static func find(_ path: [String], in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`
+- `@MainActor static func find(action: String, title: String, in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`
+- `@MainActor let isEnabled: Bool`
+- `@MainActor let item: NSMenuItem`
+- `@MainActor var name: String { get }`
+- `nonisolated static func name(_ path: [String]) -> String`
+- `@MainActor func perform() throws`
+- `@MainActor let target: AnyObject?`
+- `@MainActor let window: NSWindow?`
+
+## ErgonMenuUnavailable
+
+```swift
+struct ErgonMenuUnavailable
+```
+
+- `let cause: ErgonMenuUnavailable.Cause`
+- `var code: String { get }`
+- `let command: String`
+- `var reason: String { get }`
+
+## ErgonMenuUnavailable.Cause
+
+```swift
+enum Cause
+```
+
+- `case ambiguous`
+- `case disabled`
+- `case missing`
+- `case needsFocus`
+- `case notACommand`
 
 ## ErgonPinnedContext
 
@@ -740,6 +785,8 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   How often clients may call. Set it before serving.
 - `@MainActor var maximumWaitingWrites: Int`  
   How many writes may wait. One more is refused with `write_pending`.
+- `nonisolated static let needsAppField: String`  
+  `_meta` key on a listed tool that only the running app serves: `true`. With the app closed a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
 - `nonisolated static let pageField: String`  
   `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more remain, `nextOffset`. See ``ResultPage``.
 - `@MainActor let pendingWrites: PendingWrites`  
