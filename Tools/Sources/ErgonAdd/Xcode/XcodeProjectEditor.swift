@@ -161,7 +161,8 @@ enum XcodeProjectEditor {
         for file in edit.allGenerated {
             let full = (sourceRoot + Path(file)).string
             let inSync = synchronized.contains { full.hasPrefix($0 + "/") }
-            let reference = try project.fileReferences.first { try $0.fullPath(sourceRoot: sourceRoot)?.string == full }
+            // A reference outside every group has no full path; it cannot be one of ergon's.
+            let reference = project.fileReferences.first { (try? $0.fullPath(sourceRoot: sourceRoot))??.string == full }
             let wanted = edit.files.contains(file)
             if wanted, !inSync {
                 let fileReference: PBXFileReference
@@ -245,9 +246,18 @@ func versionLess(_ a: String, _ b: String) -> Bool {
 }
 
 /// `path` relative to the folder `base`. Both must be absolute or both relative to the same folder.
+/// Works on the text only: `.` and `..` are folded, links are not followed (standardizingPath
+/// would drop /private from a path that exists and keep it on one that does not).
 func relative(_ path: String, to base: String) -> String {
-    let target = (path as NSString).standardizingPath.split(separator: "/")
-    let from = (base as NSString).standardizingPath.split(separator: "/")
+    func components(_ path: String) -> [Substring] {
+        var parts: [Substring] = []
+        for part in path.split(separator: "/") where part != "." {
+            if part == "..", let last = parts.last, last != ".." { parts.removeLast() } else { parts.append(part) }
+        }
+        return parts
+    }
+    let target = components(path)
+    let from = components(base)
     var common = 0
     while common < target.count, common < from.count, target[common] == from[common] { common += 1 }
     let up = Array(repeating: "..", count: from.count - common)
