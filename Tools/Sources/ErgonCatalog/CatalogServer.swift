@@ -253,6 +253,10 @@ public actor CatalogServer {
         switch CatalogPolicy.refusal(app: appID, tool: tool, entries: entries, list: list, client: clientName) {
         case .unknownTool:
             return Self.unknownTool(id)
+        case .paused:
+            return Self.refused(
+                id, ErrorCode.appPaused,
+                "\(appID) is paused for this client. Nothing ran. The user resumes it with `ergon catalog resume \(appID)` (and `--client` when it was paused for one client) or from the Ergon menu bar.")
         case .commandChanged:
             let command = entries.first { $0.id == appID }?.command.joined(separator: " ") ?? ""
             return Self.refused(
@@ -470,6 +474,7 @@ public actor CatalogServer {
         /// The tool was allowed as a read and is now a write, or the reverse. A JSON-RPC error.
         /// Nothing ran.
         public static let effectChanged = "effect_changed"
+        public static let appPaused = "app_paused"
         /// `resources/read` of an address this client cannot reach: not `ergon://<app>/...`, an app
         /// it may not use, or a resource the app does not list. JSON-RPC error `-32002`. Nothing ran.
         public static let unknownResource = "unknown_resource"

@@ -4,6 +4,6 @@
 >> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {}}}
 (while the request is shown: press Deny)
 << {"id":2,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"denied"}},"content":[{"text":"Write denied by host.","type":"text"}],"isError":true}}
-(answered after 2.9s)
+(answered after 2.8s)
 stderr: Relaying to the running CotEditor app at ~/Library/Containers/dev.ergon.demo.CotEditor/Data/tmp/ergon-501/CotEditor.sock.
 PASS

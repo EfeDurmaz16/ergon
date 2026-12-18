@@ -301,6 +301,26 @@
         }
       }
     },
+    "AI apps can work with %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zeka uygulamaları %@ ile çalışabilir"
+          }
+        }
+      }
+    },
+    "AI apps on this Mac can ask %1$@ to do things for you. Nothing is connected yet: an AI app can reach %1$@ only after you add it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'teki yapay zeka uygulamaları, sizin adınıza %1$@ uygulamasından bir şeyler yapmasını isteyebilir. Henüz hiçbir şey bağlı değil: bir yapay zeka uygulaması %1$@ uygulamasına ancak siz onu ekledikten sonra ulaşabilir."
+          }
+        }
+      }
+    },
     "AI apps that gave no name": {
       "localizations": {
         "tr": {
@@ -317,6 +337,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eklediğiniz yapay zeka uygulamaları %1$@ verilerini okuyabilir. Verilerinizi değiştiren her işlem önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "Actions %1$@ shares: %2$lld. Reading does not ask. Anything that changes your data asks you first, here in %1$@, and nothing changes unless you approve.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasının paylaştığı işlem sayısı: %2$lld. Okuma işlemleri sormaz. Verilerinizi değiştiren her işlem önce burada, %1$@ içinde size sorar ve siz onaylamadıkça hiçbir şey değişmez."
+          }
+        }
+      }
+    },
+    "Actions %1$@ shares: %2$lld. They only read. Nothing here can change your data.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasının paylaştığı işlem sayısı: %2$lld. Bunlar yalnızca okur. Buradaki hiçbir şey verilerinizi değiştiremez."
           }
         }
       }
@@ -691,6 +731,16 @@
         }
       }
     },
+    "OK": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamam"
+          }
+        }
+      }
+    },
     "One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with “ergon catalog allow” and “ergon catalog deny”. The switches above apply here too.": {
       "localizations": {
         "tr": {
@@ -701,12 +751,32 @@
         }
       }
     },
+    "Open Settings…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarları Aç…"
+          }
+        }
+      }
+    },
     "Opens %@ when a change is asked for while it is closed, so you can approve it.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ kapalıyken bir değişiklik istenirse onaylayabilmeniz için uygulamayı açar."
+          }
+        }
+      }
+    },
+    "Paused": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duraklatıldı"
           }
         }
       }
@@ -777,6 +847,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ uygulamasından kaldırıldı. %1$@ açıksa, siz onu kapatana kadar %2$@ uygulamasına ulaşmaya devam edebilir. Hemen durdurmak için en üstteki anahtarı kapatın."
+          }
+        }
+      }
+    },
+    "Settings shows which AI apps have %@ and what they asked for. One switch there turns all of it off.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar, hangi yapay zeka uygulamalarında %@ olduğunu ve neler istediklerini gösterir. Oradaki tek bir anahtar hepsini kapatır."
           }
         }
       }
@@ -877,6 +957,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Neler Yapabilirler"
+          }
+        }
+      }
+    },
+    "What they can do": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neler yapabilirler"
+          }
+        }
+      }
+    },
+    "What this means": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu ne demek"
+          }
+        }
+      }
+    },
+    "Where to change it": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nereden değiştirilir"
           }
         }
       }

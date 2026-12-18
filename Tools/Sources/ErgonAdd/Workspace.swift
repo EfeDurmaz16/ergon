@@ -19,6 +19,9 @@ public struct AddRequest: Sendable {
     public var effect: ErgonManifest.Action.Effect?
     public var description: String?
     public var target: String?
+    /// `--scheme` and `--configuration` for an Xcode app target.
+    public var scheme: String?
+    public var configuration: String?
     public var ergonPath: String?
     public var ergonURL: String?
     public var ergonFrom: String?
@@ -39,6 +42,7 @@ public struct AddRequest: Sendable {
     public var strong: Bool?
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
+    public var readContext: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -58,8 +62,10 @@ public struct AddRequest: Sendable {
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
-                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil) {
+                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
+                readContext: Bool? = nil) {
         self.showChanges = showChanges
+        self.readContext = readContext
         self.receiver = receiver
         self.context = context
         self.strong = strong
@@ -222,7 +228,40 @@ public struct Workspace {
     // MARK: Scan
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
-        try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
+        var report = try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return report }
+        // In an Xcode project the module is the target that compiles the file, not a path guess:
+        // a file of a framework target is in that framework, every other file in the app.
+        let modules = xcodeLibraryModules(project)
+        for index in report.candidates.indices {
+            report.candidates[index].moduleHint = modules[report.candidates[index].file]
+        }
+        return report
+    }
+
+    /// A declaration in a framework of the Xcode project must be public for the app to call it.
+    func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return }
+        guard let module = candidate.moduleHint else {
+            // Not in a framework: then it must be one of the app target's own files.
+            guard let name = manifest.target.name, let app = try xcodeTargets(project).first(where: { $0.name == name }) else { return }
+            let file = candidate.file
+            let own = app.sourceFiles.contains(file) || app.synchronizedFolders.contains { file.hasPrefix($0 + "/") }
+            guard !own else { return }
+            throw AddError("\(file) is not compiled by the app target \(name), so the generated code cannot call \(candidate.qualifiedName). Add the file to \(name) in Xcode, or run ergon add for the target that has it.")
+        }
+        let app: String? = generatedModule(manifest)
+        let access: String = candidate.signature.effectiveAccessLevel
+        guard module != app, access != "public", access != "open" else { return }
+        let target: String = manifest.target.name ?? "app"
+        throw AddError("\(candidate.qualifiedName) is in the \(module) framework, and the generated code is in the app target \(target). Make it public, then run ergon add again.")
+    }
+
+    /// The module the generated files compile in: the SwiftPM target, or the Xcode app target.
+    func generatedModule(_ manifest: ErgonManifest) -> String? {
+        if let module = manifest.target.module { return module }
+        guard manifest.target.kind == .xcode, let product = manifest.target.product else { return nil }
+        return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
     }
 
     // MARK: Add and remove
@@ -251,11 +290,22 @@ public struct Workspace {
             throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
         }
         var manifest = try loadManifest() ?? newManifest(request)
+        if request.scheme != nil || request.configuration != nil {
+            guard manifest.target.kind == .xcode, let project = manifest.target.project, let target = manifest.target.name else {
+                throw AddError("--scheme and --configuration are for an Xcode app target.")
+            }
+            // Later adds can change them; what is not passed stays as ergon.json has it.
+            let picked = try xcodeSchemeAndConfiguration(project: project, target: target,
+                                                         scheme: request.scheme ?? manifest.target.scheme,
+                                                         configuration: request.configuration ?? manifest.target.configuration)
+            (manifest.target.scheme, manifest.target.configuration) = picked
+        }
         try checkInside(manifest.target.path)
         let report = try scan(manifest)
         guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
+        try checkVisible(candidate, manifest)
         let name = request.name ?? defaultName(candidate)
         guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
             throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
@@ -284,6 +334,10 @@ public struct Workspace {
         if request.showChanges == true, live.receiver == nil {
             throw AddError("--show-changes needs --receiver: the action is tried on the live object without letting it write.")
         }
+        if request.readContext == true, effect != .write || live.context != .selection {
+            throw AddError("--read-context is for writes with --context selection: it adds a read of what the write is pinned to.")
+        }
+        let readContext = effect == .write && live.context == .selection && (request.readContext ?? existing?.readContext) == true
         let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
@@ -308,8 +362,8 @@ public struct Workspace {
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
-                                          acceptedEffects: accepted)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
+                                          readContext: readContext ? true : nil, acceptedEffects: accepted)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
@@ -390,7 +444,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -400,7 +454,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)

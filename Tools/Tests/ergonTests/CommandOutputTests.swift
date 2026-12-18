@@ -24,6 +24,13 @@ struct CommandOutputTests {
         #expect(help(for: "--version") == nil)
     }
 
+    @Test func anIDFromAScanOfTheWorkspaceFolderWorksWithProject() {
+        // `ergon scan` in Suite prints Mail/Mail/Inbox.swift#...; with --project Mail/Mail.xcodeproj the root is Suite/Mail.
+        #expect(idUnderRoot("Mail/Mail/Inbox.swift#replies(in:)", root: "/w/Suite/Mail", here: "/w/Suite") == "Mail/Inbox.swift#replies(in:)")
+        #expect(idUnderRoot("Mail/Inbox.swift#replies(in:)", root: "/w/Suite/Mail", here: "/w/Suite/Mail") == "Mail/Inbox.swift#replies(in:)")
+        #expect(idUnderRoot("Chat/Chat/Mentions.swift#m()", root: "/w/Suite/Mail", here: "/w/Suite") == "Chat/Chat/Mentions.swift#m()")
+    }
+
     @Test func scanShowsBindableCandidatesFirstAndCountsWhatItHides() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "ergon-scanview-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

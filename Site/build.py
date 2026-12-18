@@ -754,6 +754,8 @@ def build(config: dict, repo_root: Path, out_dir: Path, site_dir: Path = SITE_DI
     for src_dir, dest in config.get("assets", {}).items():
         shutil.copytree(repo_root / src_dir, out_dir / dest)
     shutil.copyfile(site_dir / "style.css", out_dir / "style.css")
+    shutil.copyfile(site_dir / "search.js", out_dir / "search.js")
+    search: list[dict] = []
     layout = string.Template((site_dir / "layout.html").read_text(encoding="utf-8"))
     linker = Linker(repo_root, config, warnings)
 
@@ -773,6 +775,7 @@ def build(config: dict, repo_root: Path, out_dir: Path, site_dir: Path = SITE_DI
             body = text.replace("<!-- sitemap -->", _nav_html(config, None))
             title = page.get("title", "Ergon")
         is_home = not page.get("nav")
+        search += search_entries(output, title.removesuffix(" · Ergon"), body)
         nav = _nav_html(config, output)
         page_html = layout.substitute(
             title=escape(title),
@@ -790,8 +793,34 @@ def build(config: dict, repo_root: Path, out_dir: Path, site_dir: Path = SITE_DI
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(page_html, encoding="utf-8")
 
+    # A script, not JSON to fetch, so search also works when the site is opened from a folder.
+    index = json.dumps(search, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    (out_dir / "search-index.js").write_text(f"window.ERGON_SEARCH = {index};\n", encoding="utf-8")
     (out_dir / MARKER).write_text("Written by Site/build.py. Safe to delete.\n", encoding="utf-8")
     return warnings
+
+
+_SECTION = re.compile(r'<h([123]) id="([^"]+)">(.*?)</h\1>', re.S)
+
+
+def search_entries(output: str, title: str, body: str) -> list[dict]:
+    """One entry for each heading of a page: where it is, and the text under it.
+
+    Text before the first heading belongs to the page itself. Code blocks are left in,
+    since a command or a flag is often what is searched for.
+    """
+    entries = []
+    matches = list(_SECTION.finditer(body))
+    edges = [(None, title, 0)] + [(m.group(2), strip_tags(m.group(3)), m.end()) for m in matches]
+    for index, (anchor, heading, start) in enumerate(edges):
+        end = matches[index].start() if index < len(matches) else len(body)
+        # A space for each tag, so the last word of one block and the first of the next stay apart.
+        text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", body[start:end])).split())
+        heading = html.unescape(heading)
+        if anchor is None and not text:
+            continue
+        entries.append({"u": output + (f"#{anchor}" if anchor else ""), "t": title, "h": heading, "x": text})
+    return entries
 
 
 def main(argv: list[str] | None = None) -> int:

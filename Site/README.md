@@ -34,6 +34,10 @@ Add one line to `pages` in `Site/site.json`:
 
 The page title is the file's first `#` heading.
 
+## Search
+
+The build writes `search-index.js` next to the pages: one entry for each heading, with the text under it, code included. `search.js` loads it the first time the box is used and lists the entries that contain every word typed, headings first. It is a script and not JSON to fetch, so search also works when the site is opened from a folder. Nothing is sent anywhere.
+
 ## How links are handled
 
 The build rewrites every relative link it finds in a page:
@@ -68,6 +72,7 @@ External `http` and `https` links are kept as written and are not fetched.
 | `site.json` | Pages, navigation, asset folders, repository URL, CLI reference sources |
 | `layout.html` | The page frame, filled with `string.Template` |
 | `style.css` | The one stylesheet. Light and dark follow `prefers-color-scheme` |
+| `search.js` | The search box. It reads `search-index.js`, which the build writes: one entry for each heading of each page. No network and no dependency. Without JavaScript the box is not shown |
 | `pages/index.html` | The landing page. `<!-- sitemap -->` becomes the list of all pages |
 | `pages/cli.md` | The CLI reference |
 | `tests/test_build.py` | One test per way the build can break |

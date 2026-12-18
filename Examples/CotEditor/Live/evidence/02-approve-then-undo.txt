@@ -2,14 +2,14 @@
 << {"id":1,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/sdk":{"version":"0.1.0"}},"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"CotEditor","version":"0.1.0"}}}
 >> {"jsonrpc": "2.0", "method": "notifications/initialized"}
 >> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "selectionInfo", "arguments": {}}}
-<< {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"duplicateLines\":3,\"document\":\"dupes.txt\",\"selectedLines\":6}","type":"text"}],"structuredContent":{"value":{"document":"dupes.txt","duplicateLines":3,"selectedLines":6}}}}
+<< {"id":2,"jsonrpc":"2.0","result":{"content":[{"text":"{\"duplicateLines\":3,\"selectedLines\":6,\"document\":\"dupes.txt\"}","type":"text"}],"structuredContent":{"value":{"document":"dupes.txt","duplicateLines":3,"selectedLines":6}}}}
 (answered after 0.0s)
 >> {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {}}}
 (while the request is shown: sheet )
 (while the request is shown: dump )
 (while the request is shown: press Approve)
 << {"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"deleteDuplicateLines completed.","type":"text"}]}}
-(answered after 4.0s)
+(answered after 3.8s)
 stderr: Relaying to the running CotEditor app at ~/Library/Containers/dev.ergon.demo.CotEditor/Data/tmp/ergon-501/CotEditor.sock.
 the approval sheet showed:
 dupes.txt: 3 lines removed, from line 3.
@@ -18,6 +18,8 @@ dupes.txt: 3 lines removed, from line 3.
   plum
 - pear
 - apple
+
+Can be undone: Edit > Undo Delete Duplicate Lines.
 document after approve:
 apple
 pear
@@ -35,4 +37,6 @@ apple
 --- below the selection ---
 pear
 apple
+
+the Edit menu item was: Undo Delete Duplicate Lines
 PASS

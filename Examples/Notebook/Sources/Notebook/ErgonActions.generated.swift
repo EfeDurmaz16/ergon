@@ -1,4 +1,4 @@
-// ergon:generated sha256:4104764c8ac19c54e585de77c1197adba00f81068431dde0577ba95702db0cf5. Do not edit; run `ergon generate`.
+// ergon:generated sha256:7af787da5d8e00a9aa5191797e84a38f101855a08249a47037c71c113d0b1621. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -28,6 +28,7 @@ enum ErgonActions {
                     return receiver.addNote(title: title, body: body)
                 }
             )
+            .registersUndo(as: "Add Note") { try ErgonActions.currentNotebook() }
             .pinnedToReceiver { try ErgonActions.currentNotebook() }
         )
         tools.append(
@@ -55,6 +56,7 @@ enum ErgonActions {
                     return receiver.archiveSelectedNotes()
                 }
             )
+            .registersUndo(as: "Archive Selected Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewArchiveSelectedNotes", found: (ErgonActions.self as Any) is ErgonPreviewArchiveSelectedNotes.Type)
         )
@@ -83,6 +85,7 @@ enum ErgonActions {
                     return receiver.deleteArchivedNotes()
                 }
             )
+            .registersUndo(as: "Delete Archived Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewDeleteArchivedNotes", found: (ErgonActions.self as Any) is ErgonPreviewDeleteArchivedNotes.Type)
             .requiringDeviceOwner()

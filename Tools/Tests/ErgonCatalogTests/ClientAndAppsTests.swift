@@ -190,7 +190,7 @@ struct AppsToolTests {
         let document = try JSON.parse(text)
         #expect(Set(document.objectValue!.keys) == ["format", "catalog", "apps", "problems", "unregisteredGrants"])
         let app = try #require(document["apps"]?[0])
-        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "bundleID", "appPath", "socket", "launchFor", "installed", "staleCommands", "tools"])
+        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "bundleID", "appPath", "socket", "launchFor", "pausedFor", "installed", "staleCommands", "tools"])
         #expect(app["state"] == "allowed")
         #expect(app["running"] == false)
         let tool = try #require(app["tools"]?[0])

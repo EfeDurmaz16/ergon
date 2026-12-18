@@ -1,4 +1,4 @@
-// ergon:generated sha256:948cb217aba03b949dd10fc360686407e9e0990bd7b3b4081e859820a17d9d60. Do not edit; run `ergon generate`.
+// ergon:generated sha256:0525ec67523e0138b0d444a9df88c1124a57323e320eb15ec8f203b229fffcca. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -31,6 +31,7 @@ enum ErgonActions {
                     return "removeDuplicateLines completed."
                 }
             )
+            .registersUndo(as: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
         )
         tools.append(
@@ -65,6 +66,7 @@ enum ErgonActions {
                     return "sortSelectedLines completed."
                 }
             )
+            .registersUndo(as: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
         )
         tools.append(
@@ -89,6 +91,7 @@ enum ErgonActions {
                     return "uppercaseSelection completed."
                 }
             )
+            .registersUndo(as: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
         )
         tools.append(

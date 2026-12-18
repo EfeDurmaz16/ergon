@@ -14,6 +14,7 @@ public func catalogListJSON(
             "bundleID": entry.bundleID.map(JSON.string) ?? .null, "appPath": entry.appPath.map(JSON.string) ?? .null,
             "socket": entry.socket.map(JSON.string) ?? .null,
             "launchFor": .array(status.launchFor.map(JSON.string)),
+            "pausedFor": .array(status.pausedFor.map(JSON.string)),
             "installed": .bool(status.installed),
             "staleCommands": .array(status.staleCommands.map { .array($0.map(JSON.string)) }),
             "tools": .array(
@@ -65,6 +66,7 @@ public func catalogListText(store: CatalogStore, statuses: [AppStatus], open: Se
             lines.append("\tallowed before as: \(command.joined(separator: " "))")
         }
         if !status.launchFor.isEmpty { lines.append("\topens for writes: " + who(status.launchFor)) }
+        if !status.pausedFor.isEmpty { lines.append("\tpaused for: " + who(status.pausedFor) + " (`ergon catalog resume " + status.entry.id + "`)") }
         for tool in status.tools {
             var note = tool.allowedFor.isEmpty ? "-" : "allowed for " + who(tool.allowedFor)
             if !tool.effectChangedFor.isEmpty {
