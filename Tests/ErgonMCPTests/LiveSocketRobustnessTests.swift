@@ -42,6 +42,16 @@ struct LiveSocketRobustnessTests {
         #expect(condition(), "\(what)")
     }
 
+    /// Blocking socket calls run on a thread of their own. On Swift's shared pool, which has one
+    /// thread per core, a few blocked reads leave nothing to run the rest of the tests.
+    private nonisolated static func offPool<T: Sendable>(_ work: @escaping @Sendable () -> T) -> Task<T, Never> {
+        Task.detached {
+            await withCheckedContinuation { continuation in
+                Thread.detachNewThread { continuation.resume(returning: work()) }
+            }
+        }
+    }
+
     private nonisolated static func send(_ fd: Int32, _ text: String) -> Bool {
         let bytes = Array(text.utf8)
         return LiveSocket.writeAll(fd, bytes, bytes.count)
@@ -64,7 +74,7 @@ struct LiveSocketRobustnessTests {
     private func anotherClientIsServed(_ live: LiveSocketServer) async throws {
         let fd = try LiveSocket.connect(to: live.path)
         defer { close(fd) }
-        let answer = await Task.detached { () -> String? in
+        let answer = await Self.offPool { () -> String? in
             _ = Self.send(fd, #"{"jsonrpc":"2.0","id":"other","method":"ping"}"# + "\n")
             return Self.line(fd)
         }.value
@@ -81,7 +91,7 @@ struct LiveSocketRobustnessTests {
         let total = 120_000
         let block = String(repeating: Self.ping + "\n", count: 1000)
         let sent = Counter()
-        let writer = Task.detached {
+        let writer = Self.offPool {
             for _ in 0..<(total / 1000) {
                 guard Self.send(fd, block) else { return }
                 sent.add(1000)
@@ -99,7 +109,7 @@ struct LiveSocketRobustnessTests {
         try await anotherClientIsServed(live)
 
         // Once the client reads, every request is answered, in order, and none is lost.
-        let answered = await Task.detached { () -> Int in
+        let answered = await Self.offPool { () -> Int in
             var count = 0
             while count < total, let answer = Self.line(fd, seconds: 20), answer.contains(#""result":{}"#) { count += 1 }
             return count
@@ -115,7 +125,7 @@ struct LiveSocketRobustnessTests {
         let fd = try LiveSocket.connect(to: live.path)
         defer { close(fd) }
         let megabyte = String(repeating: "x", count: 1 << 20)
-        let closed = await Task.detached { () -> Bool in
+        let closed = await Self.offPool { () -> Bool in
             // 9 MiB with no newline is past the 8 MiB a line may have.
             for _ in 0..<9 where !Self.send(fd, megabyte) { return true }
             return Self.line(fd) == nil
@@ -134,7 +144,7 @@ struct LiveSocketRobustnessTests {
         let text = String(repeating: "a", count: 4 << 20)
         let meta = #""_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}"#
         let request = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{\#(meta),"name":"lookup","arguments":{"text":"\#(text)"}}}"# + "\n"
-        let answer = await Task.detached { () -> String? in
+        let answer = await Self.offPool { () -> String? in
             // Send from another thread: the answer is as large as the request, and both ends block.
             let sender = Thread { _ = Self.send(fd, request) }
             sender.start()
@@ -150,7 +160,7 @@ struct LiveSocketRobustnessTests {
         defer { live.stop() }
         let fd = try LiveSocket.connect(to: live.path)
         defer { close(fd) }
-        let answers = await Task.detached { () -> [String?] in
+        let answers = await Self.offPool { () -> [String?] in
             var random = SystemRandomNumberGenerator()
             for _ in 0..<50 {
                 var bytes = (0..<200).map { _ in UInt8.random(in: 0...255, using: &random) }.filter { $0 != 0x0A }
@@ -173,7 +183,7 @@ struct LiveSocketRobustnessTests {
         defer { live.stop() }
         let fd = try LiveSocket.connect(to: live.path)
         defer { close(fd) }
-        let answer = await Task.detached { () -> String? in
+        let answer = await Self.offPool { () -> String? in
             for byte in Array((Self.ping + "\n").utf8) {
                 guard LiveSocket.writeAll(fd, [byte], 1) else { return nil }
                 usleep(2000)
@@ -182,7 +192,7 @@ struct LiveSocketRobustnessTests {
         }.value
         #expect(answer?.contains(#""result":{}"#) == true)
         // While a second, half-sent request sits there, the app still serves others.
-        _ = await Task.detached { Self.send(fd, #"{"jsonrpc":"2.0","id":2,"#) }.value
+        _ = await Self.offPool { Self.send(fd, #"{"jsonrpc":"2.0","id":2,"#) }.value
         try await anotherClientIsServed(live)
     }
 
@@ -209,7 +219,7 @@ struct LiveSocketRobustnessTests {
         for round in 0..<40 {
             let fd = try LiveSocket.connect(to: live.path)
             let end = endings[round % endings.count]
-            await Task.detached { end(fd) }.value
+            await Self.offPool { end(fd) }.value
         }
         try await until("every slot is free") { live.clientCount == 0 }
         try await anotherClientIsServed(live)
@@ -229,9 +239,11 @@ struct LiveSocketRobustnessTests {
         let refusals = await withTaskGroup(of: String?.self) { group in
             for (index, fd) in extras.enumerated() {
                 group.addTask {
-                    defer { close(fd) }
-                    _ = Self.send(fd, #"{"jsonrpc":"2.0","id":\#(100 + index),"method":"ping"}"# + "\n")
-                    return Self.line(fd)
+                    await Self.offPool {
+                        defer { close(fd) }
+                        _ = Self.send(fd, #"{"jsonrpc":"2.0","id":\#(100 + index),"method":"ping"}"# + "\n")
+                        return Self.line(fd)
+                    }.value
                 }
             }
             var all: [String?] = []
@@ -246,8 +258,10 @@ struct LiveSocketRobustnessTests {
         let answers = await withTaskGroup(of: Bool.self) { group in
             for fd in open {
                 group.addTask {
-                    _ = Self.send(fd, Self.ping + "\n")
-                    return Self.line(fd)?.contains(#""result":{}"#) == true
+                    await Self.offPool {
+                        _ = Self.send(fd, Self.ping + "\n")
+                        return Self.line(fd)?.contains(#""result":{}"#) == true
+                    }.value
                 }
             }
             var all: [Bool] = []
@@ -273,16 +287,39 @@ struct LiveSocketRobustnessTests {
         defer { for fd in silent { close(fd) } }
         let noisy = try LiveSocket.connect(to: live.path)
         defer { close(noisy) }
-        let flood = Task.detached { _ = Self.send(noisy, String(repeating: "x", count: 1 << 20)) }
-        let answer = await Task.detached { () -> String? in
+        let flood = Self.offPool { _ = Self.send(noisy, String(repeating: "x", count: 1 << 20)) }
+        let answer = await Self.offPool { () -> String? in
             _ = Self.send(first, Self.ping + "\n")
             return Self.line(first, seconds: 1)
         }.value
         #expect(answer?.contains(#""result":{}"#) == true)
         // Each is refused on its own within the two seconds the refusal waits.
-        let refused = await Task.detached { silent.map { Self.line($0, seconds: 4) } }.value
+        let refused = await Self.offPool { silent.map { Self.line($0, seconds: 4) } }.value
         #expect(refused.allSatisfy { $0?.contains(#""id":null"#) == true })
         await flood.value
+    }
+    /// The app's own work can fill the process's shared queue, and a small machine has few
+    /// threads for it. Telling a client why it is refused must not wait for that queue.
+    @Test func aRefusalDoesNotWaitForTheSharedQueue() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let live = try live()
+        defer { live.stop() }
+        live.maximumClients = 1
+        let first = try LiveSocket.connect(to: live.path)
+        defer { close(first) }
+        try await until("one is connected") { live.clientCount == 1 }
+        // Fill the shared queue with work that does not finish.
+        let gate = DispatchSemaphore(value: 0)
+        let jobs = 200
+        for _ in 0..<jobs { DispatchQueue.global().async { gate.wait() } }
+        defer { for _ in 0..<jobs { gate.signal() } }
+        let extra = try LiveSocket.connect(to: live.path)
+        defer { close(extra) }
+        let refusal = await Self.offPool { () -> String? in
+            _ = Self.send(extra, #"{"jsonrpc":"2.0","id":"late","method":"ping"}"# + "\n")
+            return Self.line(extra, seconds: 5)
+        }.value
+        #expect(refusal?.contains(#""id":"late""#) == true && refusal?.contains("its limit") == true, "\(refusal ?? "no answer")")
     }
 }
 

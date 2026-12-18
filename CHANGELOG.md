@@ -36,6 +36,9 @@ First version meant for outside developers. Not tagged yet.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
 - The live socket holds back a client that does not read its answers instead of buffering for it, reads a long line in linear time, and no longer dies of SIGPIPE when a client resets its connection.
 - Optional `about:` text turns on one MCP resource, `ergon://<app>/about`, that describes the app and its exposed actions for a model. Off by default. `ergon add --about` and `ergon generate --about` record it in `ergon.json` and generate the argument.
+- Fixed: the duplicate rules were kept per log file. An app that got `receipts-<pid>.jsonl` because a client's own process held `receipts.jsonl` forgot its `exactlyOnce` writes and its 10 minute window at the next launch. The rules now read every receipt log in the app's folder, the logs share one key, and two processes reserve under a lock.
+- A `receipts.jsonl` over 4 MiB is set aside as `receipts-archive-<time>.jsonl` at the next start. Nothing is deleted and its writes still count as duplicates.
+- `docs/security.md` has a threat model that ties each claim to a test.
 - Each receipt names the calling client in an optional `client` field. Older logs stay valid. A call refused because the user turned access off carries the code `access_off`.
 - The in-app model path uses the same 10 minute duplicate window as MCP, instead of refusing a repeated intent forever.
 - `requiringDeviceOwner()` asks for Touch ID or the password after the prompt for chosen writes.

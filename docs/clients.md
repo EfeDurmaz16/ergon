@@ -35,9 +35,9 @@ A failed call has a stable code. Read the code, not the text: the text is writte
 
 - A tool result with `isError: true` carries `_meta["dev.ergon/error"].code`. The app's codes reach you unchanged through the catalog. The full list, with "did anything run?", is in [What a client can rely on](mcp.md#what-a-client-can-rely-on).
 - The catalog adds its own codes, listed in [the local catalog](local-catalog.md#error-codes):
-  - `launch_failed` and `launch_timeout`: nothing ran.
+  - `launch_failed`, `launch_timeout` and `app_missing` (the app was moved or deleted): nothing ran.
   - `app_unreachable`: for a write, the outcome is unknown.
-- A tool your client may not reach is a JSON-RPC error `-32602 Unknown tool`, with `error.data["dev.ergon/error"].code = "unknown_tool"`. This covers a tool that is not registered, not allowed for this client, or changed since the user allowed it. An app sends the same JSON-RPC error for a name it does not serve.
+- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served).
 
 ## Discovery: `ergon_apps`
 
@@ -45,7 +45,7 @@ A failed call has a stable code. Read the code, not the text: the text is writte
 
 ```json
 [{"id": "timesheet", "name": "Timesheet", "tools": 2, "running": false,
-  "writes": ["timesheet__logWork"], "writesWhenClosed": "fail"}]
+  "writes": ["timesheet__logWork"], "writesWhenClosed": "fail", "installed": true}]
 ```
 
 - `running`: the app is open now.
@@ -55,6 +55,7 @@ A failed call has a stable code. Read the code, not the text: the text is writte
   - `open`: the catalog opens it, then the app asks the user.
   - `run`: the app has no live window to approve in; its own server handles the write.
   - `none`: no writes are allowed.
+- `installed`: false when the app was moved or deleted since it registered. Its calls fail with `app_missing` until the user opens it again.
 
 Call `ergon_apps` before a write so the model can tell the user what will happen. For example: "Timesheet is closed; open it and I will log the time."
 
@@ -140,6 +141,7 @@ public struct ErgonApp: Sendable, Equatable {
     public var running: Bool
     public var writes: [String]
     public var writesWhenClosed: WritesWhenClosed  // .fail, .open, .run, .none, .unknown(String)
+    public var installed: Bool        // false: moved or deleted since it registered
 }
 
 public struct ErgonTool: Sendable, Equatable {
@@ -173,7 +175,8 @@ public enum ErgonClientError: Error, Sendable, Equatable {
 public enum ErgonErrorCode: Sendable, Equatable {
     case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved,
          writePending, clientClosed, contextChanged, toolFailed, unverified,
-         unknownTool, launchFailed, launchTimeout, appUnreachable
+         unknownTool, launchFailed, launchTimeout, appUnreachable,
+         appMissing, commandChanged, effectChanged, allowlistUnreadable
     /// A code this version does not know. New codes never break a client.
     case unknown(String)
     public init(_ raw: String)

@@ -24,7 +24,7 @@ private let required = ProcessInfo.processInfo.environment["ERGON_REQUIRE_CLIENT
 @Suite(
     "Reference client",
     .enabled(if: required || FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
-    .enabled(if: required || ergon != nil, "needs the ergon product built next to the tests"))
+    .enabled(if: required || ergon != nil, "needs the ergon product built next to the tests"), .realFoldersUntouched)
 struct ReferenceClientTests {
     let catalog = TempCatalog()
 
@@ -49,7 +49,11 @@ struct ReferenceClientTests {
             "--write", "fake__save", "{}", "op-1",
             "--read", "fake__extra", "{}",
         ]
-        process.environment = environment.merging(["ERGON_CATALOG_DIR": catalog.root.path(percentEncoded: false)]) { $1 }
+        process.environment = environment.merging([
+            "ERGON_CATALOG_DIR": catalog.root.path(percentEncoded: false),
+            "ERGON_RECEIPTS_DIR": catalog.root.appending(path: "receipts").path(percentEncoded: false),
+            "ERGON_CATALOG_REGISTER": "0",
+        ]) { $1 }
         let output = Pipe()
         process.standardOutput = output
         process.standardInput = FileHandle.nullDevice

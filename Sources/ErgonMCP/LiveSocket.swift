@@ -290,6 +290,14 @@ public final class LiveSocketServer {
     /// How many clients are connected now.
     public var clientCount: Int { connections.count }
 
+    /// Serial queues get threads of their own, apart from the shared pool.
+    private let refusals = (0..<4).map { DispatchQueue(label: "dev.ergon.live-socket.refuse-\($0)") }
+    private var nextRefusal = 0
+    /// Clients being told they are past the limit. More than this at once are closed unanswered,
+    /// so a crowd of silent connections cannot hold descriptors while they wait their turn.
+    private var refusing = 0
+    private static let maximumRefusals = 64
+
     private func acceptPending() {
         while true {
             let fd = accept(listener, nil, nil)
@@ -308,7 +316,19 @@ public final class LiveSocketServer {
                     ? "\(name) is shutting down. Try again once it is open."
                     : "\(name) is already serving \(connections.count) AI \(connections.count == 1 ? "client" : "clients"), "
                         + "which is its limit. Quit one of them or remove \(name) from it, then try again."
-                DispatchQueue.global().async { LiveSocket.refuseBusy(fd, message: message) }
+                // Each refusal waits up to two seconds for the client's first request, to answer
+                // with its id. That wait runs on queues of this server's own: the process's shared
+                // queue can be full of the app's work, and on a machine with few cores it often is.
+                guard refusing < Self.maximumRefusals else {
+                    close(fd)
+                    continue
+                }
+                refusing += 1
+                refusals[nextRefusal % refusals.count].async { [weak self] in
+                    LiveSocket.refuseBusy(fd, message: message)
+                    Task { @MainActor in self?.refusing -= 1 }
+                }
+                nextRefusal += 1
                 continue
             }
             let connection = LiveConnection(fd: fd, server: server)
