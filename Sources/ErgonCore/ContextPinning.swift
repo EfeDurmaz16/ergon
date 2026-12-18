@@ -18,6 +18,26 @@ extension DynamicTool {
     ///
     /// A read is returned unchanged: it has no approval to outlive.
     public func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool {
+        pinned(to: current, aRunEndsTheContext: true)
+    }
+
+    /// The same write, pinned to the object it is staged for and to nothing else.
+    ///
+    /// With two documents open, the one in front when the user is asked can differ from the one
+    /// in front when they approve. `receiver` finds the object on the main thread, at staging and
+    /// again after approval. If it is another object, or none, the write does not run and the
+    /// client gets `context_changed`. Edits and selection changes in the same object are fine:
+    /// use ``pinned(to:)`` when they matter.
+    ///
+    /// The duplicate check is per object: the same call on another document is a new write, and
+    /// the same call on the same document within the window is still a duplicate.
+    ///
+    /// Generated bindings add this to every write bound with `--receiver` and no `--context`.
+    public func pinnedToReceiver(_ receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool {
+        pinned(to: { ErgonContextToken.receiver(try receiver()) }, aRunEndsTheContext: false)
+    }
+
+    private func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?, aRunEndsTheContext: Bool) -> DynamicTool {
         guard effect != .read else { return self }
         let name = self.name
         let prepare = self.prepare
@@ -46,7 +66,8 @@ extension DynamicTool {
                 // The same arguments in another context are another write, not a duplicate. Neither
                 // is the same call after a run: a write changes what it was pinned to, so the app
                 // can only be back in the same state because the user undid it and asked again.
-                pinnedCall.idempotencyScope = "\(token.digest):\(pinLaunch):\(pins.runs)"
+                // A receiver pin holds across a run: the object is the same one afterwards.
+                pinnedCall.idempotencyScope = aRunEndsTheContext ? "\(token.digest):\(pinLaunch):\(pins.runs)" : "\(token.digest):\(pinLaunch)"
                 return pinnedCall
             },
             check: { inputs in

@@ -335,6 +335,22 @@ extension ErgonLiveObject {
         return (window?.windowController?.document as? NSDocument)?.displayName ?? window?.title
     }
 
+    /// Changes text from code the way AppKit expects: ask the text view, change the storage, tell
+    /// it. The change is on the undo stack, `--show-changes` can show it before it happens, and
+    /// the text stays exactly as written. Returns false when the view refused.
+    ///
+    /// `insertText(_:replacementRange:)` is not the same thing. It is typing: the user's automatic
+    /// substitutions apply a moment later, so `--` can become a dash and straight quotes curly
+    /// ones, after the approval prompt showed something else.
+    @discardableResult
+    public static func replace(_ range: NSRange, in textView: NSTextView, with string: String, actionName: String? = nil) -> Bool {
+        guard textView.shouldChangeText(in: range, replacementString: string), let storage = textView.textStorage else { return false }
+        storage.replaceCharacters(in: range, with: string)
+        textView.didChangeText()
+        if let actionName { textView.undoManager?.setActionName(actionName) }
+        return true
+    }
+
     /// Runs `action` on the text view of `object` without letting it change anything, and
     /// returns the edits it asked for, each as a range of the text now and the replacement.
     ///
