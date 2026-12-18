@@ -46,7 +46,7 @@ extension DynamicTool {
                 // The same arguments in another context are another write, not a duplicate. Neither
                 // is the same call after a run: a write changes what it was pinned to, so the app
                 // can only be back in the same state because the user undid it and asked again.
-                pinnedCall.idempotencyScope = "\(token.digest):\(pins.runs)"
+                pinnedCall.idempotencyScope = "\(token.digest):\(pinLaunch):\(pins.runs)"
                 return pinnedCall
             },
             check: { inputs in
@@ -87,6 +87,9 @@ public enum ErgonPinnedContext {
 }
 
 /// Tokens of staged writes, by their arguments, between staging and the run.
+/// One value per launch, so the run count of an earlier launch never matches this one's.
+private let pinLaunch = UUID().uuidString
+
 private final class PinBoard: @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: [String: ErgonContextToken] = [:]
