@@ -127,6 +127,12 @@ let shapes: [(name: String, id: String, tool: String)] = [
     ("Tuisted", "App/Sources/Initials.swift#initials(of:)", "initials"),     // Tuist shape: App/Sources, Derived/, Info.plist file
 ]
 
+/// Every Xcode fixture, with the candidate and the target `ergon add` needs for it.
+let everyFixture: [(name: String, id: String, tool: String, target: String?)] =
+    [("Plain", greetingID, "greeting", nil), ("Multi", wordsID, "wordCount", "Editor"),
+     ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)]
+    + shapes.map { ($0.name, $0.id, $0.tool, nil) }
+
 @Suite("ergon add on Xcode projects")
 struct XcodeProjectTests {
     @Test func plainAppGetsThePackageTheProductAndTheGeneratedFiles() throws {
@@ -184,6 +190,32 @@ struct XcodeProjectTests {
         #expect(fixture.read(project + "/project.pbxproj") == before)
         #expect(fixture.read(folder + "/ErgonActions.generated.swift") == nil)
         #expect(fixture.read(folder + "/ErgonEntry.generated.swift") == nil)
+    }
+
+    /// `ergon upgrade` between every kind of source, then `ergon remove`: the project file is the
+    /// developer's again, byte for byte, on every fixture. Pods' own project is never touched.
+    @Test(arguments: everyFixture)
+    func upgradeThenRemoveRestoresTheProject(name: String, id: String, tool: String, target: String?) throws {
+        for start in [nil, "main"] as [String?] {
+            let fixture = try XcodeFixture(name)
+            defer { fixture.cleanUp() }
+            let pods = fixture.read("Pods/Pods.xcodeproj/project.pbxproj")
+            if let start { try fixture.add(id, target: target, url: ergonRepository, branch: start) } else { try fixture.add(id, target: target) }
+            let manifest = try #require(try fixture.workspace.loadManifest())
+            let project = try #require(manifest.target.project) + "/project.pbxproj"
+            let before = try String(contentsOf: fixtures.appendingPathComponent(name + "/" + project), encoding: .utf8)
+            for source in [ErgonManifest.Dependency.remote(url: ergonRepository, branch: "main"),
+                           .remote(url: ergonRepository, branch: "release"),
+                           .remote(url: ergonRepository, from: "0.2.0"),
+                           .local(path: fixture.ergonRealPath),
+                           .remote(url: ergonRepository, branch: "main")] {
+                try fixture.move(to: source)
+                #expect(try fixture.move(to: source).isEmpty, "\(name): moving to \(source) twice changed the project")
+            }
+            try fixture.remove(tool)
+            #expect(fixture.read(project) == before, "\(name) from \(start ?? "a checkout")")
+            #expect(fixture.read("Pods/Pods.xcodeproj/project.pbxproj") == pods)
+        }
     }
 
     @Test(arguments: shapes)
