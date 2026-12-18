@@ -132,9 +132,10 @@ public struct Workspace {
         }
         for file in files {
             guard let text = read(file), stampState(text) == .foreign, let type = mainType(in: text) else { continue }
-            return .init(style: .attribute, appType: type, file: file)
+            let attribute = mainAttribute(in: text)
+            return .init(style: .attribute, appType: type, file: file, attribute: attribute == "main" ? nil : attribute)
         }
-        throw AddError("No @main type or main.swift found in \(manifest.target.path).")
+        throw AddError("No @main, @NSApplicationMain or @UIApplicationMain type, and no main.swift, found in \(manifest.target.path).")
     }
 
     private func swiftFiles(in folder: String) -> [String] {
@@ -286,10 +287,12 @@ public struct Workspace {
                 }
                 let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
-                let edited = active ? removeMainAttribute(text, typeName: appType) : restoreMainAttribute(text, typeName: appType)
+                let attribute = entry.attribute ?? "main"
+                let edited = active ? removeMainAttribute(text, typeName: appType)
+                    : restoreMainAttribute(text, typeName: appType, attribute: attribute)
                 change(entry.file, edited, note: active
-                    ? "@main moves from \(appType) to the generated ErgonEntry, which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
-                    : "@main goes back to \(appType) because no actions are left.")
+                    ? "@\(attribute) moves from \(appType) to the generated ErgonEntry\(attribute == "main" ? "" : " as @main"), which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
+                    : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
                 change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live), note: active

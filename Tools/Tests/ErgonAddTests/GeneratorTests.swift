@@ -260,6 +260,23 @@ struct GeneratorTests {
         }
     }
 
+    @Test func legacyAppKitEntryIsFoundAndRestored() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let legacy = "import Cocoa\n\n@NSApplicationMain\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n"
+        try fixture.write("Sources/Timesheet/App.swift", legacy)
+        try fixture.add(hoursID, .read)
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.entry == .init(style: .attribute, appType: "AppDelegate", file: "Sources/Timesheet/App.swift",
+                                        attribute: "NSApplicationMain"))
+        #expect(fixture.read("Sources/Timesheet/App.swift") == "import Cocoa\n\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n")
+        #expect(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift")?.contains("AppDelegate.main()") == true)
+        let workspace = try fixture.workspace
+        let removed = try workspace.remove(name: "hoursLogged")
+        try workspace.apply(try workspace.plan(removed), manifest: removed)
+        #expect(fixture.read("Sources/Timesheet/App.swift") == legacy)
+    }
+
     @Test func removingTheLastActionRestoresTheApp() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -288,6 +305,16 @@ struct SourceEditTests {
         let text = "@main @MainActor struct A: App {}\n"
         #expect(removeMainAttribute(text, typeName: "A") == "@MainActor struct A: App {}\n")
         #expect(mainType(in: text) == "A")
+    }
+
+    @Test func legacyAppKitMainAttribute() {
+        // Xcode's AppKit template before Swift 5.10. `@main` on the same delegate class is equivalent.
+        let text = "import Cocoa\n\n@NSApplicationMain\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n"
+        #expect(mainType(in: text) == "AppDelegate")
+        #expect(mainAttribute(in: text) == "NSApplicationMain")
+        let removed = removeMainAttribute(text, typeName: "AppDelegate")
+        #expect(removed == "import Cocoa\n\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n")
+        #expect(restoreMainAttribute(removed, typeName: "AppDelegate", attribute: "NSApplicationMain") == text)
     }
 
     @Test func mainSwiftInsertionIsIdempotent() {

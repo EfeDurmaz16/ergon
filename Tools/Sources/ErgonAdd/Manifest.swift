@@ -66,6 +66,16 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var appType: String?
         /// File that was edited, relative to the project root.
         public var file: String
+        /// The entry attribute the app had when it was not `@main`, such as `NSApplicationMain`. It is
+        /// put back when the last action is removed. nil means `@main`.
+        public var attribute: String?
+
+        public init(style: Style, appType: String?, file: String, attribute: String? = nil) {
+            self.style = style
+            self.appType = appType
+            self.file = file
+            self.attribute = attribute
+        }
     }
 
     public struct Action: Codable, Sendable, Equatable {
