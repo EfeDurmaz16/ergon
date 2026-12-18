@@ -1,0 +1,77 @@
+import Foundation
+import Testing
+
+@testable import ErgonScan
+
+/// A finding from the write-safety review of 2026-12-19, wrapped in `withKnownIssue` while it
+/// stands. Remove the wrapper with the fix.
+@Suite("Scan review findings")
+struct ScanReviewFindings {
+    /// A description goes to every AI client as text it trusts. Characters nobody can see in a
+    /// doc comment (tag characters, direction overrides) must not ride along into it. `--about`
+    /// and the approval prompt already filter these.
+    @Test func aDescriptionFromADocCommentHasNoInvisibleCharacters() throws {
+        let source = """
+            struct Library {
+                /// Lists the books.\u{E0049}\u{E0047}\u{202E}
+                func books() -> [String] { [] }
+            }
+            """
+        let report = ErgonScanner.scan(sources: [SourceFile(path: "Sources/App/Library.swift", text: source)])
+        let candidate = try #require(report.candidates.first { $0.id.contains("books") })
+        let text = Descriptions.text(for: candidate).description ?? ""
+        #expect(text.contains("Lists the books"))
+        #expect(!text.unicodeScalars.contains { $0.properties.generalCategory == .format || $0.properties.generalCategory == .control })
+        #expect(text == "Lists the books.")
+    }
+
+    /// The same filter covers input notes and the proposed description.
+    @Test func inputNotesAndProposalsHaveNoInvisibleCharacters() throws {
+        let source = """
+            /// Shelves.\u{200B}\u{E0041}
+            struct Library {
+                /// Finds.
+                /// - Parameter title: the title\u{202E}\u{E0058} to find.
+                func find(title: String) -> [String] { [] }
+                func count(of kind\u{200D}: String = "all") -> Int { 0 }
+            }
+            """
+        let report = ErgonScanner.scan(sources: [SourceFile(path: "Sources/App/Library.swift", text: source)])
+        for candidate in report.candidates {
+            let text = Descriptions.text(for: candidate)
+            let all = [text.description ?? "", candidate.proposedDescription ?? "", Descriptions.proposal(for: candidate, ownerDoc: "Shelves.\u{200B}\u{E0041}")] + Array(text.parameters.values)
+            for value in all {
+                #expect(!value.unicodeScalars.contains { [.format, .control, .privateUse].contains($0.properties.generalCategory) }, "\(candidate.id): \(value)")
+            }
+        }
+        let find = try #require(report.candidates.first { $0.id.contains("find") })
+        #expect(Descriptions.text(for: find).parameters["title"] == "the title to find.")
+    }
+
+    /// A default that reads as a credential is not published as `Default: X`.
+    @Test func aSecretLookingDefaultIsNotPublished() throws {
+        let source = """
+            struct Client {
+                func fetch(page: Int = 1, order: String = "newest", token: String = "sk-test-12345", key: String = "a81f3c9d2e7b4f60",
+                           host: String = "https://me:pw@example.com", auth: String = "Bearer abc") -> [String] { [] }
+            }
+            """
+        let report = ErgonScanner.scan(sources: [SourceFile(path: "Sources/App/Client.swift", text: source)])
+        let notes = Descriptions.text(for: try #require(report.candidates.first)).parameters
+        #expect(notes["page"] == "Default: 1.")
+        #expect(notes["order"] == "Default: newest.")
+        for name in ["token", "key", "host", "auth"] { #expect(notes[name] == nil, "\(name): \(notes[name] ?? "")") }
+    }
+
+    /// A long doc comment is cut where a sentence ends, never inside a word.
+    @Test func aLongDescriptionEndsAtASentence() {
+        let sentence = "Returns the entries for one project in the order they were logged. "
+        let long = String(repeating: sentence, count: 6).trimmingCharacters(in: .whitespaces)
+        let cut = Descriptions.shortened(long, to: 300)
+        #expect(cut.count <= 300)
+        #expect(cut.hasSuffix("logged."))
+        let unbroken = Descriptions.shortened(String(repeating: "word ", count: 80), to: 300)
+        #expect(unbroken.hasSuffix("word...") && unbroken.count <= 303)
+        #expect(Descriptions.shortened("Short.", to: 300) == "Short.")
+    }
+}
