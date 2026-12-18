@@ -91,7 +91,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
-    ] + xcodeIDs + policyIDs
+    ] + xcodeIDs + policyIDs + markIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
         var findings: [Finding] = []
@@ -148,6 +148,10 @@ public enum Doctor {
         } else {
             findings.append(Finding("no_project", .failure, "project", "No such folder: \(inputs.project).",
                                     fix: "Pass --project <path to the app's project>."))
+        }
+
+        if let workspace, findings.contains(where: { $0.id == "project" }) {
+            findings += checkMarks(workspace, manifest: manifest)
         }
 
         if let workspace, let manifest {
