@@ -191,6 +191,16 @@
         }
       }
     },
+    "%lld more requests are waiting. Deny All denies this one and all of those.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld istek daha bekliyor. Tümünü Reddet bunu ve onların hepsini reddeder."
+          }
+        }
+      }
+    },
     "%lld not completed": {
       "localizations": {
         "tr": {
@@ -287,6 +297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld. satırdan başlayarak 1 satır silinecek."
+          }
+        }
+      }
+    },
+    "1 more request is waiting. Deny All denies this one and that one.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 istek daha bekliyor. Tümünü Reddet bunu ve onu reddeder."
           }
         }
       }
@@ -567,6 +587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reddet"
+          }
+        }
+      }
+    },
+    "Deny All": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Reddet"
           }
         }
       }

@@ -1,0 +1,37 @@
+$ cp -R Examples/Timesheet ~/Timesheet && cd ~/Timesheet
+$ ergon init --yes --direct --no-catalog --ergon-path ~/src/ergon
+== Scan ~/Timesheet
+6 candidates, 5 can become tools, 0 already are.
+Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+
+== Add
+
+# 'Sources/Timesheet/Timesheet.swift#Timesheet.projects()'
+  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0
+  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0
+  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated Ergon…
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+  new      ergon.json  +31 -0
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.gener…
+For every changed line, run it with --diff, or look with git diff.
+
+== Build
+swift build --package-path '~/Timesheet'
+Build complete!
+
+== First call
+projects {} returned ["Acme","Northwind"]
+  changed  ergon.json  +10 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
+== Verify
+Path: direct MCP over stdio, not a Codex verification
+Server: ~/Timesheet/.build/debug/Timesheet mcp
+verified  projects {}  expected ["Acme","Northwind"]  actual ["Acme","Northwind"]  [direct]
+1/1 verified.
+
+== A write (optional)
+The scan found no function that looks like a write. Add one later: ergon add <id> --write
+
+Verified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect <…

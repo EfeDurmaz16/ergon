@@ -222,16 +222,25 @@ extension MCPServer {
         }
     }
 
+    package nonisolated static var refusingStandInFolder: URL {
+        URL.temporaryDirectory.appending(path: "ergon-refuse-\(getpid())", directoryHint: .isDirectory)
+    }
+
     /// The server the `mcp` relay runs while the app is closed and `whenAppIsClosed` is `.refuse`.
     /// It lists the tools and fails every call with `message` before anything runs, so it keeps
     /// no receipt log: the file it must open is removed at once and never written.
     package static func refusingStandIn(
         name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String>, message: String
     ) throws -> MCPServer {
-        let log = URL.temporaryDirectory.appending(path: "ergon-refuse-\(getpid())-\(UUID().uuidString).jsonl")
+        // A folder of its own, so that what it leaves can be checked without listing the whole
+        // temporary folder, which can hold hundreds of thousands of entries.
+        let folder = refusingStandInFolder
+        let log = folder.appending(path: "\(UUID().uuidString).jsonl")
         defer {
             try? FileManager.default.removeItem(at: log)
             try? FileManager.default.removeItem(at: log.appendingPathExtension("head"))
+            // Removes the folder only when it is empty.
+            rmdir(folder.path)
         }
         let server = try MCPServer(
             name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: log,

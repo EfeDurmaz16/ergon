@@ -8,7 +8,8 @@ import Testing
 @Suite("Connect and catalog agree on clients")
 struct CatalogClientNamesTests {
     /// What each client sends as `clientInfo.name`. Codex: codex-rs/codex-mcp rmcp_client.rs at
-    /// rust-v0.172.0. Claude Code: recorded live (evidence-catalog/two-clients.json).
+    /// rust-v0.172.0. Claude Code: recorded live (evidence-catalog/two-clients.json). Cursor: the
+    /// editor name is assumed; the CLI sends `Cursor` (see theNameCursorsCLISendsMatchesTheCursorKeyOnly).
     static let sent: [Client: String] = [
         .codex: "codex-mcp-client", .claudeCode: "claude-code", .claudeDesktop: "claude-ai", .cursor: "cursor-vscode",
     ]
@@ -22,6 +23,15 @@ struct CatalogClientNamesTests {
         #expect(ClientKey.matches(key: key, clientName: name))
         for other in Client.allCases where other != client {
             #expect(!ClientKey.matches(key: key, clientName: try #require(Self.sent[other])), "\(key) also matches \(other)")
+        }
+    }
+
+    /// Cursor's CLI (cursor-agent 2026.11.22) sent `Cursor` 1.0.0, recorded with a fake HOME (see
+    /// docs/local-catalog.md, "Clients"). The `cursor` key matches it by folding alone.
+    @Test func theNameCursorsCLISendsMatchesTheCursorKeyOnly() {
+        #expect(ClientKey.matches(key: Client.cursor.rawValue, clientName: "Cursor"))
+        for other in Client.allCases where other != .cursor {
+            #expect(!ClientKey.matches(key: other.rawValue, clientName: "Cursor"))
         }
     }
 

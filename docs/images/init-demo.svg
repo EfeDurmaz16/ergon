@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 825 777" width="825" height="777" role="img" aria-label="A terminal: copy the Timesheet example and run ergon init. It scans, adds one read, builds, calls it and ends with 1/1 verified.">
+<title>A terminal: copy the Timesheet example and run ergon init. It scans, adds one read, builds, calls it and ends with 1/1 verified.</title>
+<style>
+text { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #C9CCD1; opacity: 0; animation: show 0.01s linear forwards; }
+.cmd { fill: #FFFFFF; }
+.p { fill: #7C828C; }
+.head { fill: #FFFFFF; font-weight: 600; }
+.ok { fill: #8FB4F0; }
+@keyframes show { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { text { animation: none; opacity: 1; } }
+</style>
+<rect width="825" height="777" rx="12" fill="#17181C"/>
+<circle cx="22" cy="17" r="5" fill="#3A3D44"/><circle cx="40" cy="17" r="5" fill="#3A3D44"/><circle cx="58" cy="17" r="5" fill="#3A3D44"/>
+<text class="cmd" x="20" y="68" style="animation-delay:0.4s" xml:space="preserve"><tspan class="p">$ </tspan>cp -R Examples/Timesheet ~/Timesheet &amp;&amp; cd ~/Timesheet</text>
+<text class="cmd" x="20" y="87" style="animation-delay:2.0s" xml:space="preserve"><tspan class="p">$ </tspan>ergon init --yes --direct --no-catalog --ergon-path ~/src/ergon</text>
+<text class="head" x="20" y="106" style="animation-delay:2.5s" xml:space="preserve">== Scan ~/Timesheet</text>
+<text class="out" x="20" y="125" style="animation-delay:2.5s" xml:space="preserve">6 candidates, 5 can become tools, 0 already are.</text>
+<text class="out" x="20" y="144" style="animation-delay:2.5s" xml:space="preserve">Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()</text>
+<text class="out" x="20" y="163" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="head" x="20" y="182" style="animation-delay:2.5s" xml:space="preserve">== Add</text>
+<text class="out" x="20" y="201" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="out" x="20" y="220" style="animation-delay:2.5s" xml:space="preserve"># &#x27;Sources/Timesheet/Timesheet.swift#Timesheet.projects()&#x27;</text>
+<text class="out" x="20" y="239" style="animation-delay:2.5s" xml:space="preserve">  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0</text>
+<text class="out" x="20" y="258" style="animation-delay:2.5s" xml:space="preserve">  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0</text>
+<text class="out" x="20" y="277" style="animation-delay:2.5s" xml:space="preserve">  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated Ergon…</text>
+<text class="out" x="20" y="296" style="animation-delay:2.5s" xml:space="preserve">  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.</text>
+<text class="out" x="20" y="315" style="animation-delay:2.5s" xml:space="preserve">  new      ergon.json  +31 -0</text>
+<text class="out" x="20" y="334" style="animation-delay:2.5s" xml:space="preserve">Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.gener…</text>
+<text class="out" x="20" y="353" style="animation-delay:2.5s" xml:space="preserve">For every changed line, run it with --diff, or look with git diff.</text>
+<text class="out" x="20" y="372" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="head" x="20" y="391" style="animation-delay:2.5s" xml:space="preserve">== Build</text>
+<text class="out" x="20" y="410" style="animation-delay:2.5s" xml:space="preserve">swift build --package-path &#x27;~/Timesheet&#x27;</text>
+<text class="out" x="20" y="429" style="animation-delay:2.5s" xml:space="preserve">Build complete!</text>
+<text class="out" x="20" y="448" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="head" x="20" y="467" style="animation-delay:2.5s" xml:space="preserve">== First call</text>
+<text class="out" x="20" y="486" style="animation-delay:2.5s" xml:space="preserve">projects {} returned [&quot;Acme&quot;,&quot;Northwind&quot;]</text>
+<text class="out" x="20" y="505" style="animation-delay:2.5s" xml:space="preserve">  changed  ergon.json  +10 -1</text>
+<text class="out" x="20" y="524" style="animation-delay:2.5s" xml:space="preserve">Wrote 1 file(s): ergon.json</text>
+<text class="out" x="20" y="543" style="animation-delay:2.5s" xml:space="preserve">For every changed line, run it with --diff, or look with git diff.</text>
+<text class="out" x="20" y="562" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="head" x="20" y="581" style="animation-delay:2.5s" xml:space="preserve">== Verify</text>
+<text class="out" x="20" y="600" style="animation-delay:2.5s" xml:space="preserve">Path: direct MCP over stdio, not a Codex verification</text>
+<text class="out" x="20" y="619" style="animation-delay:2.5s" xml:space="preserve">Server: ~/Timesheet/.build/debug/Timesheet mcp</text>
+<text class="ok" x="20" y="638" style="animation-delay:2.5s" xml:space="preserve">verified  projects {}  expected [&quot;Acme&quot;,&quot;Northwind&quot;]  actual [&quot;Acme&quot;,&quot;Northwind&quot;]  [direct]</text>
+<text class="ok" x="20" y="657" style="animation-delay:2.5s" xml:space="preserve">1/1 verified.</text>
+<text class="out" x="20" y="676" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="head" x="20" y="695" style="animation-delay:2.5s" xml:space="preserve">== A write (optional)</text>
+<text class="out" x="20" y="714" style="animation-delay:2.5s" xml:space="preserve">The scan found no function that looks like a write. Add one later: ergon add &lt;id&gt; --write</text>
+<text class="out" x="20" y="733" style="animation-delay:2.5s" xml:space="preserve"></text>
+<text class="ok" x="20" y="752" style="animation-delay:2.5s" xml:space="preserve">Verified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect &lt;…</text>
+</svg>

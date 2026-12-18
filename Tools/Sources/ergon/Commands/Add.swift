@@ -162,7 +162,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
                                            "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
                         values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -199,6 +199,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             request.configuration = options.values["--configuration"]
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
+            request.prompt = options.values["--prompt"]
             let (manifest, proposed) = try workspace.addReporting(request)
             if let proposed {
                 // Shown so the developer can accept it by doing nothing, or replace it.

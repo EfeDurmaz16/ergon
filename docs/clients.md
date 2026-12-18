@@ -11,7 +11,7 @@ A runnable client is in [Examples/CatalogClient](../Examples/CatalogClient/catal
 A write is any tool whose `annotations.readOnlyHint` is not `true`. Through the catalog, a write works the same as when the app is called directly:
 
 - **The user approves it in the app.** The running app shows its own prompt, a sheet on its window or a panel. The prompt names the asking client by the `clientInfo.name` that reached the app; through the catalog, that is `<your client name> via Ergon catalog`. Your client cannot approve, skip or answer the prompt. The catalog cannot either.
-- **Only one write waits at a time.** A second write while a prompt is open gets `write_pending` at once. Nothing is queued, so retry after the first is decided.
+- **One write is asked about at a time.** A write sent while a prompt is open waits in line and gets its answer when the user reaches it, so a write call can take as long as the prompts before it. Up to eight wait; one more gets `write_pending` at once, so retry later. The user can deny every waiting write at once, and each is then `denied`.
 - **The prompt times out.** With no answer in 300 s (the default), the result is `approval_timeout` and nothing runs. Keep your own call timeout above that, or the user may approve after you stopped waiting.
 - **A closed app cannot approve.** By default a write to a closed app fails with `app_not_running` and runs nothing. Tell the user to open the app, then retry. If the user ran `ergon catalog allow <app> --writes --launch`, the catalog opens the app first and waits up to 30 s for it. That can fail with `launch_failed` or `launch_timeout`, and nothing runs. `ergon_apps` tells you which case applies before you call (see below).
 - **Repeats are governed by the app.** Each write tool lists its rule in `_meta["dev.ergon/write"]`, which the catalog passes through in `tools/list` unchanged:
@@ -86,7 +86,7 @@ Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its co
 
 ## Per-client visibility
 
-A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai` and `cursor-vscode` ([table](local-catalog.md#per-client-grants)).
+A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai`, `cursor-vscode` and `Cursor` (Cursor CLI) ([table](local-catalog.md#per-client-grants)).
 
 **This is a visibility preference, not a security boundary.** Your client names itself, and any local process can claim any name. Do not build access control on it. The boundaries that hold are the user's allowlist, which is read on every call, and the approval in the app for every write.
 

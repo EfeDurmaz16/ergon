@@ -2,6 +2,8 @@
 
 Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.
 
+![A recorded run of ergon init on the Timesheet example: scan, add, build, first call, verify through Codex, catalog](docs/images/init-demo.svg)
+
 **Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
 | You are | Start here |
@@ -128,7 +130,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 - `ergon verify` and `ergon call` run reads only. `ergon verify --writes` checks every write without running it: listed as a write, the rules in `ergon.json`, and refused while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with you pressing the buttons. Nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
 - Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is a base64 string, and an enum without a raw value is sent by case name. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
-- A running app serves up to eight clients at once. One write waits for a decision at a time; a second gets `write_pending`.
+- A running app serves up to eight clients at once. You are asked about one write at a time; others wait in line, and the sheet can deny them all.
 
 ## Other parts of this repository
 

@@ -226,7 +226,7 @@ public final class LiveSocketServer {
     public let path: String
     public private(set) var isStopped = false
 
-    private let server: MCPServer
+    package let server: MCPServer
     private let listener: Int32
     private let source: DispatchSourceRead
     private let acceptPeer: @Sendable (uid_t) -> Bool

@@ -66,6 +66,24 @@ struct ContextReceiverPinTests {
         #expect(first.lines == ["added"] && second.lines.isEmpty)
     }
 
+    @Test func aNewObjectWhereAClosedOneWasIsNotTheSameObject() async throws {
+        // Close a document, open another: the allocator often hands out the same address. The
+        // same write on the new one within ten minutes must not be refused as a duplicate.
+        let front = Front()
+        let server = try server(front)
+        var addresses: Set<ObjectIdentifier> = []
+        var reused = false
+        for round in 0..<200 where !reused {
+            let sheet = Sheet()
+            reused = !addresses.insert(ObjectIdentifier(sheet)).inserted
+            front.sheet = sheet
+            let line = try await call(server, id: round + 2)
+            #expect(sheet.lines == ["added"], "round \(round): \(line)")
+            front.sheet = nil
+        }
+        #expect(reused, "no address was reused in 200 rounds, so this run proved nothing")
+    }
+
     @Test func anEditInTheSameObjectDoesNotRefuseAReceiverPin() async throws {
         let first = Sheet()
         let front = Front()

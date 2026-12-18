@@ -95,6 +95,14 @@ ergon generate [--project path] [--dry-run] [--force]
 
 Rebuild generated files from `ergon.json` and the current sources.
 
+### `ergon describe`
+
+```usage
+ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+```
+
+Ask a model to draft one tool's description, through your own `codex` or `claude` command line login. Ergon holds no key. The model sees the declaration, its doc comment and body, and up to five callers, and runs in an empty folder with its tools off. The draft is printed next to the description built from the declaration; it is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is never changed, and it never runs on its own or in CI.
+
 ### `ergon list`
 
 ```usage

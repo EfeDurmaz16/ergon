@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "ergon": {
+      "type": "stdio",
+      "command": "/path/to/ergon",
+      "args": ["catalog", "mcp"]
+    }
+  }
+}

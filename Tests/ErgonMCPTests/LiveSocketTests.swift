@@ -318,19 +318,20 @@ struct LiveSocketTests {
         Client.send(alpha, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"save","arguments":{}}}"#)
         try await until { host.prompted }
         // The same write from the other client, while the user still looks at the first prompt.
-        let blocked = try #require(await exchange(beta, call("save", id: 3)))
-        #expect(blocked.contains(#""id":3"#) && blocked.contains(#""code":"write_pending""#) && blocked.contains("isError"))
-        // Its reads are not held up.
-        let read = try #require(await exchange(beta, call("lookup", id: 4, arguments: #"{"text":"still here"}"#)))
-        #expect(read.contains("still here"))
+        // It waits in line and is not shown.
+        Client.send(beta, call("save", id: 3))
+        try await until { live.server.pendingWrites.waiting == 1 }
         #expect(host.executions == 0 && host.callers == ["alpha"])
         host.release = true
         let saved = try #require(await Task.detached { Client.readLine(alpha) }.value)
         #expect(saved.contains(#""id":2"#) && saved.contains("saved") && !saved.contains("isError"))
-        // Now the lock is free, and the second client's retry is a duplicate, not a second run.
-        let retry = try #require(await exchange(beta, call("save", id: 5)))
-        #expect(retry.contains(#""code":"duplicate""#))
-        #expect(host.executions == 1)
+        // Its turn comes after the first ran: a duplicate, not a second prompt and not a second run.
+        let queued = try #require(await Task.detached { Client.readLine(beta) }.value)
+        #expect(queued.contains(#""id":3"#) && queued.contains(#""code":"duplicate""#))
+        // Its reads are served as before.
+        let read = try #require(await exchange(beta, call("lookup", id: 4, arguments: #"{"text":"still here"}"#)))
+        #expect(read.contains("still here"))
+        #expect(host.executions == 1 && host.callers == ["alpha"])
     }
 
     @Test func oneClientLeavingDeniesItsOwnWriteAndLeavesTheOtherServed() async throws {
