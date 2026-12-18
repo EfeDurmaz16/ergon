@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", library + "Library.turn(_:then:)", library + "Library.route()",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.route()",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]
@@ -85,6 +85,7 @@ struct TypeCoverageTests {
             "                    .input(\"color\", String.self, description: \"color: One of the values the app offers.\", optional: true),",
             "                    .input(\"copies\", Int.self, description: \"copies: Default: 1.\", optional: true, limits: InputLimits(minimum: 1, maximum: 5)),",
             "                    if let color { try await AppIntentAdapter.offered(color, by: ColorOptions(), argument: \"color\") }",
+            "                    .input(\"tags\", [String].self, description: \"tags: ids of TagEntity items, or text to find each one by\"),",
             // A doc comment's first paragraph and its labels describe a function.
             "                \"numbers\", description: \"More items than one call should return.\",",
             "                    .input(\"count\", Int.self, description: \"count: numbers up to count.\"),",
@@ -214,6 +215,10 @@ struct TypeCoverageTests {
         Call("fileTask", #"{"name":"Pay rent","tag":"t2","color":"pink"}"#, rejects: "color must be one of the values the app offers: red, green, blue."),
         Call("fileTask", #"{"name":"Pay rent","tag":"t2","copies":6}"#, rejects: schema),
         Call("fileTask", #"{"name":"Pay rent","tag":"t2","priority":"later"}"#, rejects: schema),
+        // A list of entities: each item an id or text, in the order given.
+        Call("joinTags", #"{"tags":["t2","Home","work"]}"#, #""Work+Home+Work""#),
+        Call("joinTags", #"{"tags":["t2","hom"]}"#, rejects: "2 tags items match that text. Pass the id of one: t1, t3."),
+        Call("joinTags", #"{"tags":["zzz"]}"#, rejects: "No tags has the id or matches the text zzz."),
         Call("failing", #"{"name":"ok"}"#, #""ok""#),
         Call("failing", #"{"name":""}"#, rejects: "The timesheet Intent is locked."),
         Call("numbers", #"{"count":3}"#, "[1,2,3]"),

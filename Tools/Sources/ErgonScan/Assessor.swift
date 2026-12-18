@@ -330,6 +330,7 @@ extension Assessor {
             for position in candidate.binding.inputs.indices {
                 var type = candidate.binding.inputs[position].type
                 if case let .optional(inner) = type { type = inner }
+                if case let .array(element) = type { type = element }
                 guard case let .entity(name, _) = type else { continue }
                 let key = candidate.file + "#" + name
                 if known[key] == nil { known[key] = searchesText(entity: name, file: candidate.file, module: candidate.moduleHint) }
@@ -347,5 +348,21 @@ extension Assessor {
               case let .found(entry) = self.index.lookup(path: queryPath, from: entity.container.path, file: entity.container.file,
                                                          module: entity.container.moduleHint) else { return false }
         return !self.index.conformances(of: entry, in: ["EntityStringQuery"]).isEmpty
+    }
+}
+
+extension Assessor {
+    /// Gives each thin candidate a description built from its declaration and its owner's doc comment.
+    func proposeDescriptions(_ candidates: inout [Candidate]) {
+        for index in candidates.indices where candidates[index].thinDescription != nil {
+            let candidate = candidates[index]
+            var ownerDoc: String?
+            let owner = candidate.qualifiedName.split(separator: ".").dropLast().map(String.init)
+            if candidate.kind != .appIntent, !owner.isEmpty,
+               case let .found(entry) = self.index.lookup(path: owner, from: [], file: candidate.file, module: candidate.moduleHint) {
+                ownerDoc = entry.container.docComment
+            }
+            Descriptions.propose(for: &candidates[index], ownerDoc: ownerDoc)
+        }
     }
 }
