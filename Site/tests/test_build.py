@@ -11,7 +11,10 @@ sys.dont_write_bytecode = True
 SITE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SITE))
 
+import api  # noqa: E402
 import build  # noqa: E402
+import demo  # noqa: E402
+import guides  # noqa: E402
 import check_links  # noqa: E402
 
 REPO_URL = "https://example.test/ergon"
@@ -172,3 +175,72 @@ class SearchTests(unittest.TestCase):
             self.assertEqual(pages, {page["output"] for page in config["pages"]})
             self.assertNotIn("</", script)
             self.assertTrue((out / "search.js").is_file())
+
+
+class ApiTests(unittest.TestCase):
+    def graph(self, folder: Path, symbols: list[dict]) -> None:
+        for module in api.MODULES:
+            own = symbols if module == "ErgonClient" else []
+            (folder / f"{module}.symbols.json").write_text(__import__("json").dumps({"symbols": own}), encoding="utf-8")
+
+    def symbol(self, kind: str, path: list[str], declaration: str, doc: str = "") -> dict:
+        lines = [{"text": line} for line in doc.split("\n")] if doc else []
+        return {"kind": {"identifier": kind}, "pathComponents": path, "declarationFragments": [{"spelling": declaration}], "docComment": {"lines": lines}}
+
+    def test_a_public_symbol_without_a_comment_is_named_and_a_protocol_member_is_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.graph(Path(tmp), [
+                self.symbol("swift.struct", ["Call"], "struct Call", "One call.\n\nMore."),
+                self.symbol("swift.property", ["Call", "tool"], "var tool: String"),
+                self.symbol("swift.init", ["Call", "init(from:)"], "init(from: any Decoder) throws"),
+            ])
+            missing = api.undocumented(Path(tmp))
+            self.assertEqual(missing, ["ErgonClient\tvar Call.tool"])
+            self.assertEqual(api.check_docs(missing, []), ["no doc comment: ErgonClient var Call.tool"])
+            self.assertEqual(api.check_docs(missing, missing), [])
+            page = api.render("ErgonClient", "About.", api.load(Path(tmp), "ErgonClient"))
+            self.assertIn("## Call\n\n```swift\nstruct Call\n```\n\nOne call.\n\nMore.\n\n- `var tool: String`\n", page)
+            self.assertNotIn("init(from", page)
+
+    def test_the_list_of_undocumented_symbols_may_only_get_shorter(self):
+        stale = ["ErgonClient\tvar Call.tool"]
+        self.assertEqual(
+            api.check_docs([], stale),
+            ["documented or gone, so delete its line from docs/api/undocumented.txt: ErgonClient var Call.tool"],
+        )
+
+
+class DemoTests(unittest.TestCase):
+    def test_what_differs_between_runs_is_taken_out_and_results_are_kept(self):
+        raw = (
+            "== Scan /tmp/s/home/Timesheet\n[19\u2009/\u200967] ErgonMCP\n[Planning deferred tasks]\n"
+            'Build complete! (20,41 sec)\n["Acme","Northwind"]\n'
+            "Server: /tmp/s/home/Timesheet/.build/out/Products/Debug/Timesheet mcp\n--ergon-path /repo\n"
+        )
+        self.assertEqual(
+            demo.normalize(raw, Path("/tmp/s/home"), Path("/repo")),
+            ["== Scan ~/Timesheet", "Build complete!", '["Acme","Northwind"]', "Server: ~/Timesheet/.build/debug/Timesheet mcp", "--ergon-path ~/src/ergon"],
+        )
+
+    def test_the_committed_picture_is_drawn_from_the_committed_run(self):
+        self.assertEqual(demo.main(["draw", "--check"]), 0)
+        picture = demo.draw("$ ergon init\n== Scan <here>\n1/1 verified.\n")
+        self.assertIn('<text class="cmd"', picture)
+        self.assertIn("== Scan &lt;here&gt;", picture)
+        self.assertIn('class="ok"', picture)
+
+
+class GuideTests(unittest.TestCase):
+    def test_the_committed_guides_are_what_their_sources_give(self):
+        self.assertEqual(guides.main(["write", "--check"]), 0)
+
+    def test_every_doctor_state_in_the_sources_has_a_section(self):
+        page = guides.troubleshooting_page()
+        ids = guides.known_ids()
+        self.assertGreater(len(ids), 40)
+        for state in ids:
+            self.assertIn(f"### {state}\n", page)
+
+    def test_a_table_cell_may_hold_a_pipe_in_code_and_a_fix_is_split_off(self):
+        text = "| Name | Status | Meaning |\n|---|---|---|\n| `a_b` | warn | no grant for `x | y`. Fix: `ergon allow` |\n\nafter\n"
+        self.assertEqual(guides.table_rows(text, "Name"), [["`a_b`", "warn", "no grant for `x | y`. Fix: `ergon allow`"]])
