@@ -9,7 +9,7 @@ usage:
   ergon scan [path] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
-            [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
+            [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--receiver current|hook|none]

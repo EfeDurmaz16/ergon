@@ -308,6 +308,23 @@ struct GeneratorTests {
     }
 }
 
+@Suite("ergon add --ergon-branch")
+struct BranchTests {
+    @Test func swiftPMPackageFollowsTheBranch() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let url = "https://github.com/EfeDurmaz16/ergon.git"
+        let manifest = try workspace.add(AddRequest(candidateID: hoursID, effect: .read, ergonURL: url, ergonBranch: "main"))
+        #expect(manifest.ergon == .remote(url: url, branch: "main") && manifest.ergon.from == nil)
+        let changes = try workspace.plan(manifest)
+        try workspace.apply(changes, manifest: manifest)
+        let package = try #require(fixture.read("Package.swift"))
+        #expect(package.contains(".package(url: \"\(url)\", branch: \"main\")") && !package.contains("from:"), "\(package)")
+        #expect(try workspace.plan(try #require(try workspace.loadManifest())).isEmpty)
+    }
+}
+
 @Suite("Source edits")
 struct SourceEditTests {
     @Test func mainAttributeOnItsOwnLine() {

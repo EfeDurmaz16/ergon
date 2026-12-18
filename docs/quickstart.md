@@ -385,3 +385,11 @@ ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --e
 ```
 
 With `--ergon-url`, `add` writes `.package(url: "https://github.com/EfeDurmaz16/ergon.git", from: "0.1.0")` into `Package.swift` instead of a path, so the app no longer needs a local checkout.
+
+Until a tag exists, follow a branch instead. This works today, for SwiftPM and Xcode apps alike:
+
+```sh
+ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main
+```
+
+`Package.swift` gets `.package(url: ..., branch: "main")`; an Xcode project gets a package reference with a branch requirement. When ergon.json later names another source (a local checkout, another URL, a version), the next `ergon generate` or `ergon upgrade` replaces the package reference in place and keeps `ErgonMCP` linked to the app target.

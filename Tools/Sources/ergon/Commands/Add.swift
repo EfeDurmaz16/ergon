@@ -121,7 +121,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect", "--limit", "--receiver", "--context"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -147,7 +147,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
-                ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
+                ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
                 receiver: options.values["--receiver"], context: options.values["--context"]))

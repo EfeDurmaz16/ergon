@@ -9,7 +9,7 @@ import Foundation
 /// here and are refused, so nothing is silently applied to every pick.
 func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
     let single = options.flags.subtracting(["--dry-run", "--force"]).sorted()
-        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from"].contains($0) }.sorted()
+        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch"].contains($0) }.sorted()
         + options.lists.keys.sorted()
     guard single.isEmpty else {
         fail("\(single.joined(separator: ", ")) needs a candidate id. Run `ergon add` alone to pick from a list, or `ergon scan` to see the ids.", code: 64)
@@ -42,6 +42,7 @@ func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
         request.ergonPath = options.values["--ergon-path"]
         request.ergonURL = options.values["--ergon-url"]
         request.ergonFrom = options.values["--ergon-from"]
+        request.ergonBranch = options.values["--ergon-branch"]
         do {
             // Each pick is written before the next is planned: `add` starts from ergon.json on disk.
             let next = try workspace.add(request)
