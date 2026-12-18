@@ -680,3 +680,82 @@ struct TypeCoverageScanTests {
         #expect(remote.initializer?.isThrowing == true)
     }
 }
+
+@Suite("Relevance")
+struct RelevanceTests {
+    static let report = ErgonScanner.scan(sources: [
+        SourceFile(path: "Sources/App/Views/EntryRowView.swift", text: """
+        import AppKit
+        final class EntryRowView: NSView {
+            func title() -> String { "" }
+            override func viewDidMoveToWindow() {}
+            @IBAction func refresh(_ sender: Any?) {}
+        }
+        """),
+        SourceFile(path: "Sources/App/Models/EntryStore.swift", text: """
+        import AppIntents
+        struct EntryStore {
+            static let shared = EntryStore()
+            /// Hours logged for one project.
+            func hours(for project: String) -> Double { 0 }
+            func rebuild(a: Int, b: Int, c: Int, d: Int, e: Int) {}
+            var description: String { "" }
+            private func secret() -> Int { 0 }
+        }
+        struct LogHours: AppIntent {
+            static let title: LocalizedStringResource = "Log hours"
+            @Parameter(title: "Hours") var hours: Double
+            func perform() async throws -> some IntentResult & ReturnsValue<Double> { .result(value: hours) }
+        }
+        extension String {
+            func shouted() -> String { uppercased() }
+        }
+        """),
+    ])
+
+    @Test func theMostUsefulCandidatesComeFirst() throws {
+        let ranked = Relevance.ranked(Self.report)
+        let names = ranked.map(\.candidate.qualifiedName)
+        // An intent the app already declared, then a documented model function, then the rest.
+        #expect(Array(names.prefix(2)) == ["LogHours", "EntryStore.hours"])
+        #expect(ranked[0].why.hasPrefix("App Intent"))
+        #expect(ranked[1].reasons.contains("documented"))
+        #expect(ranked[1].reasons.contains("app model type"))
+        // View members, callbacks and protocol plumbing sink, with the reason written down.
+        func place(_ name: String) throws -> Int { try #require(names.firstIndex(of: name)) }
+        #expect(try place("EntryStore.hours") < place("String.shouted"))
+        #expect(try place("String.shouted") < place("EntryRowView.title"))
+        #expect(try place("EntryStore.rebuild") < place("EntryStore.description"))
+        let title = ranked[try place("EntryRowView.title")]
+        #expect(title.doubts.contains("view type"))
+        #expect(title.why.hasPrefix("low: ") || !title.reasons.isEmpty)
+        // Only bindable candidates are ranked, and none is dropped.
+        #expect(!names.contains("EntryStore.secret"))
+        #expect(ranked.count == Self.report.summary.bindable)
+        #expect(ranked.map(\.score) == ranked.map(\.score).sorted(by: >))
+    }
+
+    @Test func groupsFollowTheirBestMember() {
+        let groups = Relevance.grouped(Self.report)
+        #expect(Array(groups.map(\.name).prefix(2)) == [Relevance.appIntentsGroup, "EntryStore"])
+        #expect(groups.map(\.score) == groups.map(\.score).sorted(by: >))
+        #expect(groups.flatMap(\.candidates).count == Self.report.summary.bindable)
+        for group in groups { #expect(group.candidates.map(\.score) == group.candidates.map(\.score).sorted(by: >)) }
+    }
+
+    @Test func theRankedListPrintsAReasonAndAPasteableLine() {
+        let text = ReportRenderer.ranked(Self.report, limit: 2)
+        #expect(text.contains("EntryStore\n  hours(project: string) -> number\n      why   documented, app model type"))
+        #expect(text.contains("      add   ergon add 'Sources/App/Models/EntryStore.swift#EntryStore.hours(for:)' --read"))
+        #expect(text.contains("2 of \(Self.report.summary.bindable) bindable candidates shown, best first."))
+        #expect(!text.contains("EntryRowView"))
+        #expect(ReportRenderer.ranked(Self.report, limit: nil).contains("EntryRowView"))
+    }
+
+    /// The same report always ranks the same way, so a list a developer saw yesterday is today's list.
+    @Test func theOrderIsStable() {
+        #expect(Relevance.ranked(Self.report) == Relevance.ranked(Self.report))
+        let json = try? JSONEncoder().encode(Relevance.grouped(Self.report))
+        #expect(json != nil)
+    }
+}
