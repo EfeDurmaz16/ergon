@@ -76,13 +76,13 @@ struct CrossAppTests {
         let tasks = Approver()
         let (notesServer, tasksServer) = try apps(notes: notes, tasks: tasks)
 
-        let read = await call(notesServer, "findNote", #"{"title":"groceries"}"#, correlation: "turn-42")
+        let read = await call(notesServer, "findNote", #"{"title":"groceries"}"#, correlation: "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58")
         #expect(at(read, "result") != nil && at(read, "result", "isError") == nil)
-        let write = await call(tasksServer, "addTask", #"{"text":"Buy milk"}"#, correlation: "turn-42")
+        let write = await call(tasksServer, "addTask", #"{"text":"Buy milk"}"#, correlation: "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58")
         #expect(at(write, "result") != nil && at(write, "result", "isError") == nil)
         // Another turn, and a call that names none.
         tasks.approve = false
-        _ = await call(tasksServer, "addTask", #"{"text":"later"}"#, correlation: "turn-43")
+        _ = await call(tasksServer, "addTask", #"{"text":"later"}"#, correlation: "0b8f2c64-31d7-4e9a-b5c0-6a7e19d4f203")
         _ = await call(notesServer, "findNote", #"{"title":"x"}"#, correlation: nil)
 
         // Only the app that ran the write asked, once per write.
@@ -91,10 +91,10 @@ struct CrossAppTests {
 
         let notesReceipts = try receipts(notesLog)
         let tasksReceipts = try receipts(tasksLog)
-        #expect(notesReceipts.map { $0.correlation?.id } == ["turn-42", nil])
+        #expect(notesReceipts.map { $0.correlation?.id } == ["7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58", nil])
         #expect(notesReceipts.map(\.decision) == [.autoRead, .autoRead])
         // The write's pending marker and its result both carry the turn.
-        #expect(tasksReceipts.map { $0.correlation?.id } == ["turn-42", "turn-42", "turn-43"])
+        #expect(tasksReceipts.map { $0.correlation?.id } == ["7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58", "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58", "0b8f2c64-31d7-4e9a-b5c0-6a7e19d4f203"])
         #expect(tasksReceipts.map(\.decision) == [.approved, .approved, .denied])
         // Each receipt has its own seal and id, and both chains and heads hold.
         #expect(Set((notesReceipts + tasksReceipts).map(\.id)).count == 5)
@@ -125,8 +125,10 @@ struct CrossAppTests {
     }
 
     /// The correlation is outside the hash, so a reader that does not know the field verifies the
-    /// chain. It is bound to the line through the receipt id, which is inside the hash.
-    @Test func theCorrelationIsOutsideTheHashButCannotBeChangedAddedOrRemoved() async throws {
+    /// chain. It is bound to the line through the receipt id, which is inside the hash, so an edit
+    /// of the correlation alone is detected. A rewrite that rebuilds the chain is not, as for any
+    /// other field.
+    @Test func editingOnlyTheCorrelationIsDetected() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (notesServer, _) = try apps(notes: Approver(), tasks: Approver())
         _ = await call(notesServer, "findNote", #"{"title":"a"}"#, correlation: "turn-1")

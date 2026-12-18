@@ -5,8 +5,10 @@ import Foundation
 public let generatedMarker = ErgonScanner.generatedMarker
 
 /// Prefix the body with the marker line and a hash of the body, so hand edits are detected.
+/// The second line turns SwiftLint off for the file: the project's rules are not ergon's.
 func stamped(_ body: String) -> String {
-    "// \(generatedMarker) sha256:\(sha256(body)). Do not edit; run `ergon generate`.\n" + body
+    let body = "// swiftlint:disable all\n" + body
+    return "// \(generatedMarker) sha256:\(sha256(body)). Do not edit; run `ergon generate`.\n" + body
 }
 
 enum StampState: Equatable {

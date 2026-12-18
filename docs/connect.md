@@ -171,7 +171,8 @@ Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
 | `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
 | `chmod 700 <folder>` | `socket_folder_unsafe` |
 | `ergon catalog register <binary>` | `catalog_not_registered` |
-| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed` |
+| `ergon catalog accept <app>` (keeps every grant as it was) | `catalog_command_changed` |
 | `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
 
 `--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,
@@ -242,7 +243,7 @@ flag set by `--live-list` stays.
 your app's tools through it, without a Codex login or a model turn:
 
 ```sh
-ergon catalog register .build/debug/Timesheet   # an Xcode app: .build/xcode/Debug/<App>.app/Contents/MacOS/<App>
+ergon catalog register .build/debug/Timesheet   # an Xcode app: the path ergon build prints, in ~/Library/Caches/Ergon/Build
 ergon catalog allow timesheet
 ergon verify --catalog
 ```

@@ -37,14 +37,17 @@ usage:
   ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-  ergon catalog mcp
-  ergon doctor [--project path] [--binary path] [--json | --report]
+            [--since when] [--until when] [--correlation id]
+  ergon log [app] [--dir folder] --export <file>
+  ergon log verify <file> [--key fingerprint]
+  ergon log --export-key
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
   ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
+  ergon catalog accept <app-id> [--client name]
   ergon catalog deny <app-id> [--client name]
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
@@ -97,7 +100,8 @@ usage:
             say --read or --write.
             --scheme picks the shared scheme that builds an Xcode app target, when several run it
             and none is named after it. --configuration builds another configuration than Debug,
-            such as Release; the app lands in .build/xcode/<configuration>. ergon.json keeps both.
+            such as Release; the app lands in the project's build cache under <configuration>
+            (see ergon build). ergon.json keeps both.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)
@@ -146,7 +150,10 @@ usage:
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
             Xcode project (unsigned, under a test bundle id when the target signs). --print shows
-            the command and runs nothing.
+            the command and runs nothing. An Xcode build goes to the project's own cache folder in
+            ~/Library/Caches/Ergon/Build (ERGON_BUILD_CACHE moves it), outside the source tree and
+            apart from Xcode's DerivedData, reused by the next build; its place and size are printed.
+            --clean removes that folder and builds nothing.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
@@ -205,6 +212,9 @@ usage:
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
                       --launch: a write while the app is closed opens it and waits for it first.
+            accept    after an app registers again from another place, moves its grants to the new
+                      command and keeps each one as it was (client, tools, pause, launch).
+                      --client accepts only that client's grant (`*` for the every-client one).
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its

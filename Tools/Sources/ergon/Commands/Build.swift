@@ -4,10 +4,15 @@ import Foundation
 
 /// `ergon build`: runs the build line `ergon add` prints, so `call` and `verify` find the app.
 func runBuild(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--print"], values: ["--project"])
+    let options = parse(arguments, flags: ["--print", "--clean"], values: ["--project"])
     guard options.positional.isEmpty else { fail("ergon build takes no tool name\n\n" + usageForThisCommand(), code: 64) }
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
+        if options.flags.contains("--clean") {
+            let folder = workspace.xcodeBuildFolder
+            print(try workspace.removeXcodeBuildCache() ? "Removed \(folder)" : "No build cache at \(folder)")
+            exit(0)
+        }
         guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Run ergon add first.") }
         exit(buildApp(workspace, manifest, printOnly: options.flags.contains("--print")))
     } catch let error as AddError {
@@ -41,7 +46,11 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
     print(command)
     fflush(stdout)
     guard !printOnly else { return 0 }
-    guard summary else { return shell(command) }
+    guard summary else {
+        let status = shell(command)
+        reportBuildCache(workspace, manifest)
+        return status
+    }
     let log = workspace.root + "/.build/ergon-build.log"
     try? FileManager.default.createDirectory(atPath: workspace.root + "/.build", withIntermediateDirectories: true)
     print("Building. The full log is in \(log)")
@@ -50,7 +59,15 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
     let status = shell("( \(command) ) > \(ReportRenderer.shellQuoted(log)) 2>&1")
     let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
     for line in BuildSummary.lines(log: text, status: status, seconds: Int(Date().timeIntervalSince(started))) { print(line) }
+    reportBuildCache(workspace, manifest)
     return status
+}
+
+/// Says where an Xcode build put its files and how much room they take.
+private func reportBuildCache(_ workspace: Workspace, _ manifest: ErgonManifest) {
+    guard manifest.target.kind != .swiftpm else { return }
+    let size = workspace.xcodeBuildCacheSize().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "empty"
+    FileHandle.standardError.write(Data("Build cache: \(workspace.xcodeBuildFolder) (\(size)). `ergon build --clean` removes it.\n".utf8))
 }
 
 /// What to show of a build log: one line when it worked, the errors when it did not.

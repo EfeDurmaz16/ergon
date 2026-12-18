@@ -19,6 +19,40 @@ private let ergon: URL? = {
 private let required = ProcessInfo.processInfo.environment["ERGON_REQUIRE_CLIENT_TESTS"] == "1"
 
 struct ErgonClientSourceTests {
+    /// Every code a server can send is known to the client and documented. The codes are read
+    /// from the servers' sources, so a new code fails here until `ErgonErrorCode` and
+    /// docs/mcp.md name it.
+    @Test func everyCodeTheServersSendIsKnownAndDocumented() throws {
+        func source(_ path: String) throws -> String { try String(contentsOf: repository.appending(path: path), encoding: .utf8) }
+        func body(_ text: String, after start: String) throws -> Substring {
+            let from = try #require(text.range(of: start), "\(start)")
+            var depth = 0
+            for index in text[from.upperBound...].indices {
+                switch text[index] {
+                case "{": depth += 1
+                case "}":
+                    depth -= 1
+                    if depth == 0 { return text[from.upperBound...index] }
+                default: break
+                }
+            }
+            return text[from.upperBound...]
+        }
+        // The app: every case of `ToolErrorCode`, its raw value or its name.
+        let app = try body(source("Sources/ErgonMCP/MCPServer.swift"), after: "public enum ToolErrorCode")
+        let appCodes = app.matches(of: /\bcase\s+(\w+)(?:\s*=\s*"(\w+)")?/).map { String($0.output.2 ?? $0.output.1) }
+        // The catalog: every constant of `CatalogServer.ErrorCode`.
+        let catalog = try body(source("Tools/Sources/ErgonCatalog/CatalogServer.swift"), after: "public enum ErrorCode")
+        let catalogCodes = catalog.matches(of: /static\s+let\s+\w+\s*=\s*"(\w+)"/).map { String($0.output.1) }
+        #expect(appCodes.count >= 15 && catalogCodes.count >= 11, "\(appCodes) \(catalogCodes)")
+        let docs = try source("docs/mcp.md")
+        for code in appCodes + catalogCodes {
+            if case .unknown = ErgonErrorCode(code) { Issue.record("ErgonErrorCode does not know \(code)") }
+            #expect(ErgonErrorCode(code).rawValue == code)
+            #expect(docs.contains("`\(code)`"), "docs/mcp.md does not list \(code)")
+        }
+    }
+
     /// The library is for any Swift AI app: Foundation only, no model framework, no syntax tools.
     @Test func importsOnlyFoundation() throws {
         let folder = repository.appending(path: "Sources/ErgonClient")

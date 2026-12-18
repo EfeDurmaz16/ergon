@@ -10,6 +10,11 @@ struct DoctorXcodeTests {
         .appending(path: "ergon-doctor-xcode-\(UUID().uuidString)", directoryHint: .isDirectory)
     var root: URL { base.appending(path: "Nested", directoryHint: .isDirectory) }
 
+    init() {
+        // The built app goes to the test's temporary folder, never to ~/Library/Caches/Ergon.
+        setenv("ERGON_BUILD_CACHE", FileManager.default.temporaryDirectory.appending(path: "ergon-build-cache").path(percentEncoded: false), 0)
+    }
+
     func inputs(check: ProcessOutput?) -> DoctorInputs {
         DoctorInputs(
             project: root.path(percentEncoded: false), environment: ClientEnvironment(home: base.appending(path: "home")),

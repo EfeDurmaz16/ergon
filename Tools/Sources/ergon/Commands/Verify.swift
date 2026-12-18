@@ -157,7 +157,7 @@ private func catalogCases(_ cases: [VerifyCase], explicit: Bool, manifest: Ergon
             throw CatalogError("No app \"\(parts[0])\" is registered in the catalog at \(folder). Register it: ergon catalog register <built app binary>")
         }
         guard status.state == .allowed else {
-            throw CatalogError("\(parts[0]) is registered but \(status.state == .commandChanged ? "it registered again from another path, so its grant no longer applies" : "not allowed"). Allow it: ergon catalog allow \(parts[0])")
+            throw CatalogError("\(parts[0]) is registered but \(status.state == .commandChanged ? "it registered again from another path, so its grant no longer applies. Accept this copy: ergon catalog accept \(parts[0])" : "not allowed. Allow it: ergon catalog allow \(parts[0])")")
         }
         guard let tool = status.tools.first(where: { $0.name == parts[1] }) else {
             throw CatalogError("\(parts[0]) does not register a tool \(parts[1]). It registers: \(status.tools.map(\.name).joined(separator: ", ")). If the app changed, register it again.")
