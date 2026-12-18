@@ -51,14 +51,14 @@ There are two ways in:
 - **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` still serves reads, and each write fails with a message to open the app.
 - **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
 - **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
-- **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read.
+- **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read. [What Ergon protects, and what it does not](docs/security.md).
 
 ## Requirements
 
 - An app that runs on macOS 14 or later. The generated code and `ErgonMCP` target macOS 14.
 - Xcode 26 or later to build, because the library uses the macOS 26 SDK. The manifests need Swift tools 6.1. Tested only with Xcode 27.3 and Swift 6.4.4 on macOS 27.2.
 - [Codex CLI](https://github.com/openai/codex) on `PATH` for `ergon verify`. Tested with 0.172.0. Without Codex, `ergon verify --direct` speaks MCP to the app itself.
-- A SwiftPM app gets every edit made for it. An Xcode project app needs one manual "Add Package Dependencies" step, which `ergon add` prints.
+- A SwiftPM app or an Xcode project app gets every edit made for it: `Package.swift`, or the `.xcodeproj` (package, `ErgonMCP` link, generated files). `ergon build` builds an Xcode app where `call` and `verify` find it.
 
 ## Install
 

@@ -29,6 +29,10 @@ public struct AddRequest: Sendable {
     public var check: Bool?
     /// `--preview` (true), `--no-preview` (false), or neither.
     public var preview: Bool?
+    /// `--receiver current|hook|none`, or nil to keep what ergon.json has.
+    public var receiver: String?
+    /// `--context selection|none`, or nil to keep what ergon.json has.
+    public var context: String?
     /// `--strong` (true), `--no-strong` (false), or neither.
     public var strong: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
@@ -45,7 +49,9 @@ public struct AddRequest: Sendable {
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
                 ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
-                repeats: RepeatRule? = nil) {
+                repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil) {
+        self.receiver = receiver
+        self.context = context
         self.strong = strong
         self.repeats = repeats
         self.example = example
@@ -70,11 +76,21 @@ public struct Workspace {
     public static let entryFile = "ErgonEntry.generated.swift"
 
     public let root: String
+    /// The `.xcodeproj` named by `--project path/App.xcodeproj`. The root is then its folder.
+    let projectHint: String?
 
+    /// `root` is the folder that holds ergon.json, or an `.xcodeproj`, whose folder is then the root.
     public init(root: String) throws {
         guard let resolved = realpath(root, nil) else { throw AddError("No such folder: \(root)") }
-        self.root = String(cString: resolved)
+        let path = String(cString: resolved)
         free(resolved)
+        if path.hasSuffix(".xcodeproj") {
+            self.root = (path as NSString).deletingLastPathComponent
+            projectHint = (path as NSString).lastPathComponent
+        } else {
+            self.root = path
+            projectHint = nil
+        }
     }
 
     var isSwiftPM: Bool { FileManager.default.fileExists(atPath: root + "/Package.swift") }
@@ -206,6 +222,7 @@ public struct Workspace {
         if request.preview == true, effect != .write {
             throw AddError("--preview is for writes: it sets the text of the approval sheet.")
         }
+        let live = try liveChoice(request, existing: existing, candidate: candidate, effect: effect)
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
         }
@@ -224,6 +241,7 @@ public struct Workspace {
                                           limits: limits.isEmpty ? nil : limits,
                                           check: (request.check ?? existing?.check) == true ? true : nil,
                                           preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
+                                          receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)

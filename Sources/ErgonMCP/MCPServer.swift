@@ -36,6 +36,9 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
     case toolFailed = "tool_failed"
     /// The outcome could not be recorded or read back. Check the app before retrying.
     case unverified
+    /// The user turned AI access, or this tool, off in the app's settings. Do not retry; the
+    /// text says where the switch is.
+    case accessOff = "access_off"
 }
 
 /// The host chooses the tools and owns all write confirmations. One server can answer several
@@ -153,6 +156,20 @@ public final class MCPServer {
 
     /// Like ``handle(_:)`` for one of several peers. Give each connection its own session.
     public func handle(_ line: String, session: Session) async -> String? {
+        // Every receipt this request writes names the client, as the client named itself.
+        await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
+            await respond(line, session: session)
+        }
+    }
+
+    /// One line, no invisible characters, at most 64 characters, or nil when there is no name.
+    static func receiptName(_ name: String?) -> String? {
+        guard let name, !name.isEmpty else { return nil }
+        let line = name.map { $0.isNewline || $0 == "\t" ? " " : $0 }
+        return String(PreviewText.visible(String(line)).prefix(64))
+    }
+
+    private func respond(_ line: String, session: Session) async -> String? {
         guard let value = JSONValue(jsonString: line) else { return failure(.null, -32700, "Parse error") }
         guard case .object(let request) = value, request["jsonrpc"] == .string("2.0"),
             let method = request["method"]?.stringValue
@@ -231,8 +248,9 @@ public final class MCPServer {
             let text: String
             var problem: Problem?
             if let refusal = accessRefusal(name, access) {
-                // The user turned this off in the app's settings: the same answer as a refused prompt.
-                problem = Problem(.denied)
+                // The user turned this off in the app's settings. Its own code, so a client does not
+                // ask again as it might after a refused prompt.
+                problem = Problem(.accessOff)
                 text = refusal
             } else if let unavailableMessage {
                 problem = Problem(.appNotRunning)

@@ -30,10 +30,10 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     if manifest.target.kind == .swiftpm, let name = manifest.target.name {
         binary = workspace.root + "/.build/debug/" + name
         print("  swift build --package-path \(workspace.root)")
-    } else if let command = workspace.xcodeBuildCommand(manifest), let built = workspace.xcodeBinary(manifest) {
+    } else if let build = workspace.xcodeBuild(manifest), let built = workspace.xcodeBinary(manifest) {
         binary = built
-        print("  \(command)")
-        print("  (Add your usual signing flags if the target signs with a team.)")
+        print("  \(build.command)")
+        for note in build.notes { print("  (\(note))") }
     } else {
         binary = "<path to \(manifest.app).app>/Contents/MacOS/\(manifest.app)"
         print("  One time in Xcode: File > Add Package Dependencies..., enter \(manifest.ergon.url ?? manifest.ergon.path ?? "https://github.com/EfeDurmaz16/ergon.git"),")
@@ -68,6 +68,16 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     let hooks = manifest.actions.flatMap { action -> [String] in
         let name = action.name.prefix(1).uppercased() + action.name.dropFirst()
         return (action.check == true ? ["ErgonCheck\(name)"] : []) + (action.preview == true ? ["ErgonPreview\(name)"] : [])
+    }
+    if manifest.actions.contains(where: { $0.receiver != nil }) {
+        print("")
+        print("Actions with --receiver run on the live object the user is working in, found again on every call. With no document or window open, the call fails with a message to open one.")
+        if manifest.actions.contains(where: { $0.receiver == .hook }) {
+            print("--receiver hook: conform ErgonActions to the ErgonReceiver<Type> protocol in \(Workspace.actionsFile). Until then every such call fails, and `mcp --check` says so.")
+        }
+    }
+    if manifest.actions.contains(where: { $0.context != nil }) {
+        print("Writes with --context selection are pinned to the document, text and selection shown in the approval prompt. If any of them changed before the write runs, nothing is written and the client gets context_changed.")
     }
     if !hooks.isEmpty {
         print("")
@@ -111,7 +121,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect", "--limit"])
+                                 "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -139,7 +149,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
-                strong: rules.strong, repeats: rules.repeats))
+                strong: rules.strong, repeats: rules.repeats,
+                receiver: options.values["--receiver"], context: options.values["--context"]))
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -160,6 +171,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 let hook = action.name.prefix(1).uppercased() + action.name.dropFirst()
                 if action.check == true { print("\tcheck: ErgonCheck\(hook)") }
                 if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
+                if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
+                if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 for line in writeRuleLines(action) { print("\t" + line) }
             }
         default:

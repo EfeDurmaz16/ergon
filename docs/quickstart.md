@@ -249,9 +249,29 @@ It starts `<App> mcp` the same isolated way and checks, for every write in `ergo
 
 To see the whole flow once, open the app and run `ergon verify --writes --live`. For each write that has a recorded example it calls the write three times: you press Deny and it expects the code `denied`, you press Approve and it compares the result with the example, and the same call again must come back as `duplicate` without a new prompt (skipped for a repeatable write). You press the buttons; nothing in Ergon approves a write for you, and there is no test switch that does. It changes the app's real data once per write, so it asks you to type `yes` first.
 
+`scripts/live-write-check.sh` in the Ergon checkout does all of this on a throwaway copy of Timesheet: the closed check, the live walk, and two clients connected at once with one strong write. It takes about two minutes and needs you at the prompt.
+
 Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
 
 The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
+
+### Actions on the open document
+
+Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type> (--receiver)` and `ergon add` asks you to choose:
+
+```sh
+ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --write \
+    --receiver current --context selection
+```
+
+- `--receiver current` finds the object again on every call: the front document, the front window or its controller, or the view with focus in the front window. It is AppKit only. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
+- `--receiver hook` generates an `ErgonReceiver<Type>` protocol instead. Conform `ErgonActions` to it and return the object yourself, or nil when there is none. Use it for UIKit and for objects the front window does not lead to.
+- An `@IBAction` parameter such as `sender: Any?` is not an input. The generated call passes nil.
+- `--check` and `--preview` hooks of such an action get the object as their first parameter, `receiver:`.
+
+`--context selection` pins a write to what the user approved. When the write is staged, Ergon records the document, the window, a hash of the text and the selected ranges. After Approve it reads them again, and once more on the main actor inside the handler, right before your method runs. If anything differs, nothing is written and the client gets the code `context_changed` with the reason: the selection moved, the text was edited, another document or window is in front, or it was closed. The client should read the state again and ask again. The same call on another selection is a new write, not a duplicate.
+
+Without `--preview`, the sheet of a pinned write shows the document name and the selected text.
 
 ### Approve writes in a hand-written entry
 
@@ -305,9 +325,50 @@ A newly registered app is not allowed. `ergon catalog mcp` lists each allowed to
 
 `ergon list` shows the selected tools. `ergon remove <tool>` drops one; removing the last one restores your original entry point.
 
-## An Xcode project app
+## An Xcode app
 
-`ergon add --project path/to/App` works on an Xcode app's sources too, but it does not edit `.xcodeproj` files. It prints the one-time step: in Xcode, File > Add Package Dependencies, enter your checkout path, then add the `ErgonMCP` library to the app target. Pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
+`ergon add` edits the `.xcodeproj` for you. It adds the ergon package, links the `ErgonMCP` library to the app target and puts the generated files in its Sources phase. Only `project.pbxproj` changes; schemes and user data are left alone. These are the commands as run on an unmodified clone of [Maccy](https://github.com/p0deje/Maccy) (commit `4f63376`):
+
+```sh
+cd Maccy
+ergon scan .
+ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read --ergon-path ~/src/ergon
+ergon build
+ergon call shortened --arguments '{"self":"Ergon in an Xcode project","maxLength":9}'
+ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read \
+  --example '{"maxLength":9,"self":"Ergon in an Xcode project"}' --expect '"Ergon in "'
+ergon verify
+```
+
+The diff is 23 added lines in `Maccy.xcodeproj/project.pbxproj` and one removed `@main` line in `MaccyApp.swift`. `ergon call` prints `"Ergon in "`, and `ergon verify` prints `1/1 verified.` through Codex. No window opens: `Maccy mcp` serves the tool and exits with the client.
+
+`ergon build` runs the line `ergon add` prints. For Maccy that is:
+
+```sh
+xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
+  -derivedDataPath .build/xcode/DerivedData \
+  PRODUCT_BUNDLE_IDENTIFIER=org.p0deje.Maccy.ergon-test CODE_SIGNING_ALLOWED=NO \
+  COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=.build/xcode build
+```
+
+(`ergon add` prints it with absolute paths; `ergon build --print` shows it without running it.) What decides the line:
+
+- **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
+- **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
+- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks in an Embed Frameworks phase, or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) under the bundle id plus `.ergon-test`. A team needs its certificate; a vendor-signed framework such as Sparkle does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. `ergon add` prints which of these applies.
+
+The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
+
+Where the project is:
+
+- One `.xcodeproj` in the folder: that one.
+- None in the folder, and exactly one a folder down (such as `sources/App.xcodeproj`): that one. `ergon.json` stays in the folder you ran from. [LocalizationEditor](https://github.com/igorkulman/iOSLocalizationEditor) works this way from its repository root.
+- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project, so pass the same `--project` to later commands.
+- Several app targets: pass `--target <name>`.
+
+`ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
+
+ergon refuses a target that deploys below macOS 14, builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
 
 ## After a release is tagged
 

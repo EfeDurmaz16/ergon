@@ -34,6 +34,8 @@ struct MirrorReceipt: Codable {
     let decision: Decision
     let outcome: Outcome
     let latencyMS: Int
+    /// The calling client's own name for itself. Left out of the line when absent.
+    let client: String?
     let prevHash: String
     let hash: String
 
@@ -47,6 +49,7 @@ struct MirrorReceipt: Codable {
         let decision: Decision
         let outcome: Outcome
         let latencyMS: Int
+        var client: String? = nil
         let prevHash: String
     }
 
@@ -54,7 +57,7 @@ struct MirrorReceipt: Codable {
         Body(id: id, timestamp: timestamp, intent: intent, toolName: toolName,
              argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
              decision: decision, outcome: outcome, latencyMS: latencyMS,
-             prevHash: prevHash)
+             client: client, prevHash: prevHash)
     }
 
     init(body: Body) {
@@ -67,6 +70,7 @@ struct MirrorReceipt: Codable {
         decision = body.decision
         outcome = body.outcome
         latencyMS = body.latencyMS
+        client = body.client
         prevHash = body.prevHash
         hash = Self.computeHash(of: body)
     }

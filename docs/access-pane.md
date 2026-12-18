@@ -4,7 +4,7 @@
 
 It needs macOS 14 and no model. It is in the `ErgonAccess` library.
 
-![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, and three recent calls](images/access-pane.png)
+![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, and three recent calls](images/access-pane.png)
 
 ## Add it
 
@@ -39,6 +39,7 @@ If you pass `receiptsDirectory` to the server, pass the same folder to the view.
 | Let AI apps use the app | One switch for everything | Turn all access off and on |
 | AI Apps | Codex, Claude Desktop, Claude Code and Cursor, each as Added, Not added, or Not found on this Mac | Add or remove this app's own entry |
 | What They Can Do | Every action you exposed, as "Reads only. Does not ask." or "Changes data. Asks you every time." | Turn one action off |
+| Shared Catalog | Only when the app is in the [local catalog](local-catalog.md): what `ergon catalog mcp` serves of it, for every client and for each client with its own grant | Nothing. `ergon catalog allow` and `deny` change it |
 | Recent Activity | The last calls: action, time, and Read, Approved, Denied, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
 
 ## The switches are enforced by the server
@@ -51,6 +52,20 @@ The pane writes `access.json` next to the receipt log, in `~/Library/Application
 - A missing file means the user never changed anything, so everything you exposed is on. A file that cannot be read turns everything off.
 
 Turning access off does not remove the app from a client's config. Removing the entry in "AI Apps" does.
+
+## The shared catalog section
+
+The pane reads the catalog's two files and never writes them: the app's entry `apps/<id>.json` and the user's `allowed.json`. It repeats the catalog's rules. A grant counts while its command is the registered command, and a tool counts while its effect is the one that was allowed.
+
+| The section shows | When |
+|---|---|
+| Nothing, the section is hidden | The app has no entry in the catalog. A sandboxed app is in this case, because it cannot see the shared catalog folder |
+| "Not allowed" | Registered, no grant |
+| "Allowed for another copy" | A grant exists for another executable, so the catalog serves nothing |
+| One row per grant | "Every AI app" for the every-client grant, then one row per client key. A client's own grant replaces the every-client grant for that client |
+| "cannot be read" | The entry or `allowed.json` is damaged or has a format the pane does not know. The catalog serves nothing then either |
+
+The switches in the pane also hold for the catalog, because the catalog calls the app's own `mcp` server.
 
 ## Adding the app to a client
 

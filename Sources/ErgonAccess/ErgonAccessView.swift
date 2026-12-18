@@ -1,6 +1,7 @@
 #if os(macOS)
 import AppKit
 import ErgonCore
+import ErgonMCP
 import SwiftUI
 
 /// A settings pane that shows the person using your app what AI clients can reach in it, and
@@ -43,7 +44,8 @@ public struct ErgonAccessView: View {
             model: AccessModel(
                 appName: name, actions: exposed,
                 directory: AccessSettings.directory(for: name, override: receiptsDirectory),
-                store: ClientConfigStore(appName: name, executable: executable)),
+                store: ClientConfigStore(appName: name, executable: executable),
+                catalogDirectory: try? CatalogEntry.directory()),
             live: true)
     }
 
@@ -88,6 +90,33 @@ public struct ErgonAccessView: View {
                 }
             }
             .disabled(!model.isEnabled)
+
+            if model.catalog.state != .notRegistered {
+                Section {
+                    switch model.catalog.state {
+                    case .allowed:
+                        ForEach(model.catalog.grants) { grant in
+                            LabeledContent(grant.client.map(AccessModel.title) ?? "Every AI app") {
+                                Text(grantText(grant))
+                            }
+                        }
+                    case .notAllowed:
+                        Text("Not allowed. Nothing is shared this way.").foregroundStyle(.secondary)
+                    case .commandChanged:
+                        Text("Allowed for another copy of \(model.appName). Nothing is shared this way until it is allowed again.")
+                    case .unreadable:
+                        Text("The catalog's files cannot be read, so nothing is shared this way.")
+                    case .notRegistered:
+                        EmptyView()
+                    }
+                } header: {
+                    Text("Shared Catalog")
+                } footer: {
+                    Text(
+                        "One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with \u{201C}ergon catalog allow\u{201D} and \u{201C}ergon catalog deny\u{201D}. The switches above apply here too."
+                    )
+                }
+            }
 
             Section("Recent Activity") {
                 if model.activity.isEmpty {
@@ -164,6 +193,12 @@ public struct ErgonAccessView: View {
         case .outdated: "Added, but it opens another copy of \(model.appName)"
         case .unreadable(let reason): reason
         }
+    }
+
+    private func grantText(_ grant: CatalogAccess.Grant) -> String {
+        if grant.tools.isEmpty { return "Nothing" }
+        if grant.coversAll { return "Everything shared above" }
+        return grant.tools.map(AccessModel.title).joined(separator: ", ")
     }
 
     private func resultText(_ result: ActivityItem.Result) -> String {
