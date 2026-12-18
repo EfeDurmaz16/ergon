@@ -7,7 +7,7 @@ import Testing
 @Suite("Command output")
 struct CommandOutputTests {
     private let commands = ["scan", "add", "remove", "generate", "list", "build", "call", "verify", "log", "catalog", "doctor",
-                            "connect", "bundle", "ci", "upgrade"]
+                            "connect", "bundle", "ci", "upgrade", "describe"]
 
     @Test func everyCommandHasItsOwnHelpAndOnlyItsOwn() throws {
         for command in commands {

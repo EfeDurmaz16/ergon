@@ -5,12 +5,13 @@ import ErgonVerify
 import Foundation
 
 func runVerify(_ arguments: [String]) async {
-    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog"],
-                        values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat"])
+    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection"],
+                        values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat", "--with"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
 
+        if options.flags.contains("--selection") { runVerifySelection(options, workspace, manifest) }
         if options.flags.contains("--writes") {
             await runVerifyWrites(options, workspace, manifest)
         } else if options.flags.contains("--live") {

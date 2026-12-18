@@ -25,5 +25,6 @@ case "bundle": runBundle(Array(arguments.dropFirst()))
 case "ci": runCI(Array(arguments.dropFirst()))
 case "upgrade": runUpgrade(Array(arguments.dropFirst()))
 case "log": runLog(Array(arguments.dropFirst()))
+case "describe": runDescribe(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }
