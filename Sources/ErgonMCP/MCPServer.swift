@@ -343,7 +343,7 @@ public final class MCPServer {
     }
 
     // Results are checked before they leave, so publish only schemas this file can check:
-    // scalars, arrays of them, and objects of those nested at most one level, any of them nullable.
+    // scalars, arrays of them, and objects of those nested a few levels deep, any of them nullable.
     private static func supportsOutput(_ schema: JSONValue, depth: Int = 0) -> Bool {
         guard case .object(let fields) = schema, let (type, _) = outputType(fields["type"]) else { return false }
         switch type {
@@ -353,7 +353,7 @@ public final class MCPServer {
             guard fields.count == 2, let item = fields["items"] else { return false }
             return supportsOutput(item, depth: depth)
         case "object":
-            guard depth < 2, Set(fields.keys) == ["type", "properties", "required", "additionalProperties"],
+            guard depth < 6, Set(fields.keys) == ["type", "properties", "required", "additionalProperties"],
                 fields["additionalProperties"] == .bool(false), case .object(let properties) = fields["properties"],
                 case .array(let required) = fields["required"]
             else { return false }
