@@ -34,18 +34,19 @@ func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
             match.mark.name.map({ $0 == action.name }) ?? true, match.mark.description.map({ $0 == action.description }) ?? true,
             match.mark.strong.map({ $0 == (action.strong ?? false) }) ?? true,
             match.mark.receiver.map({ $0 == action.receiver?.rawValue }) ?? true,
-            match.mark.context.map({ $0 == action.context?.rawValue }) ?? true
+            match.mark.context.map({ $0 == action.context?.rawValue }) ?? true,
+            // A mark that accepts effects is not settled while the function shows one that ergon.json does not record.
+            match.mark.acceptEffect != true
+                || Set(match.candidate.effectHints.map(\.code.rawValue)).isSubset(of: action.acceptedEffects ?? [])
         {
             unchanged += 1
             continue
         }
-        items.append(
-            (
-                label: match.mark.name ?? match.candidate.qualifiedName,
-                request: AddRequest(
-                    candidateID: match.candidate.id, name: match.mark.name, effect: effect, description: match.mark.description,
-                    strong: match.mark.strong, receiver: match.mark.receiver, context: match.mark.context)
-            ))
+        var request = AddRequest(
+            candidateID: match.candidate.id, name: match.mark.name, effect: effect, description: match.mark.description,
+            strong: match.mark.strong, receiver: match.mark.receiver, context: match.mark.context)
+        request.acceptEffect = match.mark.acceptEffect == true
+        items.append((label: match.mark.name ?? match.candidate.qualifiedName, request: request))
     }
     if unchanged > 0 { print("\(unchanged) marked \(unchanged == 1 ? "action is" : "actions are") already added as marked.") }
     guard !items.isEmpty else { return }
