@@ -40,6 +40,7 @@ public enum AppLauncher {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
         defer { close(fd) }
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)  // Never leak the probe into an app this process opens.
         var noSigPipe: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         let result = withUnsafePointer(to: &address) {
