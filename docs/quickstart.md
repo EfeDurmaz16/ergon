@@ -50,10 +50,10 @@ ergon scan .
   41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
            func invoiceTotal(for project: String, hourlyRate: Int) -> Int
            bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 ```
 
-Each bindable row ends with the exact id that `ergon add` needs, already quoted for the shell. `ergon scan . --json` prints every candidate as JSON.
+Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
 ## 4. Select a read and give it an example
 
@@ -257,7 +257,7 @@ The sheet attaches to the app's visible window. A menu-bar-only app with no wind
 
 ### Actions on the open document
 
-Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type> (--receiver)` and `ergon add` asks you to choose:
+Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type>` and puts `--receiver current` on the `add` line it prints:
 
 ```sh
 ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --write \

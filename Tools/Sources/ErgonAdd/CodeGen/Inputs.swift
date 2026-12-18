@@ -57,6 +57,8 @@ extension CodeGenerator {
     private func element(_ type: ErgonType, subject: String) throws -> (wire: String, value: String, conversion: Conversion, choices: [String]?) {
         switch type {
         case .string(swift: "String", format: nil): return ("String", "String", .none, nil)
+        // Bytes arrive as a base64 string, the form `Data` encodes itself as.
+        case .string(swift: "Data", format: _): return ("String", "Data", .failable { "Data(base64Encoded: \($0))" }, nil)
         case .string(swift: "Substring", format: nil): return ("String", "Substring", .total { "Substring(\($0))" }, nil)
         case .string(swift: "Date", format: _): return ("Date", "Date", .none, nil)
         case .string(swift: "URL", format: _): return ("URL", "URL", .none, nil)
@@ -77,7 +79,7 @@ extension CodeGenerator {
             _ = try objectSchema(type, subject: subject, depth: 0)
             return (name, name, .object, nil)
         default:
-            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, numbers, Date, URL, UUID, String enums, Codable structs, App Entities by id, and arrays of those")
+            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, numbers, Date, URL, UUID, Data as base64, String enums, Codable structs, App Entities by id, and arrays of those")
         }
     }
 
@@ -154,6 +156,12 @@ extension CodeGenerator {
         }
         if case let .array(.entity(entity, _)) = bare {
             return ".input(\(literal(name)), [String].self, description: \(literal("\(name): ids of \(entity) items"))\(flag)\(limits))"
+        }
+        if case .string(swift: "Data", format: _) = bare {
+            return ".input(\(literal(name)), String.self, description: \(literal("\(name): bytes as a base64 string"))\(flag)\(limits))"
+        }
+        if case .array(.string(swift: "Data", format: _)) = bare {
+            return ".input(\(literal(name)), [String].self, description: \(literal("\(name): items of bytes as base64 strings"))\(flag)\(limits))"
         }
         if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(flag)\(limits))" }
         switch bare {

@@ -15,11 +15,12 @@ A read needs only the first one. A read has no approval, so there is nothing for
 
 ## When you need `--receiver`
 
-`ergon scan` tells you. A candidate whose receiver line says `current <Type> (--receiver)` cannot be bound without it, because a new instance would not be the one on screen:
+`ergon scan` tells you. A candidate whose receiver line says `current <Type>` cannot be bound without it, because a new instance would not be the one on screen. The `add` line it prints already carries the flag:
 
 ```text
 5:20     method           PaperTextView.uppercaseSelection(_:)
-         bindable   () -> void   receiver: current PaperTextView (--receiver)
+         bindable   () -> void   receiver: current PaperTextView
+         add        ergon add 'Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)' --write --receiver current
 ```
 
 A SwiftUI model class (`@Observable`, `ObservableObject`, `ReferenceFileDocument`) that has an `init()` binds without the flag, and then every call runs on a new, empty instance. The scan note says so. Pass `--receiver current` to run on the one a window shows.

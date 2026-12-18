@@ -96,6 +96,8 @@ extension Library {
 
     func bytes() -> Data { Data("hi".utf8) }
 
+    func size(of data: Data) -> Int { data.count }
+
     func end(of range: NSRange) -> Int { range.location + range.length }
 
     func area(of size: CGSize, from point: CGPoint?) -> Double { Double(size.width * size.height + (point?.x ?? 0)) }

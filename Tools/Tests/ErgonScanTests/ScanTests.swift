@@ -574,7 +574,7 @@ struct TableTests {
         let bindable = try candidate(report, "Store.count")
         #expect(bindable.id == "Sources/App/Store's.swift#Store.count(matching:)")
         // The quoted form pastes back into a shell as the exact id.
-        #expect(table.contains(#"id         'Sources/App/Store'\''s.swift#Store.count(matching:)'"#))
+        #expect(table.contains(#"add        ergon add 'Sources/App/Store'\''s.swift#Store.count(matching:)' --read"#))
         #expect(ReportRenderer.shellQuoted("a b#c(d:)") == "'a b#c(d:)'")
         let unbound = try candidate(report, "Store.load")
         #expect(unbound.binding.status == .notBindable)

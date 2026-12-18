@@ -20,7 +20,7 @@ Sources/Timesheet/Timesheet.swift
   41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
            func invoiceTotal(for project: String, hourlyRate: Int) -> Int
            bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 6 candidates: 5 bindable, 1 not bindable, 0 App Intents
 
 $ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
