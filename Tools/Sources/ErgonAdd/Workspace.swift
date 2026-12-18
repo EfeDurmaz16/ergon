@@ -297,6 +297,7 @@ public struct Workspace {
 
     /// Every change needed to make the project match `manifest`. Pure: reads files, writes none.
     public func plan(_ manifest: ErgonManifest, force: Bool = false) throws -> [FileChange] {
+        var manifest = manifest
         var changes: [FileChange] = []
         func change(_ path: String, _ new: String?, note: String? = nil) {
             let old = read(path)
@@ -364,6 +365,7 @@ public struct Workspace {
 
         if let edit = try xcodeProjectChange(manifest, active: active, actionsPath: actionsPath, entryPath: entryPath) {
             change(edit.path, edit.text, note: edit.note)
+            manifest.target.addedFrameworksPhase = edit.ownsFrameworksPhase ? true : nil
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {

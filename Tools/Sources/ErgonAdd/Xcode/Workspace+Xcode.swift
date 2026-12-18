@@ -311,7 +311,7 @@ extension Workspace {
 
     /// The project.pbxproj change for an Xcode app target, or nil for SwiftPM and plain folders.
     func xcodeProjectChange(_ manifest: ErgonManifest, active: Bool, actionsPath: String, entryPath: String) throws
-        -> (path: String, text: String, note: String)?
+        -> (path: String, text: String, note: String, ownsFrameworksPhase: Bool)?
     {
         guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let pbxproj = project + "/project.pbxproj"
@@ -322,11 +322,13 @@ extension Workspace {
         var generated = [actionsPath]
         if manifest.entry?.style == .attribute { generated.append(entryPath) }
         let edit = XcodeProjectEdit(targetName: name, dependency: manifest.ergon,
-                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject))
+                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject),
+                                    ownsFrameworksPhase: manifest.target.addedFrameworksPhase == true)
         let projectName = ((project as NSString).lastPathComponent as NSString).deletingPathExtension
         let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: folder, projectName: projectName)
-        return (pbxproj, edited, active
+        return (pbxproj, edited.text, active
             ? "Adds the ergon package, links ErgonMCP to \(name), and puts the generated files in its Sources phase."
-            : "Takes the ergon package and the generated files out of \(name) because no actions are left.")
+            : "Takes the ergon package and the generated files out of \(name) because no actions are left.",
+            edited.ownsFrameworksPhase)
     }
 }

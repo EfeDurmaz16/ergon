@@ -31,6 +31,15 @@ struct XcodeProjectEdit {
     var files: [String]
     /// Generated files that may exist from an earlier run and must go when they are not in `files`.
     var allGenerated: [String]
+    /// The target's Frameworks phase was added by ergon (XcodeGen leaves it out when nothing is
+    /// linked), so taking ErgonMCP out takes the phase out too.
+    var ownsFrameworksPhase = false
+}
+
+/// The edited project text, and whether ergon now owns the target's Frameworks phase.
+struct XcodeProjectEdited {
+    var text: String
+    var ownsFrameworksPhase: Bool
 }
 
 enum XcodeProjectEditor {
@@ -136,7 +145,7 @@ enum XcodeProjectEditor {
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
     /// returns the same text.
-    static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> String {
+    static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> XcodeProjectEdited {
         let project = try parse(text)
         guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
         // XcodeProj takes the name from the .xcodeproj folder; it appears in comments only.
@@ -146,6 +155,17 @@ enum XcodeProjectEditor {
         }
         let sourceRoot = Path(projectFolder)
         let active = !edit.files.isEmpty
+        var ownsFrameworksPhase = edit.ownsFrameworksPhase
+        /// The target's Frameworks phase, added after its Sources phase when there is none.
+        func frameworksPhase() throws -> PBXFrameworksBuildPhase {
+            if let phase = try target.frameworksBuildPhase() { return phase }
+            let phase = PBXFrameworksBuildPhase(files: [])
+            project.add(object: phase)
+            let after = target.buildPhases.firstIndex { $0 is PBXSourcesBuildPhase }.map { $0 + 1 } ?? target.buildPhases.count
+            target.buildPhases.insert(phase, at: after)
+            ownsFrameworksPhase = true
+            return phase
+        }
 
         // 1. The package and the ErgonMCP product on the target.
         let existing = (target.packageProductDependencies ?? []).filter { $0.productName == product }
@@ -179,17 +199,13 @@ enum XcodeProjectEditor {
             target.packageProductDependencies?.append(dependency)
             let buildFile = PBXBuildFile(product: dependency)
             project.add(object: buildFile)
-            guard let frameworks = try target.frameworksBuildPhase() else {
-                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
-            }
+            let frameworks = try frameworksPhase()
             if frameworks.files == nil { frameworks.files = [] }
             frameworks.files?.append(buildFile)
         } else if active {
             // Already declared: make sure it is still linked, in case the line was removed by hand.
             let dependency = existing[0]
-            guard let frameworks = try target.frameworksBuildPhase() else {
-                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
-            }
+            let frameworks = try frameworksPhase()
             if !(frameworks.files ?? []).contains(where: { $0.product === dependency }) {
                 // Reuse the unlinked build file when it is still in the project, so its id stays.
                 let buildFile = project.buildFiles.first { $0.product === dependency } ?? PBXBuildFile(product: dependency)
@@ -209,6 +225,11 @@ enum XcodeProjectEditor {
                 project.delete(object: dependency)
             }
             if !existing.isEmpty { removeUnusedPackages(project, root, path: edit.dependency.path, url: edit.dependency.url, projectFolder: projectFolder) }
+            if ownsFrameworksPhase, let phase = try target.frameworksBuildPhase(), (phase.files ?? []).isEmpty {
+                target.buildPhases.removeAll { $0 === phase }
+                project.delete(object: phase)
+                ownsFrameworksPhase = false
+            }
         }
 
         // 2. Generated files in the Sources phase, next to the file they replace @main in.
@@ -254,7 +275,7 @@ enum XcodeProjectEditor {
                 project.delete(object: reference)
             }
         }
-        return try render(project)
+        return XcodeProjectEdited(text: try render(project), ownsFrameworksPhase: ownsFrameworksPhase)
     }
 
     /// Drops the Ergon package reference when no target uses one of its products any more.
