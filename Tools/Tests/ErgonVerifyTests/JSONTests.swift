@@ -26,10 +26,13 @@ struct JSONComparisonTests {
         #expect(!sameJSON(value, try JSON.parse(other)))
     }
 
-    @Test func integerNeverEqualsFraction() throws {
-        let mismatch = try #require(compareJSON(expected: 2, actual: 2.5))
-        #expect(mismatch.kind == .type)
-        #expect(mismatch.description == "Wrong type at $: expected integer, got fraction 2.5.")
+    @Test func integerVersusFractionIsAWrongValue() throws {
+        // JSON has one number kind, so 5 against 5.25 is a value difference.
+        let mismatch = try #require(compareJSON(expected: 5, actual: 5.25))
+        #expect(mismatch.kind == .value && !mismatch.isTypeMismatch)
+        #expect(mismatch.description == "Wrong value at $: expected 5, got 5.25.")
+        #expect(compareJSON(expected: 5.25, actual: 5)?.kind == .value)
+        #expect(compareJSON(expected: 5, actual: "5")?.description == "Wrong type at $: expected number, got string \"5\".")
         // JSON text cannot tell 2 from 2.0 apart.
         #expect(try JSON.parse("2.0") == .integer(2))
         #expect(try JSON.parse("2e0") == .integer(2))
@@ -63,9 +66,9 @@ struct JSONComparisonTests {
 
     @Test func nestedPathsPointAtTheDifference() throws {
         let expected: JSON = ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil]
-        let wrongType = try #require(
+        let fraction = try #require(
             compareJSON(expected: expected, actual: ["title": "Swift", "pinned": false, "uses": 2.5, "tags": ["a"], "source": nil]))
-        #expect(wrongType.kind == .type && wrongType.path == "$.uses")
+        #expect(fraction.kind == .value && fraction.path == "$.uses")
         let wrongValue = try #require(
             compareJSON(expected: expected, actual: ["title": "Swift", "pinned": false, "uses": 2, "tags": ["b"], "source": nil]))
         #expect(wrongValue.kind == .value && wrongValue.path == "$.tags[0]")

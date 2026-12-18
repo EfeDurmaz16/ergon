@@ -43,8 +43,9 @@ struct DirectTests {
                 VerifyCase(tool: "entry", expected: .object(other)),
                 VerifyCase(tool: "echo", arguments: ["value": "2"], expected: 2),
             ])
-        #expect(results.map(\.failure?.kind) == [.wrongType, .wrongValue, .wrongType])
-        #expect(results[0].failure?.message == "Wrong type at $.uses: expected fraction, got integer 2.")
+        #expect(results.map(\.failure?.kind) == [.wrongValue, .wrongValue, .wrongType])
+        #expect(results[0].failure?.message == "Wrong value at $.uses: expected 2.5, got 2.")
+        #expect(results[2].failure?.message == "Wrong type at $: expected number, got string \"2\".")
         #expect(results[1].failure?.mismatch?.path == "$.title")
         #expect(results[1].actual == entry)
         #expect(results.allSatisfy { !$0.verified })
@@ -151,7 +152,9 @@ struct FakeCodexTests {
         #expect(error.failure?.kind == .toolError)
         #expect(error.failure?.message.contains("fixture-only") == false)
         let entry: JSON = ["title": "Swift", "pinned": false, "uses": 2.5, "tags": ["a"], "source": nil]
-        #expect(try await run("object", expected: entry).failure?.kind == .wrongType)
+        #expect(try await run("object", expected: entry).failure?.kind == .wrongValue)
+        let pinned: JSON = ["title": "Swift", "pinned": "false", "uses": 2, "tags": ["a"], "source": nil]
+        #expect(try await run("object", expected: pinned).failure?.kind == .wrongType)
     }
 
     @Test func disconnectedServerAndVersionWarning() async throws {

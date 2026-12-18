@@ -1,8 +1,9 @@
 import Foundation
 
-/// A parsed JSON value. Integers and fractions are separate cases: an integral number in
-/// JSON text (`2`, `2.0`, `2e0`) is always `.integer`, so `.double` never holds a whole
-/// number that fits in 64 bits. That keeps "an integer never equals a fraction" a type rule.
+/// A parsed JSON value. Integers and fractions are separate cases so values keep their exact
+/// form: an integral number in JSON text (`2`, `2.0`, `2e0`) is always `.integer`, so
+/// `.double` never holds a whole number that fits in 64 bits. Both are the one JSON number
+/// kind: comparing 5 with 5.25 is a wrong value, not a wrong type.
 public enum JSON: Sendable, Hashable {
     case null
     case bool(Bool)
@@ -23,8 +24,7 @@ public enum JSON: Sendable, Hashable {
         switch self {
         case .null: "null"
         case .bool: "boolean"
-        case .integer: "integer"
-        case .double: "fraction"
+        case .integer, .double: "number"
         case .string: "string"
         case .array: "array"
         case .object: "object"
@@ -135,9 +135,10 @@ extension JSON: ExpressibleByNilLiteral, ExpressibleByBooleanLiteral, Expressibl
 /// Where and how two JSON values first differ.
 public struct JSONMismatch: Sendable, Hashable, Codable, CustomStringConvertible {
     public enum Kind: String, Sendable, Codable {
-        /// Different JSON types, including integer versus fraction.
+        /// Different JSON kinds, such as a number versus a string. An integer versus a
+        /// fraction is not a kind difference.
         case type
-        /// Same type, different scalar value.
+        /// Same kind, different scalar value, including 5 versus 5.25.
         case value
         case missingKey
         case extraKey
@@ -166,7 +167,8 @@ public struct JSONMismatch: Sendable, Hashable, Codable, CustomStringConvertible
 
 /// Structural comparison with exact JSON types, mirroring `sameJSON` in Connect/src/verify.ts.
 /// Types must match ("2" is not 2, null is not {}), arrays compare in order, objects need the
-/// same key set, and an integer never equals a fraction. Returns nil when the values are equal.
+/// same key set, and an integer never equals a fraction, though both are numbers, so 5 against
+/// 5.25 is a wrong value. Returns nil when the values are equal.
 public func compareJSON(expected: JSON, actual: JSON, path: String = "$") -> JSONMismatch? {
     func describe(_ value: JSON) -> String {
         switch value {
@@ -181,7 +183,8 @@ public func compareJSON(expected: JSON, actual: JSON, path: String = "$") -> JSO
     case (.integer(let a), .integer(let b)) where a == b: return nil
     case (.double(let a), .double(let b)) where a == b: return nil
     case (.string(let a), .string(let b)) where a == b: return nil
-    case (.bool, .bool), (.integer, .integer), (.double, .double), (.string, .string):
+    case (.bool, .bool), (.integer, .integer), (.double, .double), (.string, .string),
+        (.integer, .double), (.double, .integer):
         return JSONMismatch(kind: .value, path: path, expected: describe(expected), actual: describe(actual))
     case (.array(let a), .array(let b)):
         if a.count != b.count {
