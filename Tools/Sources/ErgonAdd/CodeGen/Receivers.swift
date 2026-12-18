@@ -67,6 +67,8 @@ struct LiveReceiver {
 private let documentBases: Set<String> = ["FileDocument", "NSDocument", "NSPersistentDocument", "NSDocumentController", "NSTextView", "NSText"]
 private let windowBases: Set<String> = ["NSWindow", "NSWindowController", "NSPanel"]
 private let modelBases: Set<String> = ["ObservableObject", "ReferenceFileDocument", "Observable"]
+/// Stored records: a SwiftData `@Model` class or a Core Data entity class.
+private let recordBases: Set<String> = ["PersistentModel", "NSManagedObject"]
 private let appKitOnly = "--receiver current knows AppKit objects only"
 
 extension CodeGenerator {
@@ -89,6 +91,14 @@ extension CodeGenerator {
         if mode == .current, let base = receiver.liveBase, base.hasPrefix("UI") {
             throw NotGeneratable(description: "\(appKitOnly), and \(type) is a \(base). Pass --receiver hook")
         }
+        if let base = receiver.liveBase, recordBases.contains(base) {
+            if mode == .current {
+                throw NotGeneratable(description: "\(type) is a stored record, and no window shows just one of them. Pass --receiver hook and return the one a call means, usually the selected row")
+            }
+            if action.context != nil {
+                throw NotGeneratable(description: "--context selection reads the selection of a view or a model, and a \(type) has none. Leave it out: the write is still pinned to the record your hook returned, so another row selected while the prompt is up means nothing is written")
+            }
+        }
         if action.context != nil, action.effect != .write {
             throw NotGeneratable(description: "--context is for writes: it pins what the user approved. A read has no approval")
         }
@@ -106,6 +116,7 @@ extension CodeGenerator {
     private func nothingOpen(_ live: LiveReceiver) -> String {
         let simple = live.type.split(separator: ".").last.map(String.init) ?? live.type
         if let base = live.base, documentBases.contains(base) { return "No document is open in \(appName). Open one first." }
+        if let base = live.base, recordBases.contains(base) { return "No \(simple) is selected in \(appName). Select one first." }
         if let base = live.base, windowBases.contains(base) { return "\(appName) has no open window. Open one first." }
         if let base = live.base, modelBases.contains(base) { return "\(appName) has no open window that shows a \(simple). Open one first." }
         return "\(appName) has no open \(simple) to act on. Open a document or window first."
