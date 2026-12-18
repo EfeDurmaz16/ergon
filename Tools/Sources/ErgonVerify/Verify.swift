@@ -123,9 +123,14 @@ public let testedCodexVersionPrefix = "0.172."
 /// `mcpServer/tool/call`. No model turn runs and `~/.codex` is never read.
 ///
 /// Only run trusted local servers: annotations are declarations, not sandboxing.
+///
+/// Starting Codex has its own budget, `startupTimeout`: it covers `initialize` and
+/// `thread/start`, during which Codex starts the server under test, and on a busy Mac that alone
+/// took 30 to 40 seconds. `progress` gets a line every ten seconds of that wait.
 public func verifyWithCodex(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
-    codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:]
+    startupTimeout: Duration = .seconds(180), codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:],
+    progress: (@Sendable (String) -> Void)? = nil
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -141,7 +146,7 @@ public func verifyWithCodex(
     }
     var results = await CodexRun(
         codex: codex, home: home, path: path, command: command, cases: cases, repeatCount: repeatCount,
-        timeout: timeout
+        timeout: timeout, startupTimeout: startupTimeout, progress: progress
     ).run()
     cleanUp(home, &results)
     return results
@@ -291,7 +296,9 @@ final class RPC: @unchecked Sendable {
         do { try process.send(frame(["method": .string(method), "params": params])) } catch { throw .line(error) }
     }
 
-    func request(_ method: String, _ params: JSON) async throws(RPCError) -> [String: JSON] {
+    /// `timeout` replaces this client's own wait for the one request, scaled the same way.
+    func request(_ method: String, _ params: JSON, timeout override: Duration? = nil) async throws(RPCError) -> [String: JSON] {
+        let timeout = override.map { $0 * WaitScale.current } ?? self.timeout
         lastID += 1
         let id = lastID
         do {
@@ -500,6 +507,8 @@ struct CodexRun {
     var cases: [VerifyCase]
     var repeatCount: Int
     var timeout: Duration
+    var startupTimeout: Duration = .seconds(180)
+    var progress: (@Sendable (String) -> Void)?
 
     func run() async -> [VerifyResult] {
         var runner = CaseRunner(
@@ -532,13 +541,14 @@ struct CodexRun {
         }
         let rpc = RPC(process: process, timeout: timeout, jsonrpc: false, answerServerRequests: false)
 
-        func failure(_ error: RPCError, during method: String, kind: VerifyFailure.Kind = .codexFailed) async
-            -> VerifyFailure
-        {
+        func failure(
+            _ error: RPCError, during method: String, kind: VerifyFailure.Kind = .codexFailed, budget: Duration? = nil
+        ) async -> VerifyFailure {
             if case .line(.timeout) = error {
                 await process.shutdown(grace: .zero)
+                let waited = Int(((budget ?? timeout) * WaitScale.current).seconds)
                 return VerifyFailure(
-                    .timeout, "Timed out after \(Int(timeout.seconds)) seconds during \(method). Check local Codex and server startup.",
+                    .timeout, "Timed out after \(waited) seconds during \(method). Check local Codex and server startup.",
                     stderr: process.stderrLines())
             }
             if case .line(.ended) = error { await process.shutdown(grace: .milliseconds(200)) }
@@ -557,17 +567,34 @@ struct CodexRun {
         var results: [VerifyResult]
         sessions: do {
             let threadID: String
+            // Which startup request is waiting, for the message when the budget runs out.
+            let phase = StartupPhase()
+            let ticker = progress.map { report in
+                Task {
+                    var waited = 0
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(10))
+                        guard !Task.isCancelled else { return }
+                        waited += 10
+                        report("Codex is still starting (\(phase.name), \(waited) s of at most \(Int((startupTimeout * WaitScale.current).seconds)) s).")
+                    }
+                }
+            }
+            defer { ticker?.cancel() }
             do {
                 _ = try await rpc.request(
                     "initialize",
-                    ["clientInfo": ["name": "ergon_verify", "version": "1"], "capabilities": ["experimentalApi": true]])
+                    ["clientInfo": ["name": "ergon_verify", "version": "1"], "capabilities": ["experimentalApi": true]],
+                    timeout: startupTimeout)
                 try rpc.notify("initialized")
+                phase.name = "thread/start, where Codex starts the app's server"
                 let started = try await rpc.request(
                     "thread/start",
                     [
                         "ephemeral": true, "cwd": .string(home.plain(home.root)),
                         "sandbox": "read-only", "baseInstructions": "Local tool verification only.",
-                    ])
+                    ], timeout: startupTimeout)
+                ticker?.cancel()
                 guard let id = started["thread"]?["id"]?.stringValue, !id.isEmpty else {
                     results = runner.failed(
                         cases, VerifyFailure(.codexFailed, "thread/start returned no thread id.", stderr: process.stderrLines()))
@@ -575,7 +602,8 @@ struct CodexRun {
                 }
                 threadID = id
             } catch {
-                results = runner.failed(cases, await failure(error, during: "Codex startup"))
+                ticker?.cancel()
+                results = runner.failed(cases, await failure(error, during: "Codex startup (\(phase.name))", budget: startupTimeout))
                 break sessions
             }
             runner.startupMs = (clock.now - start).milliseconds
@@ -777,5 +805,15 @@ enum CrashReason {
 
     static func find(in lines: [String]) -> String? {
         lines.first { line in marks.contains { line.contains($0) } }.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+}
+
+/// The startup request a Codex run is waiting on, read by its progress lines.
+final class StartupPhase: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = "initialize"
+    var name: String {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
     }
 }

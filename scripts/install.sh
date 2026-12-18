@@ -101,7 +101,12 @@ case ":$PATH:" in
   *":$bin_dir:"*) ;;
   *)
     echo ""
-    echo "$bin_dir is not on your PATH. Add it, for example in ~/.zshrc:"
-    echo "  export PATH=\"$bin_dir:\$PATH\""
+    echo "$bin_dir is not on your PATH. Add it for your shell (${SHELL:-unknown}):"
+    case "$(basename "${SHELL:-zsh}")" in
+      fish) echo "  fish_add_path \"$bin_dir\"" ;;
+      tcsh|csh) echo "  setenv PATH \"$bin_dir:\$PATH\"     # in ~/.tcshrc or ~/.cshrc" ;;
+      bash) echo "  export PATH=\"$bin_dir:\$PATH\"     # in ~/.bash_profile" ;;
+      *) echo "  export PATH=\"$bin_dir:\$PATH\"     # in ~/.zshrc" ;;
+    esac
     ;;
 esac
