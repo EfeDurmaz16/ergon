@@ -164,6 +164,8 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  command = \"\(binary)\"")
     print("  args = [\"mcp\"]")
     print("  startup_timeout_sec = 30")
+    print("Or one entry for every app: configure `ergon catalog mcp` once, then")
+    print("  ergon catalog register \(binary) && ergon catalog allow \(client)")
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet.")
@@ -401,9 +403,10 @@ func runCatalog(_ arguments: [String]) async {
                 }
             }
         case "register":
-            guard let binary = rest.first, binary.hasPrefix("/") else {
-                fail("ergon catalog register needs the app's absolute binary path.", code: 64)
+            guard let given = rest.first, !given.hasPrefix("--") else {
+                fail("ergon catalog register needs the app's binary path.", code: 64)
             }
+            let binary = URL(filePath: given, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
             guard FileManager.default.isExecutableFile(atPath: binary) else { fail("No executable at \(binary).") }
             var environment = ProcessInfo.processInfo.environment
             environment["ERGON_CATALOG_DIR"] = store.directory.path(percentEncoded: false)
