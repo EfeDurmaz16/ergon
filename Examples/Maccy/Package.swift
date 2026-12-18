@@ -6,7 +6,7 @@ import PackageDescription
 // Maccy's own Package.resolved at the pinned revision.
 let package = Package(
     name: "MaccyErgon",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v14)],
     dependencies: [
         .package(name: "Ergon", path: "../.."),
         .package(url: "https://github.com/sindresorhus/Defaults", exact: "9.0.9"),
@@ -20,16 +20,11 @@ let package = Package(
         .package(url: "https://github.com/thii/SwiftHEXColors", exact: "1.4.1"),
     ],
     targets: [
-        // Stand-in for the planned ErgonMCP.serveIfRequested. Delete once core ships it.
-        .target(
-            name: "ServeShim",
-            dependencies: [.product(name: "Ergon", package: "Ergon"), .product(name: "ErgonMCP", package: "Ergon")],
-            path: "Shim"),
         .executableTarget(
             name: "Maccy",
             dependencies: [
-                "ServeShim",
-                .product(name: "Ergon", package: "Ergon"),
+                .product(name: "ErgonCore", package: "Ergon"),
+                .product(name: "ErgonMCP", package: "Ergon"),
                 .product(name: "Defaults", package: "Defaults"),
                 .product(name: "Fuse", package: "fuse-swift"),
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
