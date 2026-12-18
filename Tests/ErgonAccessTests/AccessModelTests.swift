@@ -407,4 +407,17 @@ struct AccessModelTests {
         model.copiedSetup(.claudeCode)
         #expect(model.note == "Copied. Run it in Terminal, then restart Claude Code.")
     }
+
+    /// A request nobody answered is its own row: not a denial by the user, and not a failure.
+    @Test func aRequestNobodyAnsweredIsShownAsExpiredNotDenied() throws {
+        func receipt(_ outcome: String) throws -> Receipt {
+            let json = #"{"id":"\#(UUID().uuidString)","timestamp":"2026-12-19T10:00:00Z","intent":"","toolName":"logWork","argumentsJSON":"{}","decision":"denied","outcome":\#(outcome),"latencyMS":0,"prevHash":""}"#
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return Receipt(body: try decoder.decode(Receipt.Body.self, from: Data(json.utf8)))
+        }
+        let receipts = [try receipt(#"{"failure":{"_0":"ergon:expired"}}"#), try receipt(#"{"denied":{}}"#)]
+        #expect(ActivityLog.summarize(receipts).map(\.result) == [.expired, .denied])
+        #expect(AccessModel.explained(.expired, app: "Timesheet") == "Nobody answered in time. Nothing ran.")
+    }
 }

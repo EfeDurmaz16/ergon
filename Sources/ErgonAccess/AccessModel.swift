@@ -161,6 +161,7 @@ final class AccessModel {
         case .read, .approved, .denied: nil
         case .notRun: L("It was asked for and did not run: it repeated an earlier change, or %@ refused what was sent. Nothing changed.", app)
         case .failed: L("It started and reported an error, so it should have changed nothing. If you are unsure, check in %@.", app)
+        case .expired: L("Nobody answered in time. Nothing ran.")
         case .interrupted: L("You approved it, and %1$@ quit before it finished. Check in %1$@ whether the change was made. It will not run again on its own.", app)
         }
     }
@@ -172,6 +173,7 @@ final class AccessModel {
         case .read: ending = L("read")
         case .approved: ending = L("approved by you")
         case .denied: ending = L("denied by you")
+        case .expired: ending = L("expired")
         case .notRun: ending = L("not run")
         case .failed: ending = L("failed")
         case .interrupted: ending = L("interrupted")

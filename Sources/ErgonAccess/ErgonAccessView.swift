@@ -309,6 +309,7 @@ public struct ErgonAccessView: View {
         case .read: L("Read")
         case .approved: L("Approved")
         case .denied: L("Denied")
+        case .expired: L("Expired")
         case .notRun: L("Not run")
         case .failed: L("Failed")
         case .interrupted: L("Interrupted")
