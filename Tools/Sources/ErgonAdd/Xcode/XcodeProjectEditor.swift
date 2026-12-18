@@ -115,6 +115,13 @@ enum XcodeProjectEditor {
         return modules
     }
 
+    /// The build configurations of the project, such as Debug and Release, sorted.
+    static func configurations(_ text: String) throws -> [String] {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        return root.buildConfigurationList.buildConfigurations.map(\.name).sorted()
+    }
+
     /// Whether the target links the ErgonMCP product in its Frameworks phase. nil: no such app target.
     static func linksErgon(_ text: String, target name: String) throws -> Bool? {
         let project = try parse(text)

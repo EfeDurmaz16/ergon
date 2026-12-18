@@ -53,16 +53,20 @@ struct XcodeFixture {
         try text.write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
     }
 
-    func plan(_ id: String, target: String? = nil, url: String? = nil, branch: String? = nil) throws -> (ErgonManifest, [FileChange]) {
+    func plan(_ id: String, target: String? = nil, scheme: String? = nil, configuration: String? = nil,
+              url: String? = nil, branch: String? = nil) throws -> (ErgonManifest, [FileChange]) {
         let workspace = try self.workspace
-        let manifest = try workspace.add(AddRequest(candidateID: id, effect: .read, target: target, ergonPath: url == nil ? ergon.path : nil,
-                                                    ergonURL: url, ergonBranch: branch))
+        var request = AddRequest(candidateID: id, effect: .read, target: target, ergonPath: url == nil ? ergon.path : nil,
+                                 ergonURL: url, ergonBranch: branch)
+        (request.scheme, request.configuration) = (scheme, configuration)
+        let manifest = try workspace.add(request)
         return (manifest, try workspace.plan(manifest))
     }
 
     @discardableResult
-    func add(_ id: String, target: String? = nil, url: String? = nil, branch: String? = nil) throws -> [FileChange] {
-        let (manifest, changes) = try plan(id, target: target, url: url, branch: branch)
+    func add(_ id: String, target: String? = nil, scheme: String? = nil, configuration: String? = nil,
+             url: String? = nil, branch: String? = nil) throws -> [FileChange] {
+        let (manifest, changes) = try plan(id, target: target, scheme: scheme, configuration: configuration, url: url, branch: branch)
         try workspace.apply(changes, manifest: manifest)
         return changes
     }
@@ -88,6 +92,36 @@ struct XcodeFixture {
     var ergonRealPath: String { (try? Workspace(root: ergon.path).root) ?? ergon.path }
 
     func cleanUp() { try? FileManager.default.removeItem(at: base) }
+
+    /// A fixture with `ergon add` done the way `shape` says: `--project`, `--target`, `--scheme`, `--configuration`.
+    static func added(_ shape: XcodeShape, realErgon: Bool = false, url: String? = nil, branch: String? = nil) throws -> XcodeFixture {
+        var fixture = try XcodeFixture(shape.name, realErgon: realErgon)
+        fixture.project = shape.project
+        try fixture.add(shape.id, target: shape.target, scheme: shape.scheme, configuration: shape.configuration, url: url, branch: branch)
+        return fixture
+    }
+
+    /// The project file ergon.json names, relative to the fixture, as the checked-in copy has it.
+    func projectFile() throws -> String {
+        let workspace = try self.workspace
+        let project = try #require(try workspace.loadManifest()?.target.project)
+        let resolved = try #require(realpath(root.path, nil))
+        defer { free(resolved) }
+        let below = String(workspace.root.dropFirst(String(cString: resolved).count))
+        return (below.isEmpty ? "" : String(below.dropFirst()) + "/") + project + "/project.pbxproj"
+    }
+}
+
+/// One way to run the first `ergon add` on a fixture.
+struct XcodeShape: Sendable, CustomTestStringConvertible {
+    var name: String
+    var id: String
+    var tool: String
+    var target: String? = nil
+    var project: String? = nil
+    var scheme: String? = nil
+    var configuration: String? = nil
+    var testDescription: String { [name, project, scheme, configuration].compactMap { $0 }.joined(separator: " ") }
 }
 
 /// Gives every target of the fixture's project a team, as a shipping app has.
@@ -114,6 +148,7 @@ private let wordsID = "Editor/Words.swift#wordCount(of:)"
 private let titleID = "Notes/Titles.swift#title(of:)"
 private let shoutID = "Mac/Nested/Shout.swift#shout(_:)"
 private let dollarsID = "Shop/Prices.swift#dollars(cents:)"
+private let studioID = "Studio/Tempo.swift#bpm(beat:)"
 
 /// Project shapes beyond the hand-made five. Gen, Mixed, MenuBar, Sandboxed and Helpers were
 /// written by XcodeGen 2.45.4 from the project.yml next to each. Tuisted is shaped by hand like
@@ -125,13 +160,22 @@ let shapes: [(name: String, id: String, tool: String)] = [
     ("Sandboxed", "Sandboxed/Reverse.swift#reversed(_:)", "reversed"),       // App Sandbox and hardened runtime
     ("Helpers", "Helpers/Lines.swift#lineCount(of:)", "lineCount"),          // a share extension and a login item app
     ("Tuisted", "App/Sources/Initials.swift#initials(of:)", "initials"),     // Tuist shape: App/Sources, Derived/, Info.plist file
+    ("Reader", "ReaderKit/Summary.swift#summary(of:)", "summary"),           // the action is in a framework target the app embeds
 ]
 
-/// Every Xcode fixture, with the candidate and the target `ergon add` needs for it.
-let everyFixture: [(name: String, id: String, tool: String, target: String?)] =
-    [("Plain", greetingID, "greeting", nil), ("Multi", wordsID, "wordCount", "Editor"),
-     ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)]
-    + shapes.map { ($0.name, $0.id, $0.tool, nil) }
+/// Every Xcode fixture, with what the first `ergon add` needs for it. Suite is a workspace of two
+/// projects, each added on its own; Studio has two app targets, and schemes and configurations
+/// beyond Debug.
+let everyFixture: [XcodeShape] =
+    [.init(name: "Plain", id: greetingID, tool: "greeting"), .init(name: "Multi", id: wordsID, tool: "wordCount", target: "Editor"),
+     .init(name: "Packages", id: titleID, tool: "title"), .init(name: "Nested", id: shoutID, tool: "shout"),
+     .init(name: "Pods", id: dollarsID, tool: "dollars")]
+    + shapes.map { XcodeShape(name: $0.name, id: $0.id, tool: $0.tool) }
+    + [.init(name: "Suite", id: "Mail/Inbox.swift#replies(in:)", tool: "replies", project: "Mail/Mail.xcodeproj"),
+       .init(name: "Suite", id: "Chat/Mentions.swift#mentions(in:)", tool: "mentions", project: "Chat/Chat.xcodeproj"),
+       .init(name: "Studio", id: studioID, tool: "bpm", target: "Studio", scheme: "Studio Beta", configuration: "Beta"),
+       .init(name: "Studio", id: studioID, tool: "bpm", target: "Studio", scheme: "Studio Release", configuration: "Release"),
+       .init(name: "Studio", id: "Recorder/Takes.swift#takeName(_:)", tool: "takeName", target: "Recorder")]
 
 @Suite("ergon add on Xcode projects")
 struct XcodeProjectTests {
@@ -192,28 +236,38 @@ struct XcodeProjectTests {
         #expect(fixture.read(folder + "/ErgonEntry.generated.swift") == nil)
     }
 
+    /// `ergon add` then `ergon remove`: the project file is byte for byte what it was, on every fixture.
+    @Test(arguments: everyFixture)
+    func addThenRemoveRestoresTheProject(shape: XcodeShape) throws {
+        let fixture = try XcodeFixture.added(shape)
+        defer { fixture.cleanUp() }
+        let project = try fixture.projectFile()
+        let before = try String(contentsOf: fixtures.appendingPathComponent(shape.name + "/" + project), encoding: .utf8)
+        #expect(fixture.read(project) != before)
+        try fixture.remove(shape.tool)
+        #expect(fixture.read(project) == before)
+    }
+
     /// `ergon upgrade` between every kind of source, then `ergon remove`: the project file is the
     /// developer's again, byte for byte, on every fixture. Pods' own project is never touched.
     @Test(arguments: everyFixture)
-    func upgradeThenRemoveRestoresTheProject(name: String, id: String, tool: String, target: String?) throws {
+    func upgradeThenRemoveRestoresTheProject(shape: XcodeShape) throws {
         for start in [nil, "main"] as [String?] {
-            let fixture = try XcodeFixture(name)
+            let fixture = try XcodeFixture.added(shape, url: start.map { _ in ergonRepository }, branch: start)
             defer { fixture.cleanUp() }
-            let pods = fixture.read("Pods/Pods.xcodeproj/project.pbxproj")
-            if let start { try fixture.add(id, target: target, url: ergonRepository, branch: start) } else { try fixture.add(id, target: target) }
-            let manifest = try #require(try fixture.workspace.loadManifest())
-            let project = try #require(manifest.target.project) + "/project.pbxproj"
-            let before = try String(contentsOf: fixtures.appendingPathComponent(name + "/" + project), encoding: .utf8)
+            let pods = try? String(contentsOf: fixtures.appendingPathComponent(shape.name + "/Pods/Pods.xcodeproj/project.pbxproj"), encoding: .utf8)
+            let project = try fixture.projectFile()
+            let before = try String(contentsOf: fixtures.appendingPathComponent(shape.name + "/" + project), encoding: .utf8)
             for source in [ErgonManifest.Dependency.remote(url: ergonRepository, branch: "main"),
                            .remote(url: ergonRepository, branch: "release"),
                            .remote(url: ergonRepository, from: "0.2.0"),
                            .local(path: fixture.ergonRealPath),
                            .remote(url: ergonRepository, branch: "main")] {
                 try fixture.move(to: source)
-                #expect(try fixture.move(to: source).isEmpty, "\(name): moving to \(source) twice changed the project")
+                #expect(try fixture.move(to: source).isEmpty, "\(shape.testDescription): moving to \(source) twice changed the project")
             }
-            try fixture.remove(tool)
-            #expect(fixture.read(project) == before, "\(name) from \(start ?? "a checkout")")
+            try fixture.remove(shape.tool)
+            #expect(fixture.read(project) == before, "\(shape.testDescription) from \(start ?? "a checkout")")
             #expect(fixture.read("Pods/Pods.xcodeproj/project.pbxproj") == pods)
         }
     }
@@ -302,6 +356,75 @@ struct XcodeProjectTests {
         #expect { try workspace.add(AddRequest(candidateID: greetingID, effect: .read, ergonURL: ergonRepository, ergonFrom: "0.1.0", ergonBranch: "main")) } throws: {
             ($0 as? AddError)?.description == "Pass --ergon-from <version> or --ergon-branch <name>, not both."
         }
+    }
+
+    @Test func severalSchemesForTheTargetNeedScheme() throws {
+        let fixture = try XcodeFixture("Studio")
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        // Two shared schemes run Studio and neither is named after it: ergon does not pick one.
+        #expect { try fixture.plan(studioID, target: "Studio") } throws: {
+            ($0 as? AddError)?.description == "Pass --scheme <name>. Shared schemes that run Studio: Studio Beta, Studio Release."
+        }
+        #expect(try workspace.xcodeChoiceNeeded(target: nil, scheme: nil) == .target(["Recorder", "Studio"]))
+        #expect(try workspace.xcodeChoiceNeeded(target: "Studio", scheme: nil) == .scheme(target: "Studio", ["Studio Beta", "Studio Release"]))
+        #expect(try workspace.xcodeChoiceNeeded(target: "Recorder", scheme: nil) == nil)
+        #expect { try fixture.plan(studioID, target: "Studio", scheme: "Recorder") } throws: {
+            ($0 as? AddError)?.description == "No shared scheme named Recorder runs Studio. Shared schemes that do: Studio Beta, Studio Release."
+        }
+        #expect { try fixture.plan(studioID, target: "Studio", scheme: "Studio Beta", configuration: "Gamma") } throws: {
+            ($0 as? AddError)?.description == "Studio.xcodeproj has no build configuration named Gamma. It has: Beta, Debug, Release."
+        }
+        try fixture.add(studioID, target: "Studio", scheme: "Studio Beta", configuration: "Beta")
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.scheme == "Studio Beta" && manifest.target.configuration == "Beta")
+        let command = try #require(workspace.xcodeBuildCommand(manifest))
+        #expect(command.contains("-scheme 'Studio Beta' -configuration Beta "), "\(command)")
+        #expect(try #require(workspace.xcodeBinary(manifest)).hasSuffix("/.build/xcode/Beta/Studio.app/Contents/MacOS/Studio"))
+        // A later add can change the configuration, and keeps the scheme.
+        try fixture.add(studioID, configuration: "Release")
+        let changed = try #require(try workspace.loadManifest())
+        #expect(changed.target.scheme == "Studio Beta" && changed.target.configuration == "Release")
+        #expect(try #require(workspace.xcodeBuildCommand(changed)).contains("-configuration Release "))
+        // A file only the other app target compiles cannot be called from this one.
+        #expect { try fixture.plan("Recorder/Takes.swift#takeName(_:)") } throws: {
+            ($0 as? AddError)?.description.hasPrefix("Recorder/Takes.swift is not compiled by the app target Studio") == true
+        }
+    }
+
+    @Test func anActionInAFrameworkIsImportedAndMustBePublic() throws {
+        let fixture = try XcodeFixture("Reader")
+        defer { fixture.cleanUp() }
+        let id = "ReaderKit/Summary.swift#summary(of:)"
+        let original = try #require(fixture.read("ReaderKit/Summary.swift"))
+        try fixture.write("ReaderKit/Summary.swift", original.replacingOccurrences(of: "public func", with: "func"))
+        #expect { try fixture.plan(id) } throws: {
+            ($0 as? AddError)?.description == "summary is in the ReaderKit framework, and the generated code is in the app target Reader. Make it public, then run ergon add again."
+        }
+        try fixture.write("ReaderKit/Summary.swift", original)
+        try fixture.add(id)
+        let actions = try #require(fixture.read("Reader/" + Workspace.actionsFile))
+        #expect(actions.contains("import ReaderKit\n"))
+        // ReaderKit is built and signed with the app, so the build is not sent unsigned for it.
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(try #require(workspace.xcodeBuild(manifest)).notes.isEmpty)
+    }
+
+    @Test func aWorkspaceOfSeveralProjectsNeedsProject() throws {
+        var fixture = try XcodeFixture("Suite")
+        defer { fixture.cleanUp() }
+        #expect { try fixture.plan("Mail/Mail/Inbox.swift#replies(in:)") } throws: {
+            ($0 as? AddError)?.description == "Found Chat/Chat.xcodeproj, Mail/Mail.xcodeproj. Pass --project <path to the .xcodeproj> to pick one."
+        }
+        // Each project gets its own ergon.json, next to it.
+        fixture.project = "Mail/Mail.xcodeproj"
+        try fixture.add("Mail/Inbox.swift#replies(in:)")
+        fixture.project = "Chat/Chat.xcodeproj"
+        try fixture.add("Chat/Mentions.swift#mentions(in:)")
+        #expect(fixture.read("Mail/ergon.json")?.contains("\"replies\"") == true)
+        #expect(fixture.read("Chat/ergon.json")?.contains("\"mentions\"") == true)
+        #expect(fixture.read("ergon.json") == nil)
     }
 
     @Test func severalAppTargetsNeedTarget() throws {
@@ -629,13 +752,11 @@ struct XcodeProjectTests {
 /// takes a few minutes, so it runs only with ERGON_XCODEBUILD_TESTS=1 (CI sets it).
 @Suite("xcodebuild on Xcode fixtures", .enabled(if: ProcessInfo.processInfo.environment["ERGON_XCODEBUILD_TESTS"] == "1"))
 struct XcodeBuildTests {
-    @Test(arguments: [("Plain", greetingID, "greeting", nil as String?), ("Multi", wordsID, "wordCount", "Editor"),
-                      ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)]
-                     + shapes.map { ($0.name, $0.id, $0.tool, nil) })
-    func generatedProjectBuildsAndServesItsTool(name: String, id: String, tool: String, target: String?) throws {
-        let fixture = try XcodeFixture(name, realErgon: true)
+    @Test(arguments: everyFixture)
+    func generatedProjectBuildsAndServesItsTool(shape: XcodeShape) throws {
+        let (name, tool) = (shape.name, shape.tool)
+        let fixture = try XcodeFixture.added(shape, realErgon: true)
         defer { fixture.cleanUp() }
-        try fixture.add(id, target: target)
         let workspace = try fixture.workspace
         let manifest = try #require(try workspace.loadManifest())
         let command = try #require(workspace.xcodeBuildCommand(manifest))
@@ -645,6 +766,7 @@ struct XcodeBuildTests {
         let build = try run("/bin/sh", ["-c", unsigned], timeout: 900)
         #expect(build.status == 0, "\(build.output.suffix(4000))")
         let binary = try #require(workspace.xcodeBinary(manifest))
+        #expect(binary.contains("/.build/xcode/\(shape.configuration ?? "Debug")/"))
         let check = try run(binary, ["mcp", "--check"], timeout: 30, environment: ["ERGON_LOCAL": "1"])
         #expect(check.status == 0 && check.output.contains("\(tool)\tread"), "\(check.output)")
         if name == "Pods" {

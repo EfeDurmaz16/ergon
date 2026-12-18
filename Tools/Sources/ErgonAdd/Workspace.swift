@@ -19,6 +19,9 @@ public struct AddRequest: Sendable {
     public var effect: ErgonManifest.Action.Effect?
     public var description: String?
     public var target: String?
+    /// `--scheme` and `--configuration` for an Xcode app target.
+    public var scheme: String?
+    public var configuration: String?
     public var ergonPath: String?
     public var ergonURL: String?
     public var ergonFrom: String?
@@ -231,7 +234,15 @@ public struct Workspace {
 
     /// A declaration in a framework of the Xcode project must be public for the app to call it.
     func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
-        guard manifest.target.kind == .xcode, let module = candidate.moduleHint else { return }
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return }
+        guard let module = candidate.moduleHint else {
+            // Not in a framework: then it must be one of the app target's own files.
+            guard let name = manifest.target.name, let app = try xcodeTargets(project).first(where: { $0.name == name }) else { return }
+            let file = candidate.file
+            let own = app.sourceFiles.contains(file) || app.synchronizedFolders.contains { file.hasPrefix($0 + "/") }
+            guard !own else { return }
+            throw AddError("\(file) is not compiled by the app target \(name), so the generated code cannot call \(candidate.qualifiedName). Add the file to \(name) in Xcode, or run ergon add for the target that has it.")
+        }
         let app: String? = generatedModule(manifest)
         let access: String = candidate.signature.effectiveAccessLevel
         guard module != app, access != "public", access != "open" else { return }
@@ -266,6 +277,16 @@ public struct Workspace {
             throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
         }
         var manifest = try loadManifest() ?? newManifest(request)
+        if request.scheme != nil || request.configuration != nil {
+            guard manifest.target.kind == .xcode, let project = manifest.target.project, let target = manifest.target.name else {
+                throw AddError("--scheme and --configuration are for an Xcode app target.")
+            }
+            // Later adds can change them; what is not passed stays as ergon.json has it.
+            let picked = try xcodeSchemeAndConfiguration(project: project, target: target,
+                                                         scheme: request.scheme ?? manifest.target.scheme,
+                                                         configuration: request.configuration ?? manifest.target.configuration)
+            (manifest.target.scheme, manifest.target.configuration) = picked
+        }
         try checkInside(manifest.target.path)
         let report = try scan(manifest)
         guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {

@@ -7,9 +7,10 @@ import Foundation
 let usage = """
 usage:
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
-  ergon add [--project path] [--target name-or-folder] [--dry-run] [--diff]
+  ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
+            [--scheme name] [--configuration name]
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
@@ -52,6 +53,9 @@ usage:
             the line above it. See docs/action-marker.md.
             With an id: select that candidate in ergon.json and regenerate the binding. You must
             say --read or --write.
+            --scheme picks the shared scheme that builds an Xcode app target, when several run it
+            and none is named after it. --configuration builds another configuration than Debug,
+            such as Release; the app lands in .build/xcode/<configuration>. ergon.json keeps both.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)

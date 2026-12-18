@@ -4,6 +4,14 @@ import Foundation
 // `ergon add` for an Xcode app: the target comes from the .xcodeproj, and the project file gets the
 // package, the ErgonMCP product and the generated files. See XcodeProjectEditor.
 
+/// What `ergon add` asks for on an Xcode project before it can pick for the developer.
+public enum XcodeChoice: Equatable, Sendable {
+    /// Several app targets: pass `--target`.
+    case target([String])
+    /// Several shared schemes run the target, none named after it: pass `--scheme`.
+    case scheme(target: String, [String])
+}
+
 /// The command that builds an Xcode app for `ergon call` and `ergon verify`, and what to know about it.
 public struct XcodeBuildPlan: Equatable, Sendable {
     public var command: String
@@ -26,7 +34,7 @@ extension Workspace {
     public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let quote = ReportRenderer.shellQuoted
-        var (parts, notes) = xcodeOptions(project: project, target: name)
+        var (parts, notes) = xcodeOptions(manifest, project: project, target: name)
         if let signing = xcodeSigning(project: project, target: name) {
             parts += xcodeTestBundleIDs(signing, target: name)
             parts.append("CODE_SIGNING_ALLOWED=NO")
@@ -39,21 +47,24 @@ extension Workspace {
 
     /// `xcodebuild` and what it builds (workspace or project, scheme or target), before any build
     /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
-    private func xcodeOptions(project: String, target name: String) -> (parts: [String], notes: [String]) {
+    private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String) -> (parts: [String], notes: [String]) {
         let quote = ReportRenderer.shellQuoted
         let output = root + "/" + Self.xcodeBuildFolder
         var notes: [String] = []
         var parts = ["xcodebuild"]
         let workspace = xcodeWorkspace(project: project)
-        if let scheme = xcodeScheme(project: project, target: name) {
+        let name_ = Self.xcodeConfiguration(manifest)
+        // Debug and Release are written bare, as before; a name with spaces is quoted.
+        let configuration = name_.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" } ? name_ : quote(name_)
+        if let scheme = manifest.target.scheme ?? xcodeScheme(project: project, target: name) {
             if let workspace {
                 parts += ["-workspace", quote(root + "/" + workspace)]
             } else {
                 parts += ["-project", quote(root + "/" + project)]
             }
-            parts += ["-scheme", quote(scheme), "-configuration", "Debug", "-derivedDataPath", quote(output + "/DerivedData")]
+            parts += ["-scheme", quote(scheme), "-configuration", configuration, "-derivedDataPath", quote(output + "/DerivedData")]
         } else {
-            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", "Debug"]
+            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", configuration]
             if let workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
@@ -65,7 +76,58 @@ extension Workspace {
     /// The executable `xcodeBuild` produces.
     public func xcodeBinary(_ manifest: ErgonManifest) -> String? {
         guard manifest.target.project != nil, let product = manifest.target.product else { return nil }
-        return root + "/" + Self.xcodeBuildFolder + "/Debug/\(product).app/Contents/MacOS/\(product)"
+        return root + "/" + Self.xcodeBuildFolder + "/\(Self.xcodeConfiguration(manifest))/\(product).app/Contents/MacOS/\(product)"
+    }
+
+    /// The build configuration `xcodeBuild` builds: the one `--configuration` picked, else Debug.
+    static func xcodeConfiguration(_ manifest: ErgonManifest) -> String { manifest.target.configuration ?? "Debug" }
+
+    /// The scheme and configuration `--scheme` and `--configuration` ask for, checked against the
+    /// project. Several shared schemes that run the target, none named after it, need `--scheme`.
+    func xcodeSchemeAndConfiguration(project: String, target: String, scheme: String?, configuration: String?) throws
+        -> (scheme: String?, configuration: String?)
+    {
+        let schemes = xcodeSchemes(project: project, target: target)
+        if let scheme {
+            guard schemes.contains(scheme) else {
+                throw AddError(schemes.isEmpty
+                    ? "No shared scheme builds \(target), so there is no scheme to pick. Leave out --scheme, or share one in Xcode: Product > Scheme > Manage Schemes, tick Shared."
+                    : "No shared scheme named \(scheme) runs \(target). Shared schemes that do: \(schemes.joined(separator: ", ")).")
+            }
+        } else if !schemes.contains(target), schemes.count > 1 {
+            throw AddError(Self.schemeChoice(target: target, schemes: schemes))
+        }
+        if let configuration {
+            let names = (read(project + "/project.pbxproj")).flatMap { try? XcodeProjectEditor.configurations($0) } ?? []
+            guard names.contains(configuration) else {
+                throw AddError("\(project) has no build configuration named \(configuration). It has: \(names.joined(separator: ", ")).")
+            }
+        }
+        return (scheme, configuration)
+    }
+
+    /// The error for a target that several shared schemes run, none named after it.
+    public static func schemeChoice(target: String, schemes: [String]) -> String {
+        "Pass --scheme <name>. Shared schemes that run \(target): \(schemes.joined(separator: ", "))."
+    }
+
+    /// What the developer has to pick before the first `ergon add` on this Xcode project, given what
+    /// they passed: an app target, then a scheme. nil when nothing is left to pick.
+    public func xcodeChoiceNeeded(target: String?, scheme: String?) throws -> XcodeChoice? {
+        guard try loadManifest() == nil, let project = try xcodeProject() else { return nil }
+        let targets = try xcodeTargets(project)
+        let name: String
+        if let target {
+            name = target
+        } else {
+            let main = targets.filter { !$0.isHelper }
+            if main.count > 1 { return .target(main.map(\.name)) }
+            guard let only = main.first else { return nil }
+            name = only.name
+        }
+        guard scheme == nil else { return nil }
+        let schemes = xcodeSchemes(project: project, target: name)
+        return !schemes.contains(name) && schemes.count > 1 ? .scheme(target: name, schemes) : nil
     }
 
     /// The `.xcodeproj` to edit, relative to the root: the one `--project` names, the one at the
@@ -131,6 +193,12 @@ extension Workspace {
     /// A shared scheme that builds and runs `target` of `project`: the one named after the target
     /// first. Schemes live in the project, or in a workspace that holds it.
     func xcodeScheme(project: String, target: String) -> String? {
+        let matches = xcodeSchemes(project: project, target: target)
+        return matches.first { $0 == target } ?? matches.first
+    }
+
+    /// The shared schemes that build and run `target` of `project`, sorted by file name.
+    func xcodeSchemes(project: String, target: String) -> [String] {
         var folders = [project + "/xcshareddata/xcschemes"]
         if let workspace = xcodeWorkspace(project: project) { folders.append(workspace + "/xcshareddata/xcschemes") }
         let container = (project as NSString).lastPathComponent
@@ -143,7 +211,7 @@ extension Workspace {
                 matches.append((file as NSString).deletingPathExtension)
             }
         }
-        return matches.first { $0 == target } ?? matches.first
+        return matches
     }
 
     /// The `.xcworkspace` next to the project or at the root that lists the project, such as the
@@ -211,7 +279,7 @@ extension Workspace {
               let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
         let checkouts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
         guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
-        return (xcodeOptions(project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
+        return (xcodeOptions(manifest, project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
     }
 
     /// Build settings that give the app target a test bundle id. Each target reads
@@ -347,7 +415,9 @@ extension Workspace {
         }
         let folder = (entry.file as NSString).deletingLastPathComponent
         try checkInside(folder)
-        let target = ErgonManifest.TargetInfo(kind: .xcode, name: chosen.name, path: folder, project: project, product: chosen.productName)
+        var target = ErgonManifest.TargetInfo(kind: .xcode, name: chosen.name, path: folder, project: project, product: chosen.productName)
+        (target.scheme, target.configuration) = try xcodeSchemeAndConfiguration(
+            project: project, target: chosen.name, scheme: request.scheme, configuration: request.configuration)
         return ErgonManifest(version: ErgonManifest.currentVersion, app: chosen.productName, clientName: clientConfigName(chosen.productName),
                              target: target, ergon: dependency, entry: entry, actions: [])
     }

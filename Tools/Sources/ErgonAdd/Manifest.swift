@@ -40,6 +40,11 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var product: String?
         /// ergon added the target's Frameworks phase, so `remove` takes it out again. nil otherwise.
         public var addedFrameworksPhase: Bool?
+        /// For an Xcode app target: the shared scheme `--scheme` picked. nil: the one named after
+        /// the target, or the only one that runs it.
+        public var scheme: String?
+        /// For an Xcode app target: the build configuration `--configuration` picked. nil: Debug.
+        public var configuration: String?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
