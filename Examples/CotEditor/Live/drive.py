@@ -3,7 +3,8 @@
     python3 drive.py <CotEditor.app> <receipts dir> <evidence dir>
 
 Opens the app on a synthetic file, runs each scenario through `CotEditor mcp` over stdio, and
-quits the app at the end, also when a step fails. The app window is on screen for about a minute.
+quits the app at the end, also when a step fails. Nothing is shown: the app starts in the background
+with ERGON_DEMO_HIDDEN=1, which makes its windows transparent and keeps it out of the Dock.
 Clicks and selections go through the DEBUG test hooks (DemoHooks.swift), never around the sheet.
 """
 import json
@@ -182,12 +183,45 @@ def document_changed(log):
     expect(dump() == "", "the new document is in front and still empty")
 
 
+def menu_command(log):
+    # Lines 1 to 6 without the last line break, so the sorted lines end where the selection did.
+    hook("select", f"0,{SELECTED - 1}")
+    results = session(log, [("sortLines", {})], during=[("press", "Approve")])
+    expect(not results[0]["result"].get("isError"), f"the approved command should run, got {results[0]}")
+    after = dump()
+    log.write("document after Sort Lines:\n" + after)
+    expect(after == "apple\napple\napple\npear\npear\nplum\n--- below the selection ---\npear\napple\n", "only the selected lines are sorted")
+    title = container_tmp / "ergon-undo.txt"
+    title.unlink(missing_ok=True)
+    hook("undo")
+    expect(dump() == TEXT, "Undo restores the text")
+    menu = title.read_text() if title.exists() else ""
+    log.write("\nthe Edit menu item was: " + menu + "\n")
+    expect(menu == "Undo Sort Lines", f"the undo step keeps CotEditor's own name, got {menu!r}")
+
+
+def menu_disabled(log):
+    hook("select", f"0,{SELECTED}")
+    hook("editable", "0")
+    try:
+        started = time.time()
+        results = session(log, [("sortLines", {}), ("deleteDuplicateLines", {})])
+        # Nobody presses anything here: both are refused before a sheet is shown.
+        expect(time.time() - started < 10, "refused without waiting for an answer")
+        for result in results:
+            expect(code_of(result) == "command_unavailable", f"expected command_unavailable, got {result}")
+            expect("disabled in the menu" in text_of(result), "the reason says the menu item is disabled")
+        expect(dump() == TEXT, "nothing was written")
+    finally:
+        hook("editable", "1")
+
+
 def main():
     ok = [scenario("01-app-closed", app_closed)]
     folder = Path(tempfile.mkdtemp(prefix="ergon-cot-"))
     document = folder / "dupes.txt"
     document.write_text(TEXT)
-    subprocess.run(["open", "-n", "--env", "ERGON_DEMO_HOOKS=1", "--env", f"ERGON_RECEIPTS_DIR={receipts}", "-a", str(app), str(document),
+    subprocess.run(["open", "-g", "-n", "--env", "ERGON_DEMO_HIDDEN=1", "--env", "ERGON_DEMO_HOOKS=1", "--env", f"ERGON_RECEIPTS_DIR={receipts}", "-a", str(app), str(document),
                     "--args", "-ApplePersistenceIgnoreState", "YES"], check=True)  # no windows restored from an earlier run
     try:
         for _ in range(60):
@@ -201,6 +235,9 @@ def main():
             scenario("03-deny", deny),
             scenario("04-empty-selection", empty_selection),
             scenario("05-selection-changed", selection_changed),
+            # The menu scenarios run first: the next one leaves an empty document in front.
+            scenario("07-menu-command", menu_command),
+            scenario("08-menu-command-disabled", menu_disabled),
             scenario("06-document-changed", document_changed),
         ]
     finally:
