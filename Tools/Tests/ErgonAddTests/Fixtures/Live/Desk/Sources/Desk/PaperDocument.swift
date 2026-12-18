@@ -11,7 +11,13 @@ final class PaperDocument: NSDocument {
 
     /// Add a signature line at the end of the document.
     func appendSignature() {
-        textView.insertText("\n-- Sent from Desk", replacementRange: NSRange(location: (textView.string as NSString).length, length: 0))
+        // The way AppKit expects a change made by code: ask, change the storage, tell. Undo and
+        // `--show-changes` both depend on the asking.
+        let end = NSRange(location: (textView.string as NSString).length, length: 0)
+        let signature = "\n-- Sent from Desk"
+        guard textView.shouldChangeText(in: end, replacementString: signature) else { return }
+        textView.textStorage?.replaceCharacters(in: end, with: signature)
+        textView.didChangeText()
     }
 
     override func makeWindowControllers() {

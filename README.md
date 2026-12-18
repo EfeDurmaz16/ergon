@@ -6,7 +6,7 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 | You are | Start here |
 |---|---|
-| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. |
+| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. [Notebook](Examples/Notebook/README.md) is the finished app with every part together. |
 | Building an AI client or agent | [Calling Mac apps through the catalog](docs/clients.md): the contract, error codes, a [Python client](Examples/CatalogClient/catalog_client.py) and a [Swift client](docs/clients.md#swift-client). |
 | Using an app built with Ergon | [For the person using the app](docs/end-users.md): what an AI app can do, what you see, what you control. |
 
@@ -113,7 +113,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 
 - Not a way to control apps you do not build. Only actions the app's developer selects are exposed.
 - Not a hosted service. There is no account, server or network part: the client starts your app binary over stdio.
-- Not a replacement for your own review. The developer decides what is a read. A function marked `--read` that changes data will run without approval.
+- Not a replacement for your own review. The developer decides what is a read. `ergon add --read` refuses a function in which the scan sees a write (a file, a default, an assignment to state, a save) until you pass `--accept-effect`, and `ergon doctor` and `ergon verify` warn when a read gains one later. The scan reads one function body and follows no calls, so a read that changes data through a helper still runs without approval.
 - Not released. Nothing is published to a package index, and no Homebrew tap serves the formula yet.
 
 ## Current limits
@@ -122,7 +122,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 - Xcode project apps need the manual package step. `ergon add` edits SwiftPM manifests only.
 - `ergon verify` and `ergon call` run reads only. `ergon verify --writes` checks every write without running it: listed as a write, the rules in `ergon.json`, and refused while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with you pressing the buttons. Nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
-- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, optionals and arrays of those. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
+- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is accepted as a result. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
 - One client at a time is served by a running app.
 
 ## Other parts of this repository

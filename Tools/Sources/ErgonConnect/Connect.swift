@@ -53,6 +53,15 @@ public enum Connector {
             guard let text = String(data: data, encoding: .utf8) else { throw ConnectError("\(path) is not UTF-8 text.") }
             old = text
         }
+        // A catalog entry a person wrote by hand, such as the quickstart's `ergon-catalog`, is
+        // the catalog entry: update it under its own name. A second one would list every tool twice.
+        var entry = entry
+        if entry.isCatalog, old != nil,
+           let other = (try? servers(client, environment: environment))?.values
+               .filter({ $0.isCatalog && $0.name != entry.name }).sorted(by: { $0.name < $1.name }).first,
+           (try? servers(client, environment: environment))?[entry.name] == nil {
+            entry.name = other.name
+        }
         let new: String
         do {
             switch client.format {

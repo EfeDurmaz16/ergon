@@ -24,7 +24,7 @@ extension CodeGenerator {
         let name = hookName(action)
         var lines = [".checked { @MainActor (inputs: ActionInputs) async throws in"]
         lines.append("    guard let check = (ErgonActions.self as Any) as? ErgonCheck\(name).Type else { return }")
-        if let live { lines.append("    " + live.lookup) }
+        if let live { lines += live.lookup().map { "    " + $0 } }
         lines += plans.flatMap(decode).map { "    " + $0 }
         lines.append("    try await check.check\(name)(\(hookArguments(plans, live: live)))")
         lines.append("}")

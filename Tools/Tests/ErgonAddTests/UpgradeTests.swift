@@ -93,14 +93,29 @@ struct UpgradeTests {
         #expect(throws: AddError.self) { try Workspace.migrateManifest(old, migrations: [stamp], current: 3) }
     }
 
-    @Test func anXcodeProjectIsToldWhatToDoByHand() throws {
-        let fixture = try Fixture()
+    @Test func anXcodeProjectMovesToTheRepositoryAndBack() throws {
+        let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }
-        try fixture.add(hoursID, .read)
-        let text = try #require(fixture.read("ergon.json"))
-        try fixture.write("ergon.json", text.replacingOccurrences(of: "\"swiftpm\"", with: "\"xcode\""))
-        let before = fixture.read("Package.swift")
-        #expect(throws: AddError.self) { try fixture.workspace.upgrade(to: .remote(url: repository, branch: "main")) }
-        #expect(fixture.read("Package.swift") == before)
+        try fixture.add("Plain/Greeting.swift#greeting(for:)")
+        let file = "Plain.xcodeproj/project.pbxproj"
+        let local = try #require(fixture.read(file))
+        let links = local.components(separatedBy: "ErgonMCP").count
+        let workspace = try fixture.workspace
+
+        let out = try workspace.upgrade(to: .remote(url: repository, branch: "main"))
+        #expect(Set(out.changes.map(\.path)) == [file, "ergon.json"])
+        try workspace.apply(out.changes, manifest: out.manifest)
+        let remote = try #require(fixture.read(file))
+        #expect(remote.contains(repository) && remote.contains("kind = branch;"))
+        #expect(!remote.contains("XCLocalSwiftPackageReference"))
+        // The app still links the product: a swapped reference that lost it would build and then fail to import.
+        #expect(remote.components(separatedBy: "ErgonMCP").count == links)
+        #expect(try workspace.upgrade(to: .remote(url: repository, branch: "main")).changes.isEmpty)
+
+        let back = try workspace.upgrade(to: .local(path: fixture.ergon.path))
+        try workspace.apply(back.changes, manifest: back.manifest)
+        let again = try #require(fixture.read(file))
+        #expect(again.contains("XCLocalSwiftPackageReference") && again.contains("/ergon") && !again.contains(repository))
+        #expect(again.components(separatedBy: "ErgonMCP").count == links)
     }
 }

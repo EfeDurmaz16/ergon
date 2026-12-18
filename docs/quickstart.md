@@ -9,6 +9,8 @@ You need:
 
 Expect about 5 minutes. Most of it is the first build of the CLI.
 
+This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md).
+
 ## 1. Install the `ergon` command
 
 ```sh

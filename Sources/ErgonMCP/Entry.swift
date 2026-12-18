@@ -46,6 +46,9 @@ extension MCPServer {
     /// approval prompt and the receipts, and `actions` is never evaluated here. If the app is not
     /// running, `whenAppIsClosed` decides what this process serves, and stderr says which.
     ///
+    /// `about` is a sentence or two on what the app is. It turns on the `ergon://<app>/about`
+    /// resource (see ``MCPServer/about``). Pass the same text to `serveOverSocket`.
+    ///
     /// `ERGON_LOCAL=1` in the environment skips the running app and serves reads only from this
     /// process, so tooling such as `ergon verify` checks the binding without touching the user's
     /// open app. Writes are never run that way: they stay listed and every call fails.
@@ -69,6 +72,7 @@ extension MCPServer {
         whenAppIsClosed: LiveFallback = .refuse,
         prepare: @escaping @MainActor @Sendable () async throws -> Void = {},
         registerInCatalog: Bool = true,
+        about: String? = nil,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
         guard arguments.count >= 2, arguments[1] == "mcp" else {
@@ -180,6 +184,7 @@ extension MCPServer {
                         receiptContent: receiptContent, confirmWrite: confirmWrite)
                 }
                 server.writesUnavailableMessage = writesUnavailable
+                server.about = about
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
             }

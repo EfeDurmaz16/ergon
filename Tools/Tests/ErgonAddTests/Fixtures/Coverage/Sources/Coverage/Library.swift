@@ -78,6 +78,31 @@ struct Library: Sendable {
     func rank(_ levels: [Priority]) -> Priority { levels.contains(.high) ? .high : .low }
 }
 
+/// Stored properties without a written type, and framework value types as results.
+struct Shape: Codable, Sendable {
+    var name = "card"
+    var sides = 4
+    var label = String()
+    var corners = [String]()
+    var scale = 1.5
+}
+
+extension Library {
+    func shape() -> Shape { Shape() }
+
+    func frame() -> CGRect { CGRect(x: 1, y: 2, width: 30, height: 40) }
+
+    func selection() -> NSRange { NSRange(location: 3, length: 5) }
+
+    func bytes() -> Data { Data("hi".utf8) }
+
+    func end(of range: NSRange) -> Int { range.location + range.length }
+
+    func area(of size: CGSize, from point: CGPoint?) -> Double { Double(size.width * size.height + (point?.x ?? 0)) }
+
+    func widths(of frames: [CGRect]) -> [Double] { frames.map { Double($0.width) } }
+}
+
 actor Counter {
     private var value = 0
     init() {}

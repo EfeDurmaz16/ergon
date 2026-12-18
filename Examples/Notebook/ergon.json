@@ -1,0 +1,65 @@
+{
+  "actions" : [
+    {
+      "description" : "Add a note with a title and text. Returns the new note's title.",
+      "effect" : "write",
+      "id" : "Sources/Notebook/Notebook.swift#Notebook.addNote(title:body:)",
+      "name" : "addNote",
+      "receiver" : "current",
+      "snapshot" : "sha256:a25b894e06fd3d1e90972ce9681817ed6e179147dd395a2310281c4a036c8007"
+    },
+    {
+      "context" : "selection",
+      "description" : "Archive the notes selected in the notebook window. Returns how many were archived.",
+      "effect" : "write",
+      "id" : "Sources/Notebook/Notebook.swift#Notebook.archiveSelectedNotes()",
+      "name" : "archiveSelectedNotes",
+      "preview" : true,
+      "receiver" : "current",
+      "snapshot" : "sha256:d094dc7d36fc269add71af13abb0424e3ab327e3f16ae178966afc049f7fb0d0"
+    },
+    {
+      "context" : "selection",
+      "description" : "Delete every archived note for good. Returns how many were deleted.",
+      "effect" : "write",
+      "id" : "Sources/Notebook/Notebook.swift#Notebook.deleteArchivedNotes()",
+      "name" : "deleteArchivedNotes",
+      "preview" : true,
+      "receiver" : "current",
+      "snapshot" : "sha256:97e0639ae9ae90990400ebd00ce48566bb7f5307091bf3880629bada1f918723",
+      "strong" : true
+    },
+    {
+      "description" : "The titles of the notes in the notebook, without archived ones.",
+      "effect" : "read",
+      "id" : "Sources/Notebook/Notebook.swift#Notebook.noteTitles",
+      "name" : "noteTitles",
+      "receiver" : "current",
+      "snapshot" : "sha256:56a262f6f7a280a7ac0f0c5aba0e43b6625ce853dc5a9aa767d058a21291cba1"
+    },
+    {
+      "description" : "The titles of the notes whose title or text contains the given words.",
+      "effect" : "read",
+      "id" : "Sources/Notebook/Notebook.swift#Notebook.search(for:)",
+      "name" : "search",
+      "receiver" : "current",
+      "snapshot" : "sha256:fec29134dc28eef2a08d72ffbb69ff7913565d080f7e6a0e53d5a01de1ebfa5e"
+    }
+  ],
+  "app" : "Notebook",
+  "clientName" : "notebook",
+  "entry" : {
+    "appType" : "NotebookApp",
+    "file" : "Sources/Notebook/NotebookApp.swift",
+    "style" : "attribute"
+  },
+  "ergon" : {
+    "path" : "../.."
+  },
+  "target" : {
+    "kind" : "swiftpm",
+    "name" : "Notebook",
+    "path" : "Sources/Notebook"
+  },
+  "version" : 1
+}
