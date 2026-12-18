@@ -43,7 +43,7 @@ enum SelfTest {
     }
 
     private static func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
-        print((passed ? "ok   " : "FAIL ") + name + (passed ? "" : "  " + detail()))
+        print((passed ? "ok   " : "FAIL ") + name + (passed ? "" : "  " + detail().replacingOccurrences(of: "\n", with: "\\n")))
         if !passed { failures += 1 }
     }
 
@@ -116,7 +116,15 @@ enum SelfTest {
         paper.textView.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("uppercaseSelection")
         check("NSTextView: approved write on the selection", result.code == nil && paper.textView.string == "HELLO world", result.text)
-        check("NSTextView: the prompt showed the change", asked.hasSuffix("1 line removed, 1 added, from line 1.\n\n- hello world\n+ HELLO world"), asked)
+        check("NSTextView: the prompt showed the change", asked.contains("1 line removed, 1 added, from line 1.\n\n- hello world\n+ HELLO world"), asked)
+        // A text view with undo on: known to be undoable before the first run. The step keeps the
+        // name the app gave it, and the next prompt says that name.
+        let undo = paper.textView.undoManager
+        check("undo: the prompt of a text write says it can be undone", asked.hasSuffix("Can be undone: Edit > Undo Uppercase Selection."), asked)
+        check("undo: the text write is one step with the app's name", undo?.undoMenuItemTitle == "Undo Uppercase", undo?.undoMenuItemTitle ?? "none")
+        undo?.undo()
+        check("undo: Undo takes the text write back", paper.textView.string == "hello world", paper.textView.string)
+        undo?.redo()
 
         paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
         result = await write("uppercaseSelection") { paper.textView.setSelectedRange(NSRange(location: 0, length: 5)) }
@@ -192,10 +200,17 @@ enum SelfTest {
         check("table: read of the selected rows", result.text.contains("Buy milk") && result.text.contains("Ship it") && !result.text.contains("Call Ada"), result.text)
         result = await write("completeSelectedTasks")
         check("table: approved write on the selected rows", result.code == nil && controller.tasks.map(\.done) == [true, false, true], result.text)
+        // The action registers an undo without a name. Ergon names the step, and says so next time.
+        check("undo: before the first run of a table write the prompt does not promise", asked.hasSuffix("It may not be possible to undo this."), asked)
+        check("undo: a step without a name gets a readable one", controller.undoManager?.undoMenuItemTitle == "Undo Complete Selected Tasks", controller.undoManager?.undoMenuItemTitle ?? "none")
+        controller.undoManager?.undo()
+        check("undo: Undo takes the table write back", controller.tasks.map(\.done) == [false, false, false], "\(controller.tasks.map(\.done))")
+        controller.undoManager?.redo()
 
         controller.table.selectRowIndexes([1], byExtendingSelection: false)
         result = await write("completeSelectedTasks") { controller.table.selectRowIndexes([0], byExtendingSelection: false) }
         check("table: another row selected while asking", result.code == "context_changed" && !controller.tasks[1].done, result.text)
+        check("undo: after a run that left a step the prompt says it can be undone", asked.hasSuffix("Can be undone: Edit > Undo Complete Selected Tasks."), asked)
 
         controller.table.selectRowIndexes([1], byExtendingSelection: false)
         result = await write("completeSelectedTasks") {
@@ -222,6 +237,8 @@ enum SelfTest {
         library.selection = ["n1"]
         result = await write("deleteSelectedNotes") { library.selection = ["n3"] }
         check("SwiftUI model: selection changed while asking", result.code == "context_changed" && library.notes.count == 2, result.text)
+        // Library.deleteSelectedNotes registers no undo. The first run found that out.
+        check("undo: a write that left nothing to undo says so in the next prompt", asked.hasSuffix("This cannot be undone. The last time it ran, it left nothing to undo."), asked)
 
         library.selection = ["n1"]
         let other = Library()
@@ -247,7 +264,7 @@ enum SelfTest {
         editor.setSelectedRange(NSRange(location: 6, length: 4))
         var result = await write("quoteSelection")
         check("SwiftUI TextEditor: approved write on the selection", result.code == nil && editor.string == "alpha \"beta\" gamma", result.text + " / " + editor.string)
-        check("SwiftUI TextEditor: the prompt showed the change", asked.hasSuffix("- alpha beta gamma\n+ alpha \"beta\" gamma"), asked)
+        check("SwiftUI TextEditor: the prompt showed the change", asked.contains("- alpha beta gamma\n+ alpha \"beta\" gamma"), asked)
 
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("quoteSelection") { editor.setSelectedRange(NSRange(location: 13, length: 5)) }

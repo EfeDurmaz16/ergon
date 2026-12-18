@@ -93,6 +93,9 @@ struct LiveFixtureTests {
         #expect(code.contains("Desk has no open window that shows a Library. Open one first."))
         #expect(code.contains(".ergonLive(model)"))
         #expect(code.components(separatedBy: ".pinned {").count - 1 == 5)
+        // Every live write is a named undo step, measured inside the pin.
+        #expect(code.contains(".registersUndo(as: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }\n            .pinned {"))
+        #expect(code.components(separatedBy: ".registersUndo(as: ").count - 1 == 6)
         // The one write without a selection pin is pinned to its document, and reads to nothing.
         #expect(code.components(separatedBy: ".pinnedToReceiver { try ErgonActions.currentPaperDocument() }").count - 1 == 1)
         #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 6)
@@ -168,7 +171,7 @@ struct LiveFixtureBuildTests {
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 29, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 37, "\(test.output)")
     }
 
     /// Runs a process with a deadline; one still running at the deadline is terminated.

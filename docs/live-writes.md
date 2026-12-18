@@ -102,7 +102,7 @@ The comparison runs twice after Approve: once in the runtime, and once more on t
 Limits to know:
 
 - A table's token covers the selected rows and the row count. An edit to a row that is not selected, with no row added or removed, is not seen. Adopt `ErgonContextProviding` when that matters.
-- A row scrolled out of sight has no loaded view, so its text is not part of the token. Its row number still is.
+- The text of a selected row is read from its cell views, which are made when they are not loaded. A selection of thousands of rows makes thousands of cell views when the write is staged.
 - A SwiftUI `List` and `TextEditor` are read through the AppKit views under them. SwiftUI does not promise that, and the fixture's self-test in CI is what checks it. If your model owns the selection, the conformance above does not depend on it.
 - The check is about the app's own state. It does not know about a file changed on disk by another program.
 

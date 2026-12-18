@@ -5,6 +5,12 @@ import ErgonMCP
 final class PaperDocument: NSDocument {
     let textView = PaperTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
 
+    override init() {
+        super.init()
+        // A real editor has undo on. NSTextView's default is off.
+        textView.allowsUndo = true
+    }
+
     /// The number of words in the document.
     var wordCount: Int {
         textView.string.split(whereSeparator: \.isWhitespace).count

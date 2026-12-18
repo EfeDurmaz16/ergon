@@ -176,8 +176,12 @@ extension CodeGenerator {
     /// `.pinned { ... }` after a write on a live object. With `--context selection` it is pinned to
     /// the object, its content and its selection. Without, to the object alone: a write never
     /// lands on another document than the one that was in front when the user was asked.
-    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect) -> [String] {
+    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect, undoName: String) -> [String] {
         guard let live, effect == .write else { return [] }
+        return [".registersUndo(as: \(literal(undoName))) { try ErgonActions.\(live.accessor)() }"] + pin(live)
+    }
+
+    private func pin(_ live: LiveReceiver) -> [String] {
         if live.context == .selection { return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"] }
         return [".pinnedToReceiver { try ErgonActions.\(live.accessor)() }"]
     }
@@ -274,4 +278,23 @@ extension Workspace {
         }
         return (receiver, context)
     }
+}
+
+/// "deleteDuplicateLines" as the Edit menu would say it: "Delete Duplicate Lines".
+func undoActionName(_ tool: String) -> String {
+    var words: [String] = []
+    var word = ""
+    for character in tool {
+        if character == "_" || character == "-" || character == " " {
+            if !word.isEmpty { words.append(word) }
+            word = ""
+        } else if character.isUppercase, let last = word.last, last.isLowercase || last.isNumber {
+            words.append(word)
+            word = String(character)
+        } else {
+            word.append(character)
+        }
+    }
+    if !word.isEmpty { words.append(word) }
+    return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
 }

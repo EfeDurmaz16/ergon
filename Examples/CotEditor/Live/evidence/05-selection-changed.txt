@@ -5,6 +5,6 @@
 (while the request is shown: select 0,11)
 (while the request is shown: press Approve)
 << {"id":2,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"context_changed"}},"content":[{"text":"Approved, but not run: The selection changed after the request was shown. Nothing was written. Read the current state and ask again.","type":"text"}],"isError":true}}
-(answered after 3.3s)
+(answered after 3.7s)
 stderr: Relaying to the running CotEditor app at ~/Library/Containers/dev.ergon.demo.CotEditor/Data/tmp/ergon-501/CotEditor.sock.
 PASS
