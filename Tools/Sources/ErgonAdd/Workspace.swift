@@ -50,6 +50,8 @@ public struct AddRequest: Sendable {
     /// `--about <text>`: what the app is, for the about resource. Empty removes it. nil keeps
     /// what ergon.json has.
     public var about: String?
+    /// `--call-limits`: see ``Workspace/callLimits(_:existing:)``. nil keeps what ergon.json has.
+    public var callLimits: String?
     /// `--prompt`: something a person might type that this tool should be chosen for.
     public var prompt: String? = nil
 
@@ -65,7 +67,8 @@ public struct AddRequest: Sendable {
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
                 repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
-                readContext: Bool? = nil) {
+                readContext: Bool? = nil, callLimits: String? = nil) {
+        self.callLimits = callLimits
         self.showChanges = showChanges
         self.readContext = readContext
         self.receiver = receiver
@@ -268,6 +271,26 @@ public struct Workspace {
 
     // MARK: Add and remove
 
+    /// `--call-limits reads=60/600,writes=5/30`: calls at once, then calls a minute. One side may
+    /// be given alone. `standard` returns nil, which removes the app's own numbers.
+    public static func callLimits(_ text: String, existing: ErgonManifest.CallLimits? = nil) throws -> ErgonManifest.CallLimits? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed == "standard" || trimmed.isEmpty { return nil }
+        var limits = existing ?? ErgonManifest.CallLimits()
+        for part in trimmed.split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let numbers = pair.count == 2 ? pair[1].split(separator: "/").map { Int($0) } : []
+            guard pair.count == 2, ["reads", "writes"].contains(pair[0]), numbers.count == 2,
+                let burst = numbers[0], let perMinute = numbers[1], (1...100_000).contains(burst), (1...1_000_000).contains(perMinute)
+            else {
+                throw AddError("--call-limits takes reads=AT_ONCE/PER_MINUTE, writes=AT_ONCE/PER_MINUTE or both with a comma, such as reads=120/1200,writes=5/30, or the word standard. Got \(part).")
+            }
+            let rate = ErgonManifest.CallLimits.Rate(burst: burst, perMinute: perMinute)
+            if pair[0] == "reads" { limits.reads = rate } else { limits.writes = rate }
+        }
+        return limits
+    }
+
     /// The text to record for `--about`, or nil when it is empty. The server cuts and cleans
     /// the text again; refusing here tells the developer instead of cutting silently.
     public static func aboutText(_ text: String) throws -> String? {
@@ -390,11 +413,12 @@ public struct Workspace {
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
                                           repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
         if let about = request.about { manifest.about = try Self.aboutText(about) }
+        if let limits = request.callLimits { manifest.callLimits = try Self.callLimits(limits, existing: manifest.callLimits) }
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
@@ -479,7 +503,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -489,7 +513,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)
@@ -499,7 +523,7 @@ public struct Workspace {
                     : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
-                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about), note: active
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about, limits: CodeGenerator.limitsArgument(manifest.callLimits)), note: active
                     ? (live ? "Three marked lines start the MCP server for `\(manifest.app) mcp` and, once the app has launched, serve its writes for approval."
                         : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")

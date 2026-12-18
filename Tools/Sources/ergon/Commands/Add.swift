@@ -164,7 +164,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
                                            "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
                         values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt", "--call-limits"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -201,6 +201,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             request.configuration = options.values["--configuration"]
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
+            request.callLimits = options.values["--call-limits"]
             request.prompt = options.values["--prompt"]
             let (manifest, proposed) = try workspace.addReporting(request)
             if let proposed {
@@ -225,11 +226,15 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
         case "generate":
             guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
             if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
+            if let limits = options.values["--call-limits"] {
+                manifest.callLimits = try Workspace.callLimits(limits, existing: manifest.callLimits)
+            }
             _ = try applyPlan(workspace, manifest, options: options)
         case "list":
             guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
             if manifest.actions.isEmpty { print("No tools selected.") }
             if let about = manifest.about { print("about: \(about)") }
+            if manifest.callLimits != nil { print("call limits: \(ErgonManifest.CallLimits.described(manifest.callLimits))") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {

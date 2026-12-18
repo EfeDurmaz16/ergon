@@ -92,7 +92,7 @@ let entryMarker = "// ergon:entry"
 
 /// Inserts (or refreshes) the serve call right after the imports of a `main.swift`. Passing nil
 /// removes the inserted lines.
-func editMainSwift(_ text: String, appName: String?, live: Bool = false, about: String? = nil) -> String {
+func editMainSwift(_ text: String, appName: String?, live: Bool = false, about: String? = nil, limits: String = "") -> String {
     var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     lines.removeAll { $0.hasSuffix(entryMarker) }
     let cleaned = lines.joined(separator: "\n")
@@ -105,7 +105,7 @@ func editMainSwift(_ text: String, appName: String?, live: Bool = false, about: 
         }
     }
     let socket = live ? ", liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly" : ""
-    var call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes\(socket), prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? "")) \(entryMarker)"
+    var call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes\(socket), prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? "")\(limits)) \(entryMarker)"
     if live { call += "\nErgonActions.serveLiveAfterLaunch() \(entryMarker)" }
     let insertion = "import ErgonMCP \(entryMarker)\n" + call
     if insertAt == 0 { return insertion + "\n" + cleaned }

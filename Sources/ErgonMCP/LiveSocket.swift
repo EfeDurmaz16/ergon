@@ -504,6 +504,7 @@ extension MCPServer {
         receiptContent: ReceiptContent = .digests,
         receiptsDirectory: URL? = nil,
         about: String? = nil,
+        limits: CallLimits = .standard,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) throws -> LiveSocketServer {
         let server = try MCPServer(
@@ -511,6 +512,7 @@ extension MCPServer {
             receiptsURL: receiptsURL(for: name, in: receiptsDirectory), receiptContent: receiptContent,
             confirmWrite: confirmWrite)
         server.about = about
+        server.limits = limits
         return try server.serveOverSocket(named: socketName ?? name)
     }
 }

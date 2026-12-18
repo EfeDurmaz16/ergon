@@ -1,4 +1,4 @@
-// ergon:generated sha256:c029fae8784b28b01b94347f31f2e3a75111017f614350ccd122c73b7e93d7f3. Do not edit; run `ergon generate`.
+// ergon:generated sha256:b7fcfde48c71d7b5929054fb0e77df5f8e8d903efb076f164a93e1d6c7663b56. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -132,6 +132,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Notebook is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Notebook") }
+
+    /// Pauses or resumes AI access to Notebook. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Notebook") }
 
     /// The Notebook of the window the user is working in, found again on every call. A window
     /// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with

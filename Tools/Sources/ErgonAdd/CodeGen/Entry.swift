@@ -17,7 +17,7 @@ extension CodeGenerator {
                 @MainActor static func main() {
                     MCPServer.serveIfRequested(
                         name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
-                        prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                        prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? "")\(limitsArgument))
                     \(appType).main()
                 }
             }
@@ -38,7 +38,7 @@ extension CodeGenerator {
                 MCPServer.serveIfRequested(
                     name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
                     liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly,
-                    prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                    prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? "")\(limitsArgument))
                 ErgonActions.serveLiveAfterLaunch()
                 \(appType).main()
             }
@@ -88,7 +88,7 @@ extension CodeGenerator {
             "        guard live == nil else { return }",
             "        do {",
             "            live = try MCPServer.serveOverSocket(",
-            "                name: \(literal(appName)), actions: all, reads: reads, writes: writes,\(about.map { " about: \(literal($0))," } ?? "")",
+            "                name: \(literal(appName)), actions: all, reads: reads, writes: writes,\(about.map { " about: \(literal($0))," } ?? "")\(limitsArgument.isEmpty ? "" : String(limitsArgument.dropFirst()) + ",")",
             "                confirmWrite: { await confirmWrite($0) })",
             "        } catch {",
             "            FileHandle.standardError.write(Data(\"ergon: the \(shownName) live server did not start. \\(error)\\n\".utf8))",

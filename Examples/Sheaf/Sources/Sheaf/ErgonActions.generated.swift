@@ -1,4 +1,4 @@
-// ergon:generated sha256:c63f58ef331b1179bb9a05380867a998ec304339dc1c10742064aede63a982f0. Do not edit; run `ergon generate`.
+// ergon:generated sha256:30549aaa5b79f22ad0a0f55eb5f970a090f00d8c747256d7616adb10ae426273. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -114,6 +114,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Sheaf is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Sheaf") }
+
+    /// Pauses or resumes AI access to Sheaf. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Sheaf") }
 
     /// The SheafDocument the user is working in, found again on every call: the front one, or the one
     /// with focus in the front window. Throws when there is none.

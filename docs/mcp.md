@@ -161,7 +161,9 @@ server.limits = CallLimits(reads: .init(burst: 20, perMinute: 120), writes: .ini
 server.limits = .unlimited
 ```
 
-`limits` is a property of `MCPServer`. The generated code uses the standard limits.
+`limits` is a property of `MCPServer`, and a parameter of `serveIfRequested` and the static `serveOverSocket`. Generated code uses the standard limits unless ergon.json has `callLimits`: `ergon generate --call-limits reads=120/1200,writes=5/30` sets them for the `mcp` entry and the live server alike, `--call-limits standard` removes them, and `ergon doctor` shows the numbers in effect.
+
+Generated code also gives the app `ErgonActions.setAIPaused(_:)` and `ErgonActions.isAIPaused`, to wire the pause to a menu item or a button of its own.
 
 The pause switch stops every call until it is turned back on. Bind it to a menu item:
 

@@ -13,7 +13,7 @@ extension Doctor {
         "access_off", "access_unreadable", "access_action_off",
         "catalog_client_only", "catalog_writes_not_allowed", "catalog_tools_not_allowed",
         "catalog_client_narrower", "catalog_no_launch",
-        "example_missing", "write_repeatable", "write_not_pinned", "strong_unavailable",
+        "example_missing", "call_limits", "write_repeatable", "write_not_pinned", "strong_unavailable",
         "receiver_hook_missing", "live_object_needs_app",
     ]
 
@@ -145,6 +145,11 @@ extension Doctor {
         var findings: [Finding] = []
         let reads = manifest.actions.filter { $0.effect == .read }
         let writes = manifest.actions.filter { $0.effect == .write }
+
+        findings.append(Finding("call_limits", .ok, "call limits",
+                                ErgonManifest.CallLimits.described(manifest.callLimits)
+                                    + (manifest.callLimits == nil ? " (the standard)." : " (set in ergon.json).")
+                                    + " A client over the limit gets rate_limited with the seconds to wait."))
 
         let unchecked = reads.filter { $0.verify == nil }
         if !unchecked.isEmpty {

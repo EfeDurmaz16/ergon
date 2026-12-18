@@ -149,6 +149,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Timesheet is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Timesheet") }
+
+    /// Pauses or resumes AI access to Timesheet. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }
 }
 
 /// Optional app setup for `Timesheet mcp`, such as loading a store the actions read. Conform in your own file:
