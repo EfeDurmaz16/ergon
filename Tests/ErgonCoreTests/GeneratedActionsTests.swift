@@ -46,3 +46,19 @@ struct GeneratedActionsTests {
         #expect(await call(try server(), #"{"project":"Acme","hourlyRate":120,"extra":1}"#) == nil)
     }
 }
+
+@MainActor
+struct SDKVersionTests {
+    @Test func initializeCarriesTheSDKVersion() async throws {
+        let tool = DynamicTool.read("ping", description: "p", inputs: []) { _ in "pong" }
+        let server = try MCPServer(
+            actions: [tool], exposing: ["ping"],
+            receiptsURL: URL.temporaryDirectory.appending(path: "ergon-sdk-\(UUID()).jsonl"))
+        let line = await server.handle(
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
+        guard case .object(let response)? = line.flatMap(JSONValue.init(jsonString:)),
+            case .object(let result)? = response["result"], case .object(let meta)? = result["_meta"]
+        else { Issue.record("no _meta"); return }
+        #expect(meta["dev.ergon/sdk"] == .object(["version": .string(MCPServer.sdkVersion)]))
+    }
+}

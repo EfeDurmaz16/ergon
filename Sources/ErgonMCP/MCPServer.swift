@@ -17,7 +17,10 @@ public final class MCPServer {
     private var writing = false
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
-    private let info: JSONValue = .object(["name": .string("ergon"), "version": .string("0.1.0")])
+    /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
+    public nonisolated static let sdkVersion = "0.1.0"
+    private let info: JSONValue = .object(["name": .string("ergon"), "version": .string(MCPServer.sdkVersion)])
+    private let sdk: JSONValue = .object(["version": .string(MCPServer.sdkVersion)])
     private let features: JSONValue = .object(["tools": .object([:])])
 
     /// Publish selected reads. Nothing outside `names` can be listed or called.
@@ -82,7 +85,7 @@ public final class MCPServer {
                 return failure(id, -32602, "Missing client capabilities")
             }
             result["resultType"] = .string("complete")
-            result["_meta"] = .object(["io.modelcontextprotocol/serverInfo": info])
+            result["_meta"] = .object(["io.modelcontextprotocol/serverInfo": info, "dev.ergon/sdk": sdk])
             if method == "server/discover" || method == "tools/list" {
                 result["ttlMs"] = .number(0)
                 result["cacheScope"] = .string("private")
@@ -95,7 +98,12 @@ public final class MCPServer {
                 return failure(id, -32602, "Invalid initialization")
             }
             handshake = .initializing
-            return success(id, ["protocolVersion": .string(legacy), "capabilities": features, "serverInfo": info])
+            return success(
+                id,
+                [
+                    "protocolVersion": .string(legacy), "capabilities": features, "serverInfo": info,
+                    "_meta": .object(["dev.ergon/sdk": sdk]),
+                ])
         } else if method == "ping" {
             return success(id, [:])
         } else if handshake != .ready {
