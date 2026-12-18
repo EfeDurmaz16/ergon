@@ -202,7 +202,7 @@ enum ErgonEntry {
         MCPServer.serveIfRequested(
             name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
             liveSocket: "Timesheet", whenAppIsClosed: .readsOnly,
-            prepare: ErgonActions.prepare)
+            prepare: { try await ErgonActions.prepare() })
         ErgonActions.serveLiveAfterLaunch()
         TimesheetApp.main()
     }
@@ -322,7 +322,7 @@ struct PolicyGeneratorTests {
     @Test func mainSwiftGainsTheLiveLinesOnceAndLosesThemWithTheWrite() {
         let source = "import AppKit\n\nNSApplication.shared.run()\n"
         let live = editMainSwift(source, appName: "Notes", live: true)
-        #expect(live.contains(#"writes: ErgonActions.writes, liveSocket: "Notes", whenAppIsClosed: .readsOnly, prepare: ErgonActions.prepare) // ergon:entry"#))
+        #expect(live.contains(#"writes: ErgonActions.writes, liveSocket: "Notes", whenAppIsClosed: .readsOnly, prepare: { try await ErgonActions.prepare() }) // ergon:entry"#))
         #expect(live.contains("ErgonActions.serveLiveAfterLaunch() // ergon:entry\n"))
         #expect(editMainSwift(live, appName: "Notes", live: true) == live)
         let readsOnly = editMainSwift(live, appName: "Notes", live: false)
@@ -492,12 +492,12 @@ struct PolicyGeneratorTests {
         request.about = "  Tracks \"hours\"\n per project.  "
         try fixture.add(request)
         #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#)
-        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+        #expect(fixture.read(entry)?.contains(#"prepare: { try await ErgonActions.prepare() }, about: "Tracks \"hours\" per project.")"#) == true)
 
         // With a write, the relay call and the live server in the app carry the same text.
         try fixture.add(AddRequest(candidateID: logID, effect: .write))
         #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#, "a later add keeps it")
-        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+        #expect(fixture.read(entry)?.contains(#"prepare: { try await ErgonActions.prepare() }, about: "Tracks \"hours\" per project.")"#) == true)
         #expect(fixture.read(actions)?.contains(#"writes: writes, about: "Tracks \"hours\" per project.","#) == true)
 
         // Empty removes it from ergon.json and from every call.
@@ -517,7 +517,7 @@ struct PolicyGeneratorTests {
         #expect(throws: AddError.self) { try Workspace.aboutText("bell\u{0007}") }
         // main.swift apps get the same argument on their inserted line.
         let edited = editMainSwift("import AppKit\nrun()\n", appName: "Notes", about: "Keeps notes.")
-        #expect(edited.contains(#"prepare: ErgonActions.prepare, about: "Keeps notes.") "#))
+        #expect(edited.contains(#"prepare: { try await ErgonActions.prepare() }, about: "Keeps notes.") "#))
         #expect(editMainSwift(edited, appName: "Notes") == editMainSwift("import AppKit\nrun()\n", appName: "Notes"))
     }
 }

@@ -179,7 +179,7 @@ struct GeneratorTests {
         let entry = try #require(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift"))
         #expect(entry.contains("@main\nenum ErgonEntry"))
         #expect(entry.contains("TimesheetApp.main()"))
-        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,\n            prepare: ErgonActions.prepare)"))
+        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,\n            prepare: { try await ErgonActions.prepare() })"))
 
         // The only edit to the developer's app file is the @main line.
         #expect(fixture.read("Sources/Timesheet/App.swift") == appSwift.replacingOccurrences(of: "@main\n", with: ""))

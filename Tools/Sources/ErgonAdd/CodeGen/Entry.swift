@@ -17,7 +17,7 @@ extension CodeGenerator {
                 @MainActor static func main() {
                     MCPServer.serveIfRequested(
                         name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
-                        prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                        prepare: { try await ErgonActions.prepare() }\(about.map { ", about: \(literal($0))" } ?? ""))
                     \(appType).main()
                 }
             }
@@ -38,7 +38,7 @@ extension CodeGenerator {
                 MCPServer.serveIfRequested(
                     name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
                     liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly,
-                    prepare: ErgonActions.prepare\(about.map { ", about: \(literal($0))" } ?? ""))
+                    prepare: { try await ErgonActions.prepare() }\(about.map { ", about: \(literal($0))" } ?? ""))
                 ErgonActions.serveLiveAfterLaunch()
                 \(appType).main()
             }
