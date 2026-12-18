@@ -98,6 +98,8 @@ enum ErgonActions {
                 let note: String? = try inputs.optional("note")
                 try await check.checkLogTime(project: project, minutes: minutes, note: note)
             }
+            .hook(.check, "ErgonCheckLogTime", found: (ErgonActions.self as Any) is ErgonCheckLogTime.Type)
+            .hook(.preview, "ErgonPreviewLogTime", found: (ErgonActions.self as Any) is ErgonPreviewLogTime.Type)
         )
         return tools
     }
@@ -221,6 +223,22 @@ struct PolicyGeneratorTests {
         #expect(log.check == true && log.preview == true)
     }
 
+    @Test func aHookAskedForButNeverWrittenIsAWarningUntilTheAppConforms() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let warnings = workspace.missingHookWarnings(manifest)
+        #expect(warnings.count == 2)
+        #expect(warnings.first?.hasPrefix("logTime asks for ErgonCheckLogTime, but no Swift file") == true)
+        #expect(warnings.last?.contains("ErgonPreviewLogTime") == true)
+        try fixture.write("Sources/Timesheet/Hooks.swift", """
+            extension ErgonActions: ErgonCheckLogTime, ErgonPreviewLogTime {}
+
+            """)
+        #expect(workspace.missingHookWarnings(manifest).isEmpty)
+    }
+
     @Test func rerunIsIdempotentAndKeepsThePolicy() throws {
         let fixture = try writeFixture()
         defer { fixture.cleanUp() }
@@ -275,6 +293,7 @@ struct PolicyGeneratorTests {
             "            .checked { @MainActor (inputs: ActionInputs) async throws in",
             "                guard let check = (ErgonActions.self as Any) as? ErgonCheckPick.Type else { return }",
             "                try await check.checkPick(selected: selected, number: number, label: label)",
+            #"            .hook(.check, "ErgonCheckPick", found: (ErgonActions.self as Any) is ErgonCheckPick.Type)"#,
             "    @MainActor static func checkPick(selected: Bool?, number: Int?, label: String) async throws",
         ] {
             #expect(actions.contains(line + "\n"), "missing: \(line)")

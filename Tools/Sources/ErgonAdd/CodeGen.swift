@@ -364,6 +364,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         lines += checkModifier(action, plans)
+        lines += hookModifiers(action)
         return lines.joined(separator: "\n")
     }
 
@@ -419,6 +420,18 @@ struct CodeGenerator {
         lines.append("    try await check.check\(name)(\(hookArguments(plans)))")
         lines.append("}")
         return lines
+    }
+
+    /// `.hook(...)` after the tool for each hook the action asks for, so `mcp --check` can say
+    /// which ones the app never wrote.
+    private func hookModifiers(_ action: ErgonManifest.Action) -> [String] {
+        let name = hookName(action)
+        var hooks: [(String, String)] = []
+        if action.check == true { hooks.append(("check", "ErgonCheck" + name)) }
+        if action.preview == true, action.effect == .write { hooks.append(("preview", "ErgonPreview" + name)) }
+        return hooks.map { kind, hook in
+            ".hook(.\(kind), \(literal(hook)), found: (ErgonActions.self as Any) is \(hook).Type)"
+        }
     }
 
     /// The `preview:` argument of a write. Pure: the tool name and arguments, or the app's
@@ -697,6 +710,7 @@ struct CodeGenerator {
         if !limits.isEmpty { expression += "\n.limited([\(limits.joined(separator: ", "))])" }
         let checked = checkModifier(action, plans)
         if !checked.isEmpty { expression += "\n" + checked.joined(separator: "\n") }
+        for line in hookModifiers(action) { expression += "\n" + line }
         var imports: Set<String> = ["AppIntents"]
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,

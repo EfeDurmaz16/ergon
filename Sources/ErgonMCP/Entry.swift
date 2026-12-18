@@ -24,7 +24,9 @@ extension MCPServer {
     /// Without the `mcp` argument it returns at once and the app launches normally. With it, the
     /// process never returns: it answers JSON-RPC lines on stdin, writes only protocol messages to
     /// stdout, logs to stderr and exits when stdin closes. `mcp --check` prints the exposed tool
-    /// names and exits, so tooling can confirm the binding without speaking MCP.
+    /// names and exits, so tooling can confirm the binding without speaking MCP. A hook a tool asks
+    /// for with ``DynamicTool/hook(_:_:found:)`` but the app never wrote is a `warning:` line on
+    /// stderr; a missing check also makes `--check` exit with 65.
     ///
     /// Writes need `confirmWrite`. The default denies every write.
     ///
@@ -103,9 +105,12 @@ extension MCPServer {
         #endif
         let actions = actions()
         let names = MainActor.assumeIsolated { validate(actions, reads: reads, writes: writes) }
+        let missing = missingHooks(actions, exposed: Set(names))
+        for line in missing { note("warning: " + line.message) }
         if options == ["--check"] {
             for item in names { print("\(item)\t\(writes.contains(item) ? "write" : "read")") }
-            exit(0)
+            // A missing check means a bound the app asked for is not enforced, so the binding fails.
+            exit(missing.contains { $0.kind == .check } ? 65 : 0)
         }
         let receipts: URL
         do {
@@ -140,6 +145,18 @@ extension MCPServer {
             exit(0)
         }
         dispatchMain()
+    }
+
+    /// Hooks the exposed tools ask for that the app never wrote, in tool order.
+    nonisolated static func missingHooks(_ actions: [DynamicTool], exposed: Set<String>) -> [(kind: AppHook.Kind, message: String)] {
+        actions.filter { exposed.contains($0.name) }.flatMap { tool in
+            tool.hooks.filter { !$0.found }.map { hook in
+                let effect = hook.kind == .check
+                    ? "Its check does not run, so \(tool.name) is served without it."
+                    : "The approval prompt shows the plain preview."
+                return (hook.kind, "\(tool.name) asks for \(hook.name), but ErgonActions does not conform to it. \(effect)")
+            }
+        }
     }
 
     /// One receipt log per app. A second concurrent server (another client) gets its own file,

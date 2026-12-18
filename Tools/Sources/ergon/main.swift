@@ -149,7 +149,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  startup_timeout_sec = 30")
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
-        print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet.")
+        print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet, or in a panel when it has no window.")
         print("When the app is closed, `mcp` serves reads only. A write fails with a message to open the app.")
     }
     let hooks = manifest.actions.flatMap { action -> [String] in
@@ -160,7 +160,27 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         print("")
         print("Optional hooks declared in \(Workspace.actionsFile): \(hooks.joined(separator: ", ")).")
         print("Conform ErgonActions to them in your own file; the protocol comments show the signature.")
+        for warning in workspace.missingHookWarnings(manifest) { print("warning: " + warning) }
     }
+}
+
+/// The `warning:` lines the built app's `mcp --check` prints for hooks it asks for but never
+/// got, and whether a check is among them (the app then exits nonzero).
+func builtHookWarnings(_ binary: String) -> (lines: [String], missingCheck: Bool) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: binary)
+    process.arguments = ["mcp", "--check"]
+    var environment = ProcessInfo.processInfo.environment
+    environment["ERGON_LOCAL"] = "1"
+    process.environment = environment
+    let pipe = Pipe()
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = pipe
+    do { try process.run() } catch { return ([], false) }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init).filter { $0.hasPrefix("warning: ") }
+    return (lines, process.terminationStatus == 65)
 }
 
 func runProjectCommand(_ command: String, _ arguments: [String]) {
@@ -311,6 +331,8 @@ func runVerify(_ arguments: [String]) async {
         }
 
         let binary = appBinary(options, workspace, manifest)
+        let hooks = builtHookWarnings(binary)
+        for line in hooks.lines { FileHandle.standardError.write(Data((line + "\n").utf8)) }
         let command = [binary, "mcp"]
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
@@ -348,7 +370,10 @@ func runVerify(_ arguments: [String]) async {
             let passed = results.filter(\.verified).count
             print("\(passed)/\(results.count) verified.")
         }
-        exit(results.allSatisfy(\.verified) && !results.isEmpty ? 0 : 1)
+        if hooks.missingCheck {
+            FileHandle.standardError.write(Data("A check ergon.json asks for is not in the app, so its bound is not enforced. See the warning above.\n".utf8))
+        }
+        exit(results.allSatisfy(\.verified) && !results.isEmpty && !hooks.missingCheck ? 0 : 1)
     } catch let failure as VerifyFailure {
         fail(failure.description)
     } catch let error as AddError {
