@@ -13,7 +13,10 @@ struct WriteContractTests {
         var runs: [String] = []
         var approve = true
         var owner = true
+        /// The host holds its answer, ignoring cancellation, until `release` is set.
         var neverAnswer = false
+        var release = false
+        var lateAnswers = 0
         var limit = 100
         var failWith: (any Error)?
         var callers: [String?] = []
@@ -77,7 +80,10 @@ struct WriteContractTests {
             confirmWrite: { _ in
                 host.callers.append(MCPCaller.name)
                 // A host that never answers and ignores cancellation, the worst case.
-                if host.neverAnswer { try? await Task.sleep(for: .seconds(3)) }
+                if host.neverAnswer {
+                    while !host.release { try? await Task.sleep(for: .milliseconds(10)) }
+                    host.lateAnswers += 1
+                }
                 return host.approve
             })
     }
@@ -149,18 +155,19 @@ struct WriteContractTests {
         #expect(await call(server, "unlock").text == "unlock 1")
     }
 
-    @Test func aHostThatNeverAnswersIsDeniedAfterTheTimeout() async throws {
+    @Test(.timeLimit(.minutes(1))) func aHostThatNeverAnswersIsDeniedAfterTheTimeout() async throws {
         defer { cleanup() }
         let host = Host()
         let server = try server(host)
         server.approvalTimeout = .milliseconds(60)
         host.neverAnswer = true
-        let start = ContinuousClock.now
         let reply = await call(server, "log")
         #expect(reply.isError && reply.code == "approval_timeout")
-        #expect(start.duration(to: .now) < .seconds(2), "the write waited for the host instead of the timeout")
-        // The host says yes three seconds later. Too late: nothing runs.
-        try await Task.sleep(for: .milliseconds(3200))
+        #expect(host.lateAnswers == 0, "the write waited for the host instead of the timeout")
+        // The host says yes afterwards. Too late: nothing runs.
+        host.release = true
+        while host.lateAnswers == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(50))
         #expect(host.runs.isEmpty)
         let log = try String(contentsOf: directory.appending(path: "log.jsonl"), encoding: .utf8)
         #expect(log.contains(#""decision":"denied""#) && !log.contains(#""decision":"approved""#))
@@ -234,16 +241,17 @@ struct WriteContractTests {
         let host = Host()
         let server = try server(host)
         host.neverAnswer = true
-        server.approvalTimeout = .milliseconds(400)
+        host.approve = false
         let first = MCPServer.Session()
         let second = MCPServer.Session()
         async let slow = call(server, "log", session: first)
-        try await Task.sleep(for: .milliseconds(100))
+        while host.callers.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let blocked = await call(server, "log", n: 2, session: second)
         #expect(blocked.isError && blocked.code == "write_pending")
         // Reads are not held up by the prompt.
         #expect(await call(server, "peek", session: second).text == "seen")
-        #expect(await slow.code == "approval_timeout")
+        host.release = true
+        #expect(await slow.code == "denied")
         #expect(host.runs.isEmpty)
     }
 
