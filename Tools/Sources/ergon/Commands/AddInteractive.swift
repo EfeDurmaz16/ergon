@@ -9,10 +9,31 @@ import Foundation
 /// here and are refused, so nothing is silently applied to every pick.
 func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
     let single = options.flags.subtracting(["--dry-run", "--force"]).sorted()
-        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch"].contains($0) }.sorted()
+        + options.values.keys.filter { !["--project", "--target", "--scheme", "--configuration", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch"].contains($0) }.sorted()
         + options.lists.keys.sorted()
     guard single.isEmpty else {
         fail("\(single.joined(separator: ", ")) needs a candidate id. Run `ergon add` alone to pick from a list, or `ergon scan` to see the ids.", code: 64)
+    }
+    var options = options
+    // The first add on an Xcode project with several app targets, or several shared schemes
+    // that run the target, asks which. `ergon add <id>` without the flag fails and says so.
+    while let choice = try workspace.xcodeChoiceNeeded(target: options.values["--target"], scheme: options.values["--scheme"]) {
+        let (flag, what, names) = switch choice {
+        case .target(let names): ("--target", "Which app target gets the tools?", names)
+        case .scheme(let target, let names): ("--scheme", "Which shared scheme builds \(target)?", names)
+        }
+        print(what)
+        for (index, name) in names.enumerated() { print("  \(index + 1). \(name)") }
+        print("Number (or q to quit): ", terminator: "")
+        fflush(stdout)
+        guard let line = readLine()?.trimmingCharacters(in: .whitespaces), line != "q" else {
+            fail("Nothing added. Pass \(flag) <name> to pick one of: \(names.joined(separator: ", ")).")
+        }
+        guard let number = Int(line), names.indices.contains(number - 1) else {
+            print("Type a number from 1 to \(names.count).")
+            continue
+        }
+        options.values[flag] = names[number - 1]
     }
     let existing = try workspace.loadManifest()
     // The same scan `add` runs, so a candidate that is listed is judged the same way when added.
@@ -63,6 +84,8 @@ func addEach(_ items: [(label: String, request: AddRequest)], workspace: Workspa
         print("# \(item.label)")
         var request = item.request
         request.target = options.values["--target"]
+        request.scheme = options.values["--scheme"]
+        request.configuration = options.values["--configuration"]
         request.ergonPath = options.values["--ergon-path"]
         request.ergonURL = options.values["--ergon-url"]
         request.ergonFrom = options.values["--ergon-from"]

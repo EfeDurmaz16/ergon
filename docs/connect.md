@@ -72,6 +72,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `catalog_empty` | warn | no app has registered (shown outside a project) |
 | `catalog_not_registered` | warn | this app is not in the catalog |
 | `catalog_not_allowed` | warn | this app is registered but you have not allowed it |
+| `catalog_paused` | warn | a grant for this app is paused (`ergon catalog resume`) |
 | `catalog_command_changed` | warn | this app registered again from another path, so its grant no longer applies |
 | `client_not_installed` | skip | the client was not found on this Mac |
 | `client_config_invalid` | FAIL | the client's config cannot be read, so `connect` will not edit it |

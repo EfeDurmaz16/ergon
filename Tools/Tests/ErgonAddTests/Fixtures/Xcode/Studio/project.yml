@@ -1,0 +1,45 @@
+name: Studio
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+configs:
+  Debug: debug
+  Release: release
+  Beta: release
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Studio:
+    type: application
+    platform: macOS
+    sources: [Studio]
+  Recorder:
+    type: application
+    platform: macOS
+    sources: [Recorder]
+schemes:
+  Studio Beta:
+    build:
+      targets:
+        Studio: all
+    run:
+      config: Beta
+    archive:
+      config: Beta
+  Studio Release:
+    build:
+      targets:
+        Studio: all
+    run:
+      config: Release
+    archive:
+      config: Release
+  Recorder:
+    build:
+      targets:
+        Recorder: all
+    run:
+      config: Debug

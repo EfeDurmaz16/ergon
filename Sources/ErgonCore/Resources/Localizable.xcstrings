@@ -711,6 +711,16 @@
         }
       }
     },
+    "Paused": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duraklatıldı"
+          }
+        }
+      }
+    },
     "Problem: %@": {
       "localizations": {
         "tr": {

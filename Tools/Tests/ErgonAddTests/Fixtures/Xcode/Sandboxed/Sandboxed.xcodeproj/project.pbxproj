@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		262CF556C8C1876C562BBBD2 /* Reverse.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5508A062A28C2D4EE8C5507 /* Reverse.swift */; };
+		E41CFC094385C934D58FFA9C /* Notes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E438ED9E603FF2B7CB0C70A0 /* Notes.swift */; };
 		F628515B3622A6CAAD21A593 /* SandboxedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99559C26D5241AF770B511ED /* SandboxedApp.swift */; };
 /* End PBXBuildFile section */
 
@@ -15,6 +16,7 @@
 		99559C26D5241AF770B511ED /* SandboxedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SandboxedApp.swift; sourceTree = "<group>"; };
 		A2AB68BE8804E0579B3E7A0A /* Sandboxed.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Sandboxed.entitlements; sourceTree = "<group>"; };
 		A3FD045D050776D5B3961C15 /* Sandboxed.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Sandboxed.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E438ED9E603FF2B7CB0C70A0 /* Notes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Notes.swift; sourceTree = "<group>"; };
 		E5508A062A28C2D4EE8C5507 /* Reverse.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Reverse.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -22,6 +24,7 @@
 		EA1CA9BF0F7DCAE004B166AA /* Sandboxed */ = {
 			isa = PBXGroup;
 			children = (
+				E438ED9E603FF2B7CB0C70A0 /* Notes.swift */,
 				E5508A062A28C2D4EE8C5507 /* Reverse.swift */,
 				A2AB68BE8804E0579B3E7A0A /* Sandboxed.entitlements */,
 				99559C26D5241AF770B511ED /* SandboxedApp.swift */,
@@ -100,6 +103,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E41CFC094385C934D58FFA9C /* Notes.swift in Sources */,
 				262CF556C8C1876C562BBBD2 /* Reverse.swift in Sources */,
 				F628515B3622A6CAAD21A593 /* SandboxedApp.swift in Sources */,
 			);

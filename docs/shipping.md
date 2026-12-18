@@ -67,6 +67,24 @@ no identity. It printed no `source=` line for these builds.
   `LSCopyApplicationURLsForBundleIdentifier() failed`), and every `ergon build` copy of an app
   shares one `.ergon-test` id. It now runs `open <app path>` while that bundle is there.
 
+## The check that keeps this working
+
+`scripts/sandbox-check.sh <path to ergon>` runs in the Tools CI job, with ERGON_CATALOG_DIR,
+ERGON_RECEIPTS_DIR and ERGON_CATALOG_REGISTER=0 set to temporary folders and
+`scripts/check-real-folders.sh check` after it. On a copy of the Sandboxed fixture it runs
+`ergon add` (a read and a write, so the entry serves the live socket), builds Release signed ad hoc
+with hardened runtime and the sandbox entitlement, and checks:
+
+- the socket path in the container is at least 104 bytes, and `mcp` starts and answers a read;
+- the receipts are in the container, and `ergon log --dir` verifies their chain;
+- `ergon catalog register` writes the entry, with the container socket, in the temporary catalog;
+- `ergon verify --direct` and `ergon verify --writes` pass on the signed binary.
+
+It never opens the app and calls no write, so nothing is shown on screen. `--gui` also opens the
+app hidden (`open -g -j`), relays a read through the live socket and quits the app; that part runs
+on a Mac with a logged in user only, not in CI. The bind and connect on a path longer than
+sun_path are also unit tests (LiveSocketTests, LaunchTests).
+
 ## Test builds and the installed app
 
 `ergon build` gives the app target a test bundle id, `<id>.ergon-test`, and xcodebuild registers

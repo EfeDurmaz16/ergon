@@ -1,0 +1,15 @@
+name: Chat
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Chat:
+    type: application
+    platform: macOS
+    sources: [Chat]
+    scheme: {}
