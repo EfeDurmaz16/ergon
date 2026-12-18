@@ -504,3 +504,25 @@ struct DeterminismTests {
         #expect(movedLine != before.first { $0.qualifiedName == "Notes.count" }!.line)
     }
 }
+
+@Suite("Table output")
+struct TableTests {
+    @Test func bindableRowsPrintTheExactQuotedId() throws {
+        let report = scan(["Sources/App/Store's.swift": """
+        struct Store {
+            static let shared = Store()
+            func count(matching query: String) -> Int { 0 }
+            func load(_ file: FileHandle) -> Int { 0 }
+        }
+        """])
+        let table = ReportRenderer.table(report)
+        let bindable = try candidate(report, "Store.count")
+        #expect(bindable.id == "Sources/App/Store's.swift#Store.count(matching:)")
+        // The quoted form pastes back into a shell as the exact id.
+        #expect(table.contains(#"id         'Sources/App/Store'\''s.swift#Store.count(matching:)'"#))
+        #expect(ReportRenderer.shellQuoted("a b#c(d:)") == "'a b#c(d:)'")
+        let unbound = try candidate(report, "Store.load")
+        #expect(unbound.binding.status == .notBindable)
+        #expect(!table.contains("#Store.load(_:)'"))
+    }
+}

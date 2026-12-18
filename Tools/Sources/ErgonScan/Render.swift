@@ -14,6 +14,7 @@ public enum ReportRenderer {
         var out: [String] = []
         out.append("Scanned \(report.summary.filesScanned) Swift files in \(report.root)")
         out.append("Nothing is selected. Review each candidate, then choose what to expose with `ergon add`.")
+        out.append("Each bindable row prints its id, quoted for the shell: `ergon add <id> --read` (or --write if it changes anything).")
         out.append("")
         var currentFile = ""
         for candidate in report.candidates {
@@ -34,6 +35,7 @@ public enum ReportRenderer {
                 var line = "           bindable   (\(inputs.joined(separator: ", "))) -> \(binding.output?.shortDescription ?? "?")"
                 if !receiver.isEmpty { line += "   receiver: \(receiver)" }
                 out.append(line)
+                out.append("           id         \(shellQuoted(candidate.id))")
                 if let caveat = binding.receiver.caveat {
                     out.append("                      note: \(caveat)")
                 }
@@ -63,6 +65,12 @@ public enum ReportRenderer {
         if !limitSummary.isEmpty { out.append("skipped or capped: \(limitSummary.joined(separator: ", ")) (see --json `limits`)") }
         out.append("Effect hints are evidence only. You decide whether each tool reads or writes.")
         return out.joined(separator: "\n")
+    }
+
+    /// Quotes `text` for a POSIX shell so it pastes as one argument. Ids contain `#`, `(` and
+    /// `:`, which a shell would otherwise read as a comment or syntax.
+    public static func shellQuoted(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     private static func describe(_ receiver: Receiver) -> String {
