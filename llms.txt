@@ -25,6 +25,7 @@ The `ergon` CLI scans a SwiftPM or Xcode app (`ergon scan`), records chosen acti
 
 ## Examples
 
+- [Notebook](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/Notebook/README.md): the finished showcase app with every part together
 - [Timesheet](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/Timesheet): the SwiftPM app the quickstart uses
 - [CotEditor](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/CotEditor/README.md): a live write with approval and native Undo
 - [Maccy](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/Examples/Maccy/results.md): App Intents as tools

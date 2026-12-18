@@ -6,7 +6,7 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 | You are | Start here |
 |---|---|
-| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. |
+| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. [Notebook](Examples/Notebook/README.md) is the finished app with every part together. |
 | Building an AI client or agent | [Calling Mac apps through the catalog](docs/clients.md): the contract, error codes, a [Python client](Examples/CatalogClient/catalog_client.py) and a [Swift client](docs/clients.md#swift-client). |
 | Using an app built with Ergon | [For the person using the app](docs/end-users.md): what an AI app can do, what you see, what you control. |
 
