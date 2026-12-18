@@ -33,7 +33,8 @@ public func tomlArray(_ values: [String]) -> String {
 /// The config.toml for an isolated Codex home: no model provider that can answer (it points
 /// at 127.0.0.1:1), no update checks, analytics, shell, plugins, apps, hooks or browser, and
 /// exactly one stdio MCP server, the one under test. Mirrors Connect/src/verify.ts.
-public func renderCodexConfig(command: [String]) -> String {
+public func renderCodexConfig(command: [String], passing extra: [String] = []) -> String {
+    let variables = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"] + extra.sorted()
     precondition(!command.isEmpty, "command needs an executable")
     return """
         check_for_update_on_startup = false
@@ -61,7 +62,7 @@ public func renderCodexConfig(command: [String]) -> String {
         [mcp_servers.\(codexServerName)]
         command = \(tomlString(command[0]))
         args = \(tomlArray(Array(command.dropFirst())))
-        env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
+        env_vars = \(tomlArray(variables))
 
         """
 }
@@ -69,14 +70,57 @@ public func renderCodexConfig(command: [String]) -> String {
 /// A temporary home for one verification run. `codex` is the CODEX_HOME inside it.
 struct IsolatedHome {
     let root: URL
+    /// Set for a signed, sandboxed app, which may write only inside its container.
+    var sandboxReceipts: URL?
+    /// Variables the server under test gets on top of the isolated ones, such as the catalog
+    /// folder for `ergon catalog mcp`. The caller names each one; nothing else passes through.
+    var extra: [String: String] = [:]
     var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
 
-    static func create() throws -> IsolatedHome {
+    /// `command` is the server command line. When its executable is a signed app that runs in
+    /// the App Sandbox, the throwaway receipt folder goes in that app's container: anywhere else
+    /// the app may not create it, and its server exits before it answers.
+    static func create(command: [String] = []) throws -> IsolatedHome {
         let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-        let root = base.appending(path: "ergon-verify-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let id = UUID().uuidString
+        let root = base.appending(path: "ergon-verify-\(id)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        return IsolatedHome(root: root)
+        var home = IsolatedHome(root: root)
+        if let executable = command.first, let temporary = sandboxTemporary(for: executable) {
+            home.sandboxReceipts = temporary.appending(path: "ergon-verify-\(id)", directoryHint: .isDirectory)
+        }
+        return home
+    }
+
+    /// `~/Library/Containers/<bundle id>/Data/tmp` when `executable` is the main executable of an
+    /// app bundle whose signature turns on the App Sandbox, else nil.
+    static func sandboxTemporary(
+        for executable: String, home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        guard let range = executable.range(of: ".app/Contents/MacOS/", options: .backwards) else { return nil }
+        let app = String(executable[..<range.lowerBound]) + ".app"
+        guard let info = NSDictionary(contentsOfFile: app + "/Contents/Info.plist"),
+              let bundleID = info["CFBundleIdentifier"] as? String, !bundleID.isEmpty, !bundleID.contains("/"),
+              sandboxed(app) else { return nil }
+        return home.appending(path: "Library/Containers/\(bundleID)/Data/tmp", directoryHint: .isDirectory)
+    }
+
+    /// Whether the code signature of `app` holds `com.apple.security.app-sandbox` set to true.
+    static func sandboxed(_ app: String) -> Bool {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/codesign")
+        process.arguments = ["-d", "--entitlements", "-", "--xml", app]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return false }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0, !data.isEmpty,
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return false }
+        return plist["com.apple.security.app-sandbox"] as? Bool == true
     }
 
     func writeCodexConfig(command: [String]) throws {
@@ -85,7 +129,7 @@ struct IsolatedHome {
         let file = codex.appending(path: "config.toml")
         guard
             FileManager.default.createFile(
-                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command).utf8),
+                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command, passing: Array(extra.keys)).utf8),
                 attributes: [.posixPermissions: 0o600])
         else {
             throw CocoaError(.fileWriteUnknown)
@@ -96,25 +140,25 @@ struct IsolatedHome {
     /// that go nowhere, so no request can leave the machine.
     func codexEnvironment(path: String) -> [String: String] {
         let home = plain(root)
-        return [
+        return extra.merging([
             "HOME": home, "CODEX_HOME": plain(codex), "CFFIXED_USER_HOME": home,
             "TMPDIR": home, "GIT_CEILING_DIRECTORIES": plain(root.deletingLastPathComponent()),
             "PATH": path, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
             "NO_PROXY": "127.0.0.1", "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1",
-        ]
+        ]) { $1 }
     }
 
     /// Where the server under test writes receipts. Without it an Ergon app would append to its
     /// real log in ~/Library/Application Support/<App>/Ergon.
-    var receipts: URL { root.appending(path: "receipts", directoryHint: .isDirectory) }
+    var receipts: URL { sandboxReceipts ?? root.appending(path: "receipts", directoryHint: .isDirectory) }
 
     /// The environment for a server launched directly.
     func serverEnvironment(path: String) -> [String: String] {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
         // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
-        return ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
-                "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]
+        return extra.merging(["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
+                              "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]) { $1 }
     }
 
     /// A filesystem path without a trailing slash.
@@ -124,6 +168,9 @@ struct IsolatedHome {
     }
 
     func remove() throws {
+        if let sandboxReceipts, FileManager.default.fileExists(atPath: sandboxReceipts.path(percentEncoded: false)) {
+            try FileManager.default.removeItem(at: sandboxReceipts)
+        }
         try FileManager.default.removeItem(at: root)
     }
 }

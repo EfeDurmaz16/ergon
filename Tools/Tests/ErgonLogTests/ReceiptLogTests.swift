@@ -317,7 +317,8 @@ struct ReceiptLogTests {
             #expect(throws: LogError.noLogs(directory: missing.path)) { try ReceiptLogReader.read(directory: missing) }
             #expect(LogError.noLogs(directory: "/d").description
                 == "No receipt log in /d. Build the app and call one of its tools through its MCP server, "
-                + "or pass --dir with the folder that holds receipts.jsonl.")
+                + "or pass --dir with the folder that holds receipts.jsonl. A signed app in the App Sandbox keeps it in "
+                + "~/Library/Containers/<bundle id>/Data/Library/Application Support/<app>/Ergon.")
             #expect(throws: LogError.noApps(searched: home.appending(path: "Library/Application Support").path)) {
                 try LogCommand.run(app: nil, environment: [:], home: home)
             }

@@ -11,14 +11,21 @@ public struct ErgonApp: Sendable, Equatable {
     /// The allowed writes, by catalog name.
     public var writes: [String]
     public var writesWhenClosed: WritesWhenClosed
+    /// False when the app was moved or deleted since it registered. Its calls fail with
+    /// `appMissing` until the user opens it again from its new place.
+    public var installed: Bool
 
-    public init(id: String, name: String, tools: Int, running: Bool, writes: [String], writesWhenClosed: WritesWhenClosed) {
+    public init(
+        id: String, name: String, tools: Int, running: Bool, writes: [String], writesWhenClosed: WritesWhenClosed,
+        installed: Bool = true
+    ) {
         self.id = id
         self.name = name
         self.tools = tools
         self.running = running
         self.writes = writes
         self.writesWhenClosed = writesWhenClosed
+        self.installed = installed
     }
 }
 

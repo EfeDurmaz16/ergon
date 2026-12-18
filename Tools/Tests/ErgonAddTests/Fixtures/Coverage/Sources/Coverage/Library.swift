@@ -96,11 +96,61 @@ extension Library {
 
     func bytes() -> Data { Data("hi".utf8) }
 
+    func size(of data: Data) -> Int { data.count }
+
+    func turn(_ heading: Heading, then others: [Heading]?) -> Heading {
+        switch others?.last ?? heading {
+        case .north: return .east
+        case .east: return .south
+        case .south: return .north
+        }
+    }
+
+    func route() -> Route { Route() }
+
     func end(of range: NSRange) -> Int { range.location + range.length }
 
     func area(of size: CGSize, from point: CGPoint?) -> Double { Double(size.width * size.height + (point?.x ?? 0)) }
 
     func widths(of frames: [CGRect]) -> [Double] { frames.map { Double($0.width) } }
+}
+
+/// An enum with no raw value, sent by case name. Its description is not its name.
+enum Heading: Encodable, CustomStringConvertible {
+    case north, east
+    case south
+
+    var description: String { "heading" }
+}
+
+struct Route: Encodable, Sendable {
+    var start: Heading = .north
+    var legs: [Heading] = [.east, .south]
+}
+
+/// One function per error shape a tool can throw.
+enum LedgerError: Error { case projectNotFound, quota(limit: Int) }
+
+enum AccessError: LocalizedError {
+    case locked(String)
+    var errorDescription: String? {
+        switch self { case .locked(let name): return "The timesheet \(name) is locked." }
+    }
+}
+
+struct InternalFault: Error { let detail = "/Users/someone/private.db is corrupt" }
+
+extension Library {
+    func fail(_ how: String) throws -> String {
+        switch how {
+        case "enum": throw LedgerError.projectNotFound
+        case "payload": throw LedgerError.quota(limit: 3)
+        case "localized": throw AccessError.locked("Acme")
+        case "file": return try String(contentsOf: URL(fileURLWithPath: "/nonexistent-ergon-coverage/notes.txt"), encoding: .utf8)
+        case "internal": throw InternalFault()
+        default: return "fine"
+        }
+    }
 }
 
 actor Counter {

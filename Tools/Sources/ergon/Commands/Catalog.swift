@@ -13,33 +13,17 @@ func runCatalog(_ arguments: [String]) async {
         case "list":
             guard rest.isEmpty || rest == ["--json"] else { fail("ergon catalog list takes only --json.", code: 64) }
             let (apps, problems) = store.entries()
-            let statuses = CatalogPolicy.status(entries: apps, list: try store.allowList())
+            let list = try store.allowList()
+            let statuses = CatalogPolicy.status(entries: apps, list: list)
+            let unregistered = CatalogPolicy.unregisteredGrants(entries: apps, list: list)
             let open = RunningApps.openExecutables()
             if rest == ["--json"] {
-                print(try catalogListJSON(store: store, statuses: statuses, open: open, problems: problems))
+                print(try catalogListJSON(
+                    store: store, statuses: statuses, open: open, problems: problems, unregisteredGrants: unregistered))
                 break
             }
             for problem in problems { FileHandle.standardError.write(Data("warning: \(problem)\n".utf8)) }
-            print("Catalog: \(store.directory.path(percentEncoded: false))")
-            if apps.isEmpty { print("No apps registered. Launch an app built with Ergon, or run `ergon catalog register <binary>`.") }
-            for status in statuses {
-                let state =
-                    switch status.state {
-                    case .allowed: "allowed"
-                    case .notAllowed: "not allowed (ergon catalog allow \(status.entry.id))"
-                    case .commandChanged: "re-registered with another command, not allowed until you allow it again"
-                    }
-                let running = open.contains(RunningApps.resolved(status.entry.command[0])) ? ", open" : ""
-                print("\(status.entry.id)\t\(status.entry.name)\t\(state)\(running)")
-                print("\t\(status.entry.command.joined(separator: " "))")
-                if !status.launchFor.isEmpty {
-                    print("\topens for writes: " + status.launchFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", "))
-                }
-                for tool in status.tools {
-                    let who = tool.allowedFor.isEmpty ? "-" : "allowed for " + tool.allowedFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", ")
-                    print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(who)")
-                }
-            }
+            print(catalogListText(store: store, statuses: statuses, open: open, unregisteredGrants: unregistered), terminator: "")
         case "register" where rest.first == "--server":
             guard rest.count >= 3 else {
                 fail("ergon catalog register --server <app-id> <server binary> [server arguments...]", code: 64)
@@ -58,6 +42,8 @@ func runCatalog(_ arguments: [String]) async {
             guard FileManager.default.isExecutableFile(atPath: binary) else { fail("No executable at \(binary).") }
             var environment = ProcessInfo.processInfo.environment
             environment["ERGON_CATALOG_DIR"] = store.directory.path(percentEncoded: false)
+            // The app prints its entry and this process writes it: a sandboxed app may not write here.
+            environment["ERGON_CATALOG_PRINT"] = "1"
             let process = Process()
             process.executableURL = URL(filePath: binary)
             process.arguments = ["mcp"] + rest.dropFirst() + ["--register"]
@@ -66,12 +52,20 @@ func runCatalog(_ arguments: [String]) async {
             let pipe = Pipe()
             process.standardOutput = pipe
             try process.run()
-            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            print(output, terminator: "")
             guard process.terminationStatus == 0 else {
+                print(String(decoding: data, as: UTF8.self), terminator: "")
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
+            if let entry = try store.registerPrinted(data) {
+                print("Registered \(entry.id) in \(store.directory.path(percentEncoded: false))")
+                for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
+                print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
+                return
+            }
+            let output = String(decoding: data, as: UTF8.self)
+            print(output, terminator: "")
             // The app prints "Registered <id> in <directory>" first.
             let id = output.split(separator: "\n").first(where: { $0.contains("egistered ") })?
                 .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"

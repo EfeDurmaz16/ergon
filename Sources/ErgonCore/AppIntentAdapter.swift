@@ -93,8 +93,12 @@ public enum AppIntentAdapter {
             try check(type)
             var intent = I()
             try bind(&intent, input)
-            guard let value = try await intent.perform().value else { return "Intent completed without a result." }
-            return summary(value)
+            do {
+                guard let value = try await intent.perform().value else { return "Intent completed without a result." }
+                return summary(value)
+            } catch {
+                throw ToolFailure.report(error)
+            }
         }
     }
 
@@ -162,9 +166,14 @@ public enum AppIntentAdapter {
         try check(type)
         var intent = I()
         try bind(&intent)
-        guard let result = try await intent.perform().value ?? missingValue else {
-            throw ErgonError.generation("The intent returned no value.")
+        do {
+            guard let result = try await intent.perform().value ?? missingValue else {
+                throw ErgonError.generation("The intent returned no value.")
+            }
+            return result
+        } catch {
+            // What the intent itself threw, as a sentence and a code where one is safe to give.
+            throw ToolFailure.report(error)
         }
-        return result
     }
 }

@@ -1,3 +1,4 @@
+import ErgonCore
 import Foundation
 
 /// One installed app's entry in the per-user Ergon catalog: what `ergon catalog` shows the user
@@ -85,15 +86,30 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     }
 
     /// `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. A sandboxed app
-    /// resolves the second inside its container, so it cannot share this catalog; such an app
-    /// is registered with `ergon catalog register` instead.
-    public static func directory(environment: [String: String] = ProcessInfo.processInfo.environment) throws -> URL {
+    /// resolves the second inside its container and may not write the first, so it cannot share
+    /// this catalog; such an app is registered with `ergon catalog register`, which runs
+    /// `mcp --register` with `ERGON_CATALOG_PRINT=1` and writes the entry the app prints.
+    ///
+    /// Inside a test process the default is `TestFolders.root/Catalog`, never the user's catalog.
+    public static func directory(
+        environment: [String: String] = ProcessInfo.processInfo.environment, testRun: Bool = TestFolders.isTestRun
+    ) throws -> URL {
         if let override = environment["ERGON_CATALOG_DIR"], !override.isEmpty {
             return URL(filePath: override, directoryHint: .isDirectory)
         }
+        if testRun { return TestFolders.root.appending(path: "Catalog", directoryHint: .isDirectory) }
         let base = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         return base.appending(path: "Ergon/Catalog", directoryHint: .isDirectory)
+    }
+
+    /// The bytes of `apps/<id>.json`: sorted, pretty-printed JSON and a newline.
+    public func encoded() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        var data = try encoder.encode(self)
+        data.append(0x0A)
+        return data
     }
 
     /// Writes `apps/<id>.json` when it is missing or differs. Returns true when it wrote.
@@ -103,10 +119,7 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
         try FileManager.default.createDirectory(
             at: apps, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = apps.appending(path: id + ".json")
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        var data = try encoder.encode(self)
-        data.append(0x0A)
+        let data = try encoded()
         if let existing = try? Data(contentsOf: file), existing == data { return false }
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)

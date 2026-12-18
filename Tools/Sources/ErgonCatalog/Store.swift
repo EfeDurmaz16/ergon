@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// An app's own entry, as `ErgonMCP.CatalogEntry` writes it to `apps/<id>.json`. This package
@@ -41,6 +42,12 @@ public struct AppEntry: Codable, Equatable, Sendable {
         self.socket = socket
     }
 
+    /// Whether the registered executable is still there. False when the app was moved or deleted
+    /// after it registered: the entry stays until the app registers again from its new place.
+    public var isInstalled: Bool {
+        command.first.map { FileManager.default.isExecutableFile(atPath: $0) } ?? false
+    }
+
     /// How to open the app and know it is ready, when the entry says both.
     public var launchTarget: LaunchTarget? {
         guard let socket, socket.hasPrefix("/"), bundleID != nil || appPath?.hasPrefix("/") == true else { return nil }
@@ -48,8 +55,8 @@ public struct AppEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// What `--launch` pins: how to open the app (`open -b <bundleID>`, else `open <appPath>`) and the
-/// socket that shows it is ready. A registration that changes any of these loses the launch grant.
+/// What `--launch` pins: how to open the app (`open <appPath>` while it is there, else
+/// `open -b <bundleID>`) and the socket that shows it is ready. A registration that changes any of these loses the launch grant.
 public struct LaunchTarget: Codable, Equatable, Sendable {
     public var bundleID: String?
     public var appPath: String?
@@ -62,7 +69,15 @@ public struct LaunchTarget: Codable, Equatable, Sendable {
     }
 
     /// Arguments for `/usr/bin/open`.
+    /// The pinned app path while a bundle is there, else the bundle id. The path opens the exact
+    /// copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and
+    /// every `ergon build` copy of an app shares one `.ergon-test` id.
     public var openArguments: [String] {
+        var isFolder: ObjCBool = false
+        if let appPath, appPath.hasPrefix("/"),
+           FileManager.default.fileExists(atPath: appPath, isDirectory: &isFolder), isFolder.boolValue {
+            return [appPath]
+        }
         if let bundleID { return ["-b", bundleID] }
         return [appPath ?? ""]
     }
@@ -175,16 +190,31 @@ public struct CatalogStore: Sendable {
 
     public init(directory: URL) { self.directory = directory }
 
-    /// `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. Same rule as ErgonMCP.
-    public static func standard(environment: [String: String] = ProcessInfo.processInfo.environment) throws
-        -> CatalogStore
-    {
+    /// `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. Same rule as ErgonMCP,
+    /// including the test default: inside a test process, `$TMPDIR/ergon-test-<pid>/Catalog`.
+    public static func standard(
+        environment: [String: String] = ProcessInfo.processInfo.environment, testRun: Bool = isTestRun
+    ) throws -> CatalogStore {
         if let override = environment["ERGON_CATALOG_DIR"], !override.isEmpty {
             return CatalogStore(directory: URL(filePath: override, directoryHint: .isDirectory))
+        }
+        if testRun {
+            return CatalogStore(
+                directory: FileManager.default.temporaryDirectory.appending(
+                    path: "ergon-test-\(ProcessInfo.processInfo.processIdentifier)/Catalog", directoryHint: .isDirectory))
         }
         let base = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         return CatalogStore(directory: base.appending(path: "Ergon/Catalog", directoryHint: .isDirectory))
+    }
+
+    /// True under XCTest or Swift Testing. A copy of `ErgonCore.TestFolders.isTestRun`, which this
+    /// package does not link.
+    public static var isTestRun: Bool {
+        let info = ProcessInfo.processInfo
+        return NSClassFromString("XCTestCase") != nil || info.environment["XCTestConfigurationFilePath"] != nil
+            || info.processName.hasSuffix("PackageTests") || info.processName == "xctest"
+            || info.processName == "swiftpm-testing-helper"
     }
 
     var appsDirectory: URL { directory.appending(path: "apps", directoryHint: .isDirectory) }
@@ -236,6 +266,25 @@ public struct CatalogStore: Sendable {
         }
     }
 
+    var lockFile: URL { directory.appending(path: "allowed.json.lock") }
+
+    /// Runs a read, change and write of `allowed.json` while holding an exclusive `flock` on
+    /// `allowed.json.lock`, so two `allow` or `deny` runs at once (two processes, or two threads)
+    /// never lose each other's change. The write itself is atomic, so a reader never sees half a
+    /// file. Readers take no lock.
+    func withAllowListLock<T>(_ body: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let fd = Darwin.open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw CatalogError("Could not open \(lockFile.path): \(String(cString: strerror(errno))).") }
+        defer { Darwin.close(fd) }
+        while flock(fd, LOCK_EX) != 0 {
+            guard errno == EINTR else { throw CatalogError("Could not lock \(lockFile.path): \(String(cString: strerror(errno))).") }
+        }
+        defer { flock(fd, LOCK_UN) }
+        return try body()
+    }
+
     public func save(_ list: AllowList) throws {
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -284,10 +333,12 @@ public struct CatalogStore: Sendable {
             }
             target = launchTarget
         }
-        var list = try allowList()
         let grant = Grant(command: entry.command, tools: tools, launch: target)
-        if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
-        try save(list)
+        try withAllowListLock {
+            var list = try allowList()
+            if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
+            try save(list)
+        }
         return grant
     }
 
@@ -295,6 +346,10 @@ public struct CatalogStore: Sendable {
     /// entry stays, so it can be allowed again. Returns false when nothing was removed.
     @discardableResult
     public func deny(_ id: String, client: String? = nil) throws -> Bool {
+        try withAllowListLock { try denyLocked(id, client: client) }
+    }
+
+    private func denyLocked(_ id: String, client: String?) throws -> Bool {
         var list = try allowList()
         var removed = false
         if let client {
@@ -330,6 +385,22 @@ public struct CatalogStore: Sendable {
         let file = appsDirectory.appending(path: entry.id + ".json")
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+
+    /// Writes the entry an app printed for `mcp --register` under `ERGON_CATALOG_PRINT=1`, byte for
+    /// byte, and returns it. Returns nil when `output` is not an entry: an app built with an older
+    /// Ergon ignores the variable and writes its entry itself. A sandboxed app needs this, because
+    /// it may not write outside its container.
+    public func registerPrinted(_ output: Data) throws -> AppEntry? {
+        guard output.first(where: { ![0x20, 0x0A, 0x0D, 0x09].contains($0) }) == UInt8(ascii: "{"),
+              let entry = try? JSONDecoder().decode(AppEntry.self, from: output) else { return nil }
+        try validateID(entry.id)
+        try FileManager.default.createDirectory(
+            at: appsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = appsDirectory.appending(path: entry.id + ".json")
+        try output.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        return entry
     }
 
     /// Lists a stdio MCP server's tools and writes its entry under `id`. Effects come from each
@@ -412,6 +483,9 @@ public struct AppStatus: Equatable, Sendable {
         public var effect: Effect
         /// `*` for every client, or client keys, sorted. Empty when no grant covers this tool.
         public var allowedFor: [String]
+        /// `*` or client keys whose grant names this tool with the other effect: it was allowed as
+        /// a read and is now a write, or the reverse. Not served to them until allowed again.
+        public var effectChangedFor: [String] = []
     }
 
     public static let anyClient = "*"
@@ -421,6 +495,11 @@ public struct AppStatus: Equatable, Sendable {
     public var tools: [ToolStatus]
     /// `*` or client keys whose grant opens the closed app for a write. Empty when none does.
     public var launchFor: [String] = []
+    /// The commands of grants that no longer match the registered command, such as the old path
+    /// of a moved app or another copy of it. Sorted, without repeats.
+    public var staleCommands: [[String]] = []
+    /// False when the registered executable is gone. See `AppEntry.isInstalled`.
+    public var installed = true
 }
 
 public enum CatalogPolicy {
@@ -451,10 +530,45 @@ public enum CatalogPolicy {
             let tools = entry.tools.sorted { $0.name < $1.name }.map { tool in
                 AppStatus.ToolStatus(
                     name: tool.name, effect: tool.effect,
-                    allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0))
+                    allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0),
+                    effectChangedFor: current.filter { $0.1.tools[tool.name].map { $0 != tool.effect } ?? false }.map(\.0))
             }
             let launchFor = current.filter { $0.1.launch != nil && $0.1.launch == entry.launchTarget }.map(\.0)
-            return AppStatus(entry: entry, state: state, tools: tools, launchFor: launchFor)
+            let stale = Set(grants.map(\.1.command).filter { $0 != entry.command })
+                .sorted { $0.joined(separator: " ") < $1.joined(separator: " ") }
+            return AppStatus(
+                entry: entry, state: state, tools: tools, launchFor: launchFor, staleCommands: stale,
+                installed: entry.isInstalled)
         }
+    }
+
+    /// Ids that have a grant but no usable registration: the app's entry was removed or cannot be
+    /// read. The grant stays until `deny`, and applies again if the app registers with the same
+    /// command and tools.
+    public static func unregisteredGrants(entries: [AppEntry], list: AllowList) -> [String] {
+        let registered = Set(entries.map(\.id))
+        let granted = Set(list.apps.keys).union(list.clients.values.flatMap(\.keys))
+        return granted.subtracting(registered).sorted()
+    }
+
+    /// Why a client may not call `tool` of app `id`, when it is not served.
+    public enum Refusal: Equatable, Sendable {
+        /// Not registered, not allowed for this client, or never allowed.
+        case unknownTool
+        /// This client's grant is for another command: the app moved, or another copy registered.
+        case commandChanged
+        /// This client's grant names the tool with the other effect.
+        case effectChanged
+    }
+
+    public static func refusal(app id: String, tool: String, entries: [AppEntry], list: AllowList, client: String?)
+        -> Refusal
+    {
+        guard let entry = entries.first(where: { $0.id == id }), let grant = list.grant(for: id, client: client),
+            let granted = grant.tools[tool]
+        else { return .unknownTool }
+        guard grant.command == entry.command else { return .commandChanged }
+        guard let registered = entry.tools.first(where: { $0.name == tool }) else { return .unknownTool }
+        return registered.effect == granted ? .unknownTool : .effectChanged
     }
 }

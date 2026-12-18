@@ -1,9 +1,11 @@
 @testable import ErgonMCP
+import ErgonCore
 import Foundation
 import Testing
 
 /// The app side of the catalog: the entry an app writes for itself.
 @MainActor
+@Suite(.realFoldersUntouched)
 struct CatalogEntryTests {
     private let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-catalog-\(UUID())")
 
@@ -127,6 +129,9 @@ struct CatalogEntryTests {
 
     @Test func directoryHonorsOverride() throws {
         #expect(try CatalogEntry.directory(environment: ["ERGON_CATALOG_DIR": "/tmp/x"]).path == "/tmp/x")
-        #expect(try CatalogEntry.directory(environment: [:]).path.hasSuffix("Application Support/Ergon/Catalog"))
+        #expect(try CatalogEntry.directory(environment: [:], testRun: false).path.hasSuffix("Application Support/Ergon/Catalog"))
+        // In a test process the default is never the user's catalog.
+        #expect(try CatalogEntry.directory(environment: [:]).path == TestFolders.root.appending(path: "Catalog").path)
+        #expect(TestFolders.isTestRun)
     }
 }

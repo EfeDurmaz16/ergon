@@ -94,7 +94,7 @@ Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the on
 | Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
 | Cursor | `~/.cursor/mcp.json` |
 
-By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [catalog.md](catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
+By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [local-catalog.md](local-catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
 
 What it does to the file:
 
@@ -110,6 +110,31 @@ To undo, copy the backup over the file, or delete the entry.
 `--live-list` (Codex only) also sets `features.mcp_tool_list_changed = true`. Codex 0.172 ships that feature off and marks it as in development. Without it an open Codex session keeps the tool list it started with, so an app you allow later appears in the next session.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
+
+### Check the catalog entry without a model
+
+`ergon connect` adds one entry that starts `ergon catalog mcp`. To see that a client would get
+your app's tools through it, without a Codex login or a model turn:
+
+```sh
+ergon catalog register .build/debug/Timesheet   # an Xcode app: .build/xcode/Debug/<App>.app/Contents/MacOS/<App>
+ergon catalog allow timesheet
+ergon verify --catalog
+```
+
+```
+Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/.local/bin/ergon catalog mcp
+verified	timesheet__invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
+1/1 verified.
+```
+
+It runs every read example of `ergon.json` under its catalog name, `<app>__<tool>`, through an
+isolated Codex that starts the catalog with your catalog folder. Outside a project, name one tool:
+`ergon verify --catalog --tool timesheet__invoiceTotal --arguments '{...}' --expected 600`.
+When the catalog would not serve the tool, it says which of these is the case and the command
+that fixes it: not registered, not allowed, registered again from another path, no such tool, or
+allowed for another client only. `--direct` speaks to the catalog without Codex.
 
 ## `ergon bundle`
 

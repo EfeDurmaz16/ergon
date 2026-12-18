@@ -90,9 +90,11 @@ public final class ActionRuntime {
     }
 
     /// `now` decides which earlier successes are inside a tool's duplicate window. Tests pass a clock.
+    /// `sharedLogs`: the log is one of an app's receipt logs in one folder, and the duplicate
+    /// rules count the writes in all of them. See `ReceiptStore.init(url:shared:)`.
     package init(
-        actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full,
-        now: @escaping @Sendable () -> Date
+        actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full, sharedLogs: Bool = false,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) throws {
         self.now = now
         self.content = content
@@ -102,7 +104,7 @@ public final class ActionRuntime {
         }
         self.tools = Dictionary(uniqueKeysWithValues: tools.map { ($0.name, $0) })
         self.receiptsURL = receiptsURL
-        store = try ReceiptStore(url: receiptsURL)
+        store = try ReceiptStore(url: receiptsURL, shared: sharedLogs)
     }
 
     /// Run a read and record an `autoRead` receipt, success or failure.
@@ -175,11 +177,21 @@ public final class ActionRuntime {
         staged[approval.id] = Staged(call: call, successSince: successSince)
         pendingApprovals.append(approval)
 
-        if let prior = await store.successReceipt(for: approval.idempotencyKey), prior.timestamp >= successSince {
+        let prior: Receipt?
+        let unresolved: Bool
+        do {
+            prior = try await store.successReceipt(for: approval.idempotencyKey)
+            unresolved = try await store.hasUnresolvedPending(for: approval.idempotencyKey)
+        } catch {
+            // What already ran cannot be read. Nobody is asked and nothing runs.
+            _ = try? consume(approval.id)
+            throw error
+        }
+        if let prior, prior.timestamp >= successSince {
             try await deny(approval.id)
             throw InvocationError.alreadyCompleted(name)
         }
-        if await store.hasUnresolvedPending(for: approval.idempotencyKey) {
+        if unresolved {
             try await deny(approval.id)
             throw InvocationError.unresolved(name)
         }

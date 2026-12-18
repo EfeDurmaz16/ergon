@@ -7,9 +7,9 @@ You need:
 - Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
 - [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
 
-Expect about 5 minutes. Most of it is the first build of the CLI.
+Machine time is about 5 minutes: on our Mac the CLI build took 268 s, the app build 15 s and `ergon verify` 5 s. Reading along takes 15 to 20 minutes the first time.
 
-This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md).
+This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
 ## 1. Install the `ergon` command
 
@@ -17,7 +17,7 @@ This walk-through starts from zero on the small Timesheet example. To see a fini
 git clone https://github.com/EfeDurmaz16/ergon.git
 cd ergon
 ./scripts/install.sh
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"   # with --prefix DIR: export PATH="DIR/bin:$PATH"
 ergon --version
 ```
 
@@ -52,10 +52,10 @@ ergon scan .
   41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
            func invoiceTotal(for project: String, hourlyRate: Int) -> Int
            bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 ```
 
-Each bindable row ends with the exact id that `ergon add` needs, already quoted for the shell. `ergon scan . --json` prints every candidate as JSON.
+A large project shows the first 50 candidates and a line with how many are hidden; narrow it with `--filter <text>` or `--bindable`, or pass `--all`. Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
 ## 4. Select a read and give it an example
 
@@ -65,7 +65,7 @@ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRa
   --example '{"project":"Acme","hourlyRate":120}' --expect '600' --dry-run
 ```
 
-`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write.
+`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write. Then `add` prints one line per file it writes; pass `--diff` to see the diff as well.
 
 `add` writes five files:
 
@@ -259,7 +259,7 @@ The sheet attaches to the app's visible window. A menu-bar-only app with no wind
 
 ### Actions on the open document
 
-Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type> (--receiver)` and `ergon add` asks you to choose:
+Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type>` and puts `--receiver current` on the `add` line it prints:
 
 ```sh
 ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --write \
@@ -305,25 +305,30 @@ Codex was tested with these entries. Claude Desktop was not run; its entry follo
 
 ### One entry for every app
 
-Instead of one client entry per app, configure the client once with the local catalog:
+Instead of one client entry per app, configure the client once with the local catalog. `ergon connect codex` writes this into `~/.codex/config.toml` with the absolute path of the `ergon` you ran, so you do not have to look it up:
 
 ```toml
-[mcp_servers.ergon-catalog]
-command = "/absolute/path/to/ergon"
+[mcp_servers.ergon]
+command = "/Users/you/.local/bin/ergon"
 args = ["catalog", "mcp"]
 startup_timeout_sec = 30
 ```
 
-Then add apps without touching the client again:
+The other clients' files are listed in [connect.md](connect.md). Then add apps without touching the client again. From `~/Timesheet`:
 
 ```sh
-ergon catalog register .build/debug/Pantry   # or launch the app once: it registers itself
-ergon catalog list                            # registered apps, their tools, and what is allowed
-ergon catalog allow pantry                    # reads only; add --writes, or --only <tool>
-ergon catalog deny pantry
+ergon catalog register .build/debug/Timesheet   # or launch the app once: it registers itself
+ergon catalog list                               # registered apps, their tools, and what is allowed
+ergon catalog allow timesheet                    # reads only; add --writes, or --only <tool>
+ergon doctor                                     # checks the build, the catalog and each client, no model call
+ergon verify --catalog                           # calls each example as timesheet__<tool> through `ergon catalog mcp`
 ```
 
-A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
+`ergon verify --catalog` speaks to the same `ergon catalog mcp` entry a client starts, so it is the check that a client using that entry will reach the app. It uses your catalog folder, needs no login and runs no model turn. The app must be registered and allowed.
+
+For an Xcode app the binary is `.build/xcode/Debug/<App>.app/Contents/MacOS/<App>`. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
+
+A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `timesheet__invoiceTotal`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
 
 ## When the source changes
 
@@ -331,14 +336,19 @@ A newly registered app is not allowed. `ergon catalog mcp` lists each allowed to
 
 `ergon list` shows the selected tools. `ergon remove <tool>` drops one; removing the last one restores your original entry point.
 
+To pick tools in the source instead of by id, put `// @ErgonAction(.read)` or `// @ErgonAction(.write)` on the line above each declaration and run `ergon add --marked`. See [action-marker.md](action-marker.md).
+
+To move off the local checkout, run `ergon upgrade --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main`. It rewrites `ergon.json`, the package reference in `Package.swift` or the `.xcodeproj`, and every generated file, and prints the diff first. A local `--ergon-path` cannot be resolved in CI or on another Mac; the URL can.
+
 ## An Xcode app
 
 `ergon add` edits the `.xcodeproj` for you. It adds the ergon package, links the `ErgonMCP` library to the app target and puts the generated files in its Sources phase. Only `project.pbxproj` changes; schemes and user data are left alone. These are the commands as run on an unmodified clone of [Maccy](https://github.com/p0deje/Maccy) (commit `4f63376`):
 
 ```sh
-cd Maccy
+git clone https://github.com/p0deje/Maccy.git /tmp/Maccy
+cd /tmp/Maccy && git checkout 4f63376
 ergon scan .
-ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read --ergon-path ~/src/ergon
+ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read --ergon-path "$ERGON"
 ergon build
 ergon call shortened --arguments '{"self":"Ergon in an Xcode project","maxLength":9}'
 ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read \
@@ -346,7 +356,7 @@ ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read
 ergon verify
 ```
 
-The diff is 23 added lines in `Maccy.xcodeproj/project.pbxproj` and one removed `@main` line in `MaccyApp.swift`. `ergon call` prints `"Ergon in "`, and `ergon verify` prints `1/1 verified.` through Codex. No window opens: `Maccy mcp` serves the tool and exits with the client.
+The first `ergon build` also fetches Maccy's own packages, such as Sparkle; it took 61 s on our Mac. The diff is 23 added lines in `Maccy.xcodeproj/project.pbxproj` and one removed `@main` line in `MaccyApp.swift`. `ergon call` prints `"Ergon in "`, and `ergon verify` prints `1/1 verified.` through Codex. No window opens: `Maccy mcp` serves the tool and exits with the client.
 
 `ergon build` runs the line `ergon add` prints. For Maccy that is:
 
@@ -362,7 +372,7 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 
 - **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
-- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
+- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a signed sandboxed app keeps its receipt log in its container, where `ergon call` and `ergon log` do not look (see [shipping.md](shipping.md)). The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
 - **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
 The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.

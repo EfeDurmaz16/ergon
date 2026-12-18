@@ -10,9 +10,16 @@ func applyPlan(_ workspace: Workspace, _ manifest: ErgonManifest, options: Optio
         print("No changes. The project already matches ergon.json.")
         return false
     }
+    // The whole diff is for a review: a dry run, or when asked. A real run on an Xcode project
+    // would otherwise print hundreds of lines and bury the next steps.
+    let full = options.flags.contains("--dry-run") || options.flags.contains("--diff")
     for change in changes {
-        if let note = change.note { print("# \(change.path): \(note)") }
-        print(change.diff, terminator: "")
+        if full {
+            if let note = change.note { print("# \(change.path): \(note)") }
+            print(change.diff, terminator: "")
+        } else {
+            print(changeSummary(change))
+        }
     }
     if options.flags.contains("--dry-run") {
         print("Dry run: \(changes.count) file(s) would change. Nothing was written.")
@@ -20,7 +27,20 @@ func applyPlan(_ workspace: Workspace, _ manifest: ErgonManifest, options: Optio
     }
     try workspace.apply(changes, manifest: manifest)
     print("Wrote \(changes.count) file(s): \(changes.map(\.path).joined(separator: ", "))")
+    if !full { print("For every changed line, run it with --diff, or look with git diff.") }
     return true
+}
+
+/// One line for one file: what happens to it, how many lines, and why.
+func changeSummary(_ change: FileChange) -> String {
+    var added = 0, removed = 0
+    for line in change.diff.split(separator: "\n", omittingEmptySubsequences: false) {
+        if line.hasPrefix("+"), !line.hasPrefix("+++") { added += 1 }
+        if line.hasPrefix("-"), !line.hasPrefix("---") { removed += 1 }
+    }
+    let verb = change.old == nil ? "new    " : change.new == nil ? "removed" : "changed"
+    let note = change.note.map { "  \($0)" } ?? ""
+    return "  \(verb)  \(change.path)  +\(added) -\(removed)\(note)"
 }
 
 func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
@@ -45,6 +65,11 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  ergon verify")
     print("")
     print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold keyed digests, not argument or result text; the key is receipts.jsonl.key in the same folder.")
+    let sandbox = workspace.xcodeSandboxNotes(manifest)
+    if !sandbox.isEmpty {
+        print("")
+        for line in sandbox { print(line) }
+    }
     print("")
     let client = clientConfigName(manifest.app)
     print("Claude Desktop (claude_desktop_config.json, under \"mcpServers\"):")
@@ -119,7 +144,7 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect"],
+                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {

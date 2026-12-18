@@ -45,8 +45,24 @@ struct NameTests {
     }
 }
 
-@Suite("Registry and allowlist")
+@Suite("Registry and allowlist", .realFoldersUntouched)
 struct StoreTests {
+    /// A sandboxed app may not write the shared catalog, so `ergon catalog register` writes the
+    /// entry the app prints. An app built with an older Ergon prints its own "Registered" line.
+    @Test func anEntryTheAppPrintedIsWrittenAsPrinted() throws {
+        let catalog = TempCatalog()
+        defer { catalog.remove() }
+        let printed = Data(#"{"command":["/Apps/S.app/Contents/MacOS/S","mcp"],"format":1,"id":"sandboxed","name":"Sandboxed","sdk":"0.1.0","socket":"/Users/u/Library/Containers/x/Data/tmp/ergon-501/Sandboxed.sock","tools":[{"description":"","effect":"read","name":"reversed"}]}"#.utf8 + [0x0A])
+        let entry = try #require(try catalog.store.registerPrinted(printed))
+        #expect(entry.id == "sandboxed" && entry.tools.map(\.name) == ["reversed"])
+        #expect(try Data(contentsOf: catalog.root.appending(path: "apps/sandboxed.json")) == printed)
+        #expect(catalog.store.entries().apps.map(\.id) == ["sandboxed"])
+        #expect(try catalog.store.registerPrinted(Data("Registered sandboxed in /x\nreversed\tread\n".utf8)) == nil)
+        #expect(throws: CatalogError.self) {
+            try catalog.store.registerPrinted(Data(#"{"command":[],"format":1,"id":"../x","name":"X","sdk":"","tools":[]}"#.utf8))
+        }
+    }
+
     @Test func readsRegisteredAppsAndSkipsBadFiles() throws {
         let catalog = TempCatalog()
         defer { catalog.remove() }
@@ -121,7 +137,7 @@ struct StoreTests {
     }
 }
 
-@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct ServerTests {
     final class Sink: @unchecked Sendable {
         private let lock = NSLock()

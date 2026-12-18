@@ -16,10 +16,21 @@ jobs:
   ergon-cli:
     runs-on: macos-26
     timeout-minutes: 20
+    # Nothing a job runs may write the runner user's own Ergon folders: apps and `ergon` started
+    # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
+    env:
+      ERGON_CATALOG_REGISTER: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner context is not available in job env, so the folders are set here.
+      - name: Point the Ergon folders at the runner's temporary folder
+        run: |
+          echo "ERGON_CATALOG_DIR=$RUNNER_TEMP/ergon-catalog" >> "$GITHUB_ENV"
+          echo "ERGON_RECEIPTS_DIR=$RUNNER_TEMP/ergon-receipts" >> "$GITHUB_ENV"
+      - name: Record the real Ergon folders
+        run: ./scripts/check-real-folders.sh record "$RUNNER_TEMP/ergon-real-folders.txt"
       - name: Show Apple toolchain
         run: |
           xcodebuild -version
@@ -45,3 +56,5 @@ jobs:
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"
           "$RUNNER_TEMP/ergon/bin/ergon" --version
           "$RUNNER_TEMP/ergon/bin/ergon" scan Examples/Timesheet
+      - name: Real Ergon folders untouched
+        run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"

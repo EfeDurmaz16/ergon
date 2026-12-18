@@ -14,7 +14,7 @@ public enum ReportRenderer {
         var out: [String] = []
         out.append("Scanned \(report.summary.filesScanned) Swift files in \(report.root)")
         out.append("Nothing is selected. Review each candidate, then choose what to expose with `ergon add`.")
-        out.append("Each bindable row prints its id, quoted for the shell: `ergon add <id> --read` (or --write if it changes anything).")
+        out.append("Each bindable row prints an `add` line to paste. It says --write when a hint suggests a change; you decide, and --read is the other choice.")
         out.append("")
         var currentFile = ""
         for candidate in report.candidates {
@@ -35,7 +35,7 @@ public enum ReportRenderer {
                 var line = "           bindable   (\(inputs.joined(separator: ", "))) -> \(binding.output?.shortDescription ?? "?")"
                 if !receiver.isEmpty { line += "   receiver: \(receiver)" }
                 out.append(line)
-                out.append("           id         \(shellQuoted(candidate.id))")
+                out.append("           add        \(addCommand(candidate))")
                 if let caveat = binding.receiver.caveat {
                     out.append("                      note: \(caveat)")
                 }
@@ -46,6 +46,10 @@ public enum ReportRenderer {
                 for issue in binding.issues {
                     out.append("           not bound  [\(issue.code.rawValue)] \(issue.subject): \(issue.message)")
                     out.append("                      fix: \(issue.fix)")
+                    if let suggestion = issue.suggestion {
+                        out.append("                      paste:")
+                        out += suggestion.split(separator: "\n", omittingEmptySubsequences: false).map { "                        \($0)" }
+                    }
                 }
             }
             if !candidate.effectHints.isEmpty {
@@ -67,6 +71,25 @@ public enum ReportRenderer {
         return out.joined(separator: "\n")
     }
 
+    /// The flags `ergon add` needs to accept a bindable candidate as scanned: the effect, and
+    /// `--receiver` when the member runs on a live app object. A hint is only evidence, so the
+    /// effect is a suggestion: `--write` when there is any hint, because a write asks first.
+    public static func addArguments(_ candidate: Candidate) -> [String] {
+        var arguments = [candidate.effectHints.isEmpty ? "--read" : "--write"]
+        let receiver = candidate.binding.receiver
+        if receiver.strategies.first == .liveObject {
+            // Ergon finds AppKit objects and attached models itself. Anything else needs the app's own hook.
+            let findsItself = receiver.liveBase.map { !$0.hasPrefix("UI") } ?? false
+            arguments += ["--receiver", findsItself ? "current" : "hook"]
+        }
+        return arguments
+    }
+
+    /// One line to paste into a shell, with the id quoted.
+    public static func addCommand(_ candidate: Candidate) -> String {
+        (["ergon", "add", shellQuoted(candidate.id)] + addArguments(candidate)).joined(separator: " ")
+    }
+
     /// Quotes `text` for a POSIX shell so it pastes as one argument. Ids contain `#`, `(` and
     /// `:`, which a shell would otherwise read as a comment or syntax.
     public static func shellQuoted(_ text: String) -> String {
@@ -84,7 +107,7 @@ public enum ReportRenderer {
             return "\(receiver.type ?? "").\(factory.name)\(factory.isFunction ? "()" : "")"
         case .defaultInit: return "\(receiver.type ?? "")()"
         case .sharedInstance: return "\(receiver.type ?? "").\(receiver.instanceName ?? "shared")"
-        case .liveObject: return "current \(receiver.type ?? "") (--receiver)"
+        case .liveObject: return "current \(receiver.type ?? "")"
         }
     }
 }

@@ -246,7 +246,7 @@ public enum InteractiveAdd {
         case .boolean: return .bool(true)
         case .integer: return .integer(1)
         case .number: return .double(1.5)
-        case let .enumeration(_, "string", cases): return cases.first.map { .string($0.rawValue) }
+        case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases): return cases.first.map { .string($0.rawValue) }
         case let .optional(wrapped): return example(wrapped, inArray: inArray)
         case let .array(element) where !inArray: return example(element, inArray: true).map { .array([$0]) }
         default: return nil

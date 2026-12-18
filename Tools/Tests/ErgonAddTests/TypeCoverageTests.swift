@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.fail(_:)", intents + "FailingIntent", library + "Library.turn(_:then:)", library + "Library.route()",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]
@@ -48,6 +48,15 @@ struct TypeCoverageTests {
         return root
     }
 
+    /// Keeps the fixture app, which the tests launch, out of the user's real catalog and receipts.
+    /// The app inherits the test process's environment.
+    static func isolateAppData() {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-test-appdata").path
+        setenv("ERGON_CATALOG_DIR", base + "/catalog", 1)
+        setenv("ERGON_RECEIPTS_DIR", base + "/receipts", 1)
+        setenv("ERGON_CATALOG_REGISTER", "0", 1)
+    }
+
     static func cleanUp(_ root: URL) { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
 
     @Test func eachTypeGetsItsBinding() throws {
@@ -63,6 +72,11 @@ struct TypeCoverageTests {
             "                    return ActionValue.text(Library().folder(of: file))",
             "                    .input(\"id\", UUID.self),",
             "                run: { @MainActor (inputs: ActionInputs) async throws -> UUID in",
+            // A throwing call reports what it threw.
+            "                    do {",
+            "                        return try Library().fail(how)",
+            "                    } catch {",
+            "                        throw ToolFailure.report(error)",
             // Optional inputs.
             "                    .input(\"name\", String.self, optional: true),",
             "                    let times: Int? = try inputs.optional(\"times\")",
@@ -161,6 +175,21 @@ struct TypeCoverageTests {
         Call("frame", "{}", #"{"origin":{"x":1,"y":2},"size":{"width":30,"height":40}}"#),
         Call("selection", "{}", #"{"location":3,"length":5}"#),
         Call("bytes", "{}", #""aGk=""#),
+        Call("size", #"{"data":"aGk="}"#, "2"),
+        Call("size", #"{"data":"not base64!"}"#, rejects: "data is not a value Data can hold."),
+        Call("turn", #"{"heading":"north"}"#, #""east""#),
+        Call("turn", #"{"heading":"north","others":["east","south"]}"#, #""north""#),
+        Call("turn", #"{"heading":"west"}"#, rejects: schema),
+        Call("turn", #"{"heading":"north","others":["up"]}"#, rejects: schema),
+        Call("route", "{}", #"{"start":"north","legs":["east","south"]}"#),
+        Call("fail", #"{"how":"none"}"#, #""fine""#),
+        Call("fail", #"{"how":"enum"}"#, rejects: "The tool failed: project not found."),
+        Call("fail", #"{"how":"payload"}"#, rejects: "The tool failed: quota."),
+        Call("fail", #"{"how":"localized"}"#, rejects: "The timesheet Acme is locked."),
+        Call("fail", #"{"how":"file"}"#, rejects: "The file does not exist."),
+        Call("fail", #"{"how":"internal"}"#, rejects: "Tool call failed."),
+        Call("failing", #"{"name":"ok"}"#, #""ok""#),
+        Call("failing", #"{"name":""}"#, rejects: "The timesheet Intent is locked."),
         Call("end", #"{"range":{"location":3,"length":5}}"#, "8"),
         Call("end", #"{"range":{"location":-1,"length":5}}"#, rejects: schema),
         Call("end", #"{"range":[3,5]}"#, rejects: schema),
@@ -183,6 +212,7 @@ struct TypeCoverageTests {
     /// Builds the generated app against this checkout and calls every tool over stdio. Nothing
     /// opens a window: `Coverage mcp` answers on stdin and stdout and exits with each call.
     @Test(.timeLimit(.minutes(15))) func eachTypeRoundTripsThroughTheBuiltApp() async throws {
+        Self.isolateAppData()
         let root = try Self.generated()
         defer { Self.cleanUp(root) }
         // The build folder sits in this package's own, so a second run reuses it.
@@ -213,7 +243,9 @@ struct TypeCoverageTests {
         }
     }
 
-    private func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
+    private func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) { try Self.run(executable, arguments) }
+
+    static func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments

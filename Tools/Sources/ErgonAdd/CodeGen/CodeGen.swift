@@ -218,7 +218,7 @@ struct CodeGenerator {
         if let live {
             body += live.lookup(mutable: true)
             // Last check, with no suspension point before a synchronous change.
-            if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
+            if action.effect == .write { body.append("try ErgonPinnedContext.verify()") }
         }
         // A live object is already in hand, so only the member's own effects count.
         let effects = candidate.signature
@@ -236,10 +236,16 @@ struct CodeGenerator {
         let writesBack = live.map { $0.isValue && $0.mutates } ?? false
         func result(_ expression: String) -> [String] {
             let completed = literal(action.name + " completed.")
-            guard writesBack else { return output.statements(expression, completed: completed) }
-            // The changed value goes back through the binding before the result is returned.
-            if output.isVoid { return [expression, "box.value = receiver", "return \(completed)"] }
-            return ["let returned = \(expression)", "box.value = receiver"] + output.statements("returned", completed: completed)
+            let statements: [String]
+            if !writesBack {
+                statements = output.statements(expression, completed: completed)
+            } else if output.isVoid {
+                // The changed value goes back through the binding before the result is returned.
+                statements = [expression, "box.value = receiver", "return \(completed)"]
+            } else {
+                statements = ["let returned = \(expression)", "box.value = receiver"] + output.statements("returned", completed: completed)
+            }
+            return prefix.hasPrefix("try") ? reportingFailures(statements) : statements
         }
         if defaulted.isEmpty {
             body += result(call([]))
@@ -315,7 +321,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         // Pinned first, so after approval a changed context is named before the app's own check runs.
-        lines += pinnedModifier(live)
+        lines += pinnedModifier(live, effect: action.effect)
         lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
         lines += liveHookModifier(live)

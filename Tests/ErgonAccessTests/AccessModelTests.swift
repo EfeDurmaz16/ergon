@@ -178,8 +178,11 @@ struct AccessModelTests {
         let receipts = try MCPServer.receiptsURL(for: "Time sheet!", in: override)
         #expect(AccessSettings.directory(for: "Time sheet!", override: override).path == receipts.deletingLastPathComponent().path)
         // Without an override both fold the name the same way. Compared as text: nothing is created.
-        let folder = AccessSettings.directory(for: "Time sheet!", environment: [:])
+        let folder = AccessSettings.directory(for: "Time sheet!", environment: [:], testRun: false)
         #expect(folder.path.hasSuffix("/Library/Application Support/Timesheet/Ergon"))
+        // In a test process the default is never the developer's own folder.
+        let inTest = AccessSettings.directory(for: "Time sheet!", environment: [:])
+        #expect(inTest.path == TestFolders.root.appending(path: "Timesheet/Ergon").path)
         #expect(AccessSettings.directory(for: "x", environment: ["ERGON_RECEIPTS_DIR": "/tmp/r"]).path == "/tmp/r")
     }
 
