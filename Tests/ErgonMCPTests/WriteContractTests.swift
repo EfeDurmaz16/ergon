@@ -331,4 +331,32 @@ struct WriteContractTests {
         _ = await call(server, "log", n: 2, session: MCPServer.Session())
         #expect(host.callers == ["Codex", nil])
     }
+
+    /// The activity list and `ergon log` need to say which client made a call.
+    @Test func everyReceiptNamesTheClientThatCalled() async throws {
+        defer { cleanup() }
+        let host = Host()
+        let server = try server(host)
+        let named = MCPServer.Session()
+        _ = await server.handle(
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"Co\u0007dex","version":"1"}}}"#,
+            session: named)
+        _ = await call(server, "peek", session: named)
+        _ = await call(server, "log", session: named)
+        host.approve = false
+        _ = await call(server, "log", n: 2, session: named)
+        _ = await call(server, "peek", session: MCPServer.Session())
+        let lines = try String(contentsOf: directory.appending(path: "log.jsonl"), encoding: .utf8)
+            .split(separator: "\n").map { JSONValue(jsonString: String($0)) }
+        let clients = lines.map { line -> String? in
+            guard case .object(let fields)? = line else { return "?" }
+            return fields["client"]?.stringValue
+        }
+        // Control characters never reach the log. A client that gave no name leaves the field out.
+        #expect(clients.count >= 4)
+        #expect(clients.dropLast().allSatisfy { $0 == "Co\\u{7}dex" })
+        #expect(clients.last == .some(nil))
+        guard case .object(let last)? = lines.last else { return }
+        #expect(last.keys.contains("client") == false)
+    }
 }
