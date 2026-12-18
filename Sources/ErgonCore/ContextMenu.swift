@@ -1,0 +1,215 @@
+import Foundation
+
+#if canImport(AppKit)
+import AppKit
+
+/// The app's menu command cannot run right now. Nothing was done and nobody was asked.
+public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConvertible {
+    public enum Cause: String, Sendable, Equatable {
+        /// The main menu has no item at that path.
+        case missing
+        /// The item is a submenu or a separator, or it has no action.
+        case notACommand
+        /// The app says the item is disabled: its target's validation returned false, or nothing
+        /// in the front window handles it.
+        case disabled
+    }
+
+    public let cause: Cause
+    /// The path as the user reads it, such as `Text > Sort Lines`.
+    public let command: String
+
+    public var code: String { "command_unavailable" }
+
+    public var reason: String {
+        switch cause {
+        case .missing: "The menu has no command \(command)."
+        case .notACommand: "\(command) is a menu, not a command."
+        case .disabled: "\(command) is disabled in the menu right now, so it was not run. It usually needs a document, a selection or another state the app is not in."
+        }
+    }
+
+    public var description: String { reason }
+}
+
+/// One command of the app's main menu, found by its titles: `["Text", "Sort Lines"]`.
+///
+/// A mature app already has its features in the menu bar, each with a title, an action and a
+/// rule for when it is enabled. A tool made from a menu command runs exactly what the menu item
+/// runs, on what the menu item would run it on, and refuses when the menu item is disabled.
+///
+/// The target is found the way AppKit finds it, with one difference: the search starts at the
+/// app's front window even when the app is not the active one. An AI client asks while the user
+/// is in another app, where `NSApp.keyWindow` is nil and AppKit itself would disable every
+/// command that acts on a document.
+@MainActor
+public struct ErgonMenuCommand {
+    public let item: NSMenuItem
+    /// What the action is sent to. Nil when nothing handles it.
+    public let target: AnyObject?
+    /// The window the command acts in, when it goes through a window's responder chain.
+    public let window: NSWindow?
+    public let isEnabled: Bool
+
+    /// The titles joined the way the user reads them.
+    public nonisolated static func name(_ path: [String]) -> String { path.joined(separator: " > ") }
+
+    /// Finds the command and asks the app whether it is enabled, as opening the menu would.
+    public static func find(_ path: [String], in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand {
+        let command = name(path)
+        guard var menu = mainMenu ?? NSApp?.mainMenu, !path.isEmpty else { throw ErgonMenuUnavailable(cause: .missing, command: command) }
+        var found: NSMenuItem?
+        for (depth, title) in path.enumerated() {
+            guard let item = menu.items.first(where: { same($0.title, title) }) else {
+                throw ErgonMenuUnavailable(cause: .missing, command: command)
+            }
+            if depth == path.count - 1 {
+                found = item
+            } else {
+                guard let submenu = item.submenu else { throw ErgonMenuUnavailable(cause: .missing, command: command) }
+                // An app that fills a menu when it opens gets the chance to.
+                submenu.delegate?.menuNeedsUpdate?(submenu)
+                menu = submenu
+            }
+        }
+        guard let item = found, !item.isSeparatorItem, !item.hasSubmenu, let action = item.action else {
+            throw ErgonMenuUnavailable(cause: .notACommand, command: command)
+        }
+        if let target = item.target {
+            // An item with its own target. Ask the target when it can say; otherwise the item's
+            // own state is the answer, which is how SwiftUI's `.disabled` arrives.
+            if let answer = validation(of: target, for: item) {
+                return ErgonMenuCommand(item: item, target: target, window: nil, isEnabled: answer)
+            }
+            item.menu?.update()
+            return ErgonMenuCommand(item: item, target: target, window: nil, isEnabled: item.isEnabled)
+        }
+        let front = (windows ?? ErgonLiveObject.frontToBack).first
+        guard let target = responders(from: front).first(where: { $0.responds(to: action) }) else {
+            return ErgonMenuCommand(item: item, target: nil, window: front, isEnabled: false)
+        }
+        let inWindow = target is NSApplication || target === NSApp?.delegate || target is NSDocumentController ? nil : front
+        return ErgonMenuCommand(item: item, target: target, window: inWindow, isEnabled: validation(of: target, for: item) ?? true)
+    }
+
+    /// Sends the item's action to its target, as a click on the item would.
+    public func perform() throws {
+        guard isEnabled, let target, let action = item.action, let app = NSApp, app.sendAction(action, to: target, from: item) else {
+            throw ErgonMenuUnavailable(cause: .disabled, command: Self.path(of: item))
+        }
+    }
+
+    /// Where an action with no target goes, in AppKit's order: the first responder and up, the
+    /// window, its delegate, the document, the app, its delegate, the document controller.
+    private static func responders(from window: NSWindow?) -> [AnyObject] {
+        var chain: [AnyObject] = []
+        func add(_ object: AnyObject?) {
+            if let object, !chain.contains(where: { $0 === object }) { chain.append(object) }
+        }
+        if let window {
+            var responder = window.firstResponder
+            while let next = responder {
+                add(next)
+                // A view controller sits between its view and the next view.
+                responder = next.nextResponder
+            }
+            add(window)
+            add(window.delegate)
+            add(window.windowController)
+            add(window.windowController?.document)
+        }
+        add(NSApp)
+        add(NSApp?.delegate)
+        add(NSDocumentController.shared)
+        return chain
+    }
+
+    /// The target's own answer, or nil when it has no say.
+    private static func validation(of target: AnyObject, for item: NSMenuItem) -> Bool? {
+        if let validator = target as? NSMenuItemValidation { return validator.validateMenuItem(item) }
+        if let validator = target as? NSUserInterfaceValidations { return validator.validateUserInterfaceItem(item) }
+        return nil
+    }
+
+    /// `Save As…`, `Save As...` and `save as` are the same title to a person.
+    private static func same(_ title: String, _ wanted: String) -> Bool {
+        func plain(_ text: String) -> String {
+            var plain = text.replacingOccurrences(of: "\u{2026}", with: "...").trimmingCharacters(in: .whitespaces).lowercased()
+            while plain.hasSuffix("...") { plain.removeLast(3) }
+            return plain.trimmingCharacters(in: .whitespaces)
+        }
+        return plain(title) == plain(wanted)
+    }
+
+    private static func path(of item: NSMenuItem) -> String {
+        var titles = [item.title]
+        var menu = item.menu
+        while let current = menu, let parent = current.supermenu {
+            titles.insert(current.title, at: 0)
+            menu = parent
+        }
+        return name(titles)
+    }
+}
+
+extension DynamicTool {
+    /// A write that runs one command of the app's main menu, after approval.
+    ///
+    /// - The call is refused with `command_unavailable`, before anyone is asked, when the menu
+    ///   item is disabled or missing.
+    /// - The approval is for the window that was in front when the prompt appeared. Another
+    ///   window in front at approval means nothing runs, and the client gets `context_changed`.
+    /// - The item is validated again right before it runs.
+    /// - An undo step the command leaves is named after the menu item when the app gave it none.
+    ///
+    /// `ergon add --menu "Text > Sort Lines" --write` generates this.
+    public static func menuCommand(_ name: String, description: String, path: [String]) -> DynamicTool {
+        let command = ErgonMenuCommand.name(path)
+        let title = path.last ?? name
+        return DynamicTool.approvalRequired(
+            name, description: description, inputs: [],
+            preview: { _ in ActionPreview(title: title, detail: "Runs the menu command \(command), as if you had chosen it from the menu.") },
+            run: { @MainActor _ -> String in
+                // No suspension between the check of the pin, the validation and the action.
+                try ErgonPinnedContext.verify()
+                try ErgonMenuCommand.find(path).perform()
+                return "Ran \(command)."
+            }
+        )
+        .checked { _ in
+            try await MainActor.run {
+                guard try ErgonMenuCommand.find(path).isEnabled else { throw ErgonMenuUnavailable(cause: .disabled, command: command) }
+            }
+        }
+        .registersUndo(as: title.replacingOccurrences(of: "\u{2026}", with: "").replacingOccurrences(of: "...", with: "")) { try? ErgonMenuCommand.find(path).window }
+        .pinnedToReceiver { (try? ErgonMenuCommand.find(path).window) ?? NSApp }
+    }
+
+    /// The same tool, refused before anyone is asked when the app would show the action's menu
+    /// item disabled. For an action bound with `--receiver` that is also a menu command, such as
+    /// an `@IBAction`: `receiver` is the object the action runs on, and it is asked the way the
+    /// menu asks it, with `validateMenuItem(_:)` or `validateUserInterfaceItem(_:)`.
+    ///
+    /// An object that implements neither has no rule, and the tool is unchanged.
+    public func enabledLikeItsMenuItem(
+        _ selector: String, title: String, of receiver: @escaping @MainActor @Sendable () throws -> AnyObject?
+    ) -> DynamicTool {
+        checked { _ in
+            try await MainActor.run {
+                guard let target = try receiver() else { return }
+                let item = NSMenuItem(title: title, action: Selector(selector), keyEquivalent: "")
+                item.target = target
+                let enabled: Bool
+                if let validator = target as? NSMenuItemValidation {
+                    enabled = validator.validateMenuItem(item)
+                } else if let validator = target as? NSUserInterfaceValidations {
+                    enabled = validator.validateUserInterfaceItem(item)
+                } else {
+                    enabled = true
+                }
+                guard enabled else { throw ErgonMenuUnavailable(cause: .disabled, command: title) }
+            }
+        }
+    }
+}
+#endif

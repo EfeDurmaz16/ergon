@@ -24,13 +24,18 @@ public enum ErgonLiveObject {
     ///   attached to the windows behind it
     public static func current<T>(_ type: T.Type = T.self) -> T? {
         guard let app = NSApp else { return nil }
-        // Front to back. A sheet stands in for the window it is attached to.
+        return current(type, windows: frontToBack, documents: app.orderedDocuments, application: app)
+    }
+
+    /// The app's visible windows, front to back. A sheet stands in for the window it is attached to.
+    package static var frontToBack: [NSWindow] {
+        guard let app = NSApp else { return [] }
         var windows: [NSWindow] = []
         for window in ([app.mainWindow, app.keyWindow].compactMap { $0 } + app.orderedWindows) {
             let host = window.sheetParent ?? window
             if host.isVisible, !windows.contains(where: { $0 === host }) { windows.append(host) }
         }
-        return current(type, windows: windows, documents: app.orderedDocuments, application: app)
+        return windows
     }
 
     /// The same search over given windows and documents, front to back.
