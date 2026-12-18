@@ -110,6 +110,8 @@ enum XcodeProjectEditor {
         /// SwiftPM identities of the remote packages whose products the target links. One can
         /// ship a binary framework (Sparkle does), which shows only once the package is resolved.
         var remotePackages: [String] = []
+        /// `PRODUCT_BUNDLE_IDENTIFIER` of every other target, as written, by target name.
+        var otherBundleIDs: [String: String] = [:]
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -118,7 +120,9 @@ enum XcodeProjectEditor {
               let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else {
             throw AddError("The Xcode project has no app target named \(name).")
         }
-        func setting(_ key: String) -> String? {
+        let target_: PBXTarget = target
+        func setting(_ key: String, of target: PBXTarget? = nil) -> String? {
+            let target = target ?? target_
             let configurations = [target.buildConfigurationList?.buildConfigurations ?? [], root.buildConfigurationList.buildConfigurations]
             for list in configurations {
                 // Debug first: that is the configuration ergon builds.
@@ -144,7 +148,10 @@ enum XcodeProjectEditor {
         }
         return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"),
                        sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"),
-                       remotePackages: remote)
+                       remotePackages: remote,
+                       otherBundleIDs: Dictionary(root.targets.filter { $0 !== target }.compactMap { other in
+                           setting("PRODUCT_BUNDLE_IDENTIFIER", of: other).map { (other.name, $0) }
+                       }, uniquingKeysWith: { first, _ in first }))
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
