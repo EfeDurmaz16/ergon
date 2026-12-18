@@ -135,7 +135,7 @@ struct AppsToolTests {
         let list = try await request(codex, 2, "tools/list")
         #expect(list["result"]?["tools"]?.arrayValue?.first?["name"] == .string(CatalogServer.appsTool))
         let apps = try await request(codex, 3, "tools/call", ["name": .string(CatalogServer.appsTool), "arguments": [:]])
-        #expect(apps["result"]?["structuredContent"]?["value"] == [["id": "fake", "name": "Fake", "tools": 2, "running": true]])
+        #expect(apps["result"]?["structuredContent"]?["value"] == [["id": "fake", "name": "Fake", "tools": 2, "running": true, "writes": ["fake__save"], "writesWhenClosed": "run"]])
 
         // Another client sees no apps: the grant is for codex.
         let claude = try await server(Box(), client: "claude-ai")
@@ -188,7 +188,7 @@ struct AppsToolTests {
         let document = try JSON.parse(text)
         #expect(Set(document.objectValue!.keys) == ["format", "catalog", "apps", "problems"])
         let app = try #require(document["apps"]?[0])
-        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "tools"])
+        #expect(Set(app.objectValue!.keys) == ["id", "name", "command", "sdk", "state", "running", "bundleID", "appPath", "socket", "launchFor", "tools"])
         #expect(app["state"] == "allowed")
         #expect(app["running"] == false)
         let tool = try #require(app["tools"]?[0])

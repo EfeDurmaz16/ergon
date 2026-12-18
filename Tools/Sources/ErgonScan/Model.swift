@@ -204,6 +204,9 @@ public struct Receiver: Codable, Sendable, Equatable {
         case defaultInit
         /// The type has a static singleton, named in `instanceName`.
         case sharedInstance
+        /// The type is a live app object, such as a document or a view. `ergon add --receiver`
+        /// binds it to the instance the user is working in, found again on every call.
+        case liveObject
     }
 
     public var kind: Kind
@@ -216,6 +219,8 @@ public struct Receiver: Codable, Sendable, Equatable {
     public var valueType: ErgonType?
     /// Present with `staticFactory`.
     public var factory: FactoryCall?
+    /// Present with `liveObject`: the framework class it descends from, such as `NSDocument`.
+    public var liveBase: String?
     /// A warning about the chosen strategy, for example that `defaultInit` makes a fresh object.
     public var caveat: String?
     /// True when the receiver is an actor, so an instance member is reached with `await`.

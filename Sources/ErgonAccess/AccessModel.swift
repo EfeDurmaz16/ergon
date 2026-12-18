@@ -1,0 +1,152 @@
+import ErgonCore
+import Foundation
+import Observation
+
+/// The state behind ``ErgonAccessView``: what is exposed, which clients have the app, what
+/// happened lately, and the user's switches. Everything it shows comes from files, so two
+/// windows, or the app and its `mcp` process, never disagree for longer than one refresh.
+@MainActor
+@Observable
+final class AccessModel {
+    struct Action: Identifiable, Equatable, Sendable {
+        var name: String
+        var detail: String
+        var isWrite: Bool
+        var isOn: Bool
+        var id: String { name }
+
+        /// `logWork` as "Log Work", for people who never see the code.
+        var title: String { AccessModel.title(name) }
+    }
+
+    struct Client: Identifiable, Equatable, Sendable {
+        var client: AIClient
+        var status: ClientStatus
+        /// Whether the panel may write this client's config itself.
+        var editable: Bool
+        var id: String { client.id }
+    }
+
+    let appName: String
+    private let directory: URL
+    private let store: ClientConfigStore
+    private let exposed: [(name: String, detail: String, isWrite: Bool)]
+    private let activityLimit: Int
+    private let catalogDirectory: URL?
+
+    private(set) var isEnabled = true
+    private(set) var actions: [Action] = []
+    private(set) var clients: [Client] = []
+    private(set) var activity: [ActivityItem] = []
+    /// What the shared catalog serves of this app. Shown only when the app is registered there.
+    private(set) var catalog = CatalogAccess(state: .notRegistered)
+    /// The last thing that went wrong, in words for the user. Cleared by the next success.
+    var problem: String?
+    /// What the last change did, such as where the backup went.
+    private(set) var note: String?
+
+    init(
+        appName: String, actions: [(name: String, detail: String, isWrite: Bool)], directory: URL,
+        store: ClientConfigStore, activityLimit: Int = 8, catalogDirectory: URL? = nil
+    ) {
+        self.catalogDirectory = catalogDirectory
+        self.appName = appName
+        exposed = actions.sorted { $0.name < $1.name }
+        self.directory = directory
+        self.store = store
+        self.activityLimit = activityLimit
+    }
+
+    /// Read everything again from disk.
+    func refresh() {
+        let settings = AccessSettings.load(from: directory)
+        isEnabled = settings.enabled
+        actions = exposed.map {
+            Action(name: $0.name, detail: $0.detail, isWrite: $0.isWrite, isOn: !settings.disabledActions.contains($0.name))
+        }
+        clients = AIClient.allCases.map {
+            Client(client: $0, status: store.status($0), editable: $0.editable && !store.sandboxed)
+        }
+        activity = ActivityLog.recent(in: directory, limit: activityLimit)
+        catalog = CatalogAccess.read(appName: appName, directory: catalogDirectory)
+    }
+
+    func setEnabled(_ enabled: Bool) {
+        change { $0.enabled = enabled }
+    }
+
+    func setAction(_ name: String, on: Bool) {
+        change { settings in
+            if on { settings.disabledActions.remove(name) } else { settings.disabledActions.insert(name) }
+        }
+    }
+
+    func add(_ client: AIClient) {
+        perform {
+            let backup = try store.add(client)
+            return "Added to \(client.displayName). Restart \(client.displayName) to see \(appName)."
+                + (backup.map { " The previous settings file was kept as \($0.lastPathComponent)." } ?? "")
+        }
+    }
+
+    func remove(_ client: AIClient) {
+        perform {
+            try store.remove(client)
+            return "Removed from \(client.displayName)."
+        }
+    }
+
+    func setupText(_ client: AIClient) -> String { store.setupText(client) }
+
+    /// Where a client keeps the file the panel would change, for the confirmation text.
+    func configPath(_ client: AIClient) -> String {
+        store.location(client).file.path.replacingOccurrences(of: store.home.path, with: "~")
+    }
+
+    nonisolated static func title(_ name: String) -> String {
+        var words: [String] = []
+        var word = ""
+        let characters = Array(name)
+        for (index, character) in characters.enumerated() {
+            let boundary =
+                character == "_" || character == "-" || character == "."
+                || (character.isUppercase && index > 0
+                    && (characters[index - 1].isLowercase || characters[index - 1].isNumber
+                        || (index + 1 < characters.count && characters[index + 1].isLowercase)))
+            if boundary, !word.isEmpty {
+                words.append(word)
+                word = ""
+            }
+            if character.isLetter || character.isNumber { word.append(character) }
+        }
+        if !word.isEmpty { words.append(word) }
+        return words.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+    }
+
+    // MARK: - Internals
+
+    /// Change the settings on disk, starting from what is there now, then show what is there.
+    private func change(_ edit: (inout AccessSettings) -> Void) {
+        var settings = AccessSettings.load(from: directory)
+        edit(&settings)
+        do {
+            try settings.save(to: directory)
+            problem = nil
+        } catch {
+            problem = "The change could not be saved. \(error.localizedDescription)"
+        }
+        note = nil
+        refresh()
+    }
+
+    private func perform(_ work: () throws -> String) {
+        do {
+            note = try work()
+            problem = nil
+        } catch {
+            note = nil
+            problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+        refresh()
+    }
+}

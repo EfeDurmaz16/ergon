@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "ergon": {
+      "type": "stdio",
+      "command": "$EVIDENCE/catalog-tap.sh",
+      "args": [],
+      "env": {
+        "HOME": "$PROOF",
+        "CFFIXED_USER_HOME": "$PROOF",
+        "TMPDIR": "$PROOF",
+        "ERGON_CATALOG_DIR": "$PROOF/catalog",
+        "ERGON_RECEIPTS_DIR": "$PROOF/receipts",
+        "ERGON": "$ERGON_BIN/ergon",
+        "ERGON_TAP": "$PROOF/tap.jsonl"
+      }
+    }
+  }
+}

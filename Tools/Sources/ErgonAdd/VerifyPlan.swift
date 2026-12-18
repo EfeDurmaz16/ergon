@@ -10,12 +10,32 @@ public struct VerifyPlan: Sendable, Equatable {
     public var skippedWrites: [String]
     /// Reads with no example.
     public var missingExamples: [String]
+    /// Every selected write with the rules `ergon.json` records, for `ergon verify --writes`.
+    public var writes: [WriteExpectation]
+    /// The names of every selected read.
+    public var reads: Set<String>
 
     public init(_ manifest: ErgonManifest) {
         cases = []
         skippedWrites = []
         missingExamples = []
+        writes = []
+        reads = []
         for action in manifest.actions {
+            if action.effect == .write {
+                let repeats: WriteExpectation.Repeats =
+                    switch action.repeats {
+                    case .exactlyOnce: .exactlyOnce
+                    case .repeatable: .repeatable
+                    case nil: .window
+                    }
+                writes.append(
+                    WriteExpectation(
+                        tool: action.name, arguments: action.verify?.arguments ?? .object([:]), strong: action.strong ?? false,
+                        repeats: repeats, expected: action.verify?.expected))
+            } else {
+                reads.insert(action.name)
+            }
             switch (action.effect, action.verify) {
             case (.write, _?): skippedWrites.append(action.name)
             case (.write, nil): break
@@ -31,7 +51,7 @@ public struct VerifyPlan: Sendable, Equatable {
         var lines: [String] = []
         if !skippedWrites.isEmpty {
             lines.append("Skipped write\(skippedWrites.count == 1 ? "" : "s"): \(skippedWrites.joined(separator: ", ")). "
-                + "verify calls reads only, because a write needs in-app approval.")
+                + "verify calls reads only, because a write needs in-app approval. `ergon verify --writes` checks what each write promises.")
         }
         if !missingExamples.isEmpty {
             lines.append("No example for: \(missingExamples.joined(separator: ", ")). "

@@ -21,14 +21,50 @@ public struct AppEntry: Codable, Equatable, Sendable {
     public var command: [String]
     public var sdk: String
     public var tools: [Tool]
+    public var bundleID: String?
+    public var appPath: String?
+    /// The running app's live socket. An app with one approves writes in the open app.
+    public var socket: String?
 
-    public init(id: String, name: String, command: [String], sdk: String = "0.1.0", tools: [Tool]) {
+    public init(
+        id: String, name: String, command: [String], sdk: String = "0.1.0", tools: [Tool], bundleID: String? = nil,
+        appPath: String? = nil, socket: String? = nil
+    ) {
         format = 1
         self.id = id
         self.name = name
         self.command = command
         self.sdk = sdk
         self.tools = tools
+        self.bundleID = bundleID
+        self.appPath = appPath
+        self.socket = socket
+    }
+
+    /// How to open the app and know it is ready, when the entry says both.
+    public var launchTarget: LaunchTarget? {
+        guard let socket, socket.hasPrefix("/"), bundleID != nil || appPath?.hasPrefix("/") == true else { return nil }
+        return LaunchTarget(bundleID: bundleID, appPath: appPath, socket: socket)
+    }
+}
+
+/// What `--launch` pins: how to open the app (`open -b <bundleID>`, else `open <appPath>`) and the
+/// socket that shows it is ready. A registration that changes any of these loses the launch grant.
+public struct LaunchTarget: Codable, Equatable, Sendable {
+    public var bundleID: String?
+    public var appPath: String?
+    public var socket: String
+
+    public init(bundleID: String?, appPath: String?, socket: String) {
+        self.bundleID = bundleID
+        self.appPath = appPath
+        self.socket = socket
+    }
+
+    /// Arguments for `/usr/bin/open`.
+    public var openArguments: [String] {
+        if let bundleID { return ["-b", bundleID] }
+        return [appPath ?? ""]
     }
 }
 
@@ -43,10 +79,13 @@ public enum Effect: String, Codable, Sendable, Comparable {
 public struct Grant: Codable, Equatable, Sendable {
     public var command: [String]
     public var tools: [String: Effect]
+    /// Set by `allow --writes --launch`: a write to the closed app opens it first.
+    public var launch: LaunchTarget?
 
-    public init(command: [String], tools: [String: Effect]) {
+    public init(command: [String], tools: [String: Effect], launch: LaunchTarget? = nil) {
         self.command = command
         self.tools = tools
+        self.launch = launch
     }
 }
 
@@ -88,7 +127,9 @@ public struct AllowList: Codable, Equatable, Sendable {
 
 /// Client keys are lowercase letters, digits and hyphens, such as `codex` or `claude`. A key
 /// matches a client whose `clientInfo.name`, folded the same way, equals it or starts with it and
-/// a hyphen: `codex` matches `codex`, `Codex` and `codex-mcp-client`.
+/// a hyphen: `codex` matches `codex`, `Codex` and `codex-mcp-client`. The names `ergon connect`
+/// takes also match the names those clients send (see `known`): `claude-desktop` matches
+/// `claude-ai`.
 public enum ClientKey {
     public static func fold(_ name: String) -> String {
         var out = ""
@@ -107,8 +148,20 @@ public enum ClientKey {
 
     public static func matches(key: String, clientName: String) -> Bool {
         let name = fold(clientName)
-        return name == key || name.hasPrefix(key + "-")
+        if name == key || name.hasPrefix(key + "-") { return true }
+        return known[key]?.contains { name == $0 || name.hasPrefix($0 + "-") } == true
     }
+
+    /// The `clientInfo.name` each client `ergon connect` knows sends, by its `ergon connect` name,
+    /// so `allow --client <name>` uses the same names as `ergon connect <name>`. Codex and Claude
+    /// Code were read from the live clients (docs/local-catalog.md); the other two are what those
+    /// clients are documented to send and are not verified here.
+    public static let known: [String: [String]] = [
+        "codex": ["codex-mcp-client"],
+        "claude-code": ["claude-code"],
+        "claude-desktop": ["claude-ai"],
+        "cursor": ["cursor-vscode"],
+    ]
 }
 
 public struct CatalogError: Error, CustomStringConvertible, Equatable {
@@ -195,9 +248,12 @@ public struct CatalogStore: Sendable {
     }
 
     /// Allows the app's registered tools: reads, plus writes when `writes` is true, or only the
-    /// names in `only`. Returns the grant written.
+    /// names in `only`. With `launch`, a write to the closed app opens it and waits for it.
+    /// Returns the grant written.
     @discardableResult
-    public func allow(_ id: String, writes: Bool = false, only: Set<String> = [], client: String? = nil) throws -> Grant {
+    public func allow(
+        _ id: String, writes: Bool = false, only: Set<String> = [], client: String? = nil, launch: Bool = false
+    ) throws -> Grant {
         if let client, !ClientKey.isValid(client) {
             throw CatalogError("Client \"\(client)\" must be lowercase letters, digits and hyphens, such as codex.")
         }
@@ -217,8 +273,19 @@ public struct CatalogStore: Sendable {
         guard !tools.isEmpty else {
             throw CatalogError("\(id) registers only writes. Pass --writes to allow them.")
         }
+        var target: LaunchTarget?
+        if launch {
+            guard tools.values.contains(.write) else {
+                throw CatalogError("--launch opens \(id) for writes. Allow a write too, with --writes or --only.")
+            }
+            guard let launchTarget = entry.launchTarget else {
+                throw CatalogError(
+                    "\(id) does not register an app bundle and a live socket, so Ergon cannot open it for a write.")
+            }
+            target = launchTarget
+        }
         var list = try allowList()
-        let grant = Grant(command: entry.command, tools: tools)
+        let grant = Grant(command: entry.command, tools: tools, launch: target)
         if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
         try save(list)
         return grant
@@ -313,6 +380,22 @@ public struct AllowedApp: Equatable, Sendable {
     public var command: [String]
     /// Allowed tools that the app still registers, with the effect the user allowed.
     public var tools: [String: Effect]
+    /// The app's live socket. When set, its writes need the app open.
+    public var socket: String?
+    /// Set when the user allowed opening the app for a write and the registration still matches.
+    public var launch: LaunchTarget?
+
+    public init(
+        id: String, name: String, command: [String], tools: [String: Effect], socket: String? = nil,
+        launch: LaunchTarget? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.tools = tools
+        self.socket = socket
+        self.launch = launch
+    }
 }
 
 /// The state of one registered app, for `ergon catalog list`.
@@ -336,6 +419,8 @@ public struct AppStatus: Equatable, Sendable {
     public var entry: AppEntry
     public var state: State
     public var tools: [ToolStatus]
+    /// `*` or client keys whose grant opens the closed app for a write. Empty when none does.
+    public var launchFor: [String] = []
 }
 
 public enum CatalogPolicy {
@@ -347,7 +432,10 @@ public enum CatalogPolicy {
             guard let grant = list.grant(for: entry.id, client: client), grant.command == entry.command else { return nil }
             var tools: [String: Effect] = [:]
             for tool in entry.tools where grant.tools[tool.name] == tool.effect { tools[tool.name] = tool.effect }
-            return tools.isEmpty ? nil : AllowedApp(id: entry.id, name: entry.name, command: entry.command, tools: tools)
+            guard !tools.isEmpty else { return nil }
+            let launch = grant.launch != nil && grant.launch == entry.launchTarget ? grant.launch : nil
+            return AllowedApp(
+                id: entry.id, name: entry.name, command: entry.command, tools: tools, socket: entry.socket, launch: launch)
         }
     }
 
@@ -365,7 +453,8 @@ public enum CatalogPolicy {
                     name: tool.name, effect: tool.effect,
                     allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0))
             }
-            return AppStatus(entry: entry, state: state, tools: tools)
+            let launchFor = current.filter { $0.1.launch != nil && $0.1.launch == entry.launchTarget }.map(\.0)
+            return AppStatus(entry: entry, state: state, tools: tools, launchFor: launchFor)
         }
     }
 }

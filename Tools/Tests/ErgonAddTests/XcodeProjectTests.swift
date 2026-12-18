@@ -4,8 +4,10 @@ import Testing
 import ErgonScan
 
 // Fixture projects in Fixtures/Xcode were written by tuist/XcodeProj 9.17.8 and build with
-// `xcodebuild` unchanged: Plain (one SwiftUI app), Multi (two apps and a test bundle) and
-// Packages (an AppKit app with @NSApplicationMain and an existing local package).
+// `xcodebuild` unchanged: Plain (one SwiftUI app), Multi (two apps and a test bundle),
+// Packages (an AppKit app with @NSApplicationMain and an existing local package), Nested (the
+// project one folder down, in Mac/) and Pods (a CocoaPods-style Shop.xcworkspace holding the app
+// project and Pods/Pods.xcodeproj, a shared Shop scheme, and a DEVELOPMENT_TEAM).
 // Golden diffs live next to them as <Fixture>.add.diff. Set ERGON_UPDATE_GOLDEN=1 to rewrite them.
 
 private let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Xcode")
@@ -32,7 +34,10 @@ struct XcodeFixture {
         }
     }
 
-    var workspace: Workspace { get throws { try Workspace(root: root.path) } }
+    /// `project` is what `--project` would pass, relative to the fixture: a folder or an .xcodeproj.
+    var project: String?
+
+    var workspace: Workspace { get throws { try Workspace(root: project.map { root.appendingPathComponent($0).path } ?? root.path) } }
 
     func read(_ path: String) -> String? { try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
     func write(_ path: String, _ text: String) throws {
@@ -75,6 +80,8 @@ private func expectGolden(_ changes: [FileChange], project: String, golden: Stri
 private let greetingID = "Plain/Greeting.swift#greeting(for:)"
 private let wordsID = "Editor/Words.swift#wordCount(of:)"
 private let titleID = "Notes/Titles.swift#title(of:)"
+private let shoutID = "Mac/Nested/Shout.swift#shout(_:)"
+private let dollarsID = "Shop/Prices.swift#dollars(cents:)"
 
 @Suite("ergon add on Xcode projects")
 struct XcodeProjectTests {
@@ -118,15 +125,18 @@ struct XcodeProjectTests {
     }
 
     @Test(arguments: [("Plain", greetingID, "greeting", nil as String?), ("Multi", wordsID, "wordCount", "Editor"),
-                      ("Packages", titleID, "title", nil)])
+                      ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)])
     func removingTheLastActionRestoresTheProject(name: String, id: String, tool: String, target: String?) throws {
         let fixture = try XcodeFixture(name)
         defer { fixture.cleanUp() }
-        let project = try #require(try FileManager.default.contentsOfDirectory(atPath: fixture.root.path).first { $0.hasSuffix(".xcodeproj") })
-        let before = fixture.read(project + "/project.pbxproj")
+        let pods = fixture.read("Pods/Pods.xcodeproj/project.pbxproj")
         try fixture.add(id, target: target)
-        let folder = try #require(try fixture.workspace.loadManifest()).target.path
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        let project = try #require(manifest.target.project)
+        let folder = manifest.target.path
         try fixture.remove(tool)
+        #expect(fixture.read("Pods/Pods.xcodeproj/project.pbxproj") == pods)
+        let before = try String(contentsOf: fixtures.appendingPathComponent(name + "/" + project + "/project.pbxproj"), encoding: .utf8)
         #expect(fixture.read(project + "/project.pbxproj") == before)
         #expect(fixture.read(folder + "/ErgonActions.generated.swift") == nil)
         #expect(fixture.read(folder + "/ErgonEntry.generated.swift") == nil)
@@ -205,8 +215,12 @@ struct XcodeProjectTests {
         try FileManager.default.copyItem(at: fixture.root.appendingPathComponent("Plain.xcodeproj"),
                                          to: fixture.root.appendingPathComponent("Other.xcodeproj"))
         #expect { try fixture.plan(greetingID) } throws: {
-            ($0 as? AddError)?.description.contains("Found Other.xcodeproj, Plain.xcodeproj") == true
+            ($0 as? AddError)?.description.contains("Found Other.xcodeproj, Plain.xcodeproj. Pass --project <path to the .xcodeproj>") == true
         }
+        // --project names the one to edit.
+        var picked = fixture
+        picked.project = "Plain.xcodeproj"
+        #expect(try picked.add(greetingID).contains { $0.path == "Plain.xcodeproj/project.pbxproj" })
     }
 
     @Test func unreadableProjectIsRefused() throws {
@@ -214,6 +228,163 @@ struct XcodeProjectTests {
         defer { fixture.cleanUp() }
         try fixture.write("Plain.xcodeproj/project.pbxproj", "{ this is not a project")
         #expect { try fixture.plan(greetingID) } throws: { ($0 as? AddError)?.description.contains("could not be read") == true }
+    }
+
+    @Test func projectOneFolderDownIsFound() throws {
+        let fixture = try XcodeFixture("Nested")
+        defer { fixture.cleanUp() }
+        let changes = try fixture.add(shoutID)
+        try expectGolden(changes, project: "Mac/Nested.xcodeproj", golden: "Nested.add.diff")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target == .init(kind: .xcode, name: "Nested", path: "Mac/Nested", project: "Mac/Nested.xcodeproj", product: "Nested"))
+        #expect(manifest.entry?.file == "Mac/Nested/NestedApp.swift")
+        // Paths in the project are relative to its own folder, Mac/.
+        #expect(fixture.read("Mac/Nested.xcodeproj/project.pbxproj")?.contains("relativePath = ../../ergon;") == true)
+        let root = workspace.root
+        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+            command: "xcodebuild -project '\(root)/Mac/Nested.xcodeproj' -target 'Nested' -configuration Debug COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build",
+            notes: []))
+    }
+
+    @Test func projectFlagNamesAProjectInASubfolder() throws {
+        let fixture = try XcodeFixture("Nested")
+        defer { fixture.cleanUp() }
+        // A second project one folder down makes discovery ambiguous.
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("iOS"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: fixture.root.appendingPathComponent("Mac/Nested.xcodeproj"),
+                                         to: fixture.root.appendingPathComponent("iOS/Phone.xcodeproj"))
+        #expect { try fixture.plan(shoutID) } throws: {
+            ($0 as? AddError)?.description == "Found Mac/Nested.xcodeproj, iOS/Phone.xcodeproj. Pass --project <path to the .xcodeproj> to pick one."
+        }
+        var picked = fixture
+        picked.project = "Mac/Nested.xcodeproj"
+        let workspace = try picked.workspace
+        #expect(workspace.root == (try fixture.workspace).root + "/Mac")
+        try picked.add("Nested/Shout.swift#shout(_:)")
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.project == "Nested.xcodeproj" && manifest.target.path == "Nested")
+        #expect(picked.read("Mac/ergon.json") != nil && fixture.read("iOS/Phone.xcodeproj/project.pbxproj")?.contains("Ergon") == false)
+    }
+
+    @Test func podsWorkspaceBuildsWithItsSchemeAndUnsignedForTheTeam() throws {
+        let fixture = try XcodeFixture("Pods")
+        defer { fixture.cleanUp() }
+        let pods = fixture.read("Pods/Pods.xcodeproj/project.pbxproj")
+        let changes = try fixture.add(dollarsID)
+        try expectGolden(changes, project: "Shop.xcodeproj", golden: "Pods.add.diff")
+        // The app project is edited; the Pods project and the workspace are not.
+        #expect(!changes.contains { $0.path.hasPrefix("Pods/") || $0.path.hasPrefix("Shop.xcworkspace") })
+        #expect(fixture.read("Pods/Pods.xcodeproj/project.pbxproj") == pods)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.project == "Shop.xcodeproj")
+        let root = workspace.root
+        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+            command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(root)/.build/xcode/DerivedData' PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Shop.ergon-test' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build",
+            notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), which needs that team's certificate. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
+    }
+
+    @Test func workspaceWithoutASharedSchemeFallsBackToTheTarget() throws {
+        let fixture = try XcodeFixture("Pods")
+        defer { fixture.cleanUp() }
+        try FileManager.default.removeItem(at: fixture.root.appendingPathComponent("Shop.xcodeproj/xcshareddata"))
+        try fixture.add(dollarsID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.hasPrefix("xcodebuild -project '\(workspace.root)/Shop.xcodeproj' -target 'Shop' -configuration Debug PRODUCT_BUNDLE_IDENTIFIER="))
+        #expect(plan.notes.first == "Shop.xcworkspace builds with a shared scheme, and no shared scheme builds Shop. In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
+    }
+
+    @Test func sharedSchemeOfTheProjectIsUsedOnlyWhenItRunsTheTarget() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let root = workspace.root
+        let plain = "xcodebuild -project '\(root)/Plain.xcodeproj' -target 'Plain' -configuration Debug COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build"
+        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(command: plain, notes: []))
+        let scheme = try String(contentsOf: fixtures.appendingPathComponent("Pods/Shop.xcodeproj/xcshareddata/xcschemes/Shop.xcscheme"), encoding: .utf8)
+        let folder = fixture.root.appendingPathComponent("Plain.xcodeproj/xcshareddata/xcschemes")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // A scheme for another target does not count.
+        try scheme.write(to: folder.appendingPathComponent("Shop.xcscheme"), atomically: true, encoding: .utf8)
+        #expect(workspace.xcodeBuild(manifest)?.command == plain)
+        try scheme.replacingOccurrences(of: "Shop", with: "Plain")
+            .write(to: folder.appendingPathComponent("Plain App.xcscheme"), atomically: true, encoding: .utf8)
+        #expect(workspace.xcodeBuild(manifest)?.command == "xcodebuild -project '\(root)/Plain.xcodeproj' -scheme 'Plain App' -configuration Debug -derivedDataPath '\(root)/.build/xcode/DerivedData' COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build")
+    }
+
+    @Test func embeddedVendorFrameworkBuildsUnsigned() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        // An Embed Frameworks phase with Sparkle.framework, as Maccy has, and no team.
+        let path = "Plain.xcodeproj/project.pbxproj"
+        let embed = """
+        objects = {
+        \t\tEEEE00000000000000000001 /* Embed Frameworks */ = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (EEEE00000000000000000002,); name = "Embed Frameworks"; runOnlyForDeploymentPostprocessing = 0; };
+        \t\tEEEE00000000000000000002 = {isa = PBXBuildFile; fileRef = EEEE00000000000000000003; };
+        \t\tEEEE00000000000000000003 = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = Sparkle.framework; sourceTree = "<group>"; };
+        """
+        var text = try #require(fixture.read(path)).replacingOccurrences(of: "objects = {", with: embed)
+        let phases = try #require(text.range(of: "buildPhases = (\n"))
+        text.insert(contentsOf: "\t\t\t\tEEEE00000000000000000001,\n", at: phases.upperBound)
+        try fixture.write(path, text)
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains(" PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.notes == ["Plain embeds Sparkle.framework, signed by its vendor, which an ad hoc signed app cannot load. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+    }
+
+    @Test func sandboxedAppBuildsUnsigned() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        // As LocalizationEditor has it: ad hoc signing, and the sandbox in the entitlements file.
+        let path = "Plain.xcodeproj/project.pbxproj"
+        try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(
+            of: "ENABLE_HARDENED_RUNTIME = YES;", with: "CODE_SIGN_ENTITLEMENTS = Plain/Plain.entitlements;\n\t\t\t\tENABLE_HARDENED_RUNTIME = YES;"))
+        try fixture.write("Plain/Plain.entitlements", """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+            \t<key>com.apple.security.app-sandbox</key>
+            \t<true/>
+            </dict>
+            </plist>
+
+            """)
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains(" PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
+        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), which keeps `mcp` from writing receipts outside its container. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+        // Sandbox off: the plain line again.
+        try fixture.write("Plain/Plain.entitlements", "<plist><dict><key>com.apple.security.app-sandbox</key><false/></dict></plist>\n")
+        #expect(workspace.xcodeBuild(manifest)?.notes == [])
+    }
+
+    @Test func removeAfterTheProjectMovedDropsThePackageByIdentity() throws {
+        let fixture = try XcodeFixture("Packages")
+        defer { fixture.cleanUp() }
+        let before = fixture.read("Notes.xcodeproj/project.pbxproj")
+        try fixture.add(titleID)
+        // The app moves one folder down and its own local package is gone: the project's
+        // "../ergon" and "Packages/NotesKit" point nowhere, and ergon.json still names the checkout.
+        let fm = FileManager.default
+        let moved = fixture.base.appendingPathComponent("deeper/Packages")
+        try fm.createDirectory(at: moved.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.moveItem(at: fixture.root, to: moved)
+        try fm.removeItem(at: moved.appendingPathComponent("Packages"))
+        let workspace = try Workspace(root: moved.path)
+        let manifest = try workspace.remove(name: "title")
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        // Ergon's reference goes by its identity (ergon); NotesKit's is the app's and stays.
+        #expect(try String(contentsOf: moved.appendingPathComponent("Notes.xcodeproj/project.pbxproj"), encoding: .utf8) == before)
     }
 
     @Test func relativePathsAndVersions() {
@@ -229,7 +400,7 @@ struct XcodeProjectTests {
 @Suite("xcodebuild on Xcode fixtures", .enabled(if: ProcessInfo.processInfo.environment["ERGON_XCODEBUILD_TESTS"] == "1"))
 struct XcodeBuildTests {
     @Test(arguments: [("Plain", greetingID, "greeting", nil as String?), ("Multi", wordsID, "wordCount", "Editor"),
-                      ("Packages", titleID, "title", nil)])
+                      ("Packages", titleID, "title", nil), ("Nested", shoutID, "shout", nil), ("Pods", dollarsID, "dollars", nil)])
     func generatedProjectBuildsAndServesItsTool(name: String, id: String, tool: String, target: String?) throws {
         let fixture = try XcodeFixture(name, realErgon: true)
         defer { fixture.cleanUp() }
@@ -237,8 +408,10 @@ struct XcodeBuildTests {
         let workspace = try fixture.workspace
         let manifest = try #require(try workspace.loadManifest())
         let command = try #require(workspace.xcodeBuildCommand(manifest))
-        // Unsigned: fixtures have no team, and the check runs the binary from the build folder.
-        let build = try run("/bin/sh", ["-c", command + " CODE_SIGNING_ALLOWED=NO"], timeout: 900)
+        // Unsigned: the check runs the binary from the build folder. Pods has a team, so its
+        // command already says so; the others sign to run locally, which CI cannot always do.
+        let unsigned = command.contains("CODE_SIGNING_ALLOWED=NO") ? command : command + " CODE_SIGNING_ALLOWED=NO"
+        let build = try run("/bin/sh", ["-c", unsigned], timeout: 900)
         #expect(build.status == 0, "\(build.output.suffix(4000))")
         let binary = try #require(workspace.xcodeBinary(manifest))
         let check = try run(binary, ["mcp", "--check"], timeout: 30, environment: ["ERGON_LOCAL": "1"])

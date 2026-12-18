@@ -151,7 +151,17 @@ final class TypeIndex {
     }
 
     func inheritsLiveObject(_ entry: TypeEntry) -> Bool {
-        !conformances(of: entry, in: liveObjectBases).isEmpty
+        liveObjectBase(of: entry) != nil
+    }
+
+    /// The live framework class `entry` descends from, such as `NSDocument`, or nil.
+    func liveObjectBase(of entry: TypeEntry) -> String? {
+        conformances(of: entry, in: liveObjectBases).first
+    }
+
+    /// Whether `name` is itself a live framework class, for extensions of one.
+    func isLiveObjectBase(_ name: String) -> Bool {
+        liveObjectBases.contains(name)
     }
 
     func isAppIntentsMember(_ entry: TypeEntry) -> Bool {
@@ -428,6 +438,11 @@ struct TypeMapper {
 
     // MARK: Receivers
 
+    /// A new instance of a live app object would not be the one the user sees.
+    static func liveCaveat(_ type: String) -> String {
+        "runs on the \(type) the user is working in, so `ergon add` needs `--receiver current` (Ergon finds it) or `--receiver hook` (your code finds it)"
+    }
+
     func receiver(for member: MemberRaw, issues: inout [BindingIssue]) -> Receiver {
         guard let last = member.enclosingPath.last else {
             return Receiver(kind: .none, type: nil, strategies: [], instanceName: nil, valueType: nil, caveat: nil)
@@ -466,6 +481,13 @@ struct TypeMapper {
         if entry == nil, let witness = valueWitnesses[last] ?? builtin(last), witness != .void {
             receiver.strategies = [.valueInput]
             receiver.valueType = witness
+            return receiver
+        }
+        if entry == nil, index.isLiveObjectBase(last) {
+            // An extension of a framework class, such as `extension NSTextView`.
+            receiver.strategies = [.liveObject]
+            receiver.liveBase = last
+            receiver.caveat = Self.liveCaveat(last)
             return receiver
         }
         guard let entry else {
@@ -511,7 +533,13 @@ struct TypeMapper {
             receiver.valueType = valueType
         }
 
-        let liveObject = entry.kind == .class && index.inheritsLiveObject(entry)
+        let liveBase = entry.kind == .class ? index.liveObjectBase(of: entry) : nil
+        let liveObject = liveBase != nil
+        if let liveBase {
+            receiver.strategies.append(.liveObject)
+            receiver.liveBase = liveBase
+            if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
+        }
         if !liveObject, entry.kind != .enum {
             let explicit = entry.container.inits
             // Prefer an init that neither suspends nor throws.
@@ -532,9 +560,7 @@ struct TypeMapper {
         }
 
         if receiver.strategies.isEmpty {
-            let detail = liveObject
-                ? "`\(typeName)` is a live app object, and a new instance would not be the one the user sees"
-                : "`\(typeName)` has no `static let shared`, no usable `init()`, and is not a JSON value"
+            let detail = "`\(typeName)` has no `static let shared`, no usable `init()`, and is not a JSON value"
             issues.append(BindingIssue(code: .needsReceiver, subject: "receiver", message: "instance member needs a receiver: " + detail,
                                 fix: "make it static, add `static let shared`, or add a static function with no required arguments that returns the right \(simple)"))
         }

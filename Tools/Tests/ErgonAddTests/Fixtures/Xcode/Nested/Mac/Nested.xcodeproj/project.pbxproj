@@ -1,0 +1,187 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2D1F42CA4BCD67002AE0A698 /* NestedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3DB93AD2E3D089414E29139 /* NestedApp.swift */; };
+		F047927F16DE6AA05D389D20 /* Shout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BAF96F77B1EEE4A1C7D271A /* Shout.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		2BAF96F77B1EEE4A1C7D271A /* Shout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shout.swift; sourceTree = "<group>"; };
+		76682F91A51B5D0DEF2E914A /* Nested.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Nested.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C3DB93AD2E3D089414E29139 /* NestedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NestedApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6DF323EB9E14CA8DACE63482 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		01D3827676F405168AF88B8F = {
+			isa = PBXGroup;
+			children = (
+				022EB3BA95466A9C35CA0828 /* Nested */,
+				A7A7B031953F8641EB6B7BAC /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		022EB3BA95466A9C35CA0828 /* Nested */ = {
+			isa = PBXGroup;
+			children = (
+				C3DB93AD2E3D089414E29139 /* NestedApp.swift */,
+				2BAF96F77B1EEE4A1C7D271A /* Shout.swift */,
+			);
+			path = Nested;
+			sourceTree = "<group>";
+		};
+		A7A7B031953F8641EB6B7BAC /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				76682F91A51B5D0DEF2E914A /* Nested.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A4D01955B5397E940F10B20D /* Nested */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D2CC466B91F3AD59172D3DC5 /* Build configuration list for PBXNativeTarget "Nested" */;
+			buildPhases = (
+				76907923289D00B8FA401792 /* Sources */,
+				6DF323EB9E14CA8DACE63482 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Nested;
+			packageProductDependencies = (
+			);
+			productName = Nested;
+			productReference = 76682F91A51B5D0DEF2E914A /* Nested.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		79F7E0F2FECDE5AC8B6A6A85 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = C2C91ACF9C5825E107ACD81C /* Build configuration list for PBXProject "Nested" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 01D3827676F405168AF88B8F;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = A7A7B031953F8641EB6B7BAC /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A4D01955B5397E940F10B20D /* Nested */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		76907923289D00B8FA401792 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2D1F42CA4BCD67002AE0A698 /* NestedApp.swift in Sources */,
+				F047927F16DE6AA05D389D20 /* Shout.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		18748DC18F7748AACD22D931 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Nested;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		5B34CEB9A084B0BD1ED0B367 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Nested;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		81C3754458897ADDC2CBB3EC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		EA8223F035922AA849861B04 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C2C91ACF9C5825E107ACD81C /* Build configuration list for PBXProject "Nested" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EA8223F035922AA849861B04 /* Debug */,
+				81C3754458897ADDC2CBB3EC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D2CC466B91F3AD59172D3DC5 /* Build configuration list for PBXNativeTarget "Nested" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5B34CEB9A084B0BD1ED0B367 /* Debug */,
+				18748DC18F7748AACD22D931 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 79F7E0F2FECDE5AC8B6A6A85 /* Project object */;
+}

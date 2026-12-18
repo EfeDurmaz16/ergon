@@ -9,6 +9,9 @@ public func catalogListJSON(store: CatalogStore, statuses: [AppStatus], open: Se
             "id": .string(entry.id), "name": .string(entry.name), "command": .array(entry.command.map(JSON.string)),
             "sdk": .string(entry.sdk), "state": .string(status.state.rawValue),
             "running": .bool(open.contains(RunningApps.resolved(entry.command[0]))),
+            "bundleID": entry.bundleID.map(JSON.string) ?? .null, "appPath": entry.appPath.map(JSON.string) ?? .null,
+            "socket": entry.socket.map(JSON.string) ?? .null,
+            "launchFor": .array(status.launchFor.map(JSON.string)),
             "tools": .array(
                 status.tools.map { tool in
                     let description = entry.tools.first { $0.name == tool.name }?.description ?? ""

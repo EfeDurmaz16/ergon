@@ -31,14 +31,28 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     public var command: [String]
     public var sdk: String
     public var tools: [Tool]
+    /// The app's bundle identifier, when the executable is inside an app bundle. With `socket`,
+    /// it lets `ergon catalog` open the app for a write when the user allowed that (`--launch`).
+    public var bundleID: String?
+    /// The `.app` bundle path, used to open the app when there is no bundle identifier.
+    public var appPath: String?
+    /// The live socket the running app listens on, when the app serves one. Its writes are
+    /// approved in the open app, so they fail while it is closed.
+    public var socket: String?
 
-    public init(name: String, command: [String], tools: [Tool]) {
+    public init(
+        name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil,
+        socket: String? = nil
+    ) {
         format = Self.currentFormat
         id = Self.id(for: name)
         self.name = name
         self.command = command
         sdk = MCPServer.sdkVersion
         self.tools = tools.sorted { $0.name < $1.name }
+        self.bundleID = bundleID
+        self.appPath = appPath
+        self.socket = socket
     }
 
     /// Kebab case with no underscores, so `<id>__<tool>` splits at its first `__`.
@@ -102,14 +116,22 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
 
 extension MCPServer {
     /// The entry for an app's selected actions.
-    static func catalogEntry(name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String>, command: [String])
-        throws -> CatalogEntry
-    {
+    static func catalogEntry(
+        name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String>, command: [String],
+        liveSocket: String? = nil, bundle: Bundle = .main
+    ) throws -> CatalogEntry {
         let selected = reads.union(writes)
         let tools = try ActionRuntime.describe(actions).filter { selected.contains($0.name) }.map {
             CatalogEntry.Tool(name: $0.name, effect: writes.contains($0.name) ? "write" : "read", description: $0.description)
         }
-        return CatalogEntry(name: name, command: command, tools: tools)
+        let appPath = bundle.bundleURL.pathExtension == "app" ? bundle.bundleURL.resolvingSymlinksInPath().path : nil
+        var socket: String?
+        #if canImport(Darwin)
+        if let liveSocket { socket = try? LiveSocket.path(for: liveSocket) }
+        #endif
+        return CatalogEntry(
+            name: name, command: command, tools: tools, bundleID: appPath == nil ? nil : bundle.bundleIdentifier,
+            appPath: appPath, socket: socket)
     }
 
     /// This process's own executable, resolved, or nil when it cannot be found.

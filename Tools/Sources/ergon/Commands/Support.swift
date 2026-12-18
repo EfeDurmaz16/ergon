@@ -7,20 +7,26 @@ import Foundation
 let usage = """
 usage:
   ergon scan [path] [--json] [--include-tests]
+  ergon add [--project path] [--target name-or-folder] [--dry-run]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
-            [--check | --no-check] [--preview | --no-preview] [--dry-run] [--force]
+            [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
+            [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
+            [--context selection|none] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
+  ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
+  ergon verify --writes [--live] [--project path] [--binary path] [--json]
+  ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
-  ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...
+  ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
@@ -31,7 +37,9 @@ usage:
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
-  add       Select a candidate in ergon.json and regenerate the binding. You must say --read or --write.
+  add       Without an id: list the candidates, pick by number, and answer read or write for each.
+            With an id: select that candidate in ergon.json and regenerate the binding. You must
+            say --read or --write.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)
@@ -40,6 +48,16 @@ usage:
               number=none                                removes the limit
             --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
             app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
+            --receiver binds a member of a live app object, such as a document, a window or a text view:
+              current   Ergon finds the front one, or the one with focus, on every call
+              hook      your ErgonReceiver<Type> conformance finds it
+            --context selection pins a write to the document, text and selection shown in the approval
+            prompt. If any of them changed before the write runs, nothing is written and the client
+            gets context_changed.
+            --strong also asks for Touch ID or the account password after the app's prompt, which a
+            process pressing buttons through Accessibility cannot answer.
+            A write with the same arguments within 10 minutes of a success is refused as a duplicate
+            (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
@@ -47,6 +65,15 @@ usage:
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
+            --writes checks every write without running it: listed as a write, the approval and
+            repeat rules ergon.json records, and refused while the app is closed. --writes --live
+            walks each write with an example through Deny, Approve and a repeat in the open app;
+            you press the buttons, and it changes real data once per write.
+  log       Show what AI clients did through an app: time, tool, read or write, result and
+            duration. Arguments and results are never printed. The app is the one named, else
+            the one in this project's ergon.json, else the only app with a log. --dir reads a
+            folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a
+            log's hash chain does not verify.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
@@ -57,6 +84,7 @@ usage:
                       or only the named tools. New apps are not allowed until you run this.
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
+                      --launch: a write while the app is closed opens it and waits for it first.
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its
@@ -171,7 +199,7 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
+        fail("No built app at \(binary). Build it first: ergon build (runs \(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }

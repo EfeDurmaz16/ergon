@@ -95,6 +95,25 @@ import FoundationModels
         #expect(secondReceipt.id == firstReceipt.id)
     }
 
+    /// The duplicate rule is a retry guard, not a lifetime ban: "clear the history" typed again
+    /// tomorrow, and approved again, has to run. Same 10 minute window as the MCP path.
+    @available(macOS 26.0, iOS 26.1, *)
+    @Test func theSameIntentApprovedAgainAfterTheWindowRunsAgain() async throws {
+        let spy = SpyConsequentialTool()
+        let engine = try makeEngine(tools: [spy])
+        let gate = try #require(engine.gatedTools.first as? ConsequentialGate<SpyConsequentialTool>)
+
+        _ = try await gate.call(arguments: .init(value: "x"))
+        let firstReceipt = try await engine.approve(try #require(engine.pendingApprovals.first).id)
+
+        engine.now = { Date().addingTimeInterval(601) }
+        _ = try await gate.call(arguments: .init(value: "x"))
+        let secondReceipt = try await engine.approve(try #require(engine.pendingApprovals.first).id)
+
+        #expect(spy.executionCount == 2)
+        #expect(secondReceipt.id != firstReceipt.id)
+    }
+
     @available(macOS 26.0, iOS 26.1, *)
     @Test func differentArgumentsGetDifferentKeys() async throws {
         let spy = SpyConsequentialTool()
