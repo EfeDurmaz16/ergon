@@ -1,6 +1,7 @@
 @testable import ErgonAdd
 import ErgonMark
 import ErgonScan
+import ErgonVerify
 import Foundation
 import Testing
 @testable import ergon
@@ -202,5 +203,23 @@ struct InitPlanTests {
         try #require(bound == 0 && listen(fd, 1) == 0)
         #expect(LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
         #expect(LiveApp.openCommand(binary: "/Apps/My App.app/Contents/MacOS/My App") == "open '/Apps/My App.app'")
+    }
+
+    /// A read marked needsApp goes to the open app, and is named as not checked when it is closed.
+    @Test func readsThatNeedTheAppAreSplitOff() throws {
+        let root = "/tmp/ergon-need-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        #expect(LiveNeed.tools(root: root).isEmpty)
+        try #"{"actions":[{"name":"selected","needsApp":true},{"name":"items"},{"name":"old","needsApp":false}]}"#
+            .write(toFile: root + "/ergon.json", atomically: true, encoding: .utf8)
+        let needing = LiveNeed.tools(root: root)
+        #expect(needing == ["selected"])
+        let cases = ["items", "selected"].map { VerifyCase(tool: $0, arguments: [:], expected: 1) }
+        let open = LiveNeed.split(cases, needing: needing, appIsOpen: true)
+        #expect(open.closed.map(\.tool) == ["items"] && open.live.map(\.tool) == ["selected"] && open.notChecked.isEmpty)
+        let closed = LiveNeed.split(cases, needing: needing, appIsOpen: false)
+        #expect(closed.closed.map(\.tool) == ["items"] && closed.live.isEmpty && closed.notChecked.map(\.tool) == ["selected"])
+        #expect(LiveNeed.notCheckedLine("selected", open: "open X.app").contains("app_not_running"))
     }
 }

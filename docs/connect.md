@@ -300,6 +300,14 @@ stops before any call with `app_not_running` and how to open the app, because a 
 entry may answer reads from a second process and that answer would pass for the app's. It works
 through Codex (the default) and with `--direct`.
 
+A read marked `"needsApp": true` in `ergon.json` needs no flag. Plain `ergon verify`, and so
+`ergon init`, checks it against the app when the app is open, and when it is closed prints
+`not checked <tool> app_not_running` with how to open the app. A read that was not checked does
+not fail the run; a read checked with `--live` while the app is closed does.
+
+`scripts/sandbox-check.sh <ergon> --gui` proves the same on a signed, sandboxed app, whose
+socket is in its container.
+
 ## `ergon version --check`
 
 ```sh
