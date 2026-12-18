@@ -23,8 +23,21 @@ final class AppProcess: @unchecked Sendable {
     private(set) var serverName: String?
     private(set) var sdkVersion: String?
 
-    init(app: AllowedApp, environment: [String: String]) {
+    /// What the app is told the client is called. The app shows it in its approval prompt and
+    /// writes it to its receipts.
+    private let clientName: String
+
+    /// The name an app sees for a client that reaches it through the catalog: the client's own
+    /// name, cut to 20 characters so the whole text fits the 40 the prompt shows, and marked as
+    /// arriving through the catalog. Without a name, the catalog alone.
+    static func relayedName(_ client: String?) -> String {
+        guard let client, !client.isEmpty else { return "Ergon catalog" }
+        return String(client.prefix(20)) + " via Ergon catalog"
+    }
+
+    init(app: AllowedApp, environment: [String: String], client: String? = nil) {
         self.app = app
+        clientName = Self.relayedName(client)
         process = LineProcess(
             executable: URL(filePath: app.command[0]), arguments: Array(app.command.dropFirst()),
             environment: environment, directory: FileManager.default.temporaryDirectory)
@@ -41,7 +54,7 @@ final class AppProcess: @unchecked Sendable {
             "initialize",
             [
                 "protocolVersion": .string(Self.protocolVersion), "capabilities": .object([:]),
-                "clientInfo": ["name": "ergon-catalog", "version": "1"],
+                "clientInfo": ["name": .string(clientName), "version": "1"],
             ], timeout: timeout)
         guard reply["result"] != nil else { throw AppProcessError("\(app.name) refused initialize: \(reply.compactText)") }
         lock.withLock {
