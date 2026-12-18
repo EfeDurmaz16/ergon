@@ -26,7 +26,7 @@ public enum ErgonClientError: Error, Sendable, Equatable, CustomStringConvertibl
 /// "Error codes"). Any other code is `.unknown`, so a new code never breaks a client.
 public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved
-    case writePending, clientClosed, contextChanged, toolFailed, unverified
+    case writePending, clientClosed, contextChanged, toolFailed, unverified, accessOff, paused, rateLimited
     case unknownTool, launchFailed, launchTimeout, appUnreachable
     case appMissing, commandChanged, effectChanged, allowlistUnreadable, unknownResource, appPaused, unknownApp
     case unknown(String)
@@ -36,6 +36,7 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
         "approval_timeout": .approvalTimeout, "strong_auth_failed": .strongAuthFailed, "duplicate": .duplicate,
         "unresolved": .unresolved, "write_pending": .writePending, "client_closed": .clientClosed,
         "context_changed": .contextChanged, "tool_failed": .toolFailed, "unverified": .unverified,
+        "access_off": .accessOff, "paused": .paused, "rate_limited": .rateLimited,
         "unknown_tool": .unknownTool, "launch_failed": .launchFailed, "launch_timeout": .launchTimeout,
         "app_unreachable": .appUnreachable, "app_missing": .appMissing, "command_changed": .commandChanged,
         "effect_changed": .effectChanged, "allowlist_unreadable": .allowlistUnreadable, "app_paused": .appPaused, "unknown_app": .unknownApp,
