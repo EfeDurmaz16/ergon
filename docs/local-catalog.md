@@ -55,7 +55,7 @@ Use the names `ergon connect` takes. Each also matches the name that client send
 | `codex` | `codex-mcp-client` | Recorded from Codex 0.172 ([two-clients.json](../Connect/examples/clients/evidence-catalog/two-clients.json)) |
 | `claude-code` | `claude-code` | Recorded from Claude Code 2.1.340 (same file) |
 | `claude-desktop` | `claude-ai` | Not checked here |
-| `cursor` | `cursor-vscode` | Not checked here |
+| `cursor` | `Cursor` (CLI), `cursor-vscode` (editor) | CLI recorded from cursor-agent 2026.11.22 ([Clients](#clients)); the editor's name is not checked here. `cursor` matches both |
 
 `CatalogClientNamesTests` in `Tools` fails when `ergon connect` gains a client this table lacks.
 
@@ -263,6 +263,20 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 - **Revoke.** Removes that one grant. Revoking "Any client" removes `apps.<id>` only and keeps client grants (`ergon catalog deny <id>` without `--client` removes them all).
 - **Receipts.** Each app's folder by the `ergon log` rule (`<app>/Ergon` under Application Support, inside the container for a sandboxed app, or `$ERGON_RECEIPTS_DIR`). When several apps share one folder, as with `ERGON_RECEIPTS_DIR`, it is read once and its rows carry no app name.
 - **Code.** All logic is in `ErgonBarKit` (`Bar`, Foundation only) and the views in `ErgonBarUI`; the executable is one `MenuBarExtra`. `ErgonBarTests` covers the model against temporary folders and renders the view offscreen (an `NSHostingView` that is never put in a window) to `/tmp/ergon-bar-render-<pid>/bar.png`.
+
+## Clients
+
+`ergon connect` writes one entry per client; it has no `env`, so `ergon catalog mcp` gets whatever environment the client passes. Checked on 2026-12-19 with a fake `HOME` (a new `/tmp` folder; the real client configs were not touched), a temporary catalog holding the fake app, and `ergon connect codex claude-code cursor`. To see what each client sends, the entry's command was then pointed at a wrapper that pins `ERGON_CATALOG_DIR` and records both directions; the shape was otherwise unchanged.
+
+| Client | File | Entry `ergon connect` writes | Verified with the real CLI | `list_changed` |
+| --- | --- | --- | --- | --- |
+| Claude Code 2.1.340 | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR`) | `"mcpServers": {"ergon": {"type": "stdio", "command": "<ergon>", "args": ["catalog", "mcp"]}}` | `claude mcp add --scope user ergon -- <ergon> catalog mcp` writes the same entry plus `"env": {}`; `ergon connect` reads it as already configured. `claude mcp list` and `mcp get` show it Connected. Each health check first sends `server/discover` (protocol `2026-07-28`), gets `-32601`, then runs `initialize` (`clientInfo.name` `claude-code`, capabilities `roots.listChanged`, `elicitation`) and `tools/list`. | Not observed here: a session needs a model turn. Claude Code documents that an interactive session re-fetches tools, prompts and resources on `list_changed`, and `-p` re-fetches tools only ([docs](https://code.claude.com/docs/en/mcp)). |
+| Cursor CLI (cursor-agent 2026.11.22) | `~/.cursor/mcp.json` | `"mcpServers": {"ergon": {"command": "<ergon>", "args": ["catalog", "mcp"]}}` (no `type`) | `cursor-agent mcp list` reads it (`not loaded (needs approval)` until `mcp enable ergon`, which writes `~/.cursor/cli-config.json`), then `ready`. `mcp list-tools ergon` lists `ergon_apps`, `fake__echo`, `fake__extra`. It sends `initialize` (`clientInfo.name` `Cursor` 1.0.0, protocol `2025-11-25`), `tools/list` and `resources/list`. It also fetched feature flags over the network (`statsig-cache.json`). | Not observed: each CLI command is one short session. Cursor's forum reports that the editor and CLI do not reliably re-list on `tools/list_changed`; restarting or editing the entry does ([thread](https://forum.cursor.com/t/mcp-notifications-tools-list-changed-not-acted-on-mid-session/161459)). Assume a new session is needed. |
+| Codex 0.172 | `~/.codex/config.toml` (or `$CODEX_HOME`) | `[mcp_servers.ergon]` with `command`, `args = ["catalog", "mcp"]`, `startup_timeout_sec = 30` | `codex mcp list` and `mcp get ergon` read it (`enabled`, stdio); these do not start the server. Live sessions were recorded earlier ([evidence](../Connect/examples/clients/evidence-catalog/README.md)). | Verified earlier: only with `features.mcp_tool_list_changed = true` ([below](#codex-and-toolslist_changed)). |
+
+What this means for a user: after `allow`, `deny`, `pause` or `resume`, Codex with the feature on and an interactive Claude Code session should pick up the change; with Cursor, and with Codex without the feature, start a new session. Calls by name always reach the catalog, which checks the allowlist on every call.
+
+Not covered: the Cursor editor (not launched), Claude Desktop (not launched), and any model turn.
 
 ## Codex and `tools/list_changed`
 
