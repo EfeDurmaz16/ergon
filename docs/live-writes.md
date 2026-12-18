@@ -4,12 +4,13 @@ A document app's actions are methods of live objects: the open document, a text 
 
 It assumes you have done the [quickstart](quickstart.md) up to [Writes](quickstart.md#writes).
 
-## Two questions to answer
+## Three questions to answer
 
 | Question | Flag | Answer |
 |---|---|---|
 | Which object does the action run on? | `--receiver` | `current`: Ergon finds the one the user is working in. `hook`: your code finds it. |
 | Does the write depend on what is selected or shown right now? | `--context selection` | Yes: pin it. If the selection, the text or the front document changes after the prompt appears, nothing is written. |
+| Can the user see what it will change before approving? | `--show-changes` | Yes for text: the prompt lists the lines that go and the lines that come. |
 
 A read needs only the first one. A read has no approval, so there is nothing for a context to outlive.
 
@@ -33,6 +34,7 @@ A SwiftUI model class (`@Observable`, `ObservableObject`, `ReferenceFileDocument
 | An `NSTextView`, another view, or a view controller | The one with focus in the front window, else the first in that window | Nothing |
 | A model class shown by a SwiftUI view | The model the front window attached | `.ergonLive(model)` on the view |
 | A model class shown by an AppKit window | The model the front window attached | `ErgonLiveObject.attach(model, to: window)` |
+| A `FileDocument` struct | The value the front window edits | `.ergonLive($document)` on the view |
 | Anything else, or a UIKit object | Nothing: use `--receiver hook` | An `ErgonReceiver<Type>` conformance |
 
 With several windows, each window attaches its own model and the front one wins:
@@ -41,6 +43,15 @@ With several windows, each window attaches its own model and the front one wins:
 WindowGroup {
     LibraryView(library: library)
         .ergonLive(library)
+}
+```
+
+A `FileDocument` struct is a value, so there is no object to find. The view hands over its binding instead, and a `mutating` member becomes bindable: the generated code reads the value, runs the member, and writes the result back through the binding. In a `DocumentGroup` that puts the change on the undo stack.
+
+```swift
+DocumentGroup(newDocument: MemoFile()) { file in
+    TextEditor(text: file.$document.text)
+        .ergonLive(file.$document)
 }
 ```
 
@@ -69,6 +80,7 @@ What is recorded when the write is staged, and compared again after Approve:
 | An `NSTextView`, or a SwiftUI `TextEditor` | The document, the window, a hash of the whole text, the selected ranges | Nothing |
 | An `NSTableView`, `NSOutlineView`, or a SwiftUI `List` or `Table` | The selected rows, the text those rows show, the number of rows | Nothing |
 | Your model, such as `selection: Set<Note.ID>` | What you return | An `ErgonContextProviding` conformance |
+| A `FileDocument` struct | A hash of the whole value, and the selection of the view that shows it | `Hashable` on the struct |
 
 In a window with both a list and an editor, the one with focus counts, because that is the selection the user sees highlighted.
 
@@ -93,10 +105,44 @@ Limits to know:
 - A SwiftUI `List` and `TextEditor` are read through the AppKit views under them. SwiftUI does not promise that, and the fixture's self-test in CI is what checks it. If your model owns the selection, the conformance above does not depend on it.
 - The check is about the app's own state. It does not know about a file changed on disk by another program.
 
+## Show what will change
+
+By default the prompt of a pinned write shows the document name and what is selected. That says where the write lands, not what it does. `--show-changes` makes the prompt show the result:
+
+```text
+dupes.txt: 3 lines removed, from line 3.
+
+- apple
+  plum
+- pear
+- apple
+```
+
+You write no preview code. Before the prompt appears, the generated code tries your action without letting it write:
+
+| Receiver | How the action is tried | What can go wrong |
+|---|---|---|
+| A text view, or anything whose window has one | On the real view, with a stand-in delegate that records every change the view is asked for and refuses it. Undo registration is off for that moment. | An action that changes `textStorage` without asking first is not stopped. See below. |
+| A `FileDocument` struct | On a copy of the value | Nothing reaches the document. A member with side effects outside the value still has them. |
+
+The text view route depends on your action editing the way AppKit expects. That is `insertText(_:replacementRange:)`, or this:
+
+```swift
+guard textView.shouldChangeText(in: range, replacementString: new) else { return }
+textView.textStorage?.replaceCharacters(in: range, with: new)
+textView.didChangeText()
+```
+
+Undo depends on the same asking, so an action behind a menu item almost always does it. If yours does not, the try really changes the text. Ergon notices that the text is different afterwards, puts it back, and the prompt says the change cannot be shown. Do not use `--show-changes` for such an action: write a `--preview` hook instead.
+
+After Approve the write is still pinned, so what runs is what was shown: if anything changed in between, nothing is written.
+
+Not covered: an `async` action cannot be tried in place, and `ergon add` says so. A write on a table or on a model class shows the selected rows, not a before and after, because there is no general way to try it without doing it. Use a `--preview` hook there.
+
 ## What the person using your app sees
 
 1. They ask their AI client for something, for example to delete the duplicate lines they selected.
-2. A sheet opens on your app's front window. It names the client, the tool and what it will act on. For a pinned write without `--preview`, that is the document name and the selected text or rows. Deny is the default button.
+2. A sheet opens on your app's front window. It names the client, the tool and what it will act on. With `--show-changes` that is the lines that go and the lines that come. Otherwise, for a pinned write, it is the document name and the selected text or rows. Deny is the default button.
 3. On Approve, your method runs once, on the same object a menu command would use. If it registers with the undo manager, Edit > Undo reverses it.
 4. If they changed the selection, edited the text, or switched documents while the sheet was open, Approve writes nothing. The client is told why and can ask again.
 
@@ -135,5 +181,5 @@ Use the check for a selection your action must not run on. An `@IBAction` that t
 
 | Where | What it shows |
 |---|---|
-| [Examples/CotEditor/Live](../Examples/CotEditor/Live) | A real editor: two `ergon add` commands and 39 hand-written lines bind CotEditor's own Delete Duplicate Lines, with native Undo |
-| [Tools/Tests/ErgonAddTests/Fixtures/Live/Desk](../Tools/Tests/ErgonAddTests/Fixtures/Live/Desk) | One file per receiver: `NSDocument`, `NSTextView`, a table in a view controller, a SwiftUI model with its own selection, a SwiftUI `TextEditor`. `Desk --self-test` calls each generated tool and changes the app while the approval is open |
+| [Examples/CotEditor/Live](../Examples/CotEditor/Live) | A real editor: two `ergon add` commands and 34 hand-written lines bind CotEditor's own Delete Duplicate Lines, with native Undo and a generated list of the lines it will delete |
+| [Tools/Tests/ErgonAddTests/Fixtures/Live/Desk](../Tools/Tests/ErgonAddTests/Fixtures/Live/Desk) | One file per receiver: `NSDocument`, `NSTextView`, a table in a view controller, a SwiftUI model with its own selection, a SwiftUI `TextEditor`, a `FileDocument` struct. `Desk --self-test` calls each generated tool and changes the app while the approval is open |

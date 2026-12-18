@@ -49,6 +49,8 @@ extension CodeGenerator {
         case .string(swift: "UUID", format: _): return ("UUID", nil)
         // A URL is a JSON string: the path for a file URL, the whole URL otherwise.
         case .string(swift: "URL", format: _): return ("String", { "ActionValue.text(\($0))" })
+        // Bytes are a base64 string, the form `Data` encodes itself as.
+        case .string(swift: "Data", format: _): return ("String", { "\($0).base64EncodedString()" })
         case .string(swift: "Substring", format: nil), .string(swift: "Character", format: _): return ("String", { "String(\($0))" })
         case .integer: return ("Int", { "Int(clamping: \($0))" })
         case .number: return ("Double", { "Double(\($0))" })
@@ -64,7 +66,6 @@ extension CodeGenerator {
             if convert("x") == "\(value.swift)(x)" { return ("[\(value.swift)]", { "\($0).map(\(value.swift).init)" }) }
             return ("[\(value.swift)]", { "\($0).map { \(item) in \(convert(item)) }" })
         case let .object(name, properties):
-            if name == "NSRange" { throw NotGeneratable(description: "return the location and length as separate values or a Codable struct") }
             let wrapper = try makeWrapper(name, properties, wrappers: &wrappers, depth: depth)
             return (wrapper, { "\(wrapper)(\($0))" })
         case let .entity(name, properties):

@@ -15,6 +15,8 @@ extension CodeGenerator {
         case entity(type: String)
         /// A Codable value decoded whole from a JSON object.
         case object
+        /// `NSRange` or a Core Graphics value, decoded as one of ErgonCore's named-field shapes.
+        case shape
     }
 
     struct InputPlan {
@@ -46,6 +48,8 @@ extension CodeGenerator {
         var hookType: String { (isEntity ? swiftType : valueType) + (mode == .required ? "" : "?") }
     }
 
+    /// Framework values that encode as bare arrays, and the ErgonCore type that reads their named fields.
+    static let shapes: [String: String] = ["NSRange": "ActionRange", "CGPoint": "ActionPoint", "CGSize": "ActionSize", "CGRect": "ActionRect"]
     private static let integerTypes: Set<String> = ["Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"]
     private static let numberTypes: Set<String> = ["Float", "CGFloat", "Float32", "Float64", "TimeInterval"]
 
@@ -67,6 +71,8 @@ extension CodeGenerator {
         case let .enumeration(name, "string", cases):
             return ("String", name, .failable { "\(name)(rawValue: \($0))" }, cases.map(\.rawValue))
         case let .entity(name, _): return ("String", name, .entity(type: name), nil)
+        case let .object(name, _) where Self.shapes[name] != nil:
+            return (Self.shapes[name] ?? name, name, .shape, nil)
         case let .object(name, _):
             _ = try objectSchema(type, subject: subject, depth: 0)
             return (name, name, .object, nil)
@@ -153,6 +159,9 @@ extension CodeGenerator {
         switch bare {
         case let .enumeration(_, "string", cases):
             return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(flag)\(limits))"
+        case .object("NSRange", _):
+            let zero = ", limits: InputLimits(minimum: 0)"
+            return ".object(\(literal(name)), type: \"NSRange\", [\n    .input(\"location\", Int.self\(zero)),\n    .input(\"length\", Int.self\(zero)),\n]\(flag))"
         case let .object(typeName, _):
             return ".object(\(literal(name)), type: \(literal(typeName)), [\n" + (try objectFields(bare, subject: name, depth: depth)) + "\n]\(flag))"
         case let .array(.object(typeName, properties)):
@@ -238,6 +247,13 @@ extension CodeGenerator {
             return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(name))"]
         case .object:
             return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(required ? "decoded" : "decodedIfPresent")(\(name))"]
+        case .shape:
+            let one = plan.isArray ? "\(raw).map(\\.value)" : "\(raw).value"
+            if required {
+                return ["let \(raw): \(plan.swiftType) = try inputs.decoded(\(name))", "let \(plan.variable) = \(one)"]
+            }
+            return ["let \(raw): \(plan.swiftType)? = try inputs.decodedIfPresent(\(name))",
+                    "let \(plan.variable) = \(raw).map { \(plan.isArray ? "$0.map(\\.value)" : "$0.value") }"]
         case let .entity(type):
             guard lookUpEntities else {
                 return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(name))"]

@@ -186,4 +186,24 @@ struct ConnectorTests {
         #expect(!ServerEntry.app(name: "timesheet", binary: "/x/Timesheet").isCatalog)
         #expect(!ServerEntry(name: "ergon", command: "/x/ergon", args: ["mcp"]).isCatalog)
     }
+
+    @Test func aCatalogEntryWrittenByHandIsUpdatedNotDoubled() throws {
+        let home = try FakeHome()
+        defer { home.remove() }
+        // The quickstart's block, with an ergon that has since moved.
+        try home.write(.codex, """
+            [mcp_servers.ergon-catalog]
+            command = "/old/place/ergon"
+            args = ["catalog", "mcp"]
+
+            """)
+        let plan = try Connector.plan(.codex, entry: catalog, environment: home.environment)
+        #expect(plan.action == .update)
+        #expect(plan.entry.name == "ergon-catalog")
+        try Connector.apply(plan)
+        let servers = try Connector.servers(.codex, environment: home.environment)
+        #expect(servers.keys.sorted() == ["ergon-catalog"])
+        #expect(servers["ergon-catalog"]?.command == "/opt/homebrew/bin/ergon")
+        #expect(try Connector.plan(.codex, entry: catalog, environment: home.environment).action == .unchanged)
+    }
 }

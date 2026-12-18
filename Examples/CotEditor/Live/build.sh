@@ -32,8 +32,8 @@ view='CotEditor/Sources/Document Window/Text View'
  "$ergon" add "CotEditor/Sources/Ergon/ErgonCotEditor.swift#EditorTextView.selectionInfo" --read \
      --receiver current --target CotEditor --ergon-path "$engine"
  "$ergon" add "$view/EditorTextView+LineProcessing.swift#EditorTextView.deleteDuplicateLine(_:)" --write \
-     --name deleteDuplicateLines --receiver current --context selection --check --preview \
-     --description "Ask the user to delete duplicate lines in the current selection of the frontmost CotEditor document. CotEditor shows the lines before and after and runs it only if the user clicks Approve.")
+     --name deleteDuplicateLines --receiver current --context selection --check --show-changes \
+     --description "Ask the user to delete duplicate lines in the current selection of the frontmost CotEditor document. CotEditor shows the lines it would delete and runs it only if the user clicks Approve.")
 cp -R "$here/ErgonBridge/Sources" "$source_dir/Packages/ErgonBridge/"
 cat > "$source_dir/Packages/ErgonBridge/Package.swift" <<SWIFT
 // swift-tools-version: 6.1

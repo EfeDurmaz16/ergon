@@ -390,4 +390,126 @@ struct PolicyGeneratorTests {
         #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, preview: true)) }
         #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, limits: ["rate=1..."])) }
     }
+
+    // MARK: Reads that change something
+
+    private static let cacheSwift = """
+    import Foundation
+
+    enum Cache {
+        /// The number of cached rows. Also rewrites the cache file.
+        static func rowCount() throws -> Int {
+            try Data().write(to: URL(filePath: "/tmp/cache"))
+            return 3
+        }
+    }
+
+    """
+    private static let cacheID = "Sources/Timesheet/Cache.swift#Cache.rowCount()"
+
+    @Test func aReadThatWritesAFileIsRefusedUntilTheDeveloperAcceptsIt() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Cache.swift", Self.cacheSwift)
+
+        let refused = #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: Self.cacheID, effect: .read)) }
+        #expect(refused?.description.contains("fileSystemWrite") == true)
+        #expect(refused?.description.contains("--accept-effect") == true)
+        #expect(try fixture.workspace.loadManifest() == nil)
+
+        // As a write it needs no acceptance, and records none.
+        try fixture.add(AddRequest(candidateID: Self.cacheID, effect: .write))
+        #expect(try fixture.workspace.loadManifest()?.actions.first?.acceptedEffects == nil)
+
+        // A write turned into a read is asked again.
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: Self.cacheID, effect: .read)) }
+        var accept = AddRequest(candidateID: Self.cacheID, effect: .read)
+        accept.acceptEffect = true
+        try fixture.add(accept)
+        #expect(try fixture.workspace.loadManifest()?.actions.first?.acceptedEffects == ["fileSystemWrite"])
+
+        // Recording an example later does not ask again: nothing new appeared.
+        try fixture.add(AddRequest(candidateID: Self.cacheID, effect: .read, example: .init(arguments: [:], expected: 3)))
+        #expect(try fixture.workspace.loadManifest()?.actions.first?.acceptedEffects == ["fileSystemWrite"])
+    }
+
+    @Test func aNewSideEffectInAnAcceptedReadIsFlaggedAndRefusedAgain() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Cache.swift", Self.cacheSwift)
+        var accept = AddRequest(candidateID: Self.cacheID, effect: .read)
+        accept.acceptEffect = true
+        try fixture.add(accept)
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        #expect(EffectGate.findings(manifest, report: try workspace.scan(manifest)).isEmpty)
+
+        // The function now also changes a default. The accepted list does not cover that.
+        try fixture.write(
+            "Sources/Timesheet/Cache.swift",
+            Self.cacheSwift.replacingOccurrences(of: "return 3", with: "UserDefaults.standard.set(1, forKey: \"n\")\n        return 3"))
+        manifest = try #require(try workspace.loadManifest())
+        let findings = EffectGate.findings(manifest, report: try workspace.scan(manifest))
+        #expect(findings.map(\.tool) == ["rowCount"])
+        #expect(findings.first?.hints.map(\.code) == [.userDefaultsWrite])
+        #expect(findings.first?.summary.contains("--write") == true)
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: Self.cacheID, effect: .read)) }
+    }
+
+    @Test func aPlainReadNeedsNoAcceptance() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.add(AddRequest(candidateID: hoursID, effect: .read))
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.actions.first?.acceptedEffects == nil)
+        #expect(EffectGate.findings(manifest, report: try fixture.workspace.scan(manifest)).isEmpty)
+    }
+
+    // MARK: The about text
+
+    @Test func theAboutTextReachesEveryGeneratedServerCall() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Log.swift", logSwift)
+        let entry = "Sources/Timesheet/ErgonEntry.generated.swift"
+        let actions = "Sources/Timesheet/ErgonActions.generated.swift"
+
+        // Without it, no generated line mentions it.
+        try fixture.add(AddRequest(candidateID: hoursID, effect: .read))
+        #expect(fixture.read(entry)?.contains("about") == false)
+        #expect(try fixture.workspace.loadManifest()?.about == nil)
+
+        // A read only: the one call in the entry carries it, escaped as a Swift string.
+        var request = AddRequest(candidateID: hoursID, effect: .read)
+        request.about = "  Tracks \"hours\"\n per project.  "
+        try fixture.add(request)
+        #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#)
+        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+
+        // With a write, the relay call and the live server in the app carry the same text.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write))
+        #expect(try fixture.workspace.loadManifest()?.about == #"Tracks "hours" per project."#, "a later add keeps it")
+        #expect(fixture.read(entry)?.contains(#"prepare: ErgonActions.prepare, about: "Tracks \"hours\" per project.")"#) == true)
+        #expect(fixture.read(actions)?.contains(#"writes: writes, about: "Tracks \"hours\" per project.","#) == true)
+
+        // Empty removes it from ergon.json and from every call.
+        request.about = ""
+        try fixture.add(request)
+        #expect(try fixture.workspace.loadManifest()?.about == nil)
+        #expect(fixture.read(entry)?.contains("about") == false)
+        #expect(fixture.read(actions)?.contains("about:") == false)
+    }
+
+    @Test func theAboutTextMustBeShortPlainText() throws {
+        #expect(try Workspace.aboutText(" a\n\tb ") == "a b")
+        #expect(try Workspace.aboutText("   ") == nil)
+        #expect(try Workspace.aboutText(String(repeating: "a", count: 2000))?.count == 2000)
+        #expect(throws: AddError.self) { try Workspace.aboutText(String(repeating: "a", count: 2001)) }
+        #expect(throws: AddError.self) { try Workspace.aboutText("hidden\u{202E}text") }
+        #expect(throws: AddError.self) { try Workspace.aboutText("bell\u{0007}") }
+        // main.swift apps get the same argument on their inserted line.
+        let edited = editMainSwift("import AppKit\nrun()\n", appName: "Notes", about: "Keeps notes.")
+        #expect(edited.contains(#"prepare: ErgonActions.prepare, about: "Keeps notes.") "#))
+        #expect(editMainSwift(edited, appName: "Notes") == editMainSwift("import AppKit\nrun()\n", appName: "Notes"))
+    }
 }

@@ -239,9 +239,17 @@ extension ErgonContextToken {
             }
             return token
         }
-        guard let source = ErgonLiveObject.selectionSource(for: object) else { return nil }
+        // A value a window edits: what it holds is part of the version, whatever view shows it.
+        let held = (object as? ErgonAnyLiveValue).flatMap { $0.anyValue as? AnyHashable }.map { ":value:\($0.hashValue)" } ?? ""
+        guard let source = ErgonLiveObject.selectionSource(for: object) else {
+            guard !held.isEmpty else { return nil }
+            let window = ErgonLiveObject.window(showing: object as AnyObject)
+            return ErgonContextToken(
+                object: ErgonLiveObject.identity(object as AnyObject), document: ErgonLiveObject.identity(object as AnyObject),
+                window: window.map { ErgonLiveObject.identity($0) }, version: held, selection: [])
+        }
         let view: NSView
-        let version: String
+        var version: String
         let selection: [Selection]
         var items: [String] = []
         switch source {
@@ -257,6 +265,8 @@ extension ErgonContextToken {
             // What the selected rows show is part of what was approved, so a rename counts.
             items = rows.map { "\($0):" + ErgonLiveObject.text(ofRow: $0, in: table).joined(separator: "\u{1F}") }
         }
+        // The value is what the write changes. A view that shows it can lag behind it for a moment.
+        if !held.isEmpty { version = held }
         let document: AnyObject = view.window?.windowController?.document as AnyObject?
             ?? (view as? NSTextView)?.textStorage ?? (object as AnyObject)
         return ErgonContextToken(
@@ -307,12 +317,120 @@ extension ActionPreview {
     }
 }
 
+// MARK: - What a write would change
+
+extension ErgonLiveObject {
+    /// The name of what `object` is shown in: its document's name, or its window's title.
+    public static func name(of object: Any?) -> String? {
+        guard let object else { return nil }
+        let window: NSWindow?
+        switch object {
+        case let document as NSDocument: return document.displayName
+        case let found as NSWindow: window = found
+        case let controller as NSWindowController: window = controller.window
+        case let controller as NSViewController: window = controller.isViewLoaded ? controller.view.window : nil
+        case let view as NSView: window = view.window
+        default: window = Self.window(showing: object as AnyObject)
+        }
+        return (window?.windowController?.document as? NSDocument)?.displayName ?? window?.title
+    }
+
+    /// Runs `action` on the text view of `object` without letting it change anything, and
+    /// returns the edits it asked for, each as a range of the text now and the replacement.
+    ///
+    /// The text view asks its delegate before every change (`shouldChangeText`). For the length
+    /// of the run a stand-in delegate records the request and answers no, and undo registration
+    /// is off. So an action that edits the way AppKit expects, through `insertText` or with
+    /// `shouldChangeText` and `didChangeText`, leaves the text, the selection and the undo stack
+    /// as they were.
+    ///
+    /// Nil when `object` has no text view, when `action` throws, or when the text was different
+    /// afterwards. The last case is an action that changes the text storage without asking: the
+    /// text and the selection are put back, and `wroteDirectly` is true.
+    static func dryRun(on object: Any, _ action: () throws -> Void) -> (text: NSTextView, edits: [[(NSRange, String)]], wroteDirectly: Bool)? {
+        guard let text = textView(for: object) else { return nil }
+        let before = text.string
+        let selection = text.selectedRanges
+        let recorder = EditRecorder(standingInFor: text.delegate)
+        let original = text.delegate
+        let undo = text.undoManager
+        text.delegate = recorder
+        undo?.disableUndoRegistration()
+        var failed = false
+        do { try action() } catch { failed = true }
+        undo?.enableUndoRegistration()
+        text.delegate = original
+        var wroteDirectly = false
+        if text.string != before {
+            wroteDirectly = true
+            text.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (text.string as NSString).length), with: before)
+            text.didChangeText()
+        }
+        if text.selectedRanges != selection { text.selectedRanges = selection }
+        if failed && !wroteDirectly { return nil }
+        return (text, recorder.edits, wroteDirectly)
+    }
+}
+
+/// Stands in for a text view's delegate: records every requested change and refuses it.
+/// Everything else goes to the real delegate.
+private final class EditRecorder: NSObject, NSTextViewDelegate {
+    private nonisolated(unsafe) weak var original: (any NSTextViewDelegate)?
+    @MainActor var edits: [[(NSRange, String)]] = []
+
+    init(standingInFor original: (any NSTextViewDelegate)?) {
+        self.original = original
+    }
+
+    @MainActor
+    func textView(_ textView: NSTextView, shouldChangeTextInRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        // No strings means only attributes would change, which is not a change to the text.
+        if let replacementStrings { edits.append(Array(zip(affectedRanges.map(\.rangeValue), replacementStrings))) }
+        return false
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || (original?.responds(to: selector) ?? false)
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        original
+    }
+}
+
+extension ActionPreview {
+    /// The approval text for a write on a live object, made by trying `action` without letting
+    /// it change anything: the lines it would remove and add. See ``ErgonLiveObject/dryRun(on:_:)``
+    /// for how, and what an action has to do for it to work.
+    ///
+    /// Falls back to ``selection(_:of:limit:)`` when `object` has no text view or `action` throws.
+    @MainActor
+    public static func changes(_ title: String, in object: Any?, limit: Int = 60, by action: () throws -> Void) -> ActionPreview {
+        guard let object, let run = ErgonLiveObject.dryRun(on: object, action) else { return selection(title, of: object) }
+        let name = ErgonLiveObject.name(of: run.text) ?? "Untitled"
+        if run.wroteDirectly {
+            return ActionPreview(title: title, detail: "\(name): this action changes the text without asking the text view first, "
+                + "so what it would change cannot be shown. The text was put back as it was.")
+        }
+        let before = run.text.string
+        let after = NSMutableString(string: before)
+        for batch in run.edits {
+            // The ranges of one request all refer to the same text, so the last one goes first.
+            for (range, string) in batch.sorted(by: { $0.0.location > $1.0.location }) where NSMaxRange(range) <= after.length {
+                after.replaceCharacters(in: range, with: string)
+            }
+        }
+        return changes(title, from: before, to: after as String, name: name, limit: limit)
+    }
+}
+
 #else
 
 /// Without AppKit there is no built-in search. Use `--receiver hook` and find the object yourself.
 @MainActor
 public enum ErgonLiveObject {
     public static func current<T>(_ type: T.Type = T.self) -> T? { nil }
+    public static func name(of object: Any?) -> String? { nil }
 }
 
 extension ErgonContextToken {
@@ -327,6 +445,12 @@ extension ActionPreview {
     @MainActor
     public static func selection(_ title: String, of object: Any?, limit: Int = 2000) -> ActionPreview {
         ActionPreview(title: title, detail: "Runs on the current selection.")
+    }
+
+    /// Without AppKit there is no text view to try the action on.
+    @MainActor
+    public static func changes(_ title: String, in object: Any?, limit: Int = 60, by action: () throws -> Void) -> ActionPreview {
+        selection(title, of: object)
     }
 }
 

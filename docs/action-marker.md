@@ -23,6 +23,10 @@ ergon add --marked
 | `.read` or `.write` | Yes | Only you can say whether a function changes data. A write asks the user in the app before it runs. |
 | `name: "..."` | No | The tool name. Default: the name `ergon add <id>` would choose. |
 | `description: "..."` | No | The tool description. Default: the doc comment. |
+| `strong: true` | No | A write also asks for Touch ID or the password after the prompt. As `--strong`. |
+| `receiver: .current` or `.hook` | No | The member runs on the live object the user has open. As `--receiver`. See [live writes](live-writes.md). |
+| `context: .selection` | No | A write is pinned to the selection the prompt showed. As `--context selection`. |
+| `acceptEffect: true` | No | On a read only. `ergon add --marked` refuses a read in which the scan sees signs of a change, such as a file write or an assignment to state. This says you read the function and it is safe as a read. `ergon.json` records what you accepted. As `--accept-effect`. |
 
 Rules:
 
@@ -60,5 +64,5 @@ The mark is spelled like an attribute so that moving to a real macro later means
 ## Limits
 
 - `ergon scan` does not show which candidates are marked yet.
-- A mark has no place for input limits, a check or a preview. Add those with `ergon add <id>` after the first run.
+- A mark has no place for input limits, a check, a preview or a repeat rule. Add those with `ergon add <id>` after the first run. A later `ergon add --marked` keeps them.
 - A file over 2 MB, a symlinked folder and hidden folders are not read, as in `ergon scan`.

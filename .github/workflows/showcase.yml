@@ -1,0 +1,27 @@
+name: Showcase
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: showcase-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notebook:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift build --package-path Tools
+      # Builds Examples/Notebook against this checkout and checks that its generated files, tool
+      # list and write rules still match its sources. Opens no window.
+      - name: Notebook matches its sources
+        run: ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" Examples/Notebook/check.sh

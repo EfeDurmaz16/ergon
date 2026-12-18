@@ -127,7 +127,14 @@ def app_closed(log):
 
 def approve_then_undo(log):
     hook("select", f"0,{SELECTED}")
-    results = session(log, [("selectionInfo", {}), ("deleteDuplicateLines", {})], during=[("press", "Approve")])
+    sheet = container_tmp / "ergon-sheet.txt"
+    sheet.unlink(missing_ok=True)
+    results = session(log, [("selectionInfo", {}), ("deleteDuplicateLines", {})], during=[("sheet", ""), ("dump", ""), ("press", "Approve")])
+    shown = sheet.read_text() if sheet.exists() else ""
+    log.write("the approval sheet showed:\n" + shown + "\n")
+    expect(shown == "dupes.txt: 3 lines removed, from line 3.\n\n- apple\n  plum\n- pear\n- apple", "the sheet shows the lines that go")
+    while_shown = (container_tmp / "ergon-dump.txt").read_text()
+    expect(while_shown == TEXT, "trying the action for the sheet changes nothing")
     info = json.loads(text_of(results[0]))
     expect(info == {"document": "dupes.txt", "selectedLines": 6, "duplicateLines": 3}, f"unexpected selectionInfo {info}")
     expect(not results[1]["result"].get("isError"), "the approved write should succeed")
