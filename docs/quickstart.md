@@ -21,13 +21,13 @@ ergon scan .
 
 `scan` reads source files only. It lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on, such as `Pantry.shared`. Candidates it cannot bind say why and how to fix it.
 
-The id that `ergon add` needs is the file path, `#`, then the symbol. For a method printed as `Pantry.expiringSoon(withinDays:)` in `Sources/Pantry/Pantry.swift`, the id is:
+Each bindable row ends with the exact id that `ergon add` needs, already quoted for the shell:
 
 ```text
-Sources/Pantry/Pantry.swift#Pantry.expiringSoon(withinDays:)
+           id         'Sources/Pantry/Pantry.swift#Pantry.expiringSoon(withinDays:)'
 ```
 
-`ergon scan . --json` prints every id.
+`ergon scan . --json` prints every candidate, including the ones that cannot be bound.
 
 ## 3. Select a read and give it an example
 
@@ -68,17 +68,17 @@ A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10
 
 ## Find the expected value
 
-`ergon verify` needs an example for every tool and stops with `Nothing to verify` otherwise. To see what a read returns, run one direct call with a placeholder:
+`ergon verify` needs an example for every read. To see what a read returns, build and call it once:
 
 ```sh
-ergon verify --direct --tool projects --arguments '{}' --expected 'null'
+ergon call projects --arguments '{}'
 ```
 
-The failure line prints the actual value. Check that it is correct, then record it with `ergon add <id> --read --example '{}' --expect '<value>'`. Only `ergon.json` changes, so no rebuild is needed.
+`call` prints the real result and the exact `ergon add <id> --read --example '{}' --expect '<value>'` line to record it. Check that the value is correct before you paste it. Only `ergon.json` changes, so no rebuild is needed. `call` refuses writes.
 
 ## Writes
 
-`ergon add <id> --write` exposes a write. The app denies it until you pass a `confirmWrite` handler to `MCPServer.serveIfRequested`. `ergon verify` checks reads only. Do not give a write an `--example`, or `verify` reports it as failed.
+`ergon add <id> --write` exposes a write. The app denies it until you pass a `confirmWrite` handler to `MCPServer.serveIfRequested`. `ergon verify` checks reads only and skips a write with an example, saying why.
 
 ## Connect a client
 
