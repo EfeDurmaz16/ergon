@@ -149,4 +149,34 @@ struct CatalogReviewFindings {
         #expect(try catalog.store.registerPrinted(printed(real), binary: link)?.id == "notes")
         #expect(try catalog.store.registerPrinted(printed(bin.path(percentEncoded: false) + "/./Notes"), binary: real)?.id == "notes")
     }
+
+    /// A damaged entry's fix names that file, quoted for the shell, whatever its name: the path
+    /// comes from the file, not from parsing the problem text.
+    @Test func aDamagedEntrysFixRemovesThatFileAndNoOther() throws {
+        let catalog = TempCatalog()
+        defer { catalog.remove() }
+        let apps = catalog.root.appending(path: "apps")
+        try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+        try catalog.register(entry("notes", tools: [("list", .read)]))
+        for name in ["notes.json:x.json", "it's $(touch pwned); `id`.json", "a b\nc.json"] {
+            try Data("nope".utf8).write(to: apps.appending(path: name))
+        }
+        let report = CatalogReport.make(store: catalog.store, open: [])
+        let fixes = report.findings.filter { $0.kind == "entry_unreadable" }.map(\.fix)
+        #expect(fixes.count == 3)
+        for fix in fixes {
+            let command = try #require(fix.components(separatedBy: "remove the file: ").last)
+            // Run the fix's command through the shell, as a user pasting it would.
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", command]
+            process.currentDirectoryURL = catalog.root
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "\(command)")
+        }
+        let left = try FileManager.default.contentsOfDirectory(atPath: apps.path(percentEncoded: false)).sorted()
+        #expect(left == ["notes.json"])
+        #expect(!FileManager.default.fileExists(atPath: catalog.root.appending(path: "pwned").path(percentEncoded: false)))
+    }
 }

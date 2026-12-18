@@ -237,7 +237,7 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 | Kind | Severity | Clients get | Fix `doctor` prints |
 | --- | --- | --- | --- |
 | `allowlist_unreadable` | problem | `allowlist_unreadable` | `mv <allowed.json> <allowed.json>.damaged && ergon catalog allow <app-id>` |
-| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm <entry file>` |
+| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm -- <entry file>`, with the path of the file itself, quoted for the shell |
 | `command_changed` | problem | `command_changed` | `ergon catalog accept <id> [--client c]` |
 | `effect_changed` | problem | `effect_changed` | `ergon catalog allow <id> [--client c] --only <tool>` |
 | `app_missing` | problem | `app_missing` | open the app from its new place, or `ergon catalog deny <id>` |

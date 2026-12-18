@@ -258,28 +258,35 @@ public struct CatalogStore: Sendable {
 
     /// Registered apps sorted by id, and a note for each file that could not be used.
     public func entries() -> (apps: [AppEntry], problems: [String]) {
+        let scan = scanEntries()
+        return (scan.apps, scan.damaged.map(\.problem))
+    }
+
+    /// As `entries()`, with the file each problem is about, so a fix can name that file without
+    /// parsing the note (a file name may contain `:` or anything else).
+    func scanEntries() -> (apps: [AppEntry], damaged: [(file: URL, problem: String)]) {
         let files =
             (try? FileManager.default.contentsOfDirectory(at: appsDirectory, includingPropertiesForKeys: nil)) ?? []
         var apps: [AppEntry] = []
-        var problems: [String] = []
+        var problems: [(file: URL, problem: String)] = []
         var seen = Set<String>()
         for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "json" {
             let stem = file.deletingPathExtension().lastPathComponent
             guard let data = try? Data(contentsOf: file), let entry = try? JSONDecoder().decode(AppEntry.self, from: data)
             else {
-                problems.append("\(file.lastPathComponent): not a catalog entry, ignored.")
+                problems.append((file, "\(file.lastPathComponent): not a catalog entry, ignored."))
                 continue
             }
             guard entry.format == 1 else {
-                problems.append("\(file.lastPathComponent): format \(entry.format) is not supported, ignored.")
+                problems.append((file, "\(file.lastPathComponent): format \(entry.format) is not supported, ignored."))
                 continue
             }
             guard entry.id == stem, CatalogName.isValidAppID(entry.id) else {
-                problems.append("\(file.lastPathComponent): id \"\(entry.id)\" does not match the file name, ignored.")
+                problems.append((file, "\(file.lastPathComponent): id \"\(entry.id)\" does not match the file name, ignored."))
                 continue
             }
             guard let executable = entry.command.first, executable.hasPrefix("/") else {
-                problems.append("\(file.lastPathComponent): command needs an absolute executable, ignored.")
+                problems.append((file, "\(file.lastPathComponent): command needs an absolute executable, ignored."))
                 continue
             }
             guard seen.insert(entry.id).inserted else { continue }

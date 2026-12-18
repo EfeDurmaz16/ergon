@@ -93,7 +93,7 @@ struct DiagnosisTests {
         #expect(rows.contains(["note", "paused", "napping", "claude-code", "app_paused", "ergon catalog resume napping --client claude-code"]))
         #expect(rows.contains(["note", "not_allowed", "idle", "-", "unknown_tool", "ergon catalog allow idle --writes"]))
         let broken = try #require(report.findings.first { $0.kind == "entry_unreadable" })
-        #expect(broken.fix.hasSuffix("rm \(catalog.root.appending(path: "apps/broken.json").path(percentEncoded: false))"))
+        #expect(broken.fix.hasSuffix("rm -- \(catalog.root.appending(path: "apps/broken.json").path(percentEncoded: false))"))
         #expect(report.findings.count == 8 && report.problems == 6)
 
         let moved = try #require(report.apps.first { $0.id == "moved" })
