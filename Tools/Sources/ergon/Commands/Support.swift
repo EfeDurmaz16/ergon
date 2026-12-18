@@ -28,7 +28,7 @@ usage:
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
-               [--direct] [--repeat N] [--json]
+               [--direct] [--live] [--repeat N] [--json]
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
@@ -145,6 +145,10 @@ usage:
             has for every app, as <app>__<tool>. It uses your catalog folder, needs no login and
             runs no model turn. The app must be registered and allowed for every client.
             A built app that does not answer `mcp --check` in 20 seconds stops the run.
+            --live answers the reads from the running app, for a tool that reads what is open
+            there: the check still has its own empty home, but the app's `mcp` entry relays to
+            the open app. It calls reads only, approves nothing, and says to open the app when
+            it is closed.
             --writes checks every write without running it: listed as a write, the approval and
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;

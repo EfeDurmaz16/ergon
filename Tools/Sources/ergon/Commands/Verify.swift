@@ -13,13 +13,20 @@ func runVerify(_ arguments: [String]) async {
 
         if options.flags.contains("--writes") {
             await runVerifyWrites(options, workspace, manifest)
-        } else if options.flags.contains("--live") {
-            fail("--live belongs to --writes: `ergon verify --writes --live`.", code: 64)
+        }
+        // --live without --writes: the reads, answered by the running app instead of by a
+        // second process with an empty home. It calls reads only and approves nothing.
+        let live = options.flags.contains("--live")
+        if live, options.flags.contains("--catalog") {
+            fail("--live checks this project's app through its own `mcp` entry; --catalog starts the app itself. Use one of them.", code: 64)
         }
 
         var cases: [VerifyCase] = []
         if let tool = options.values["--tool"] {
             guard let expected = options.values["--expected"] else { fail("--tool needs --expected '<json>'.", code: 64) }
+            if live, manifest?.actions.first(where: { $0.name == tool })?.effect == .write {
+                fail("\(tool) is a write. --live calls reads only; a write is checked with `ergon verify --writes --live`, where you approve it in the app.")
+            }
             cases = [VerifyCase(tool: tool, arguments: try parseJSON(options.values["--arguments"] ?? "{}", "--arguments"),
                                 expected: try parseJSON(expected, "--expected"))]
         } else {
@@ -60,6 +67,12 @@ func runVerify(_ arguments: [String]) async {
             command = [binary, "mcp"]
         }
         for line in hooks.lines { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+        if live, let app = manifest?.app, !LiveApp.isListening(app: app, binary: command[0]) {
+            // With the app closed its `mcp` entry may answer reads from a second process, and
+            // that answer would pass for the app's.
+            fail("app_not_running: \(app) is not open, so there is no running app to read from. Nothing was called. "
+                + "Open it (\(LiveApp.openCommand(binary: command[0]))), then run `ergon verify --live` again.")
+        }
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
         var results: [VerifyResult]
@@ -72,14 +85,14 @@ func runVerify(_ arguments: [String]) async {
                 var progress: (@Sendable (String) -> Void)?
                 if !quiet { progress = { line in FileHandle.standardError.write(Data((line + "\n").utf8)) } }
                 results = try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
-                                                    progress: progress)
+                                                    live: live, progress: progress)
             } catch let failure as VerifyFailure where failure.kind == .codexMissing {
                 FileHandle.standardError.write(Data("Codex was not found, so this run speaks MCP directly. \(failure.message)\n".utf8))
                 path = .direct
-                results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment)
+                results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
             }
         } else {
-            results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment)
+            results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
         }
 
         if options.flags.contains("--json") {
@@ -90,6 +103,9 @@ func runVerify(_ arguments: [String]) async {
             let codexVersion = results.first?.codexVersion.map { " (\($0))" } ?? ""
             print("Path: \(path == .codex ? "Codex app-server" + codexVersion : "direct MCP over stdio, not a Codex verification")")
             print("Server: \(command.joined(separator: " "))")
+            if live {
+                print("Live: the answers come from the running \(manifest?.app ?? "app"), with its real data. Only reads are called; no write is run or approved.")
+            }
             if let startup = results.first?.startupMs {
                 let discovery = results.first?.discoveryMs.map { ", tool list \(Int($0)) ms" } ?? ""
                 print("Startup: \(String(format: "%.1f", startup / 1000)) s\(discovery)")
@@ -101,6 +117,11 @@ func runVerify(_ arguments: [String]) async {
                 let arguments = (try? String(decoding: result.arguments.encoded(), as: UTF8.self)) ?? "?"
                 print("\(mark)\t\(result.tool) \(arguments)\texpected \(expected)\tactual \(actual)\t[\(result.client.rawValue)]")
                 if let failure = result.failure { print("\t\(failure.description)") }
+                if result.failure?.kind == .appNotRunning {
+                    let open = LiveApp.openCommand(binary: command[0])
+                    print(live ? "\tOpen the app (\(open)), then run `ergon verify --live` again."
+                        : "\tThis tool needs the running app. Open it (\(open)), then run `ergon verify --live`.")
+                }
                 for warning in result.warnings { print("\twarning: \(warning)") }
             }
             let passed = results.filter(\.verified).count
@@ -229,5 +250,53 @@ private func runVerifyWrites(_ options: Options, _ workspace: Workspace, _ manif
         fail(failure.description)
     } catch {
         fail("verify failed: \(error)", code: 70)
+    }
+}
+
+/// The running app, as its own `mcp` entry would find it.
+enum LiveApp {
+    /// How to open the app whose executable is `binary`.
+    static func openCommand(binary: String) -> String {
+        guard let range = binary.range(of: ".app/Contents/MacOS/", options: .backwards) else { return "run \(ReportRenderer.shellQuoted(binary))" }
+        return "open " + ReportRenderer.shellQuoted(String(binary[..<range.lowerBound]) + ".app")
+    }
+
+    /// Where the app listens: `<temporary folder>/ergon-<uid>/<name>.sock`, the rule in
+    /// ErgonMCP's LiveSocket. A sandboxed app's temporary folder is in its container.
+    static func socketPaths(app: String, binary: String, temporary: String = NSTemporaryDirectory(), home: String = NSHomeDirectory()) -> [String] {
+        let safe = app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        let file = "ergon-\(getuid())/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        var bases = [temporary]
+        if let range = binary.range(of: ".app/Contents/MacOS/", options: .backwards),
+           let info = NSDictionary(contentsOfFile: String(binary[..<range.lowerBound]) + ".app/Contents/Info.plist"),
+           let bundleID = info["CFBundleIdentifier"] as? String, !bundleID.isEmpty, !bundleID.contains("/") {
+            bases.append(home + "/Library/Containers/\(bundleID)/Data/tmp")
+        }
+        return bases.map { ($0.hasSuffix("/") ? $0 : $0 + "/") + file }
+    }
+
+    /// True when something accepts a connection on one of the app's socket paths. A socket file
+    /// with nobody behind it (the app quit without cleaning up) does not count.
+    static func isListening(app: String, binary: String, temporary: String = NSTemporaryDirectory()) -> Bool {
+        socketPaths(app: app, binary: binary, temporary: temporary).contains(where: accepts)
+    }
+
+    static func accepts(_ path: String) -> Bool {
+        guard FileManager.default.fileExists(atPath: path) else { return false }
+        var address = sockaddr_un()
+        let capacity = MemoryLayout.size(ofValue: address.sun_path)
+        // A path too long for a socket address is reached by the app's entry from inside its
+        // folder. Changing folder is not safe here, so the file being there has to do.
+        guard path.utf8.count < capacity else { return true }
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            for (index, byte) in path.utf8.enumerated() { buffer[index] = byte }
+        }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) == 0 }
+        }
     }
 }

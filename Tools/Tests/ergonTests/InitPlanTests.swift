@@ -179,4 +179,28 @@ struct InitPlanTests {
         try "appeared".write(to: folder.appendingPathComponent("new.swift"), atomically: true, encoding: .utf8)
         #expect(changedSincePlanned(changes, root: folder.path) == ["a.swift", "new.swift"])
     }
+
+    /// `verify --live` must not take a closed app's fallback answer for the app's own.
+    @Test func aClosedAppIsToldApartFromAnOpenOne() throws {
+        let folder = "/tmp/ergon-live-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: folder + "/ergon-\(getuid())", withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        let paths = LiveApp.socketPaths(app: "My App!", binary: "/x/MyApp", temporary: folder)
+        #expect(paths == [folder + "/ergon-\(getuid())/MyApp.sock"])
+        #expect(!LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        // A file with nobody listening behind it is a closed app.
+        FileManager.default.createFile(atPath: paths[0], contents: nil)
+        #expect(!LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        try FileManager.default.removeItem(atPath: paths[0])
+
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(fd) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in for (index, byte) in paths[0].utf8.enumerated() { buffer[index] = byte } }
+        let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        try #require(bound == 0 && listen(fd, 1) == 0)
+        #expect(LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
+        #expect(LiveApp.openCommand(binary: "/Apps/My App.app/Contents/MacOS/My App") == "open '/Apps/My App.app'")
+    }
 }

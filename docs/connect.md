@@ -279,6 +279,27 @@ Not touched: your own code, including hooks that import Ergon (it names them, si
 build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
 build folder, and client config (`ergon connect <client> --remove`).
 
+## `ergon verify --live`: reads from the running app
+
+`ergon verify` starts the app's binary as a second process with an empty home, so the open app
+and its data are never touched. A tool that reads what is open in the app (the selected
+document, the front window) has nothing to read there, and the check fails or passes on the
+wrong data.
+
+```sh
+ergon verify --live                                   # every read with an example
+ergon verify --live --tool items --expected '["tea"]' # one read
+```
+
+The check keeps its empty home and its own receipt folder. The one change is that the app's
+`mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
+the app's socket is under. The answers then come from the running app with its real data. It
+calls reads only, refuses a `--tool` that is a write, and approves nothing; a write is checked
+with `ergon verify --writes --live`, where you press the buttons. When the app is closed it
+stops before any call with `app_not_running` and how to open the app, because a closed app's
+entry may answer reads from a second process and that answer would pass for the app's. It works
+through Codex (the default) and with `--direct`.
+
 ## `ergon version --check`
 
 ```sh

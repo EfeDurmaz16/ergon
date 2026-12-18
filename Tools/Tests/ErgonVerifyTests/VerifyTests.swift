@@ -241,4 +241,24 @@ struct FailureTextTests {
         #expect(CrashReason.find(in: trace) == nil)
         #expect(VerifyFailure(.timeout, "Timed out.", stderr: ["a", "b"]).description == "Timed out.\nLast stderr lines:\na\nb")
     }
+
+    /// A check against the running app keeps the empty home and lets the server reach the app:
+    /// no ERGON_LOCAL, and the folder the app's socket is under as its TMPDIR.
+    @Test func aLiveCheckReachesTheAppAndKeepsTheHomeIsolated() throws {
+        var home = try IsolatedHome.create()
+        defer { try? home.remove() }
+        let closed = home.serverEnvironment(path: "/usr/bin")
+        #expect(closed["ERGON_LOCAL"] == "1" && closed["TMPDIR"] == closed["HOME"])
+        home.liveTemporary = "/var/folders/x/T/"
+        let live = home.serverEnvironment(path: "/usr/bin")
+        #expect(live["ERGON_LOCAL"] == nil && live["TMPDIR"] == "/var/folders/x/T/")
+        #expect(live["HOME"] == closed["HOME"] && live["ERGON_RECEIPTS_DIR"] == closed["ERGON_RECEIPTS_DIR"])
+        let config = renderCodexConfig(command: ["/a/App", "mcp"], liveTemporary: "/var/folders/x/T/")
+        #expect(config.contains(#"env_vars = ["HOME", "CFFIXED_USER_HOME", "ERGON_RECEIPTS_DIR"]"#))
+        #expect(config.contains(#"env = { TMPDIR = "/var/folders/x/T/" }"#))
+        #expect(renderCodexConfig(command: ["/a/App", "mcp"]).contains(#""TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]"#))
+        // A tool that answers only from the running app says so with a code, and that is named.
+        let refused: [String: JSON] = ["isError": true, "content": [], "_meta": ["dev.ergon/error": ["code": "app_not_running"]]]
+        #expect(evaluate(refused, expected: 1).failure?.kind == .appNotRunning)
+    }
 }
