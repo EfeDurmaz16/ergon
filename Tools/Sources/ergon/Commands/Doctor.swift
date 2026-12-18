@@ -85,19 +85,19 @@ func runDoctor(_ arguments: [String]) {
         exit(findings.contains { $0.status == .failure } ? 1 : 0)
     }
     if options.flags.contains("--json") { printJSON(findings) } else { print(Doctor.render(findings)) }
-    if fixing { findings = repair(findings, project: project, options: options, check: check) }
+    if fixing { findings = repair(findings, project: project, binary: binary, options: options, check: check) }
     exit(findings.contains { $0.status == .failure } ? 1 : 0)
 }
 
 /// `ergon doctor --fix`: shows each mechanical fix, runs the ones agreed to, and checks again.
 /// A fix can uncover the next one (a build makes the app registrable), so it goes a few rounds.
-private func repair(_ first: [Finding], project: String, options: Options, check: () -> [Finding]) -> [Finding] {
+private func repair(_ first: [Finding], project: String, binary: String?, options: Options, check: () -> [Finding]) -> [Finding] {
     let yes = options.flags.contains("--yes"), dryRun = options.flags.contains("--dry-run")
     var findings = first
     var declined: Set<[String]> = []
     var ran = 0
     for _ in 0..<4 {
-        let plan = DoctorFix.plan(findings, project: project, clients: options.flags.contains("--clients"), binary: options.values["--binary"])
+        let plan = DoctorFix.plan(findings, project: project, clients: options.flags.contains("--clients"), binary: binary)
         let todo = plan.repairs.filter { !declined.contains($0.command) }
         if todo.isEmpty {
             for skipped in plan.skipped {
