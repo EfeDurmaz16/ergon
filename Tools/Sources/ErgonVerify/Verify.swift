@@ -272,7 +272,7 @@ final class RPC: @unchecked Sendable {
 
     init(process: LineProcess, timeout: Duration, jsonrpc: Bool, answerServerRequests: Bool) {
         self.process = process
-        self.timeout = timeout
+        self.timeout = timeout * WaitScale.current
         self.jsonrpc = jsonrpc
         self.answerServerRequests = answerServerRequests
     }
@@ -753,5 +753,15 @@ struct DirectRun {
         }
         await process.shutdown()
         return results
+    }
+}
+
+/// ERGON_TIMEOUT_SCALE multiplies every wait for a server's answer. Unset, the waits are as
+/// written. CI sets it: a hosted runner with three cores that builds and tests at once can take
+/// longer to start a process than a developer's Mac takes for the whole check.
+enum WaitScale {
+    static var current: Int {
+        guard let text = ProcessInfo.processInfo.environment["ERGON_TIMEOUT_SCALE"], let scale = Int(text), (1...20).contains(scale) else { return 1 }
+        return scale
     }
 }

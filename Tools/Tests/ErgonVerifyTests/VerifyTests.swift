@@ -3,14 +3,13 @@ import Testing
 @testable import ErgonVerify
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 private func server(_ scenario: String) -> [String] {
     [python, "-I", fixtures.appending(path: "fake_mcp_server.py").path(percentEncoded: false), scenario]
 }
 
-@Suite("Direct MCP verification", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Direct MCP verification", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct DirectTests {
     @Test func verifiesAcrossPagesWithTimings() async throws {
         let cases = [
@@ -111,7 +110,7 @@ struct DirectTests {
 }
 
 /// The Codex wire protocol, isolation and failure reporting, against a fake `codex`.
-@Suite("Codex verification with a fake codex", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Codex verification with a fake codex", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct FakeCodexTests {
     static func fakeCodex() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-fake-codex-\(UUID().uuidString)")
@@ -204,7 +203,7 @@ struct RealCodexTests {
     }
 }
 
-@Suite("ergon call", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("ergon call", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct CallTests {
     @Test func returnsTheRealValueToPasteIntoExpect() async throws {
         let entry = try await callDirect(command: server("ok"), tool: "entry")

@@ -20,6 +20,9 @@ jobs:
     # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
     env:
       ERGON_CATALOG_REGISTER: "0"
+      # Waits for a started process are four times as long as on a developer's Mac. The runner
+      # has three cores and runs every suite at once.
+      ERGON_TIMEOUT_SCALE: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
