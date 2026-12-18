@@ -244,6 +244,12 @@ public struct Workspace {
     }
 
     public func add(_ request: AddRequest) throws -> ErgonManifest {
+        try addReporting(request).manifest
+    }
+
+    /// `add`, and the description ergon proposed when the source gave too little to make one
+    /// and the developer passed none. The text is in the manifest; the source is not changed.
+    public func addReporting(_ request: AddRequest) throws -> (manifest: ErgonManifest, proposed: String?) {
         guard let effect = request.effect else {
             throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
         }
@@ -261,7 +267,11 @@ public struct Workspace {
             throw AddError("The name \(name) is already used by \(clash.id). Pass --name.")
         }
         let existing = manifest.actions.first { $0.id == candidate.id }
-        let description = request.description ?? existing?.description ?? defaultDescription(candidate, app: manifest.app)
+        let fallback = "Calls \(candidate.qualifiedName) in \(manifest.app)."
+        // An earlier fallback is replaced; text the developer chose or accepted is kept.
+        let kept = existing?.description == fallback ? nil : existing?.description
+        let description = request.description ?? kept ?? defaultDescription(candidate, app: manifest.app)
+        let proposed = request.description == nil && kept == nil && description == candidate.proposedDescription ? description : nil
         var limits = existing?.limits ?? [:]
         for item in request.limits {
             let (input, limit) = try parseLimit(item, inputs: candidate.binding.inputs)
@@ -314,7 +324,7 @@ public struct Workspace {
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
-        return manifest
+        return (manifest, proposed)
     }
 
     public func remove(name: String) throws -> ErgonManifest {
@@ -338,6 +348,8 @@ public struct Workspace {
     func defaultDescription(_ candidate: Candidate, app: String) -> String {
         // The same text scan judges: an intent's description, title and summary, or the doc
         // comment's first paragraph and what it says is returned.
+        // Thin text is filled out with what the declaration shows.
+        if let proposed = candidate.proposedDescription { return proposed }
         if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."
     }

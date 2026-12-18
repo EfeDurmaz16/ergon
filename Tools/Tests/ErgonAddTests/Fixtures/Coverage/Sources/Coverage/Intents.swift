@@ -169,3 +169,14 @@ struct FileTask: AppIntent {
         .result(value: "\(name) [\(tag.name)] \(priority.rawValue) \(color ?? "none") x\(copies)")
     }
 }
+
+struct JoinTags: AppIntent {
+    static let title: LocalizedStringResource = "Join tags"
+    static let description = IntentDescription("Joins the names of several tags, in the order given.")
+    @Parameter(title: "Tags")
+    var tags: [TagEntity]
+
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        .result(value: tags.map(\.name).joined(separator: "+"))
+    }
+}

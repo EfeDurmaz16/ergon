@@ -175,7 +175,8 @@ extension CodeGenerator {
             return ".input(\(literal(name)), String.self\(described(shape))\(flag)\(limits))"
         }
         if case let .array(.entity(entity, _)) = bare {
-            return ".input(\(literal(name)), [String].self\(described("ids of \(entity) items"))\(flag)\(limits))"
+            let shape = "ids of \(entity) items" + (textSearch ? ", or text to find each one by" : "")
+            return ".input(\(literal(name)), [String].self\(described(shape))\(flag)\(limits))"
         }
         if case .string(swift: "Data", format: _) = bare {
             return ".input(\(literal(name)), String.self\(described("bytes as a base64 string"))\(flag)\(limits))"

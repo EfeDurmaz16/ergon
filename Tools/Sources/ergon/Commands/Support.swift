@@ -12,7 +12,7 @@ usage:
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
-  ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
+  ergon add <candidate-id> (--read | --write) [--name tool] [--describe text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
