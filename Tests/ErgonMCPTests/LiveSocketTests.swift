@@ -157,6 +157,21 @@ struct LiveSocketTests {
         #expect(host.executions == 0 && !host.prompted)
     }
 
+    @Test func closedAppServesReadsAndRefusesWritesWithAClearMessage() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let host = Host()
+        let server = try server(host)
+        server.writesUnavailableMessage = "Test is not running. Open Test to approve this write."
+        let list = try #require(await server.handle(#"{"jsonrpc":"2.0","id":0,"method":"tools/list","params":{\#(metadata)}}"#))
+        #expect(list.contains(#""name":"lookup""#) && list.contains(#""name":"save""#))
+        let read = try #require(await server.handle(call("lookup", id: 1, arguments: #"{"text":"local"}"#)))
+        #expect(read.contains("local") && !read.contains("isError"))
+        let write = try #require(await server.handle(call("save", id: 2)))
+        #expect(write.contains(#""isError":true"#) && write.contains("Open Test to approve this write."))
+        #expect(host.executions == 0 && !host.prompted)
+        #expect(!((try? receipts()) ?? "").contains("save"))
+    }
+
     @Test func droppedConnectionDuringApprovalDeniesAndNeverRuns() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let host = Host()

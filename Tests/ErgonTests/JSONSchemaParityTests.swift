@@ -40,7 +40,8 @@ struct JSONSchemaParityTests {
         ]),
     ])
     func matchesGenerationSchema(_ schema: ErgonSchema) throws {
-        #expect(schema.jsonSchema == (try encoded(schema)))
+        let apple = try encoded(schema)
+        #expect(schema.jsonSchema == apple, "ergon \(schema.jsonSchema.jsonString) apple \(apple.jsonString)")
     }
 
     @available(macOS 26.0, iOS 26.1, *)

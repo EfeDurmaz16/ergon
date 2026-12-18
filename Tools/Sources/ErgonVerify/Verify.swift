@@ -332,9 +332,13 @@ struct Outcome {
 /// Reads a `tools/call`-shaped result and compares it with the expectation.
 func evaluate(_ result: [String: JSON], expected: JSON) -> Outcome {
     if let flag = result["isError"], flag != .null, flag != .bool(false) {
-        return Outcome(
-            failure: VerifyFailure(
-                .toolError, "The tool returned an error result. Check the input schema and provider availability."))
+        // The app wrote this text for the developer running the check, so show it, cut short.
+        let said = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
+            guard case .string(let text)? = item.objectValue?["text"] else { return nil }
+            return text
+        }.joined(separator: " ")
+        let detail = said.isEmpty ? "Check the input schema and provider availability." : String(said.prefix(300))
+        return Outcome(failure: VerifyFailure(.toolError, "The tool returned an error: \(detail)"))
     }
     var actual: JSON
     var source = "structuredContent"

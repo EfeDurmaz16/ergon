@@ -98,6 +98,8 @@ enum ErgonActions {
                 let note: String? = try inputs.optional("note")
                 try await check.checkLogTime(project: project, minutes: minutes, note: note)
             }
+            .hook(.check, "ErgonCheckLogTime", found: (ErgonActions.self as Any) is ErgonCheckLogTime.Type)
+            .hook(.preview, "ErgonPreviewLogTime", found: (ErgonActions.self as Any) is ErgonPreviewLogTime.Type)
         )
         return tools
     }
@@ -182,7 +184,7 @@ private let goldenWriteEntry = #"""
 import ErgonMCP
 
 /// `Timesheet mcp` relays to the running app, which shows each write for approval. When the app is
-/// closed, it serves the reads itself and lists no writes. Any other launch starts the app as before.
+/// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.
 @main
 enum ErgonEntry {
     @MainActor static func main() {
@@ -219,6 +221,22 @@ struct PolicyGeneratorTests {
         let log = try #require(manifest.actions.first { $0.name == "logTime" })
         #expect(log.limits == ["minutes": .init(minimum: 1, maximum: 600), "project": .init(minLength: 1, maxLength: 40)])
         #expect(log.check == true && log.preview == true)
+    }
+
+    @Test func aHookAskedForButNeverWrittenIsAWarningUntilTheAppConforms() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let warnings = workspace.missingHookWarnings(manifest)
+        #expect(warnings.count == 2)
+        #expect(warnings.first?.hasPrefix("logTime asks for ErgonCheckLogTime, but no Swift file") == true)
+        #expect(warnings.last?.contains("ErgonPreviewLogTime") == true)
+        try fixture.write("Sources/Timesheet/Hooks.swift", """
+            extension ErgonActions: ErgonCheckLogTime, ErgonPreviewLogTime {}
+
+            """)
+        #expect(workspace.missingHookWarnings(manifest).isEmpty)
     }
 
     @Test func rerunIsIdempotentAndKeepsThePolicy() throws {
@@ -275,6 +293,7 @@ struct PolicyGeneratorTests {
             "            .checked { @MainActor (inputs: ActionInputs) async throws in",
             "                guard let check = (ErgonActions.self as Any) as? ErgonCheckPick.Type else { return }",
             "                try await check.checkPick(selected: selected, number: number, label: label)",
+            #"            .hook(.check, "ErgonCheckPick", found: (ErgonActions.self as Any) is ErgonCheckPick.Type)"#,
             "    @MainActor static func checkPick(selected: Bool?, number: Int?, label: String) async throws",
         ] {
             #expect(actions.contains(line + "\n"), "missing: \(line)")
@@ -309,6 +328,12 @@ struct PolicyGeneratorTests {
         #expect(try parse("title=1...80") == .init(minLength: 1, maxLength: 80))
         #expect(try parse("title=a|b") == .init(allowed: ["a", "b"]))
         #expect(try parse("unit=hours") == .init(allowed: ["hours"]))
+        // `ergon list` prints each limit back in the syntax `--limit` takes.
+        for spec in ["count=1...10", "count=1...", "rate=...2.5", "title=1...80", "title=a|b"] {
+            let value = String(spec.split(separator: "=", maxSplits: 1)[1])
+            let limit = try #require(try parse(spec))
+            #expect(limitsSpec(limit) == value)
+        }
         #expect(try parse("tags=...3") == .init(maxItems: 3))
         #expect(try parse("count=none") == nil)
         for bad in ["count=10...1", "count=1.5...", "count=a|b", "title=-1...", "unit=weeks", "unit=1...3",

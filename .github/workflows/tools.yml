@@ -1,0 +1,34 @@
+name: Tools
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ergon-cli:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Apple toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - run: swift build --package-path Tools
+      # The Codex tests use a fake codex written in Python, never the real CLI.
+      - run: swift test --package-path Tools
+      - name: Install with the documented script
+        run: |
+          ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"
+          "$RUNNER_TEMP/ergon/bin/ergon" --version
+          "$RUNNER_TEMP/ergon/bin/ergon" scan Examples/Timesheet
