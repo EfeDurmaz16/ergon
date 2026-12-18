@@ -47,6 +47,7 @@ usage:
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon completions [zsh | bash | fish]
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
 
@@ -54,7 +55,7 @@ usage:
             most likely to work as a first read, let you pick, add them, build the app, call each
             read once and record what it returned as its example, verify through Codex, then
             register the app in the catalog and allow its reads. It ends with the one command
-            left: ergon connect <client>. It adds reads only; a write is added with ergon add.
+            left: ergon connect <client>. Reads are added for you; one write is offered, never picked.
             --pick chooses without the question: a number from the list, a function name, or a
             candidate id, with the arguments for its first call after `=` when the generated
             ones would not do. --yes answers every question yes, and with no --pick takes the
@@ -175,6 +176,9 @@ usage:
             only lists them). It never grants a write and never changes the Ergon dependency. A
             fix that edits an AI client's config file runs only with --clients as well. It checks
             again afterwards and prints what is left.
+  completions  Print the completion script for a shell, made from this usage text. For zsh, save
+            it as _ergon in a folder on $fpath; for bash, source it; for fish, save it as
+            ~/.config/fish/completions/ergon.fish.
   connect   Add the MCP entry to a client's config. By default the one catalog entry
             (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
             app on its own instead. The file is backed up beside itself first, the diff is shown,
