@@ -20,6 +20,18 @@ public struct SelectionResult: Sendable, Equatable {
     /// What the model named on each try: a tool, `none`, or nil when the client failed.
     public var picks: [String?]
     public var error: String?
+    /// The real check only: every tool the client called on each try, in order.
+    public var paths: [[String]] = []
+
+    /// Tools called before the wanted one on some try, in first-seen order.
+    public var calledFirst: [String] {
+        var seen: [String] = []
+        for path in paths {
+            guard let end = path.firstIndex(of: tool) else { continue }
+            for other in path[..<end] where !seen.contains(other) { seen.append(other) }
+        }
+        return seen
+    }
 
     public var hits: Int { picks.filter { $0 == tool }.count }
     public var passed: Bool { error == nil && !picks.isEmpty && hits == picks.count }
@@ -83,10 +95,15 @@ public enum Selection {
             }
             return result
         }
-        guard atOnce > 1, requests.count > 1 else { return requests.indices.map(one) }
-        let results = Results(count: requests.count)
+        return each(requests.count, atOnce: atOnce, one)
+    }
+
+    /// `count` results in order, up to `atOnce` worked out at the same time.
+    static func each(_ count: Int, atOnce: Int, _ one: @escaping @Sendable (Int) -> SelectionResult) -> [SelectionResult] {
+        guard atOnce > 1, count > 1 else { return (0..<count).map(one) }
+        let results = Results(count: count)
         let slots = DispatchSemaphore(value: atOnce)
-        DispatchQueue.concurrentPerform(iterations: requests.count) { index in
+        DispatchQueue.concurrentPerform(iterations: count) { index in
             slots.wait()
             defer { slots.signal() }
             results.set(one(index), at: index)
@@ -102,18 +119,26 @@ public enum Selection {
         var all: [SelectionResult] { lock.lock(); defer { lock.unlock() }; return values.compactMap { $0 } }
     }
 
-    public static func render(_ results: [SelectionResult], unasked: [String], client: String) -> String {
-        var lines = ["Selection: does \(client) pick each tool for its own request, among \(results.count + unasked.count) tools?"]
+    public static func render(_ results: [SelectionResult], unasked: [String], client: String, real: Bool = false) -> String {
+        let count = results.count + unasked.count
+        var lines = [real ? "Selection: does \(client) call each tool for its own request, connected to the app's server with \(count) tools?"
+                          : "Selection: does \(client) pick each tool for its own request, among \(count) tools?"]
         for result in results {
             let request = "\"\(ModelUse.line(result.prompt, limit: 90))\""
             if let error = result.error {
                 lines.append("failed\t\(result.tool)\t\(request)\t\(error)")
             } else if result.passed {
-                lines.append("picked\t\(result.tool)\t\(request)" + (result.picks.count > 1 ? "\t\(result.hits)/\(result.picks.count)" : ""))
+                var line = "picked\t\(result.tool)\t\(request)" + (result.picks.count > 1 ? "\t\(result.hits)/\(result.picks.count)" : "")
+                if !result.calledFirst.isEmpty { line += "\tafter calling \(result.calledFirst.joined(separator: ", "))" }
+                lines.append(line)
             } else {
-                let other = result.confusedWith.isEmpty ? "an answer that names no tool" : result.confusedWith.joined(separator: ", ")
+                let other = result.confusedWith.isEmpty ? "an answer that names no tool" : result.confusedWith.map { $0 == "none" ? "no tool" : $0 }.joined(separator: ", ")
                 lines.append("missed\t\(result.tool)\t\(request)\t\(result.hits)/\(result.picks.count), the model chose \(other)")
-                lines.append("\tCompare the two descriptions: say in \(result.tool)'s what it is for that \(result.confusedWith.first ?? "the other") is not.")
+                if let first = result.confusedWith.first, first != "none" {
+                    lines.append("\tCompare the two descriptions: say in \(result.tool)'s what it is for that \(first) is not.")
+                } else {
+                    lines.append("\tNothing in \(result.tool)'s description led the model to it for this request. Say when to call it.")
+                }
             }
         }
         for tool in unasked {

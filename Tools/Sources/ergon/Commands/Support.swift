@@ -32,7 +32,7 @@ usage:
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
-  ergon verify --selection --with codex|claude [--repeat N] [--project path]
+  ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
   ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
@@ -154,6 +154,11 @@ usage:
             among all the app's tools. It reports per tool and names the tool a miss went to, so
             you see which descriptions a model confuses. The model is sent tool names,
             descriptions, inputs and your requests. No tool is called. It never runs in CI.
+            --real is the slower, truer form: Codex is connected to the app's own MCP server
+            and the tools it calls for each request are recorded. The server runs with empty
+            home, catalog and receipts folders and never reaches the open app. Reads run in it;
+            writes are listed, cannot run there and are never approved. Each run stops when
+            the wanted tool or any write is called.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it

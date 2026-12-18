@@ -87,6 +87,8 @@ func runDescribe(_ arguments: [String]) {
 func runVerifySelection(_ options: Options, _ workspace: Workspace, _ manifest: ErgonManifest?) -> Never {
     guard let manifest, !manifest.actions.isEmpty else { fail("No tools in ergon.json to check.") }
     let client = modelClient(options, command: "ergon verify --selection")
+    let real = options.flags.contains("--real")
+    if real, client.kind != .codex { fail("--real runs through Codex only for now: --with codex.", code: 64) }
     let tries = min(max(Int(options.values["--repeat"] ?? "1") ?? 1, 1), 10)
     let candidates = (try? workspace.scan(manifest))?.candidates ?? []
     let cards = manifest.actions.map { action -> ToolCard in
@@ -101,6 +103,17 @@ func runVerifySelection(_ options: Options, _ workspace: Workspace, _ manifest: 
     let unasked = manifest.actions.filter { $0.prompt == nil }.map(\.name)
     guard !requests.isEmpty else {
         fail("No tool has a request to check. Add one per tool: ergon add <id> --read|--write --prompt \"what a person would type\"")
+    }
+    if real, let codex = client.executable {
+        // The app's own server, as built. Reads run in it; writes are listed and cannot run.
+        var run = RealSelection(codex: codex, command: [appBinary(options, workspace, manifest), "mcp"])
+        run.extra = ["PATH": ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"]
+        print("Running \(client.name) \(requests.count * tries) time\(requests.count * tries == 1 ? "" : "s") against \(manifest.app)'s own MCP server, in empty home, catalog and receipts folders.")
+        print("Each run stops when the wanted tool or any write is called. Reads run in that server; writes are listed, cannot run there and are never approved.")
+        let results = Selection.checkCalls(tools: manifest.actions.map(\.name),
+                                           writes: Set(manifest.actions.filter { $0.effect == .write }.map(\.name)), requests: requests, run: run, tries: tries, atOnce: 3)
+        print(Selection.render(results, unasked: unasked, client: client.name, real: true))
+        exit(results.allSatisfy(\.passed) ? 0 : 1)
     }
     print("Asking \(client.name) \(requests.count * tries) time\(requests.count * tries == 1 ? "" : "s"). It is sent tool names, descriptions and inputs, and your requests. No tool is called.")
     let results = Selection.check(app: manifest.app, tools: cards, requests: requests, client: client, tries: tries, atOnce: 4)

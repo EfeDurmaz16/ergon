@@ -5,7 +5,7 @@ import ErgonVerify
 import Foundation
 
 func runVerify(_ arguments: [String]) async {
-    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection"],
+    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection", "--real"],
                         values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat", "--with"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)

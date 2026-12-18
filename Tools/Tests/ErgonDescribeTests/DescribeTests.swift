@@ -264,3 +264,101 @@ struct ModelClientTests {
         #expect(Date().timeIntervalSince(start) < 5)
     }
 }
+
+@Suite("Real tool selection")
+struct RealSelectionTests {
+    /// A stand-in `codex exec --json`: prints the events in `events`, logs its arguments and
+    /// working folder, then sleeps so the test can see that it is stopped.
+    static func fakeCodex(events: [String], log: URL, linger: Bool = true) throws -> URL {
+        let lines = events.map { "printf '%s\\n' '\($0)'" }.joined(separator: "\n")
+        return try ModelClientTests.fake("""
+        printf '%s\\n' "$@" > '\(log.path)'
+        pwd >> '\(log.path)'
+        cat >> '\(log.path)'
+        echo $$ > '\(log.path).pid'
+        \(lines)
+        \(linger ? "exec sleep 30" : "")
+        """)
+    }
+
+    static func call(_ id: String, _ tool: String, server: String = RealSelection.serverName, status: String = "in_progress") -> String {
+        #"{"type":"item.\#(status == "in_progress" ? "started" : "completed")","item":{"id":"\#(id)","type":"mcp_tool_call","server":"\#(server)","tool":"\#(tool)","arguments":{},"status":"\#(status)"}}"#
+    }
+
+    @Test func theCallsAreRecordedInOrderUntilTheWantedTool() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-realsel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log); try? FileManager.default.removeItem(atPath: log.path + ".pid") }
+        let codex = try Self.fakeCodex(events: [
+            #"{"type":"turn.started"}"#,
+            #"{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Looking."}}"#,
+            // Another server's tool and a shell command are not this app's tools.
+            Self.call("item_1", "search", server: "someone_else"),
+            #"{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"ls"}}"#,
+            Self.call("item_3", "projects"), Self.call("item_3", "projects", status: "completed"),
+            Self.call("item_4", "hoursLogged"),
+            Self.call("item_5", "logTime"),
+        ], log: log)
+        defer { try? FileManager.default.removeItem(at: codex.deletingLastPathComponent()) }
+        var run = RealSelection(codex: codex, command: ["/Apps/Time \"sheet\"", "mcp"])
+        run.timeout = 10
+        let start = Date()
+        #expect(try run.calls(for: "How long on Acme?", wanted: "hoursLogged", writes: ["logTime"]) == ["projects", "hoursLogged"])
+        // It did not wait for the stand-in to finish, and stopped it.
+        #expect(Date().timeIntervalSince(start) < 8)
+        let pid = try #require(Int32(try String(contentsOfFile: log.path + ".pid", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+        #expect(kill(pid, 0) != 0)
+
+        let logged = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "\n")
+        let text = logged.joined(separator: " ")
+        #expect(text.hasPrefix("exec --json --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config --ignore-rules"))
+        #expect(logged.contains("features.shell_tool=false"))
+        #expect(logged.contains(#"mcp_servers.app_under_test.command="/Apps/Time \"sheet\"""#))
+        #expect(logged.contains(#"mcp_servers.app_under_test.args=["mcp"]"#))
+        // The server's home, catalog and receipts are folders of this run; it never relays to the app.
+        let environment = try #require(logged.first { $0.hasPrefix("mcp_servers.app_under_test.env={") })
+        for name in ["HOME", "CFFIXED_USER_HOME", "ERGON_RECEIPTS_DIR", "ERGON_CATALOG_DIR"] {
+            #expect(environment.contains("\(name)=\""), "\(name)")
+            #expect(environment.range(of: "\(name)=\"[^\"]*/ergon-selection-[^\"]*\"", options: .regularExpression) != nil, "\(name)")
+        }
+        #expect(environment.contains(#"ERGON_LOCAL="1""#) && environment.contains(#"ERGON_CATALOG_REGISTER="0""#))
+        #expect(!environment.contains(NSHomeDirectory() + "\""))
+        // The request is the last thing on standard input, and the folders are gone afterwards.
+        #expect(logged.last == "How long on Acme?")
+        let work = try #require(logged.first { $0.contains("/ergon-selection-") && $0.hasSuffix("/work") })
+        #expect(!FileManager.default.fileExists(atPath: work))
+    }
+
+    @Test func aWriteCallEndsTheRunAndATurnWithoutCallsIsNone() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-realsel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log); try? FileManager.default.removeItem(atPath: log.path + ".pid") }
+        let writes = try Self.fakeCodex(events: [Self.call("item_1", "logTime"), Self.call("item_2", "hoursLogged")], log: log)
+        defer { try? FileManager.default.removeItem(at: writes.deletingLastPathComponent()) }
+        #expect(try RealSelection(codex: writes, command: ["/app", "mcp"]).calls(for: "x", wanted: "hoursLogged", writes: ["logTime"]) == ["logTime"])
+
+        let quiet = try Self.fakeCodex(events: [#"{"type":"turn.completed","usage":{}}"#], log: log, linger: false)
+        defer { try? FileManager.default.removeItem(at: quiet.deletingLastPathComponent()) }
+        #expect(try RealSelection(codex: quiet, command: ["/app", "mcp"]).calls(for: "x", wanted: "hoursLogged", writes: []) == [])
+
+        let broken = try ModelClientTests.fake("echo 'error: not logged in' >&2; exit 1")
+        defer { try? FileManager.default.removeItem(at: broken.deletingLastPathComponent()) }
+        #expect(throws: ModelClientError("`codex` failed: error: not logged in")) {
+            try RealSelection(codex: broken, command: ["/app", "mcp"]).calls(for: "x", wanted: "hoursLogged", writes: [])
+        }
+    }
+
+    @Test func aLookupBeforeTheWantedToolIsAPickAndIsShown() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-realsel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: log); try? FileManager.default.removeItem(atPath: log.path + ".pid") }
+        let codex = try Self.fakeCodex(events: [Self.call("a", "projects"), Self.call("b", "made_up"), Self.call("c", "hoursLogged")], log: log, linger: false)
+        defer { try? FileManager.default.removeItem(at: codex.deletingLastPathComponent()) }
+        let results = Selection.checkCalls(
+            tools: ["hoursLogged", "projects", "logTime"], writes: ["logTime"],
+            requests: [("hoursLogged", "Acme hours?"), ("logTime", "Log an hour")], run: RealSelection(codex: codex, command: ["/app", "mcp"]))
+        #expect(results[0].passed && results[0].paths == [["projects", "hoursLogged"]] && results[0].calledFirst == ["projects"])
+        // The same stream never reaches logTime within the limit of this stand-in: a miss that names the first call.
+        #expect(!results[1].passed && results[1].confusedWith == ["projects"])
+        let text = Selection.render(results, unasked: [], client: "codex", real: true)
+        #expect(text.contains("picked\thoursLogged\t\"Acme hours?\"\tafter calling projects"))
+        #expect(text.contains("missed\tlogTime\t\"Log an hour\"\t0/1, the model chose projects"))
+    }
+}
