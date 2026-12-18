@@ -70,6 +70,8 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case unknownResource
     /// This client's grant for the app is paused. The app is not started.
     case appPaused
+    /// `unknown_app`: `ergon_activate` named an app this client may not use.
+    case unknownApp
     /// A code this version does not know, kept as it was sent.
     case unknown(String)
 
@@ -80,7 +82,7 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
         "context_changed": .contextChanged, "tool_failed": .toolFailed, "unverified": .unverified,
         "unknown_tool": .unknownTool, "launch_failed": .launchFailed, "launch_timeout": .launchTimeout,
         "app_unreachable": .appUnreachable, "app_missing": .appMissing, "command_changed": .commandChanged,
-        "effect_changed": .effectChanged, "allowlist_unreadable": .allowlistUnreadable, "app_paused": .appPaused,
+        "effect_changed": .effectChanged, "allowlist_unreadable": .allowlistUnreadable, "app_paused": .appPaused, "unknown_app": .unknownApp,
         "unknown_resource": .unknownResource,
     ]
 

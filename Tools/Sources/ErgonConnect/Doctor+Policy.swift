@@ -167,7 +167,8 @@ extension Doctor {
             findings.append(Finding("write_rules", .ok, "write rules", rules.joined(separator: "; ")
                                     + ". ergon verify --writes checks the built app states the same."))
         }
-        for action in writes where action.repeats == .repeatable {
+        // A write with no arguments is repeatable by default (`ergon add` chose it): no warning.
+        for action in writes where action.repeats == .repeatable && action.repeatsInferred != true {
             findings.append(Finding("write_repeatable", .warning, "write rules",
                                     "\(action.name) is repeatable: a client that retries after a timeout runs it a second time once the user approves again.",
                                     fix: "If a second run would do harm: ergon add '\(action.id)' --write --window (or --exactly-once)"))

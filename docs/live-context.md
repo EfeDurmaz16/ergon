@@ -10,6 +10,8 @@ A call from an AI client arrives while the user is working. Between the call and
 |---|---|---|
 | `--receiver current` | `ergon add` | The generated code finds the object in the running app on every call. |
 | `--receiver hook` | `ergon add` | Your code finds it. Use it when the front window is not the right answer. |
+| `--receiver menu` | `ergon add`, writes | The action runs as the menu command it already is. Refused while the menu item is disabled. |
+| `ergon add "menu:File > Export"` | `ergon add`, writes | A command named by its place in the menu, from a storyboard, a xib or SwiftUI `Commands`. `ergon menus` lists them. |
 | `.ergonLive(...)` | Your SwiftUI view | Tells Ergon which model object or value document a window shows. AppKit classes need nothing. |
 | `--context selection` | `ergon add`, writes | Pins the write to the object, its content and its selection. |
 | `--show-changes` | `ergon add`, writes | The prompt lists the lines the write would remove and add. |
@@ -172,6 +174,53 @@ extension ErgonActions: ErgonReceiverItem {
 
 Return nil when there is not exactly one, and the call fails with `No Item is selected in Pantry. Select one first.` before anyone is asked. The pin is the object, so an edit to the same record while the prompt is up does not refuse the write; put the action on the model with `--context selection` when it should.
 
+## Menu commands
+
+A mature app already has its features in the menu bar, each with a name the user knows and a rule for when it is available. A menu command becomes a tool without any new code in the app.
+
+```bash
+ergon menus                                   # what a storyboard, a xib or SwiftUI Commands declare
+ergon add "menu:Text > Lines > Sort" --write  # by its titles
+ergon add 'Sources/Desk/PaperTextView.swift#PaperTextView.reverseLines(_:)' --write --receiver menu   # by its action
+```
+
+| | By titles (`menu:...`) | By action (`--receiver menu`) |
+|---|---|---|
+| Names | The item's titles from the menu bar down | An `@IBAction` or `@objc` method that takes nothing or one sender |
+| Found in the running app by | Title, ignoring case and a trailing ellipsis | The selector the item sends, so a translated menu still works |
+| Use for | SwiftUI `Commands`, items of a storyboard, several items that share one action and differ by tag | A menu built in code, or an action you want to keep when the menu is renamed |
+
+What a call does:
+
+1. The item is found and validated the way AppKit does before it draws the menu: the item's own target, or the responder chain of the front window (first responder, window, its delegate and controller, the document, the app and its delegate).
+2. A disabled or missing item refuses the call with `command_unavailable`, and nobody is asked.
+3. The user is asked. The approval is for the window that was in front.
+4. After Approve the item is validated again and the action is sent with the menu item as the sender, so code that reads `sender.tag` gets the real one. Another window in front by then means `context_changed`.
+5. An undo step the command leaves keeps the app's own name, or gets the item's title.
+
+| `command_unavailable` because | Sentence |
+|---|---|
+| The item is disabled | Text > Lines > Sort is disabled in the menu right now, so it was not run. |
+| No such item | The menu has no command Text > Lines > Sort. |
+| Several items send the action | Several menu items run Sort Lines, so it is not clear which one is meant. Add it by its titles instead. |
+| A SwiftUI command that needs focus, app in the background | It is turned off while the app is not the one in front. |
+
+The last row is a property of SwiftUI: a `Button` in `Commands` that reads `@FocusedValue` is disabled whenever the app is not active, and an AI client calls while its own app is in front. For such a command, expose the method the button calls on your model with `--receiver current` instead. A command that needs no focus works in the background.
+
+An action bound to its object with `--receiver current` or `--receiver hook` follows the same rule when a menu item can send it: the object's `validateUserInterfaceItem` or `validateMenuItem` is asked before the prompt.
+
+A menu command takes no inputs and returns nothing. `--context`, `--show-changes`, `--check` and `--preview` do not apply: Ergon does not hold the object the command runs on. Use `--receiver current` when you need them.
+
+## The app's own objects
+
+The app delegate lives as long as the app, so a member of it runs on `NSApp.delegate`, never on a new one:
+
+```bash
+ergon add 'Sources/Desk/DeskDelegate.swift#DeskDelegate.openedFileCount' --read --receiver current
+```
+
+With SwiftUI's `@NSApplicationDelegateAdaptor`, `NSApp.delegate` is SwiftUI's own object. Use `--receiver hook` there and return the adaptor's delegate.
+
 ## Change text from code
 
 An action that changes a text view from code should ask the view, change the storage, and tell the view:
@@ -207,6 +256,9 @@ Quotes behave the same way with smart quotes on.
 | A write that starts while an undo group is open | It joins that undo step. Ergon cannot tell whether it registered anything, and does not name the step. AppKit closes the group at the end of the event that opened it. A Core Data or SwiftData context in an app that gets no events can keep one open for seconds. | Nothing in the app. The prompt line falls back to what the last run left. |
 | An action that registers undo after it returns | Ergon looked too early and says nothing was left to undo. | Register inside the action. |
 | A `context` value from before a relaunch | Refused as changed. | Read again. |
+| A menu built in code | `ergon menus` does not list it. | `ergon scan` lists its `@objc` actions. Add one with `--receiver menu`. |
+| A SwiftUI `Button` whose title is not a string literal, or one in the app menu | `ergon menus` does not list it. | `ergon add "menu:<titles>"` still works: the running app is what is searched. |
+| A menu title in another language than the one added | The item is not found by its titles. | Add it by its action, or add the titles of the language you ship. |
 | A hook that returns a struct | The object pin can only check that there is one, not which. | Return a class instance when identity matters. |
 
 ## Testing your own bindings

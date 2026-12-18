@@ -1,27 +1,46 @@
+/// The most cells the line-up table may have (about 32 MB of integers).
+let diffTableLimit = 4_000_000
+
 /// A unified diff with three lines of context, enough to review every change before it is written.
 public func unifiedDiff(old: String?, new: String?, path: String) -> String {
     let a = old.map(splitLines) ?? []
     let b = new.map(splitLines) ?? []
     if a == b, (old == nil) == (new == nil) { return "" }
 
-    // Longest common subsequence table. Files here are small (sources, manifests).
-    let n = a.count, m = b.count
-    var table = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
-    if n > 0, m > 0 {
-        for i in stride(from: n - 1, through: 0, by: -1) {
-            for j in stride(from: m - 1, through: 0, by: -1) {
-                table[i][j] = a[i] == b[j] ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+    // For a long file the lines both sides start and end with are set aside first: an edit to a
+    // 40,000 line project file or client config touches a few of them, and the table is n by m.
+    // Small files are lined up whole, as they always were.
+    var head = 0, tail = 0
+    if a.count * b.count > diffTableLimit {
+        while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
+        while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
+    }
+    let midA = Array(a[head..<a.count - tail]), midB = Array(b[head..<b.count - tail])
+
+    enum Op { case same(String), remove(String), add(String) }
+    var ops: [Op] = a[..<head].map { .same($0) }
+    let n = midA.count, m = midB.count
+    if n * m > diffTableLimit {
+        // Too much changed to line up cheaply: the old lines, then the new ones.
+        ops += midA.map { .remove($0) } + midB.map { .add($0) }
+    } else {
+        // Longest common subsequence table.
+        var table = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1)
+        if n > 0, m > 0 {
+            for i in stride(from: n - 1, through: 0, by: -1) {
+                for j in stride(from: m - 1, through: 0, by: -1) {
+                    table[i][j] = midA[i] == midB[j] ? table[i + 1][j + 1] + 1 : max(table[i + 1][j], table[i][j + 1])
+                }
             }
         }
+        var i = 0, j = 0
+        while i < n || j < m {
+            if i < n, j < m, midA[i] == midB[j] { ops.append(.same(midA[i])); i += 1; j += 1 }
+            else if i < n, j == m || table[i + 1][j] >= table[i][j + 1] { ops.append(.remove(midA[i])); i += 1 }
+            else { ops.append(.add(midB[j])); j += 1 }
+        }
     }
-    enum Op { case same(String), remove(String), add(String) }
-    var ops: [Op] = []
-    var i = 0, j = 0
-    while i < n || j < m {
-        if i < n, j < m, a[i] == b[j] { ops.append(.same(a[i])); i += 1; j += 1 }
-        else if i < n, j == m || table[i + 1][j] >= table[i][j + 1] { ops.append(.remove(a[i])); i += 1 }
-        else { ops.append(.add(b[j])); j += 1 }
-    }
+    ops += a[(a.count - tail)...].map { .same($0) }
 
     var out = ["--- \(old == nil ? "/dev/null" : "a/" + path)", "+++ \(new == nil ? "/dev/null" : "b/" + path)"]
     let changed = ops.indices.filter { if case .same = ops[$0] { return false } else { return true } }

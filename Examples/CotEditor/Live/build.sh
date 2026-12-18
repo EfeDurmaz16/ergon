@@ -33,7 +33,12 @@ view='CotEditor/Sources/Document Window/Text View'
      --receiver current --target CotEditor --ergon-path "$engine"
  "$ergon" add "$view/EditorTextView+LineProcessing.swift#EditorTextView.deleteDuplicateLine(_:)" --write \
      --name deleteDuplicateLines --receiver current --context selection --check --show-changes \
-     --description "Ask the user to delete duplicate lines in the current selection of the frontmost CotEditor document. CotEditor shows the lines it would delete and runs it only if the user clicks Approve.")
+     --description "Ask the user to delete duplicate lines in the current selection of the frontmost CotEditor document. CotEditor shows the lines it would delete and runs it only if the user clicks Approve."
+ # --receiver menu: the action runs as the menu command it already is. No object is looked up in
+ # generated code, and the call is refused while CotEditor shows the menu item disabled.
+ "$ergon" add "$view/EditorTextView+LineProcessing.swift#EditorTextView.sortLinesAscending(_:)" --write \
+     --name sortLines --receiver menu --repeatable \
+     --description "Ask the user to sort the selected lines of the frontmost CotEditor document, or all lines when nothing is selected. Runs CotEditor's own Sort Lines command, and only if the user clicks Approve.")
 cp -R "$here/ErgonBridge/Sources" "$source_dir/Packages/ErgonBridge/"
 cat > "$source_dir/Packages/ErgonBridge/Package.swift" <<SWIFT
 // swift-tools-version: 6.1

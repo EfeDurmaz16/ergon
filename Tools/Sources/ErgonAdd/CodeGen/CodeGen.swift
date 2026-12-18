@@ -173,7 +173,21 @@ struct CodeGenerator {
     }
 
 
+    /// `text` when a default value reads the same anywhere it is written: a number, a string
+    /// without interpolation, `true`, `false`, an empty array or dictionary, or `.member`.
+    /// Anything else may name something only the declaration can see.
+    static func literalDefault(_ text: String) -> String? {
+        if ["true", "false", "[]", "[:]"].contains(text) { return text }
+        let digits = text.hasPrefix("-") ? text.dropFirst() : text[...]
+        if let first = digits.first, first.isNumber, digits.allSatisfy({ $0.isNumber || $0 == "." || $0 == "_" }) { return text }
+        if text.count >= 2, text.hasPrefix("\""), text.hasSuffix("\""), !text.hasPrefix("\"\"\""), !text.contains("\\("),
+           !text.dropFirst().dropLast().contains("\"") { return text }
+        if text.hasPrefix("."), text.count > 1, text.dropFirst().allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { return text }
+        return nil
+    }
+
     func memberCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
+        if action.receiver == .menu { return try menuCode(candidate, action: action) }
         let binding = candidate.binding
         var inputs = binding.inputs[...]
         var plans: [InputPlan] = []
@@ -186,6 +200,12 @@ struct CodeGenerator {
         let notes = Descriptions.text(for: candidate).parameters
         // Call arguments in declaration order: an input by its variable, or a literal.
         var slots: [(variable: String?, text: String)] = []
+        var literalDefaults: Set<String> = []
+        // Up to three defaults are kept the way Swift keeps them, by leaving the argument out.
+        // Past that, the literal ones are repeated at the call so the rest still fit.
+        let manyDefaults = candidate.signature.parameters.filter {
+            $0.defaultValue != nil && !binding.omittedParameters.contains($0.name)
+        }.count > 3
         for parameter in candidate.signature.parameters {
             if binding.omittedParameters.contains(parameter.name) {
                 // No default to fall back on, as in `@IBAction func run(_ sender: Any?)`.
@@ -205,11 +225,20 @@ struct CodeGenerator {
             defer { if !plans.isEmpty { describe(&plans[plans.count - 1], input: input, notes: notes) } }
             plans.append(try inputPlan(json: input.name, variable: variable, label: parameter.label, type: input.type,
                                        mode: mode, subject: "parameter \(parameter.name)"))
-            slots.append((mode == .defaulted ? variable : nil, (parameter.label.map { "\($0): " } ?? "") + variable))
+            let label = parameter.label.map { "\($0): " } ?? ""
+            if mode == .defaulted, manyDefaults, let fallback = parameter.defaultValue.flatMap(Self.literalDefault) {
+                // A default that is a literal is repeated at the call, so it costs no extra call form.
+                literalDefaults.insert(variable)
+                slots.append((nil, label + "\(variable) ?? \(fallback)"))
+            } else {
+                slots.append((mode == .defaulted ? variable : nil, label + variable))
+            }
         }
-        let defaulted = plans.filter { $0.mode == .defaulted }
+        // Any other default can only be kept by leaving the argument out, which takes one call
+        // form per combination: two to the power of their count.
+        let defaulted = plans.filter { $0.mode == .defaulted && !literalDefaults.contains($0.variable) }
         if defaulted.count > 3 {
-            throw NotGeneratable(description: "more than three parameters with default values; add a wrapper with fewer defaults")
+            throw NotGeneratable(description: "more than three parameters whose default value is an expression (\(defaulted.map(\.variable).joined(separator: ", "))); add a wrapper with fewer of them")
         }
 
         var wrappers: [String: String] = [:]
@@ -278,12 +307,14 @@ struct CodeGenerator {
             body.append("}")
         }
 
-        // The same call as statements, for `--show-changes` to try before the prompt.
+        // The same call as statements, for `--show-changes` to try before the prompt. `_ =` on a
+        // call that returns nothing warns in Swift 6.
+        func discard(_ expression: String) -> String { output.isVoid ? expression : "_ = " + expression }
         var dry: [String] = []
         if action.showChanges == true, live != nil {
             dry += plans.flatMap(decode)
             if defaulted.isEmpty {
-                dry.append("_ = \(call([]))")
+                dry.append(discard(call([])))
             } else {
                 let subjects = defaulted.map(\.variable)
                 dry.append("switch (\(subjects.joined(separator: ", "))\(subjects.count == 1 ? ", ()" : "")) {")
@@ -296,7 +327,7 @@ struct CodeGenerator {
                     }
                     if subjects.count == 1 { patterns.append("_") }
                     dry.append("case (\(patterns.joined(separator: ", "))):")
-                    dry.append("    _ = \(call(present))")
+                    dry.append("    " + discard(call(present)))
                 }
                 dry.append("}")
             }

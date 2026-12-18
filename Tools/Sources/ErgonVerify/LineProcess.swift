@@ -29,6 +29,9 @@ package final class LineProcess: @unchecked Sendable {
     private var waiter: (token: UInt64, continuation: CheckedContinuation<JSON, Error>)?
     private var nextToken: UInt64 = 0
     private var stderrTail = Data()
+    /// The first part of standard error. A crash names its reason at the top and then prints a
+    /// stack trace long enough to push it out of the tail.
+    private var stderrHead = Data()
 
     package init(executable: URL, arguments: [String], environment: [String: String], directory: URL) {
         process.executableURL = executable
@@ -159,6 +162,7 @@ package final class LineProcess: @unchecked Sendable {
 
     private func receiveStderr(_ data: Data) {
         lock.lock()
+        if stderrHead.count < Self.maxStderr { stderrHead.append(data.prefix(Self.maxStderr - stderrHead.count)) }
         stderrTail.append(data)
         if stderrTail.count > Self.maxStderr {
             stderrTail = Data(stderrTail.suffix(Self.maxStderr))
@@ -170,11 +174,15 @@ package final class LineProcess: @unchecked Sendable {
     package func stderrLines(last count: Int = 12) -> [String] {
         lock.lock()
         let text = String(decoding: stderrTail, as: UTF8.self)
+        let head = String(decoding: stderrHead, as: UTF8.self)
         lock.unlock()
-        let lines = text.split(whereSeparator: \.isNewline).map(String.init).filter {
-            !$0.trimmingCharacters(in: .whitespaces).isEmpty
+        func lines(_ text: String) -> [String] {
+            text.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         }
-        return Array(lines.suffix(count))
+        let tail = Array(lines(text).suffix(count))
+        // The reason first, when the tail no longer holds it.
+        guard let reason = CrashReason.find(in: lines(head)), !tail.contains(reason) else { return tail }
+        return [reason] + tail
     }
 
     package var isRunning: Bool { process.isRunning }

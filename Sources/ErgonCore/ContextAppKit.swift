@@ -19,18 +19,24 @@ public enum ErgonLiveObject {
     /// - a view controller, view or other responder: the first responder and its chain in the
     ///   front window, so a split editor gives the pane with focus, then the window's view tree
     /// - `NSApplication` and `NSDocumentController`: the shared instance
+    /// - the app delegate's class: `NSApp.delegate`, the one object that lives as long as the app
     /// - a model object that is not an AppKit class, such as an `@Observable` class a SwiftUI
     ///   window shows: the one attached to the front window with ``attach(_:to:)``, then the ones
     ///   attached to the windows behind it
     public static func current<T>(_ type: T.Type = T.self) -> T? {
         guard let app = NSApp else { return nil }
-        // Front to back. A sheet stands in for the window it is attached to.
+        return current(type, windows: frontToBack, documents: app.orderedDocuments, application: app)
+    }
+
+    /// The app's visible windows, front to back. A sheet stands in for the window it is attached to.
+    package static var frontToBack: [NSWindow] {
+        guard let app = NSApp else { return [] }
         var windows: [NSWindow] = []
         for window in ([app.mainWindow, app.keyWindow].compactMap { $0 } + app.orderedWindows) {
             let host = window.sheetParent ?? window
             if host.isVisible, !windows.contains(where: { $0 === host }) { windows.append(host) }
         }
-        return current(type, windows: windows, documents: app.orderedDocuments, application: app)
+        return windows
     }
 
     /// The same search over given windows and documents, front to back.
@@ -39,6 +45,7 @@ public enum ErgonLiveObject {
     ) -> T? {
         if type is NSApplication.Type { return application as? T }
         if type is NSDocumentController.Type { return NSDocumentController.shared as? T }
+        if let delegate = application?.delegate as? T { return delegate }
         if type is NSDocument.Type {
             for window in windows { if let match = window.windowController?.document as? T { return match } }
             return documents.lazy.compactMap { $0 as? T }.first

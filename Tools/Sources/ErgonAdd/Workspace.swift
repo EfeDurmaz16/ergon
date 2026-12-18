@@ -139,6 +139,21 @@ public struct Workspace {
 
     // MARK: New manifest
 
+    /// SwiftPM refuses a dependency whose platforms are newer than the package's, after `ergon add`
+    /// has edited it. Say so before anything is written.
+    func checkPackagePlatform(_ package: String) throws {
+        let pattern = #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#
+        guard let match = package.range(of: pattern, options: .regularExpression) else {
+            throw AddError("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13, and ErgonMCP needs macOS \(Self.minimumMacOS). Add `platforms: [.macOS(.v\(Self.minimumMacOS.split(separator: ".")[0]))]` to Package.swift, then run ergon add again.")
+        }
+        let text = String(package[match])
+        let version = text.replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if versionLess(version, Self.minimumMacOS) {
+            throw AddError("Package.swift declares macOS \(version) (\(text)), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the platform in Package.swift, then run ergon add again.")
+        }
+    }
+
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
             throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
@@ -165,6 +180,7 @@ public struct Workspace {
 
         let target: ErgonManifest.TargetInfo
         if isSwiftPM {
+            try checkPackagePlatform(read("Package.swift") ?? "")
             let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
             let chosen: PackageTarget
             if let name = request.target {
@@ -231,19 +247,27 @@ public struct Workspace {
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
         var report = try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
-        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return report }
+        // A menu command has no declaration to scan: its id is its place in the menu.
+        let menus = manifest.actions.compactMap { MenuCommands.path(ofID: $0.id).map(MenuCommands.candidate) }
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else {
+            report.candidates += menus
+            return report
+        }
         // In an Xcode project the module is the target that compiles the file, not a path guess:
         // a file of a framework target is in that framework, every other file in the app.
         let modules = xcodeLibraryModules(project)
         for index in report.candidates.indices {
             report.candidates[index].moduleHint = modules[report.candidates[index].file]
         }
+        report.candidates += menus
         return report
     }
 
     /// A declaration in a framework of the Xcode project must be public for the app to call it.
     func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
         guard manifest.target.kind == .xcode, let project = manifest.target.project else { return }
+        // A menu command is no declaration: the generated code names no symbol of the app.
+        guard MenuCommands.path(ofID: candidate.id) == nil else { return }
         guard let module = candidate.moduleHint else {
             // Not in a framework: then it must be one of the app target's own files.
             guard let name = manifest.target.name, let app = try xcodeTargets(project).first(where: { $0.name == name }) else { return }
@@ -304,7 +328,14 @@ public struct Workspace {
         }
         try checkInside(manifest.target.path)
         let report = try scan(manifest)
-        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
+        let menuPath = MenuCommands.path(ofID: request.candidateID)
+        if request.candidateID.hasPrefix(MenuCommands.idPrefix), menuPath == nil {
+            throw AddError("A menu command is named by its titles from the menu bar down, such as \"menu:File > Export\". Run `ergon menus` to list the ones this project declares.")
+        }
+        if menuPath != nil, effect != .write {
+            throw AddError("A menu command returns nothing to read and may change anything, so it is a write: pass --write. The app asks Approve or Deny before it runs.")
+        }
+        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) ?? menuPath.map(MenuCommands.candidate) else {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
@@ -362,12 +393,22 @@ public struct Workspace {
         }
         let accepted = try EffectGate.accepted(
             candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
-        let repeats: ErgonManifest.Action.Repeats?
+        var repeats: ErgonManifest.Action.Repeats?
+        var repeatsInferred: Bool?
         switch request.repeats {
         case .window?: repeats = nil
         case .exactlyOnce?: repeats = .exactlyOnce
         case .repeatable?: repeats = .repeatable
-        case nil: repeats = existing?.repeats
+        case nil:
+            repeats = existing?.repeats
+            repeatsInferred = existing?.repeatsInferred
+            // A write with no arguments is a command on the app as it is now ("move the window
+            // left", "restore"). Nothing in the call tells a retry from a new request, so the 10
+            // minute rule would refuse normal use. It still asks for approval every time.
+            if existing == nil, effect == .write, candidate.binding.inputs.isEmpty {
+                repeats = .repeatable
+                repeatsInferred = true
+            }
         }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
                                           snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
@@ -378,7 +419,8 @@ public struct Workspace {
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
-                                          prompt: Self.promptText(request.prompt) ?? existing?.prompt)
+                                          prompt: Self.promptText(request.prompt) ?? existing?.prompt,
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -420,6 +462,9 @@ public struct Workspace {
         // The same text scan judges: an intent's description, title and summary, or the doc
         // comment's first paragraph and what it says is returned.
         // Thin text is filled out with what the declaration shows.
+        if MenuCommands.path(ofID: candidate.id) != nil {
+            return "Ask the user to run the menu command \(candidate.qualifiedName) in \(app). It runs only if the user clicks Approve, and not while the menu item is disabled."
+        }
         if let proposed = candidate.proposedDescription { return proposed }
         if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."

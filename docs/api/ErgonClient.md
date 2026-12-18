@@ -51,7 +51,7 @@ one MCP server over stdio. The contract it follows is docs/clients.md.
 
 - `func apps() async throws -> [ErgonApp]`  
   The apps this client may use, from `ergon_apps`. Starts no app.
-- `func call(_ tool: String, arguments: [String : JSONValue] = [:], idempotencyKey: String? = nil) async throws -> ErgonResult`  
+- `func call(_ tool: String, arguments: [String : JSONValue] = [:], idempotencyKey: String? = nil, correlationId: String? = nil) async throws -> ErgonResult`  
   Calls a tool by its catalog name. A write waits until the user decides in the app.
 - `func close() async`  
   Closes the catalog's input and waits a moment for it to exit.
@@ -130,6 +130,8 @@ The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalo
   The tool ran and failed. By contract it changed nothing.
 - `case unknown(String)`  
   A code this version does not know, kept as it was sent.
+- `case unknownApp`  
+  `unknown_app`: `ergon_activate` named an app this client may not use.
 - `case unknownResource`  
   A resource address this client cannot reach.
 - `case unknownTool`  

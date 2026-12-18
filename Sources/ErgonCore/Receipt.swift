@@ -63,11 +63,49 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     /// call made by the in-app model, and in every receipt written before this field existed;
     /// an absent value is left out of the line, so those receipts keep their hash.
     public let client: String?
+    /// The id a client gave to every call of one turn (`_meta["dev.ergon/correlationId"]`), so
+    /// receipts in several apps' logs can be matched. Not part of `hash`, so a reader that does
+    /// not know this field still verifies the chain. It is bound to the line through `id`
+    /// instead: see ``Correlation``. Absent when the client sent none.
+    public let correlation: Correlation?
     /// The hash of the receipt before this one in the log.
     public let prevHash: String
     /// The hash of this receipt, which covers its fields and `prevHash`. A changed or removed
     /// line breaks the chain from there on.
     public let hash: String
+
+    /// A correlation id and the random seal that, with it, determines the receipt's `id`.
+    /// `id` is in the hash chain, so changing, adding or removing a correlation breaks the
+    /// line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
+    /// know the field ignores it and sees a valid chain.
+    public struct Correlation: Codable, Sendable, Equatable {
+        /// The correlation id the client sent.
+        public let id: String
+        /// Random hex chosen when the receipt was written; with `id` it determines the receipt's `id`.
+        public let seal: String
+
+        /// A version 8 UUID from SHA-256 over a fixed label, the correlation id and the seal.
+        package static func receiptID(id: String, seal: String) -> UUID {
+            var bytes = Array(SHA256.hash(data: Data("dev.ergon/correlation/v1\n\(id)\n\(seal)".utf8)).prefix(16))
+            bytes[6] = (bytes[6] & 0x0F) | 0x80
+            bytes[8] = (bytes[8] & 0x3F) | 0x80
+            return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                               bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        }
+
+        package static func make(id: String) -> (Correlation, receiptID: UUID) {
+            let seal = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+            return (Correlation(id: id, seal: seal), receiptID(id: id, seal: seal))
+        }
+    }
+
+    /// False when the line's correlation does not determine its `id`, or when an `id` made from
+    /// a correlation has lost it. Ids without a correlation are random version 4 UUIDs.
+    public var correlationIntact: Bool {
+        let version = id.uuid.6 >> 4
+        guard let correlation else { return version != 8 }
+        return id == Correlation.receiptID(id: correlation.id, seal: correlation.seal)
+    }
 
     /// Canonical JSON of everything except `hash`, hashed with SHA-256.
     /// Including `prevHash` in the body is what links the chain.
@@ -97,7 +135,8 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
              client: client, prevHash: prevHash)
     }
 
-    package init(body: Body) {
+    package init(body: Body, correlation: Correlation? = nil) {
+        self.correlation = correlation
         self.id = body.id
         self.timestamp = body.timestamp
         self.intent = body.intent
@@ -132,4 +171,15 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
 /// The client the current task is serving, written into every receipt appended from it.
 package enum ReceiptClient {
     @TaskLocal package static var name: String?
+}
+
+/// The correlation id of the call the current task is serving, written into every receipt
+/// appended from it.
+package enum ReceiptCorrelation {
+    @TaskLocal package static var id: String?
+
+    /// 1 to 128 visible ASCII characters, like an idempotency key.
+    package static func isValid(_ id: String) -> Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy { (0x21...0x7E).contains($0) }
+    }
 }

@@ -48,6 +48,11 @@ func removeAll(_ workspace: Workspace, options: Options) throws {
             return
         }
     }
+    // The plan was made before the question. A file saved while it waited must not be overwritten.
+    let moved = changedSincePlanned(plan.changes, root: workspace.root)
+    guard moved.isEmpty else {
+        fail("Nothing was removed: \(moved.joined(separator: ", ")) changed after the list above was made. Run `ergon remove --all` again.")
+    }
     try workspace.apply(plan.changes, manifest: manifest)
     print("Wrote \(plan.changes.count) file(s): \(plan.changes.map(\.path).joined(separator: ", "))")
     if !keepCatalog, registered || granted {
@@ -58,8 +63,16 @@ func removeAll(_ workspace: Workspace, options: Options) throws {
     let environment = ClientEnvironment.current()
     let name = clientConfigName(manifest.app)
     for client in Client.allCases {
-        guard let servers = try? Connector.servers(client, environment: environment), let entry = servers[name], !entry.isCatalog else { continue }
-        print("\(client.displayName) still has the entry \"\(name)\". Take it out with: ergon connect \(client.rawValue) --remove --per-app --project \(workspace.root)")
+        guard let servers = try? Connector.servers(client, environment: environment), let entry = servers[name], !entry.isCatalog, entry.isErgons else { continue }
+        print("\(client.displayName) still has the entry \"\(name)\". Take it out with: ergon connect \(client.rawValue) --remove --name \(name)")
     }
     print("Done. \(manifest.app) has no Ergon in it. `git status` shows what changed.")
+}
+
+/// The paths of `changes` whose file no longer holds what the plan read.
+func changedSincePlanned(_ changes: [FileChange], root: String) -> [String] {
+    changes.filter { change in
+        let now = FileManager.default.contents(atPath: root + "/" + change.path).map { String(decoding: $0, as: UTF8.self) }
+        return now != change.old
+    }.map(\.path)
 }

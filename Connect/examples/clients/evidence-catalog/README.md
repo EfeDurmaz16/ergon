@@ -13,6 +13,20 @@ The same `ergon catalog mcp`, started through [catalog-tap.sh](catalog-tap.sh) s
 `clientInfo.name` sent: Codex `codex-mcp-client` 0.172.0, Claude Code `claude-code` 2.1.340. The MCP servers recorded in `~/.claude.json` (user and per project) and `~/.codex/config.toml` hashed the same before and after. Claude Code left an empty `~/.claude/projects/<temp folder>/memory` folder for the temporary working folder, which was removed after the run. No app window or approval UI opened; every process the script started exited.
 
 
+## Lazy exposure ([lazy_codex.py](lazy_codex.py))
+
+Codex 0.172 `app-server`, no model turn, entry `ergon catalog mcp --lazy` ([lazy-config.toml](lazy-config.toml)), the three apps from tonight registered with `ergon catalog register` and allowed for reads only. Results: [lazy.json](lazy.json), frames: [lazy-transcript.jsonl](lazy-transcript.jsonl). Config hashed identical before and after each session; `~/.codex/config.toml` hashed identical too.
+
+| Step | Session A, `features.mcp_tool_list_changed = true` | Session B, feature off |
+| --- | --- | --- |
+| Start | `ergon_activate`, `ergon_apps`, `ergon_search` | the same three |
+| `ergon_search` "count words" / "clipboard item" | `coteditor__countWords`, `coteditor__inspectLineEndings` / `maccy-testing__getClipboardItem`, no app started | |
+| `ergon_activate` | `["coteditor"]`: the open session re-lists and gains `coteditor__*` | `["maccy-testing"]`: the list stays at three tools |
+| Call by name | `coteditor__countWords` gives `Words: 4`; `timesheet__hoursLogged`, never activated, gives `5` and joins the list | `maccy-testing__getClipboardItem`, not listed, still gives `{"text":"İkinci uygulama: Maccy"}` through `mcpServer/tool/call` |
+| `ergon_activate ["nobody"]` | `isError`, `Not an app this client may use` | |
+
+So Codex follows lazy mode only with the feature on. Without it, a call by name still works through the app-server API; whether a model offers a tool it was not listed is up to the client, so lazy mode with the feature off is not recommended.
+
 ## Three apps in one open session ([three_apps.py](three_apps.py))
 
 One `codex app-server` session stayed open while apps were added, allowed and denied. Config: [three-apps-config.toml](three-apps-config.toml), with `features.mcp_tool_list_changed = true`. Results: [three-apps.json](three-apps.json), frames: [three-apps-transcript.jsonl](three-apps-transcript.jsonl). Config hash identical before and after.
@@ -68,6 +82,7 @@ Two `codex exec` runs, no API key: `auth.json` is copied into the temporary home
 ```sh
 python3 -I two_clients.py <ergon> <Timesheet binary> <CotEditor host binary> <out dir>
 python3 -I three_apps.py <ergon> <Timesheet binary> <Maccy binary> <CotEditor host binary> <out dir>
+python3 -I lazy_codex.py <ergon> <Timesheet binary> <Maccy binary> <CotEditor host binary> <out dir>
 python3 -I run.py <ergon> <Timesheet binary> <Maccy binary> <out dir>
 ./model-turn.sh <ergon> <Timesheet binary> <Maccy binary> <out dir>
 ```

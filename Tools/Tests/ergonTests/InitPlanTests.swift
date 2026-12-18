@@ -52,7 +52,7 @@ struct InitPlanTests {
         let ranked = InitPlan.ranked(report, existing: [])
         let save = try #require(ranked.first { $0.id.hasSuffix("#Notes.save(text:)") })
         try #require(!save.effectHints.isEmpty)
-        let tries = InitPlan.unattended(ranked)
+        let tries = InitPlan.unattended(ranked) { _ in "" }
         #expect(!tries.isEmpty && tries.count <= InitPlan.unattendedTries)
         #expect(tries.allSatisfy { $0.effectHints.isEmpty })
         // No inputs is the easiest first call, so it comes before the read with two.
@@ -83,7 +83,7 @@ struct InitPlanTests {
         }
         """.write(to: folder.appendingPathComponent("Sheet.swift"), atomically: true, encoding: .utf8)
         let report = try ErgonScanner.scan(root: folder.path, options: ScanOptions())
-        let tries = InitPlan.unattended(InitPlan.ranked(report, existing: []))
+        let tries = InitPlan.unattended(InitPlan.ranked(report, existing: [])) { _ in "" }
         #expect(tries.map(\.signature.name).first == "projects")
         #expect(tries.last.map(InitPlan.likelyUnstable) == true)
     }
@@ -115,6 +115,68 @@ struct InitPlanTests {
         #expect(offered[0].mark != nil && offered[0].flags == ["--write"])
         #expect(InitPlan.writes(pantry, marks: marks.matches, existing: [offered[0].candidate.id]).isEmpty)
         // --yes picks a read of the sample, never its write.
-        #expect(InitPlan.unattended(InitPlan.ranked(pantry, existing: [])).map(\.signature.name).first == "items")
+        #expect(InitPlan.unattended(InitPlan.ranked(pantry, existing: [])) { try? String(contentsOfFile: folder + "/" + $0, encoding: .utf8) }.map(\.signature.name).first == "items")
+    }
+
+    /// Found on a real window manager: --yes picked a function that moves windows as its first read.
+    @Test func unattendedLeavesAloneWhatReachesPastTheAppsOwnData() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-init-safety-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try """
+        import AppKit
+        public struct Layout {
+            public static func frontWindowTitle() -> String { AXUIElementCreateSystemWide(); return "" }
+        }
+        """.write(to: folder.appendingPathComponent("Layout.swift"), atomically: true, encoding: .utf8)
+        try """
+        public final class WindowManager {
+            public init() {}
+            public func count() -> Int { 0 }
+        }
+        public struct Notes {
+            public static func titles() -> [String] { [] }
+            public static func icon() -> NSImage? { nil }
+        }
+        """.write(to: folder.appendingPathComponent("Plain.swift"), atomically: true, encoding: .utf8)
+        let report = try ErgonScanner.scan(root: folder.path, options: ScanOptions())
+        let ranked = InitPlan.ranked(report, existing: [])
+        func read(_ file: String) -> String? { try? String(contentsOfFile: folder.path + "/" + file, encoding: .utf8) }
+        func named(_ name: String) throws -> Candidate { try #require(report.candidates.first { $0.signature.name == name }) }
+
+        #expect(InitPlan.unattended(ranked, source: read).map(\.signature.name) == ["titles"])
+        #expect(try InitPlan.unattendedBlock(named("frontWindowTitle"), source: read("Layout.swift")) == "its file uses AXUIElement")
+        #expect(try InitPlan.unattendedBlock(named("count"), source: read("Plain.swift"))?.contains("WindowManager") == true)
+        #expect(try InitPlan.unattendedBlock(named("titles"), source: nil) == "its source file could not be read")
+        // Whoever picked it, init does not make a new manager to call a function on.
+        #expect(try InitPlan.firstCallBlock(named("count")) == "it would make a new WindowManager to call it on")
+        #expect(try InitPlan.firstCallBlock(named("titles")) == nil)
+        // With only such candidates there is nothing for --yes to pick.
+        let risky = ranked.filter { $0.signature.name != "titles" }
+        #expect(!risky.isEmpty && InitPlan.unattended(risky, source: read).isEmpty)
+    }
+
+    @Test func aBuildLogIsShownAsItsErrorsNotItsThousandsOfLines() {
+        let noise = (1...3000).map { "CompileSwift normal arm64 /p/File\($0).swift" }
+        let error = "/p/Sources/App/Notes.swift:12:5: error: cannot find 'ErgonReceiverNotes' in scope"
+        let log = (noise + [error, "/p/x.swift:1:1: warning: unused", error, "** BUILD FAILED **"]).joined(separator: "\n")
+        let failed = BuildSummary.lines(log: log, status: 65, seconds: 41)
+        #expect(failed == ["The build failed after 41 s (status 65), 3004 log lines.", error, "** BUILD FAILED **"])
+        #expect(BuildSummary.lines(log: log, status: 0, seconds: 41) == ["Built in 41 s, 1 warning line(s) in the log."])
+        // No line marked as an error: the end of the log is what there is to go on.
+        #expect(BuildSummary.lines(log: noise.joined(separator: "\n"), status: 1, seconds: 2).count == 1 + BuildSummary.shown)
+    }
+
+    /// `remove --all` plans before its y/N question. A file saved while it waits is not overwritten.
+    @Test func aFileThatChangedAfterThePlanStopsTheRemoval() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-stale-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "one".write(to: folder.appendingPathComponent("a.swift"), atomically: true, encoding: .utf8)
+        let changes = [FileChange(path: "a.swift", old: "one", new: "two", note: nil), FileChange(path: "new.swift", old: nil, new: "y", note: nil)]
+        #expect(changedSincePlanned(changes, root: folder.path).isEmpty)
+        try "edited by hand".write(to: folder.appendingPathComponent("a.swift"), atomically: true, encoding: .utf8)
+        try "appeared".write(to: folder.appendingPathComponent("new.swift"), atomically: true, encoding: .utf8)
+        #expect(changedSincePlanned(changes, root: folder.path) == ["a.swift", "new.swift"])
     }
 }

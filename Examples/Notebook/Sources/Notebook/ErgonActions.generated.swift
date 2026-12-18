@@ -1,4 +1,4 @@
-// ergon:generated sha256:7af787da5d8e00a9aa5191797e84a38f101855a08249a47037c71c113d0b1621. Do not edit; run `ergon generate`.
+// ergon:generated sha256:23e20e0bb1dd1750666213c0a65b1317d476a87cd402ba43d7c11f03461cb0f7. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -146,7 +146,8 @@ enum ErgonActions {
 
     /// Serves these tools to `Notebook mcp` from the running app once it has finished launching. Each
     /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
-    @MainActor static func serveLiveAfterLaunch() {
+    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.
+    static func serveLiveAfterLaunch() {
         #if canImport(AppKit)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main

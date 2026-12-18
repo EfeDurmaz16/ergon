@@ -26,6 +26,19 @@ public enum WriteAlert {
         return L("An AI client that calls itself \"%@\"", String(PreviewText.visible(name).prefix(40)))
     }
 
+    /// The name the person knows this app by: its display name, else its bundle name, else the
+    /// name of the process. Invisible characters are escaped and it is at most 60 characters.
+    public static func appName(
+        info: [String: Any] = Bundle.main.infoDictionary ?? [:], process: String = ProcessInfo.processInfo.processName
+    ) -> String {
+        for key in ["CFBundleDisplayName", "CFBundleName"] {
+            if let name = (info[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                return String(PreviewText.visible(name).prefix(60))
+            }
+        }
+        return String(PreviewText.visible(process).prefix(60))
+    }
+
     /// Asks the user to approve one write, as a sheet on `window` or a panel when there is none.
     /// Returns true only for a yes. No answer within `timeout`, a cancelled task, or no running
     /// application all count as no.
@@ -63,6 +76,9 @@ public enum WriteAlert {
         let alert = NSAlert()
         private weak var window: NSWindow?
         private var monitor: Any?
+        private let appName: String
+        /// The app that was in front when the standalone panel came up, to hand the keyboard back.
+        private var previousApp: NSRunningApplication?
         private var finished = false
         /// Set while the standalone panel is up.
         private var answer: CheckedContinuation<Bool, Never>?
@@ -83,12 +99,16 @@ public enum WriteAlert {
         var waitingText: String { waitingLabel.stringValue }
         var denyAllButton: NSButton { alert.buttons[2] }
 
-        init(_ approval: Approval, requester: String, pending: PendingWrites? = PendingWrites.current) {
+        init(
+            _ approval: Approval, requester: String, appName: String = WriteAlert.appName(),
+            pending: PendingWrites? = PendingWrites.current
+        ) {
             self.pending = pending
+            self.appName = appName
             super.init()
             alert.alertStyle = .warning
             alert.messageText = PreviewText.visible(approval.preview.title)
-            alert.informativeText = L("%1$@ asked %2$@ to do this. Nothing changes unless you approve.", requester, ProcessInfo.processInfo.processName)
+            alert.informativeText = L("%1$@ asked %2$@ to do this. Nothing changes unless you approve.", requester, appName)
             let deny = alert.addButton(withTitle: L("Deny"))
             deny.keyEquivalent = "\r"
             let approve = alert.addButton(withTitle: L("Approve"))
@@ -168,16 +188,12 @@ public enum WriteAlert {
                     button.target = self
                     button.action = #selector(pressed(_:))
                 }
-                alert.layout()
-                let panel = alert.window
-                panel.level = .modalPanel
-                panel.hidesOnDeactivate = false
-                // macOS may refuse to activate an app the user did not bring forward. A
-                // non-activating panel still takes the keyboard, so Return and Escape deny.
-                (panel as? NSPanel)?.styleMask.insert(.nonactivatingPanel)
-                panel.center()
+                let panel = prepareStandalone()
+                let front = NSWorkspace.shared.frontmostApplication
+                previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
                 watchEscape()
-                NSApp.activate()
+                // macOS 13 has only the older call; it brings the panel forward the same way here.
+                if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
                 panel.makeKeyAndOrderFront(nil)
                 panel.orderFrontRegardless()
                 panel.makeFirstResponder(alert.buttons.first)
@@ -186,6 +202,27 @@ public enum WriteAlert {
                     MainActor.assumeIsolated { self?.arm() }
                 }
             }
+        }
+
+        /// The alert's window made ready to stand alone. It is not shown here.
+        ///
+        /// A menu bar or agent app has no window to attach a sheet to, and the person is working
+        /// in another app when the request arrives. So the panel sits above other apps' windows,
+        /// comes to the space they are on (also over a full screen app), stays up when this app
+        /// is not the active one, and takes the keyboard without the app having to activate,
+        /// which macOS may refuse for an app the person did not bring forward. Its title is the
+        /// app's name, for VoiceOver and window lists; the text names the app and the client.
+        func prepareStandalone() -> NSWindow {
+            alert.layout()
+            let panel = alert.window
+            panel.title = appName
+            panel.level = .modalPanel
+            panel.hidesOnDeactivate = false
+            panel.collectionBehavior.insert([.moveToActiveSpace, .fullScreenAuxiliary])
+            (panel as? NSPanel)?.styleMask.insert(.nonactivatingPanel)
+            (panel as? NSPanel)?.becomesKeyOnlyIfNeeded = false
+            panel.center()
+            return panel
         }
 
         @objc private func pressed(_ sender: NSButton) {
@@ -209,6 +246,14 @@ public enum WriteAlert {
                 self.answer = nil
                 cleanUp()
                 alert.window.orderOut(nil)
+                // The app came forward only to ask. With no window of its own left on screen, hand
+                // the keyboard back to the app the person was working in.
+                if let previousApp, !previousApp.isTerminated, NSApp.isActive,
+                    !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain })
+                {
+                    previousApp.activate(options: [])
+                }
+                previousApp = nil
                 answer.resume(returning: approved)
             } else if let window, alert.window.sheetParent != nil {
                 // The sheet's handler resumes with the code, so a cancelled sheet is always denied.

@@ -40,7 +40,10 @@ WIDTH = 100  # columns; a longer line is cut and marked
 def normalize(text: str, home: Path, repo: Path) -> list[str]:
     """Output with everything that differs between two runs or two machines taken out."""
     for path, shown in ((home, "~"), (repo, "~/src/ergon")):
-        for spelling in {str(path), str(path.resolve()), "/private" + str(path)}:
+        resolved = str(path.resolve())
+        # macOS reports the temp folder as /var/... or /private/var/...; take out both.
+        spellings = {str(path), resolved, "/private" + str(path), resolved.removeprefix("/private")}
+        for spelling in sorted(spellings, key=len, reverse=True):
             text = text.replace(spelling, shown)
     lines = []
     for line in text.replace("\t", "  ").splitlines():
@@ -56,6 +59,10 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
         if re.match(r"^\S+:\d+:\d+: (warning|note): ", line) or re.match(r"^\s*\d*\s*\|", line) or re.match(r"^\[#\w+\]: <", line):
             continue
         line = re.sub(r"Build complete! \(.*\)", "Build complete!", line)
+        # How long the app build took differs on every run.
+        line = re.sub(r"^Built in \d+ s\.$", "Built.", line)
+        # Timings of the direct check differ on every run too.
+        line = re.sub(r"^Startup: [\d.]+ s, tool list \d+ ms$", "Startup: 0.0 s, tool list 0 ms", line)
         # SwiftPM's two build systems put the binary in different folders.
         line = re.sub(r"\.build/\S*?/?(\w+) mcp$", r".build/debug/\1 mcp", line)
         if len(line) > WIDTH:
