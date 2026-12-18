@@ -13,33 +13,17 @@ func runCatalog(_ arguments: [String]) async {
         case "list":
             guard rest.isEmpty || rest == ["--json"] else { fail("ergon catalog list takes only --json.", code: 64) }
             let (apps, problems) = store.entries()
-            let statuses = CatalogPolicy.status(entries: apps, list: try store.allowList())
+            let list = try store.allowList()
+            let statuses = CatalogPolicy.status(entries: apps, list: list)
+            let unregistered = CatalogPolicy.unregisteredGrants(entries: apps, list: list)
             let open = RunningApps.openExecutables()
             if rest == ["--json"] {
-                print(try catalogListJSON(store: store, statuses: statuses, open: open, problems: problems))
+                print(try catalogListJSON(
+                    store: store, statuses: statuses, open: open, problems: problems, unregisteredGrants: unregistered))
                 break
             }
             for problem in problems { FileHandle.standardError.write(Data("warning: \(problem)\n".utf8)) }
-            print("Catalog: \(store.directory.path(percentEncoded: false))")
-            if apps.isEmpty { print("No apps registered. Launch an app built with Ergon, or run `ergon catalog register <binary>`.") }
-            for status in statuses {
-                let state =
-                    switch status.state {
-                    case .allowed: "allowed"
-                    case .notAllowed: "not allowed (ergon catalog allow \(status.entry.id))"
-                    case .commandChanged: "re-registered with another command, not allowed until you allow it again"
-                    }
-                let running = open.contains(RunningApps.resolved(status.entry.command[0])) ? ", open" : ""
-                print("\(status.entry.id)\t\(status.entry.name)\t\(state)\(running)")
-                print("\t\(status.entry.command.joined(separator: " "))")
-                if !status.launchFor.isEmpty {
-                    print("\topens for writes: " + status.launchFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", "))
-                }
-                for tool in status.tools {
-                    let who = tool.allowedFor.isEmpty ? "-" : "allowed for " + tool.allowedFor.map { $0 == "*" ? "any client" : $0 }.joined(separator: ", ")
-                    print("\t\(tool.name)\t\(tool.effect.rawValue)\t\(who)")
-                }
-            }
+            print(catalogListText(store: store, statuses: statuses, open: open, unregisteredGrants: unregistered), terminator: "")
         case "register" where rest.first == "--server":
             guard rest.count >= 3 else {
                 fail("ergon catalog register --server <app-id> <server binary> [server arguments...]", code: 64)

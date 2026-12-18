@@ -42,6 +42,12 @@ public struct AppEntry: Codable, Equatable, Sendable {
         self.socket = socket
     }
 
+    /// Whether the registered executable is still there. False when the app was moved or deleted
+    /// after it registered: the entry stays until the app registers again from its new place.
+    public var isInstalled: Bool {
+        command.first.map { FileManager.default.isExecutableFile(atPath: $0) } ?? false
+    }
+
     /// How to open the app and know it is ready, when the entry says both.
     public var launchTarget: LaunchTarget? {
         guard let socket, socket.hasPrefix("/"), bundleID != nil || appPath?.hasPrefix("/") == true else { return nil }
@@ -438,6 +444,9 @@ public struct AppStatus: Equatable, Sendable {
         public var effect: Effect
         /// `*` for every client, or client keys, sorted. Empty when no grant covers this tool.
         public var allowedFor: [String]
+        /// `*` or client keys whose grant names this tool with the other effect: it was allowed as
+        /// a read and is now a write, or the reverse. Not served to them until allowed again.
+        public var effectChangedFor: [String] = []
     }
 
     public static let anyClient = "*"
@@ -447,6 +456,11 @@ public struct AppStatus: Equatable, Sendable {
     public var tools: [ToolStatus]
     /// `*` or client keys whose grant opens the closed app for a write. Empty when none does.
     public var launchFor: [String] = []
+    /// The commands of grants that no longer match the registered command, such as the old path
+    /// of a moved app or another copy of it. Sorted, without repeats.
+    public var staleCommands: [[String]] = []
+    /// False when the registered executable is gone. See `AppEntry.isInstalled`.
+    public var installed = true
 }
 
 public enum CatalogPolicy {
@@ -477,10 +491,45 @@ public enum CatalogPolicy {
             let tools = entry.tools.sorted { $0.name < $1.name }.map { tool in
                 AppStatus.ToolStatus(
                     name: tool.name, effect: tool.effect,
-                    allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0))
+                    allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0),
+                    effectChangedFor: current.filter { $0.1.tools[tool.name].map { $0 != tool.effect } ?? false }.map(\.0))
             }
             let launchFor = current.filter { $0.1.launch != nil && $0.1.launch == entry.launchTarget }.map(\.0)
-            return AppStatus(entry: entry, state: state, tools: tools, launchFor: launchFor)
+            let stale = Set(grants.map(\.1.command).filter { $0 != entry.command })
+                .sorted { $0.joined(separator: " ") < $1.joined(separator: " ") }
+            return AppStatus(
+                entry: entry, state: state, tools: tools, launchFor: launchFor, staleCommands: stale,
+                installed: entry.isInstalled)
         }
+    }
+
+    /// Ids that have a grant but no usable registration: the app's entry was removed or cannot be
+    /// read. The grant stays until `deny`, and applies again if the app registers with the same
+    /// command and tools.
+    public static func unregisteredGrants(entries: [AppEntry], list: AllowList) -> [String] {
+        let registered = Set(entries.map(\.id))
+        let granted = Set(list.apps.keys).union(list.clients.values.flatMap(\.keys))
+        return granted.subtracting(registered).sorted()
+    }
+
+    /// Why a client may not call `tool` of app `id`, when it is not served.
+    public enum Refusal: Equatable, Sendable {
+        /// Not registered, not allowed for this client, or never allowed.
+        case unknownTool
+        /// This client's grant is for another command: the app moved, or another copy registered.
+        case commandChanged
+        /// This client's grant names the tool with the other effect.
+        case effectChanged
+    }
+
+    public static func refusal(app id: String, tool: String, entries: [AppEntry], list: AllowList, client: String?)
+        -> Refusal
+    {
+        guard let entry = entries.first(where: { $0.id == id }), let grant = list.grant(for: id, client: client),
+            let granted = grant.tools[tool]
+        else { return .unknownTool }
+        guard grant.command == entry.command else { return .commandChanged }
+        guard let registered = entry.tools.first(where: { $0.name == tool }) else { return .unknownTool }
+        return registered.effect == granted ? .unknownTool : .effectChanged
     }
 }
