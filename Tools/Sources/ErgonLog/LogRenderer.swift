@@ -5,7 +5,10 @@ public enum LogRenderer {
     /// and the client's own name when any shown call has one),
     /// then the folder, counts by result and one chain line per file. `limit` keeps the most
     /// recent calls; the counts still cover the whole log. No color codes.
-    public static func table(_ report: LogReport, limit: Int?, timeZone: TimeZone) -> String {
+    ///
+    /// With a filter, `report.entries` holds the matching calls and `filteredFrom` is how many
+    /// the log holds in all. The first line then sums up the matching calls.
+    public static func table(_ report: LogReport, limit: Int?, timeZone: TimeZone, filteredFrom: Int? = nil) -> String {
         let shown = limited(report.entries, limit)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -14,8 +17,9 @@ public enum LogRenderer {
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
         var lines: [String] = []
+        if let summary = summary(report.entries, formatter: formatter) { lines += [summary, ""] }
         if shown.isEmpty {
-            lines.append("No calls recorded yet.")
+            lines.append(filteredFrom == nil ? "No calls recorded yet." : "No call matches.")
         } else {
             // Logs written before clients were recorded keep the table they always had.
             let named = shown.contains { $0.client != nil }
@@ -40,6 +44,7 @@ public enum LogRenderer {
         lines.append("")
         lines.append("Folder: \(report.directory)")
         lines.append(counts(report.entries))
+        if let filteredFrom { lines.append("Matching \(report.entries.count) of \(filteredFrom) call\(filteredFrom == 1 ? "" : "s") in the log.") }
         if shown.count < report.entries.count {
             lines.append("Showing the last \(shown.count).")
         }
@@ -65,6 +70,22 @@ public enum LogRenderer {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return String(decoding: try encoder.encode(shown), as: UTF8.self) + "\n"
+    }
+
+    /// One sentence a person can read without the table: how much, by whom, what changed, and
+    /// when it was last used. nil when there is nothing to sum up.
+    static func summary(_ entries: [LogEntry], formatter: DateFormatter) -> String? {
+        guard let last = entries.last else { return nil }
+        func count(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
+        let names = Set(entries.compactMap { $0.client?.lowercased() })
+        var who = names.isEmpty ? "" : " by " + count(names.count, "client", "clients")
+        if !names.isEmpty, entries.contains(where: { $0.client == nil }) { who += " and unnamed callers" }
+        let changed = entries.filter { $0.kind == .write && ($0.result == .approved || $0.result == .ran) }.count
+        let denied = entries.filter { $0.result == .denied }.count
+        var parts = [count(entries.count, "call", "calls") + who]
+        parts.append(changed == 0 ? "nothing changed" : count(changed, "change made", "changes made"))
+        if denied > 0 { parts.append("\(denied) denied") }
+        return parts.joined(separator: ", ") + ". Last call " + formatter.string(from: last.time) + "."
     }
 
     private static func limited(_ entries: [LogEntry], _ limit: Int?) -> [LogEntry] {

@@ -4,10 +4,15 @@ Started by live-write-check.sh with the path of the built Timesheet copy. Each c
 `Timesheet mcp` process relaying to the open app. Prints one line per check and exits 1 on the
 first one that fails.
 """
+import tempfile
+import os
 import json
 import subprocess
 import sys
 import threading
+
+# The mcp process must not register in the real catalog. Receipts stay with the open app.
+SCRATCH_ENV = dict(os.environ, ERGON_CATALOG_DIR=tempfile.mkdtemp(prefix="ergon-two-clients-"), ERGON_CATALOG_REGISTER="0")
 
 app = sys.argv[1]
 
@@ -16,7 +21,7 @@ class Client:
     def __init__(self, name):
         self.name = name
         self.next_id = 0
-        self.process = subprocess.Popen([app, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self.process = subprocess.Popen([app, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, env=SCRATCH_ENV)
         self.request("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                                     "clientInfo": {"name": name, "version": "1"}})
         self.send({"jsonrpc": "2.0", "method": "notifications/initialized"})

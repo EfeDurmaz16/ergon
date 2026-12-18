@@ -128,7 +128,7 @@ public func verifyWithCodex(
     let codex = try locateCodex(codexExecutable, path: path)
     let home: IsolatedHome
     do {
-        var created = try IsolatedHome.create()
+        var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
         home = created
         try home.writeCodexConfig(command: command)
@@ -154,7 +154,7 @@ public func verifyDirect(
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     let home: IsolatedHome
     do {
-        var created = try IsolatedHome.create()
+        var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
         home = created
     } catch {

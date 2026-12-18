@@ -48,8 +48,8 @@ public struct AppEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// What `--launch` pins: how to open the app (`open -b <bundleID>`, else `open <appPath>`) and the
-/// socket that shows it is ready. A registration that changes any of these loses the launch grant.
+/// What `--launch` pins: how to open the app (`open <appPath>` while it is there, else
+/// `open -b <bundleID>`) and the socket that shows it is ready. A registration that changes any of these loses the launch grant.
 public struct LaunchTarget: Codable, Equatable, Sendable {
     public var bundleID: String?
     public var appPath: String?
@@ -62,7 +62,15 @@ public struct LaunchTarget: Codable, Equatable, Sendable {
     }
 
     /// Arguments for `/usr/bin/open`.
+    /// The pinned app path while a bundle is there, else the bundle id. The path opens the exact
+    /// copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and
+    /// every `ergon build` copy of an app shares one `.ergon-test` id.
     public var openArguments: [String] {
+        var isFolder: ObjCBool = false
+        if let appPath, appPath.hasPrefix("/"),
+           FileManager.default.fileExists(atPath: appPath, isDirectory: &isFolder), isFolder.boolValue {
+            return [appPath]
+        }
         if let bundleID { return ["-b", bundleID] }
         return [appPath ?? ""]
     }
@@ -330,6 +338,22 @@ public struct CatalogStore: Sendable {
         let file = appsDirectory.appending(path: entry.id + ".json")
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+
+    /// Writes the entry an app printed for `mcp --register` under `ERGON_CATALOG_PRINT=1`, byte for
+    /// byte, and returns it. Returns nil when `output` is not an entry: an app built with an older
+    /// Ergon ignores the variable and writes its entry itself. A sandboxed app needs this, because
+    /// it may not write outside its container.
+    public func registerPrinted(_ output: Data) throws -> AppEntry? {
+        guard output.first(where: { ![0x20, 0x0A, 0x0D, 0x09].contains($0) }) == UInt8(ascii: "{"),
+              let entry = try? JSONDecoder().decode(AppEntry.self, from: output) else { return nil }
+        try validateID(entry.id)
+        try FileManager.default.createDirectory(
+            at: appsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = appsDirectory.appending(path: entry.id + ".json")
+        try output.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        return entry
     }
 
     /// Lists a stdio MCP server's tools and writes its entry under `id`. Effects come from each

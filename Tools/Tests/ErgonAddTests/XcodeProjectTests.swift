@@ -16,6 +16,15 @@ private let repositoryRoot = URL(fileURLWithPath: #filePath)
 
 /// A copy of one fixture project next to a stub ergon checkout, in a temporary folder.
 struct XcodeFixture {
+    /// `xcodeSandboxNotes` for a fixture with greeting-like first candidate added.
+    static func notes(_ name: String) throws -> [String] {
+        let fixture = try XcodeFixture(name)
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        return workspace.xcodeSandboxNotes(try #require(try workspace.loadManifest()))
+    }
+
     let base: URL
     let root: URL
     let ergon: URL
@@ -483,10 +492,26 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
         #expect(plan.command.contains( " 'ERGON_BUNDLE_ID_Plain=dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
-        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), which keeps `mcp` from writing receipts outside its container. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), so a signed build keeps its receipts in its container, where `ergon call` and `ergon log` do not look. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
         // Sandbox off: the plain line again.
         try fixture.write("Plain/Plain.entitlements", "<plist><dict><key>com.apple.security.app-sandbox</key><false/></dict></plist>\n")
         #expect(workspace.xcodeBuild(manifest)?.notes == [])
+    }
+
+    /// Signed, a sandboxed app keeps its receipts and live socket in its container, and cannot
+    /// write the shared catalog. `ergon add` says where they are and how to register it.
+    @Test func aSandboxedAppIsToldWhereItsReceiptsAndSocketAre() throws {
+        let fixture = try XcodeFixture("Sandboxed")
+        defer { fixture.cleanUp() }
+        try fixture.add("Sandboxed/Reverse.swift#reversed(_:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(workspace.xcodeSandboxNotes(manifest) == [
+            "Sandboxed runs in the App Sandbox (ENABLE_APP_SANDBOX). Signed, it keeps its receipts and live socket in its container, ~/Library/Containers/dev.ergon.fixture.Sandboxed/Data. Ergon needs no extra entitlement: its own `mcp` runs in the same sandbox and reaches the socket there.",
+            "Read its receipts with: ergon log --dir \"$HOME/Library/Containers/dev.ergon.fixture.Sandboxed/Data/Library/Application Support/Sandboxed/Ergon\"",
+            "It cannot register itself in the shared catalog. Run `ergon catalog register <path to Sandboxed.app>/Contents/MacOS/Sandboxed` after each install.",
+        ])
+        #expect(try XcodeFixture.notes("Plain") == [])
     }
 
     @Test func binaryFrameworkFromAResolvedPackageBuildsUnsigned() throws {

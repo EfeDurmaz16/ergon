@@ -4,7 +4,7 @@
 
 It needs macOS 14 and no model. It is in the `ErgonAccess` library.
 
-![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, and three recent calls](images/access-pane.png)
+![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, three recent calls, and the calls grouped by AI app](images/access-pane.png)
 
 ## Add it
 
@@ -41,6 +41,31 @@ If you pass `receiptsDirectory` to the server, pass the same folder to the view.
 | What They Can Do | Every action you exposed, as "Reads only. Does not ask." or "Changes data. Asks you every time." | Turn one action off |
 | Shared Catalog | Only when the app is in the [local catalog](local-catalog.md): what `ergon catalog mcp` serves of it, for every client and for each client with its own grant | Nothing. `ergon catalog allow` and `deny` change it |
 | Recent Activity | The last calls: action, time, and Read, Approved, Denied, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
+| By AI App | One group for each name an AI app gave for itself: how many reads, changes and denials, when it was last active, and its last 20 calls | Open a group to see its calls |
+
+## When something is missing or wrong
+
+The pane says what state it is in. It does not show an empty list and leave the user to guess.
+
+| State | What the pane shows |
+|---|---|
+| No AI app has the app, the catalog does not serve it, and nothing was ever asked | Under AI Apps: "No AI app can reach Timesheet yet. Add it to one above, then restart that app." |
+| The app was removed from an AI app | "Removed from Codex. If Codex is open, it can still reach Timesheet until you quit it. To stop it now, turn off the switch at the top." Removing the entry does not close a connection that is already open. |
+| The receipt log cannot be opened | Under Recent Activity: the activity log cannot be opened, some activity is missing, and what AI apps can do is not affected. |
+| Some lines of the receipt log are not receipts | How many entries cannot be read and are not shown. `ergon log` says where the log breaks. |
+| The saved switches (`access.json`) cannot be read | At the top: everything is off, and turning the main switch on starts again with every action on. The servers already treat an unreadable file as off. |
+
+## Keyboard and VoiceOver
+
+Every control is a standard switch, button or disclosure, so Tab, Space and the arrow keys work as they do in System Settings when keyboard navigation is on.
+
+For VoiceOver:
+
+- The four buttons under AI Apps say which app they act on, such as "Add Timesheet to Claude Desktop".
+- A call is read as one sentence, such as "Log Work, approved by you, asked by Codex", with the time as its value.
+- A group under By AI App is read as the name, its counts, and when it was last active.
+- Each action switch carries your description of the action as its hint.
+- The message after a change, and any problem, is announced when it appears.
 
 ## The switches are enforced by the server
 
@@ -95,4 +120,6 @@ The entry holds the path the app is running from. If the user moves the app, the
 - "Added" means the client's config has the entry. It does not mean the client is running or connected right now.
 - Activity shows "Asked by" with the name a client gave for itself, when it gave one. A client chooses that name, so it is a label, not proof.
 - Activity reads the end of the receipt log and does not verify the hash chain. `ergon log` does.
+- By AI App groups by the name as given. Two AI apps that give the same name are one group, and one that changes its name becomes two.
+- The spoken labels are checked as text in tests. Nobody has run a full VoiceOver pass on the live pane yet.
 - The pane refreshes every two seconds while it is open.

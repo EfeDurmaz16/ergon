@@ -55,7 +55,7 @@ ergon scan .
            add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 ```
 
-Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
+A large project shows the first 50 candidates and a line with how many are hidden; narrow it with `--filter <text>` or `--bindable`, or pass `--all`. Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
 ## 4. Select a read and give it an example
 
@@ -65,7 +65,7 @@ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRa
   --example '{"project":"Acme","hourlyRate":120}' --expect '600' --dry-run
 ```
 
-`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write.
+`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write. Then `add` prints one line per file it writes; pass `--diff` to see the diff as well.
 
 `add` writes five files:
 
@@ -321,7 +321,10 @@ ergon catalog register .build/debug/Timesheet   # or launch the app once: it reg
 ergon catalog list                               # registered apps, their tools, and what is allowed
 ergon catalog allow timesheet                    # reads only; add --writes, or --only <tool>
 ergon doctor                                     # checks the build, the catalog and each client, no model call
+ergon verify --catalog                           # calls each example as timesheet__<tool> through `ergon catalog mcp`
 ```
+
+`ergon verify --catalog` speaks to the same `ergon catalog mcp` entry a client starts, so it is the check that a client using that entry will reach the app. It uses your catalog folder, needs no login and runs no model turn. The app must be registered and allowed.
 
 For an Xcode app the binary is `.build/xcode/Debug/<App>.app/Contents/MacOS/<App>`. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
 
@@ -369,7 +372,7 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 
 - **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
-- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
+- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a signed sandboxed app keeps its receipt log in its container, where `ergon call` and `ergon log` do not look (see [shipping.md](shipping.md)). The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
 - **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
 The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.

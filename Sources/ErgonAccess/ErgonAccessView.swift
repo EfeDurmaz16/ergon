@@ -64,9 +64,16 @@ public struct ErgonAccessView: View {
                         "AI apps you add can read from \(model.appName). Anything that changes your data asks you first, here in \(model.appName)."
                     )
                 }
+                if model.settingsUnreadable {
+                    Text(
+                        "\(model.appName) cannot read the choices you saved here, so everything is off. Turn this on to start again with every action on."
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Problem: \(model.appName) cannot read the choices you saved here, so everything is off.")
+                }
             }
 
-            Section("AI Apps") {
+            Section {
                 ForEach(model.clients) { row in
                     LabeledContent {
                         clientControl(row)
@@ -74,6 +81,12 @@ public struct ErgonAccessView: View {
                         Text(row.client.displayName)
                         Text(statusText(row))
                     }
+                }
+            } header: {
+                Text("AI Apps")
+            } footer: {
+                if model.neverConnected {
+                    Text("No AI app can reach \(model.appName) yet. Add it to one above, then restart that app.")
                 }
             }
 
@@ -87,6 +100,7 @@ public struct ErgonAccessView: View {
                         Text(action.isWrite ? "Changes data. Asks you every time." : "Reads only. Does not ask.")
                     }
                     .help(action.detail)
+                    .accessibilityHint(action.detail)
                 }
             }
             .disabled(!model.isEnabled)
@@ -125,17 +139,43 @@ public struct ErgonAccessView: View {
 
             Section("Recent Activity") {
                 if model.activity.isEmpty {
-                    Text("Nothing yet.").foregroundStyle(.secondary)
+                    Text(model.neverConnected ? "Nothing yet. No AI app has asked \(model.appName) for anything." : "Nothing yet.")
+                        .foregroundStyle(.secondary)
                 }
                 ForEach(model.activity) { item in
-                    LabeledContent {
-                        Text(item.time, format: timeFormat(item.time)).monospacedDigit()
-                        Text(resultText(item.result)).frame(minWidth: 76, alignment: .trailing)
-                    } label: {
-                        Text(AccessModel.title(item.tool))
-                        // The name is whatever the AI app called itself, so it is shown as a quote of that.
-                        if let client = item.client { Text("Asked by \(String(client.prefix(40)))") }
+                    activityRow(item, showsClient: true)
+                }
+                if let problem = model.activityProblem {
+                    Text(problem)
+                        .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Problem: \(problem)")
+                }
+            }
+
+            if !model.histories.isEmpty {
+                Section {
+                    ForEach(model.histories) { history in
+                        DisclosureGroup {
+                            ForEach(history.items) { item in
+                                activityRow(item, showsClient: false)
+                            }
+                        } label: {
+                            LabeledContent {
+                                Text(history.last, format: timeFormat(history.last)).monospacedDigit()
+                            } label: {
+                                Text(AccessModel.historyName(history.client))
+                                Text(history.summary)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("\(AccessModel.historyName(history.client)): \(history.summary)")
+                            .accessibilityValue(Text("Last active ") + Text(history.last, format: timeFormat(history.last)))
+                        }
                     }
+                } header: {
+                    Text("By AI App")
+                } footer: {
+                    Text("Each name is what the AI app calls itself. \(model.appName) cannot check it.")
                 }
             }
 
@@ -163,6 +203,11 @@ public struct ErgonAccessView: View {
                 "This adds one entry for \(model.appName) to \(model.configPath(client)). The file is copied first and nothing else in it changes. Restart \(client.displayName) afterwards."
             )
         }
+        // A change the user made, or a failure, is spoken: it appears at the bottom of the pane,
+        // far from the control that caused it.
+        .onChange(of: model.problem ?? model.note) { _, text in
+            if let text { AccessibilityNotification.Announcement(text).post() }
+        }
         .task {
             guard live else { return }
             // Files are the source of truth and other processes write them, so look again often.
@@ -173,23 +218,45 @@ public struct ErgonAccessView: View {
         }
     }
 
+    /// One call. Sighted, it is three columns; to VoiceOver it is one sentence and a time.
+    private func activityRow(_ item: ActivityItem, showsClient: Bool) -> some View {
+        LabeledContent {
+            Text(item.time, format: timeFormat(item.time)).monospacedDigit()
+            Text(resultText(item.result)).frame(minWidth: 76, alignment: .trailing)
+        } label: {
+            Text(AccessModel.title(item.tool))
+            // The name is whatever the AI app called itself, so it is shown as a quote of that.
+            if showsClient, let client = item.client { Text("Asked by \(String(client.prefix(40)))") }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(AccessModel.spoken(item))
+        .accessibilityValue(Text(item.time, format: timeFormat(item.time)))
+    }
+
+    // Four rows have a button with the same title, so each says which AI app it is for.
     @ViewBuilder private func clientControl(_ row: AccessModel.Client) -> some View {
         switch row.status {
         case .notInstalled:
             EmptyView()
         case .added:
-            if row.editable { Button("Remove") { model.remove(row.client) } }
+            if row.editable {
+                Button("Remove") { model.remove(row.client) }
+                    .accessibilityLabel("Remove \(model.appName) from \(row.client.displayName)")
+            }
         case .notAdded, .outdated, .unreadable:
             if row.editable, row.status == .notAdded {
                 Button("Add…") { adding = row.client }
+                    .accessibilityLabel("Add \(model.appName) to \(row.client.displayName)")
             } else if row.editable, case .outdated = row.status {
                 Button("Update…") { adding = row.client }
+                    .accessibilityLabel("Update \(model.appName) in \(row.client.displayName)")
             } else {
                 Button("Copy Setup") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.setupText(row.client), forType: .string)
                 }
                 .help("Copies what to add to \(row.client.displayName) for \(model.appName).")
+                .accessibilityLabel("Copy setup for \(row.client.displayName)")
             }
         }
     }

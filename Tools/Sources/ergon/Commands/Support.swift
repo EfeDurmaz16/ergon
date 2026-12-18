@@ -29,6 +29,8 @@ usage:
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
+            [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
+            [--since when] [--until when]
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
@@ -117,6 +119,13 @@ usage:
             the one in this project's ergon.json, else the only app with a log. --dir reads a
             folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a
             log's hash chain does not verify.
+            The first line sums up the calls shown. Filters choose them, and all that are given must match:
+              --client codex                 the client's own name, any case; - for calls with no name
+              --tool logWork,invoiceTotal    one tool or several
+              --result denied,failed         ran, approved, denied, not-run, failed, interrupted, undone
+              --reads, --writes              one kind
+              --since 2h, --until 2026-12-18 a time ago (30m, 2h, 7d) or a local date, with a time if you like
+            The chain is always checked over the whole log, whatever the filters.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
