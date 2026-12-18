@@ -173,10 +173,13 @@ extension CodeGenerator {
         ].joined(separator: "\n"))
     }
 
-    /// `.pinned { ... }` after the tool, for `--context selection`.
-    func pinnedModifier(_ live: LiveReceiver?) -> [String] {
-        guard let live, live.context == .selection else { return [] }
-        return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"]
+    /// `.pinned { ... }` after a write on a live object. With `--context selection` it is pinned to
+    /// the object, its content and its selection. Without, to the object alone: a write never
+    /// lands on another document than the one that was in front when the user was asked.
+    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect) -> [String] {
+        guard let live, effect == .write else { return [] }
+        if live.context == .selection { return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"] }
+        return [".pinnedToReceiver { try ErgonActions.\(live.accessor)() }"]
     }
 
     /// `.hook(.receiver, ...)` after the tool, so `mcp --check` names a missing receiver hook.

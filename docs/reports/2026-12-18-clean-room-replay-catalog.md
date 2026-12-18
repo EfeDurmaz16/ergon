@@ -63,7 +63,22 @@ Xcode build (Xcode owner): `ergon build` registers `.build/xcode/Debug/Maccy.app
 - `ergon connect codex` saw the quickstart's hand-written `[mcp_servers.ergon-catalog]` block as someone else's and planned a second catalog entry. It now updates that entry under its own name.
 - `ergon doctor` warned `dependency_local_path` on the documented happy path. It is now printed as ok with the `ergon upgrade` command for later, and is a warning only when the project has `.github/workflows/ergon.yml`, whose job cannot build from a local folder.
 
+## Closed afterwards, in the same branch
+
+| Friction | Now |
+| --- | --- |
+| No catalog call without a login and a model turn | `ergon verify --catalog` runs the project's read examples as `<app>__<tool>` through an isolated Codex and the real `ergon catalog mcp`, with the user's catalog folder passed through. On fresh copies with a fake home: Timesheet `2/2 verified`, Maccy `1/1 verified`, both `[codex]`. Each refusal names its fix: not registered, not allowed, allowed for another client only, no such tool |
+| `Listed tools: ergon_apps.` with no hint | the message says the server is the catalog with no app in view and names `ergon verify --catalog` and `ergon catalog list` |
+| verify waited 180 s on `mcp --check` | stops after 20 s with what to check; measured 21.5 s on a script that sleeps |
+| `ergon <command> --help` printed all 128 lines | prints that command only: 4 to 37 lines, cut from the same usage text |
+| `ergon add` reprinted the whole diff | one line per file with added and removed counts; `--dry-run` and `--diff` print the diff |
+| `ergon scan .` on Maccy listed 479 candidates | shows 50, bindable ones first, and says `Hidden: 75 bindable, 354 not bindable`; `--filter`, `--bindable`, `--max N`, `--all`; `--json` is never capped |
+
+A grant for Codex only was also checked through the real client: `ergon verify --catalog` passed
+through Codex and was refused with `--direct`, and a grant for Claude only was refused through Codex.
+
 ## Not covered
 
-A call through the catalog in a real Codex session with a model turn. No write, no approval sheet,
+A call through the catalog in a real Codex session with a model turn (the call itself is now
+checked by `ergon verify --catalog`, without the model). No write, no approval sheet,
 no app launch: those need a person.

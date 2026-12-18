@@ -55,6 +55,10 @@ extension CodeGenerator {
         case .integer: return ("Int", { "Int(clamping: \($0))" })
         case .number: return ("Double", { "Double(\($0))" })
         case .enumeration(_, "string", _): return ("String", { "\($0).rawValue" })
+        case let .enumeration(name, "case", cases):
+            // Named by a switch, not `String(describing:)`, which a custom description would change.
+            let arms = cases.map { "case .\($0.name): return \(literal($0.name))" }.joined(separator: "; ")
+            return ("String", { "({ (value: \(name)) -> String in switch value { \(arms) } })(\($0))" })
         case let .optional(inner):
             if case .optional = inner { throw NotGeneratable(description: "an optional of an optional has no JSON form") }
             let value = try outputValue(inner, wrappers: &wrappers, depth: depth + 1)

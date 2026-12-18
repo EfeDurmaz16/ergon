@@ -16,11 +16,12 @@ A read needs only the first one. A read has no approval, so there is nothing for
 
 ## When you need `--receiver`
 
-`ergon scan` tells you. A candidate whose receiver line says `current <Type> (--receiver)` cannot be bound without it, because a new instance would not be the one on screen:
+`ergon scan` tells you. A candidate whose receiver line says `current <Type>` cannot be bound without it, because a new instance would not be the one on screen. The `add` line it prints already carries the flag:
 
 ```text
 5:20     method           PaperTextView.uppercaseSelection(_:)
-         bindable   () -> void   receiver: current PaperTextView (--receiver)
+         bindable   () -> void   receiver: current PaperTextView
+         add        ergon add 'Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)' --write --receiver current
 ```
 
 A SwiftUI model class (`@Observable`, `ObservableObject`, `ReferenceFileDocument`) that has an `init()` binds without the flag, and then every call runs on a new, empty instance. The scan note says so. Pass `--receiver current` to run on the one a window shows.
@@ -71,7 +72,7 @@ When no object is found, the call fails with a sentence such as `No document is 
 
 Use it when the user would say "do it to *this*": the selected text, the selected rows, the notes picked in a list. Between the moment the prompt appears and the click on Approve, the user can click elsewhere, type, or bring another window forward. Without pinning, the write then runs on something other than what the prompt showed.
 
-Skip it for a write that does not depend on a selection, such as "add a signature at the end" or "create a new note".
+Skip it for a write that does not depend on a selection, such as "add a signature at the end" or "create a new note". Such a write is still tied to its document: with two documents open it runs on the one that was in front when the prompt appeared, or not at all. [Live context](live-context.md) has the cases.
 
 What is recorded when the write is staged, and compared again after Approve:
 
@@ -125,13 +126,18 @@ You write no preview code. Before the prompt appears, the generated code tries y
 | A text view, or anything whose window has one | On the real view, with a stand-in delegate that records every change the view is asked for and refuses it. Undo registration is off for that moment. | An action that changes `textStorage` without asking first is not stopped. See below. |
 | A `FileDocument` struct | On a copy of the value | Nothing reaches the document. A member with side effects outside the value still has them. |
 
-The text view route depends on your action editing the way AppKit expects. That is `insertText(_:replacementRange:)`, or this:
+The text view route depends on your action editing the way AppKit expects: ask the view, change the storage, tell the view. `ErgonLiveObject.replace` is those three calls:
 
 ```swift
+ErgonLiveObject.replace(range, in: textView, with: new, actionName: "Uppercase")
+
+// The same thing by hand:
 guard textView.shouldChangeText(in: range, replacementString: new) else { return }
 textView.textStorage?.replaceCharacters(in: range, with: new)
 textView.didChangeText()
 ```
+
+`insertText(_:replacementRange:)` also asks first, but it is typing: the user's automatic substitutions rewrite the text a moment later. [Live context](live-context.md#change-text-from-code) shows what that does to an approved write.
 
 Undo depends on the same asking, so an action behind a menu item almost always does it. If yours does not, the try really changes the text. Ergon notices that the text is different afterwards, puts it back, and the prompt says the change cannot be shown. Do not use `--show-changes` for such an action: write a `--preview` hook instead.
 

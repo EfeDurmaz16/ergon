@@ -5,7 +5,11 @@ import ErgonVerify
 import Foundation
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") { print(usage); exit(arguments.isEmpty ? 64 : 0) }
+if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h") {
+    // `ergon <command> --help` is about that command only.
+    print(arguments.first.flatMap(help(for:)) ?? usage)
+    exit(arguments.isEmpty ? 64 : 0)
+}
 if arguments.first == "--version" { print("ergon \(ErgonScanner.version)"); exit(0) }
 switch arguments[0] {
 case "scan": runScan(Array(arguments.dropFirst()))

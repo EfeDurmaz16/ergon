@@ -331,7 +331,7 @@ struct TypeMapper {
         case .actor:
             return .fail(issue(.unsupportedType, context, "`\(name)` is an actor, not a value", "take an identifier and look the actor up inside the function"))
         case .enum:
-            return mapEnum(entry, context)
+            return mapEnum(entry, context, insideCodable: !visiting.isEmpty && context.direction == .input)
         case .struct, .class:
             if visiting.contains(name) { return .ok(.reference(name: name)) }
             let isInput = context.direction == .input
@@ -387,20 +387,28 @@ struct TypeMapper {
         }
     }
 
-    private func mapEnum(_ entry: TypeEntry, _ context: MapContext) -> MapResult {
+    private func mapEnum(_ entry: TypeEntry, _ context: MapContext, insideCodable: Bool) -> MapResult {
         let name = entry.qualifiedName
         let stringRaw: Set<String> = ["String"]
         let intRaw: Set<String> = ["Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"]
         let inherited = entry.container.inherited.map { $0.split(separator: ".").last.map(String.init) ?? $0 }
         let isAppEnum = inherited.contains("AppEnum")
         let raw = inherited.first { stringRaw.contains($0) || intRaw.contains($0) } ?? (isAppEnum ? "String" : nil)
-        guard let raw else {
-            return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has no String or Int raw value",
-                               "declare a raw value type: `enum \(entry.container.path.last ?? name): String`"))
-        }
         if entry.container.enumCases.contains(where: \.hasAssociatedValues) {
             return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has cases with associated values",
-                               "use a raw-value enum, or a Codable struct for the payload"))
+                               "use an enum without associated values, or a Codable struct for the payload"))
+        }
+        guard let raw else {
+            // A plain enum is sent by case name. Its own Codable form is an object per case, so a
+            // Codable input that holds one would not decode the name.
+            if insideCodable {
+                return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` inside a Codable input has no raw value to decode from",
+                                   "declare a raw value type: `enum \(entry.container.path.last ?? name): String`"))
+            }
+            if entry.container.enumCases.isEmpty {
+                return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has no cases", "use a type that has values"))
+            }
+            return .ok(.enumeration(name: name, rawType: "case", cases: entry.container.enumCases.map { EnumCaseValue(name: $0.name, rawValue: $0.name) }))
         }
         var cases: [EnumCaseValue] = []
         var next = 0

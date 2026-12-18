@@ -20,7 +20,7 @@ Sources/Timesheet/Timesheet.swift
   41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
            func invoiceTotal(for project: String, hourlyRate: Int) -> Int
            bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
 6 candidates: 5 bindable, 1 not bindable, 0 App Intents
 
 $ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
@@ -76,7 +76,7 @@ cd ergon
 ./scripts/install.sh
 ```
 
-The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax and took about 2.5 minutes on our Mac.
+The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and took 268 s on our Mac. It is the slowest step of a first run.
 
 Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>` points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
 
@@ -84,7 +84,7 @@ A HEAD-only Homebrew formula is in [Formula/ergon.rb](Formula/ergon.rb). It buil
 
 ## Get started
 
-Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes. For actions on the open document, a selection or a SwiftUI window's model, read [live writes](docs/live-writes.md).
+Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes. For actions on the open document, a selection or a SwiftUI window's model, read [live writes](docs/live-writes.md) and [live context](docs/live-context.md).
 
 ## Use it from a client
 
@@ -119,11 +119,11 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 ## Current limits
 
 - The approval prompt for a menu-bar-only app is a standalone panel. It is newer than the windowed sheet and has had less testing.
-- Xcode project apps need the manual package step. `ergon add` edits SwiftPM manifests only.
+- `ergon add` edits `Package.swift` or the `.xcodeproj`. Only an Xcode folder without a `.xcodeproj` (a generated project not checked in) needs the manual package step; the quickstart has it.
 - `ergon verify` and `ergon call` run reads only. `ergon verify --writes` checks every write without running it: listed as a write, the rules in `ergon.json`, and refused while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with you pressing the buttons. Nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
-- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is accepted as a result. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
-- One client at a time is served by a running app.
+- Inputs and results must map to JSON: strings, numbers, booleans, `Date` (ISO 8601 with a time zone), `URL`, `UUID`, String enums, `Codable` structs, App Entities by id, `NSRange` and Core Graphics points, sizes and rects, optionals and arrays of those. `Data` is a base64 string, and an enum without a raw value is sent by case name. Dictionaries, nested arrays, `Decimal`, `Data` and structs with a custom `init(from:)` are not accepted as inputs.
+- A running app serves up to eight clients at once. One write waits for a decision at a time; a second gets `write_pending`.
 
 ## Other parts of this repository
 
