@@ -22,6 +22,16 @@ startup_timeout_sec = 30
 
 Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow` and `deny`.
 
+## Tests, self-tests and CI
+
+An app built with Ergon registers itself on every normal launch. A test that launches one, or `ergon`, would otherwise write the developer's own catalog and receipts. So:
+
+- `ERGON_CATALOG_REGISTER=0` skips the registration on launch. `mcp --register` and `ergon catalog register` still write, to `$ERGON_CATALOG_DIR`.
+- `ERGON_CATALOG_DIR` and `ERGON_RECEIPTS_DIR` move the catalog and the receipts.
+- Inside a test process (XCTest or Swift Testing, the same check that keeps Touch ID off screen in tests), the defaults move to `$TMPDIR/ergon-test-<pid>/`. A process the test starts is not a test process, so the test sets all three variables for it.
+- CI sets the three variables for every job and ends with `scripts/check-real-folders.sh check`. Locally, `scripts/check-real-folders.sh run swift test --package-path Tools` does the same.
+- The `.realFoldersUntouched` test trait fails a test that changes the real catalog or creates a real `<app>/Ergon` receipts folder.
+
 ## Rules
 
 - **Deny by default.** A registered app is not served until `allow`. Registering grants nothing.
