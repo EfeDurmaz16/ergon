@@ -217,13 +217,23 @@ enum XcodeProjectEditor {
         }
     }
 
-    /// Whether a local package is the ergon checkout: the recorded path, or, after the project or
-    /// the checkout moved, any folder that holds `Sources/ErgonMCP`.
+    /// Whether a local package is the ergon checkout: the recorded path; after the project or the
+    /// checkout moved, any folder that holds `Sources/ErgonMCP`; and when the reference points
+    /// nowhere any more, its package identity (the folder name, as SwiftPM sees it), which is
+    /// all that is left to go by.
     private static func isErgonCheckout(_ reference: XCLocalSwiftPackageReference, path: String, projectFolder: String) -> Bool {
         if reference.relativePath == relative(path, to: projectFolder) { return true }
         let resolved = reference.relativePath.hasPrefix("/") ? reference.relativePath
             : (projectFolder as NSString).appendingPathComponent(reference.relativePath)
-        return FileManager.default.fileExists(atPath: (resolved as NSString).standardizingPath + "/Sources/ErgonMCP")
+        let folder = (resolved as NSString).standardizingPath
+        if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
+        guard !FileManager.default.fileExists(atPath: folder) else { return false }
+        return packageIdentity(reference.relativePath) == packageIdentity(path)
+    }
+
+    /// SwiftPM's identity for a local package: its folder name, lowercased.
+    static func packageIdentity(_ path: String) -> String {
+        ((path as NSString).standardizingPath as NSString).lastPathComponent.lowercased()
     }
 
     /// The group whose folder is `folder`, preferring the deepest match.
