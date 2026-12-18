@@ -1,10 +1,5 @@
 # Public symbols that had no doc comment when the check was added. One per line: module, tab, symbol.
 # This list may only get shorter. Document a symbol, then delete its line.
-ErgonCore	case ActionRuntime.ConfigurationError.duplicateAction(_:)
-ErgonCore	case ActionRuntime.ConfigurationError.invalidName(_:)
-ErgonCore	case ActionRuntime.ConfigurationError.invalidSchema(_:)
-ErgonCore	case ActionRuntime.InvocationError.invalidArguments(_:)
-ErgonCore	case ActionRuntime.InvocationError.unknownAction(_:)
 ErgonCore	case AppHook.Kind.check
 ErgonCore	case AppHook.Kind.preview
 ErgonCore	case AppHook.Kind.receiver
@@ -23,17 +18,9 @@ ErgonCore	case JSONValue.null
 ErgonCore	case JSONValue.number(_:)
 ErgonCore	case JSONValue.object(_:)
 ErgonCore	case JSONValue.string(_:)
-ErgonCore	case Receipt.Decision.approved
-ErgonCore	case Receipt.Decision.autoRead
-ErgonCore	case Receipt.Decision.denied
 ErgonCore	case StringFormat.uuid
-ErgonCore	enum ActionRuntime.ConfigurationError
-ErgonCore	enum ActionRuntime.InvocationError
 ErgonCore	enum AppHook.Kind
-ErgonCore	enum DynamicTool.Effect
 ErgonCore	enum ErgonContextChanged.Cause
-ErgonCore	enum Receipt.Decision
-ErgonCore	enum Receipt.Outcome
 ErgonCore	func ActionInputs.required(_:)
 ErgonCore	func ErgonContextProviding.contextToken()
 ErgonCore	func ToolArguments.bool(_:)
@@ -59,10 +46,6 @@ ErgonCore	static func Array.decodeActionInput(_:)
 ErgonCore	static func Bool.decodeActionInput(_:)
 ErgonCore	static func Date.decodeActionInput(_:)
 ErgonCore	static func Double.decodeActionInput(_:)
-ErgonCore	static func DynamicTool.approvalRequired(_:description:argument:preview:run:)
-ErgonCore	static func DynamicTool.approvalRequired(_:description:arguments:preview:run:)
-ErgonCore	static func DynamicTool.read(_:description:argument:run:)
-ErgonCore	static func DynamicTool.read(_:description:arguments:run:)
 ErgonCore	static func Int.decodeActionInput(_:)
 ErgonCore	static func OutputField.optional(_:_:)
 ErgonCore	static func OutputField.required(_:_:)
@@ -105,11 +88,6 @@ ErgonCore	var ActionRange.value
 ErgonCore	var ActionRect.origin
 ErgonCore	var ActionRect.size
 ErgonCore	var ActionRect.value
-ErgonCore	var ActionRuntime.Action.approval
-ErgonCore	var ActionRuntime.Action.duplicates
-ErgonCore	var ActionRuntime.Action.effect
-ErgonCore	var ActionRuntime.Action.name
-ErgonCore	var ActionRuntime.receiptsURL
 ErgonCore	var ActionSize.height
 ErgonCore	var ActionSize.value
 ErgonCore	var ActionSize.width
@@ -118,11 +96,6 @@ ErgonCore	var AppHook.kind
 ErgonCore	var Approval.isReversible
 ErgonCore	var Approval.preview
 ErgonCore	var Approval.toolName
-ErgonCore	var DynamicTool.approval
-ErgonCore	var DynamicTool.arguments
-ErgonCore	var DynamicTool.duplicates
-ErgonCore	var DynamicTool.effect
-ErgonCore	var DynamicTool.name
 ErgonCore	var ErgonContextChanged.cause
 ErgonCore	var ErgonContextChanged.code
 ErgonCore	var ErgonContextToken.Selection.length
@@ -142,16 +115,6 @@ ErgonCore	var JSONValue.intValue
 ErgonCore	var JSONValue.jsonString
 ErgonCore	var JSONValue.stringValue
 ErgonCore	var OutputField.schema
-ErgonCore	var Receipt.argumentsJSON
-ErgonCore	var Receipt.decision
-ErgonCore	var Receipt.hash
-ErgonCore	var Receipt.idempotencyKey
-ErgonCore	var Receipt.intent
-ErgonCore	var Receipt.latencyMS
-ErgonCore	var Receipt.outcome
-ErgonCore	var Receipt.prevHash
-ErgonCore	var Receipt.timestamp
-ErgonCore	var Receipt.toolName
 ErgonCore	var ResultPage.Info.offset
 ErgonCore	var ResultPage.Info.returned
 ErgonCore	var ResultPage.Info.total

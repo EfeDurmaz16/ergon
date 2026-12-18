@@ -9,9 +9,13 @@ import CryptoKit
 /// file AND its anchor with recomputed hashes can still forge: resisting
 /// that needs a key or anchor outside the file system (planned, not in v0.1).
 public struct Receipt: Codable, Sendable, Equatable, Identifiable {
+    /// Who decided that the call may run, or that it may not.
     public enum Decision: String, Codable, Sendable {
+        /// The user approved a write.
         case approved
+        /// The user said no, or the approval ended without a yes.
         case denied
+        /// A read ran without asking, because it changes nothing.
         case autoRead
         /// A reversible tool ran without asking, because it can be undone.
         case autoRun
@@ -22,6 +26,7 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         case refused
     }
 
+    /// How the call ended.
     public enum Outcome: Codable, Sendable, Equatable {
         /// Approval was granted and execution is in flight. A `pending`
         /// receipt with no later terminal receipt for the same idempotency
@@ -37,20 +42,31 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     }
 
     public let id: UUID
+    /// When the receipt was written.
     public let timestamp: Date
+    /// What the call is for, as the host recorded it.
     public let intent: String
+    /// The tool that was called.
     public let toolName: String
+    /// The arguments as canonical JSON, or what the receipt content setting leaves of them.
     public let argumentsJSON: String
+    /// The key that marks two calls as the same write. nil for a read.
     public let idempotencyKey: String?
+    /// Who decided that the call may run, or that it may not.
     public let decision: Decision
+    /// How the call ended.
     public let outcome: Outcome
+    /// How long the call took, in milliseconds.
     public let latencyMS: Int
     /// The name the calling client gave for itself (`clientInfo.name` over MCP), cleaned and
     /// capped. It is the client's own claim, not proof. Absent when the client gave none, for a
     /// call made by the in-app model, and in every receipt written before this field existed;
     /// an absent value is left out of the line, so those receipts keep their hash.
     public let client: String?
+    /// The hash of the receipt before this one in the log.
     public let prevHash: String
+    /// The hash of this receipt, which covers its fields and `prevHash`. A changed or removed
+    /// line breaks the chain from there on.
     public let hash: String
 
     /// Canonical JSON of everything except `hash`, hashed with SHA-256.
