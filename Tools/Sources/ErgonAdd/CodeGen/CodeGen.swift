@@ -215,7 +215,7 @@ struct CodeGenerator {
         if let live {
             body += live.lookup(mutable: true)
             // Last check, with no suspension point before a synchronous change.
-            if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
+            if action.effect == .write { body.append("try ErgonPinnedContext.verify()") }
         }
         // A live object is already in hand, so only the member's own effects count.
         let effects = candidate.signature
@@ -312,7 +312,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         // Pinned first, so after approval a changed context is named before the app's own check runs.
-        lines += pinnedModifier(live)
+        lines += pinnedModifier(live, effect: action.effect)
         lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
         lines += liveHookModifier(live)

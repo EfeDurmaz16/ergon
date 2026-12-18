@@ -15,7 +15,8 @@ final class Draft {
         guard let editor = ErgonLiveObject.textView(for: self) else { return }
         let range = editor.selectedRange()
         guard range.length > 0 else { return }
-        editor.insertText("\"" + (editor.string as NSString).substring(with: range) + "\"", replacementRange: range)
+        // Straight quotes stay straight: this is a change by code, not typing.
+        ErgonLiveObject.replace(range, in: editor, with: "\"" + (editor.string as NSString).substring(with: range) + "\"")
     }
 }
 
