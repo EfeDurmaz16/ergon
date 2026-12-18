@@ -72,8 +72,8 @@ public enum WriteAlert {
         static func waitingText(_ waiting: Int) -> String {
             switch waiting {
             case ...0: ""
-            case 1: "1 more request is waiting. Deny All denies this one and that one."
-            default: "\(waiting) more requests are waiting. Deny All denies this one and all of those."
+            case 1: L("1 more request is waiting. Deny All denies this one and that one.")
+            default: L("%lld more requests are waiting. Deny All denies this one and all of those.", waiting)
             }
         }
 
@@ -96,7 +96,7 @@ public enum WriteAlert {
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
             // Shown only while other requests wait. Never the default, never reachable by Tab.
-            let denyAll = alert.addButton(withTitle: "Deny All")
+            let denyAll = alert.addButton(withTitle: L("Deny All"))
             denyAll.keyEquivalent = ""
             denyAll.refusesFirstResponder = true
             denyAll.setAccessibilityIdentifier("ergon.denyAll")

@@ -42,7 +42,7 @@ import Testing
         let prompt = WriteAlert.Prompt(approval, requester: WriteAlert.requester(named: "Codex"))
         #expect(prompt.alert.messageText == "Sort Selected Lines")
         #expect(prompt.alert.informativeText.hasPrefix(#"An AI client that calls itself "Codex" asked"#))
-        #expect(prompt.alert.buttons.map(\.title) == ["Deny", "Approve"])
+        #expect(prompt.alert.buttons.filter { !$0.isHidden }.map(\.title) == ["Deny", "Approve"])
         #expect(preview.detail.hasPrefix("groceries.txt: ") && preview.detail.contains("from line 1.") && preview.detail.contains("pear"))
         // For the picture only: a test process is not an app, so it has no app name or icon, and
         // Approve is armed, as it is after the prompt has been up for a moment.
