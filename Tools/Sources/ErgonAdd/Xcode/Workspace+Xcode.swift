@@ -439,12 +439,35 @@ extension Workspace {
         }
     }
 
+    /// One build setting of `target` as `xcodebuild -showBuildSettings` resolves it, or nil when
+    /// xcodebuild is missing, fails or takes over a minute. ERGON_XCODEBUILD_SETTINGS=0 skips it.
+    func xcodebuildSetting(_ key: String, project: String, target: String) -> String? {
+        guard ProcessInfo.processInfo.environment["ERGON_XCODEBUILD_SETTINGS"] != "0",
+              FileManager.default.isExecutableFile(atPath: "/usr/bin/xcodebuild") else { return nil }
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcodebuild")
+        process.arguments = ["-showBuildSettings", "-json", "-project", root + "/" + project, "-target", target]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let timer = DispatchWorkItem { process.terminate() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60, execute: timer)
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        timer.cancel()
+        guard process.terminationStatus == 0,
+              let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let settings = list.first?["buildSettings"] as? [String: Any],
+              let value = settings[key] as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
     static let minimumMacOS = "13.0"
 
     func newXcodeManifest(_ request: AddRequest, project: String, dependency: ErgonManifest.Dependency) throws -> ErgonManifest {
         let targets = try xcodeTargets(project)
-        let chosen: XcodeAppTarget
+        var chosen: XcodeAppTarget
         if let name = request.target {
             guard let match = targets.first(where: { $0.name == name }) else {
                 throw AddError("\(project) has no app target named \(name). App targets: \(targets.map(\.name).joined(separator: ", "))")
@@ -462,8 +485,13 @@ extension Workspace {
         if let sdk = chosen.sdk, sdk != "macosx" {
             throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
         }
+        // The project file and its .xcconfig files did not settle it (a variable, or a setting
+        // from somewhere the parser does not read): ask xcodebuild, which resolves it exactly.
+        if chosen.deploymentTarget == nil, let resolved = xcodebuildSetting("MACOSX_DEPLOYMENT_TARGET", project: project, target: chosen.name) {
+            chosen.deploymentTarget = resolved
+        }
         if let deployment = chosen.deploymentTarget, versionLess(deployment, Self.minimumMacOS) {
-            throw AddError("\(chosen.name) deploys to macOS \(deployment) (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the target's deployment target in Xcode, then run ergon add again.")
+            throw AddError("\(chosen.name) deploys to macOS \(deployment) (MACOSX_DEPLOYMENT_TARGET), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the target's deployment target in Xcode, or in the .xcconfig file that sets it, then run ergon add again. A raised target can turn deprecation warnings into errors when the project treats warnings as errors (SWIFT_TREAT_WARNINGS_AS_ERRORS, GCC_TREAT_WARNINGS_AS_ERRORS).")
         }
         if let swift = chosen.swiftVersion, versionLess(swift, "5.0") {
             throw AddError("\(chosen.name) uses Swift \(swift) (SWIFT_VERSION). The generated code needs Swift 5 or later.")

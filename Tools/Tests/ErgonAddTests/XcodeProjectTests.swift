@@ -552,6 +552,22 @@ struct XcodeProjectTests {
         #expect(fixture.read("ergon.json") == nil)
     }
 
+    @Test func aDeploymentTargetFromAnIncludedXcconfigIsRefusedToo() throws {
+        // IINA and AltTab: the pbxproj has no MACOSX_DEPLOYMENT_TARGET, an included .xcconfig does.
+        let fixture = try XcodeFixture("Configured")
+        defer { fixture.cleanUp() }
+        #expect(fixture.read("Configured.xcodeproj/project.pbxproj")?.contains("MACOSX_DEPLOYMENT_TARGET") == false)
+        #expect { try fixture.plan("Configured/Echo.swift#echo(_:)") } throws: {
+            ($0 as? AddError)?.description.contains("deploys to macOS 12.0 (MACOSX_DEPLOYMENT_TARGET)") == true
+        }
+        #expect(fixture.read("ergon.json") == nil)
+        // The target's own setting wins over its .xcconfig, as in Xcode.
+        let path = "Configured.xcodeproj/project.pbxproj"
+        try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(
+            of: "PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Configured;", with: "MACOSX_DEPLOYMENT_TARGET = 14.0;\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Configured;"))
+        _ = try fixture.plan("Configured/Echo.swift#echo(_:)")
+    }
+
     @Test func nonMacTargetIsRefused() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }

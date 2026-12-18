@@ -70,10 +70,19 @@ enum XcodeProjectEditor {
         let helpers = Set(apps.flatMap { $0.dependencies.compactMap { $0.target?.name } })
         return try root.targets.compactMap { target -> XcodeAppTarget? in
             guard let native = target as? PBXNativeTarget, native.productType == .application else { return nil }
+            // Per configuration, the way Xcode layers them: the target's settings, then the
+            // target's .xcconfig, then the project's settings, then the project's .xcconfig.
+            // IINA and AltTab set the deployment target in an .xcconfig only.
             func setting(_ key: String) -> [String] {
-                let own = (native.buildConfigurationList?.buildConfigurations ?? []).compactMap { $0.buildSettings[key]?.stringValue }
-                if !own.isEmpty { return own }
-                return (root.buildConfigurationList.buildConfigurations).compactMap { $0.buildSettings[key]?.stringValue }
+                let projectConfigurations = root.buildConfigurationList.buildConfigurations
+                let configurations = native.buildConfigurationList?.buildConfigurations ?? []
+                let values = configurations.compactMap { configuration -> String? in
+                    let project = projectConfigurations.first { $0.name == configuration.name }
+                    return value(key, in: configuration, sourceRoot: sourceRoot)
+                        ?? project.flatMap { value(key, in: $0, sourceRoot: sourceRoot) }
+                }
+                if !values.isEmpty || !configurations.isEmpty { return values }
+                return projectConfigurations.compactMap { value(key, in: $0, sourceRoot: sourceRoot) }
             }
             let deployment = setting("MACOSX_DEPLOYMENT_TARGET").filter { !$0.contains("$") }.min { versionLess($0, $1) }
             let swift = setting("SWIFT_VERSION").filter { !$0.contains("$") }.min { versionLess($0, $1) }
@@ -90,6 +99,43 @@ enum XcodeProjectEditor {
                 name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
                 sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name))
         }
+    }
+
+    /// `key` in one build configuration: its own settings, else its base .xcconfig. A value that
+    /// only says `$(inherited)` falls through to the next layer.
+    private static func value(_ key: String, in configuration: XCBuildConfiguration, sourceRoot: Path) -> String? {
+        if let own = configuration.buildSettings["\(key)[sdk=macosx*]"]?.stringValue ?? configuration.buildSettings[key]?.stringValue,
+           own.trimmingCharacters(in: .whitespaces) != "$(inherited)" { return own }
+        guard let file = configuration.baseConfiguration, let path = try? file.fullPath(sourceRoot: sourceRoot) else { return nil }
+        var seen: Set<String> = []
+        return xcconfigValue(key, at: path.string, seen: &seen)
+    }
+
+    /// The last assignment of `key` in an .xcconfig and the files it includes, as xcodebuild
+    /// reads it: `KEY = value` or `KEY[sdk=macosx*] = value`, `#include "other.xcconfig"`,
+    /// `#include?` for a file that may be missing, and `//` comments.
+    static func xcconfigValue(_ key: String, at path: String, seen: inout Set<String>) -> String? {
+        let standard = (path as NSString).standardizingPath
+        guard seen.insert(standard).inserted, let text = try? String(contentsOfFile: standard, encoding: .utf8) else { return nil }
+        var result: String?
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = String(raw)
+            if let comment = line.range(of: "//") { line = String(line[..<comment.lowerBound]) }
+            line = line.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#include") {
+                guard let open = line.firstIndex(of: "\""), let close = line.lastIndex(of: "\""), open < close else { continue }
+                let name = String(line[line.index(after: open)..<close])
+                let included = name.hasPrefix("/") ? name : ((standard as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+                if let value = xcconfigValue(key, at: included, seen: &seen) { result = value }
+                continue
+            }
+            guard let equals = line.firstIndex(of: "=") else { continue }
+            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
+            guard name == key || name == key + "[sdk=macosx*]" else { continue }
+            let value = line[line.index(after: equals)...].trimmingCharacters(in: CharacterSet(charactersIn: " \t;"))
+            if value != "$(inherited)" { result = value }
+        }
+        return result
     }
 
     /// The Swift module of each Swift file that a framework or library target of the project
