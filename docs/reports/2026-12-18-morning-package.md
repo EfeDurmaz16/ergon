@@ -51,7 +51,7 @@ The release binary links only system frameworks. A prebuilt archive for arm64 wa
 | --- | --- | --- |
 | Timesheet | 0 | `Package.swift` +4/-1, one `@main` line |
 | Maccy via `ergon add` | 0 for the binding, plus an optional `ErgonSetup` file to load history | same, plus the target folder |
-| CotEditor live | About 200 lines of bridge code and a minimal patch | `AppDelegate` `@main`, project settings |
+| CotEditor live | 236 lines of bridge code (including DEBUG-only demo hooks) and an 11-line patch | `AppDelegate` `@main`, project settings |
 
 The CotEditor write is still hand-written: `ergon add --write` does not yet generate selection tokens or previews.
 
