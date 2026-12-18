@@ -537,10 +537,21 @@ public struct CatalogStore: Sendable {
     /// byte, and returns it. Returns nil when `output` is not an entry: an app built with an older
     /// Ergon ignores the variable and writes its entry itself. A sandboxed app needs this, because
     /// it may not write outside its container.
-    public func registerPrinted(_ output: Data) throws -> AppEntry? {
+    ///
+    /// `binary` is the executable that printed it. The entry's command must start that same file
+    /// (symlinks resolved), so an app cannot register a command that runs something else under
+    /// its name. Nothing is written when it does not.
+    public func registerPrinted(_ output: Data, binary: String) throws -> AppEntry? {
         guard output.first(where: { ![0x20, 0x0A, 0x0D, 0x09].contains($0) }) == UInt8(ascii: "{"),
               let entry = try? JSONDecoder().decode(AppEntry.self, from: output) else { return nil }
         try validateID(entry.id)
+        func resolved(_ path: String) -> String {
+            URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        }
+        guard let first = entry.command.first, first.hasPrefix("/"), resolved(first) == resolved(binary) else {
+            throw CatalogError(
+                "\(binary) printed an entry whose command starts \(entry.command.first.map { "\"\($0)\"" } ?? "nothing"), not itself. Nothing was registered.")
+        }
         try FileManager.default.createDirectory(
             at: appsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = appsDirectory.appending(path: entry.id + ".json")

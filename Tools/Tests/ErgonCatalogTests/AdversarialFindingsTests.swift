@@ -126,4 +126,27 @@ struct CatalogReviewFindings {
         #expect(try store.acceptCommand("notes", client: "cursor") == 0)
         #expect(throws: CatalogError.self) { try store.acceptCommand("nobody") }
     }
+
+    /// `ergon catalog register <binary>` writes the entry the binary printed. The entry's command
+    /// must run that binary, not another program under the app's name.
+    @Test func aPrintedEntryMustRunTheBinaryThatPrintedIt() throws {
+        let catalog = TempCatalog()
+        defer { catalog.remove() }
+        let bin = catalog.root.appending(path: "bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let real = bin.appending(path: "Notes").path(percentEncoded: false)
+        FileManager.default.createFile(atPath: real, contents: Data("#!/bin/sh\n".utf8))
+        let link = bin.appending(path: "notes-link").path(percentEncoded: false)
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
+        func printed(_ command: String) -> Data {
+            Data(#"{"command":["\#(command)","mcp"],"format":1,"id":"notes","name":"Notes","sdk":"","tools":[{"description":"","effect":"read","name":"list"}]}"#.utf8)
+        }
+        for other in ["/bin/sh", "/usr/bin/osascript", "relative/Notes", "\(real)-other"] {
+            #expect(throws: CatalogError.self, "\(other)") { try catalog.store.registerPrinted(printed(other), binary: real) }
+        }
+        #expect(catalog.store.entries().apps.isEmpty, "nothing was written")
+        // The same file by another path, or through a symlink, is that binary.
+        #expect(try catalog.store.registerPrinted(printed(real), binary: link)?.id == "notes")
+        #expect(try catalog.store.registerPrinted(printed(bin.path(percentEncoded: false) + "/./Notes"), binary: real)?.id == "notes")
+    }
 }

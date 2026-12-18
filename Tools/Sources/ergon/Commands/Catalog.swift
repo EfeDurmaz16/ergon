@@ -68,7 +68,7 @@ func runCatalog(_ arguments: [String]) async {
                 print(String(decoding: data, as: UTF8.self), terminator: "")
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
-            if let entry = try store.registerPrinted(data) {
+            if let entry = try store.registerPrinted(data, binary: binary) {
                 print("Registered \(entry.id) in \(store.directory.path(percentEncoded: false))")
                 for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
                 print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
