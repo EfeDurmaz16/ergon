@@ -31,6 +31,10 @@ public enum WriteAlert {
 
     @MainActor
     final class Prompt: NSObject {
+        /// How long Approve stays disabled after the prompt appears. A click or key press aimed at
+        /// the window just before the prompt appeared must not land on Approve.
+        static let armDelay: TimeInterval = 0.7
+
         let alert = NSAlert()
         private weak var window: NSWindow?
         private var monitor: Any?
@@ -41,7 +45,7 @@ public enum WriteAlert {
         init(_ approval: Approval, requester: String) {
             super.init()
             alert.alertStyle = .warning
-            alert.messageText = approval.preview.title
+            alert.messageText = PreviewText.visible(approval.preview.title)
             alert.informativeText = "\(requester) asked \(ProcessInfo.processInfo.processName) to do this. "
                 + "Nothing changes unless you approve."
             let deny = alert.addButton(withTitle: "Deny")
@@ -50,9 +54,10 @@ public enum WriteAlert {
             approve.keyEquivalent = ""
             // Tab cannot reach Approve, so Space cannot approve by accident.
             approve.refusesFirstResponder = true
+            approve.isEnabled = false
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
-            alert.accessoryView = Self.detailView(approval.preview.detail)
+            alert.accessoryView = Self.detailView(PreviewText.visible(approval.preview.detail))
         }
 
         /// As a sheet on `window`.
@@ -68,6 +73,9 @@ public enum WriteAlert {
                 // Keyboard focus starts on Deny too.
                 alert.window.makeFirstResponder(alert.buttons.first)
                 NSApp.requestUserAttention(.informationalRequest)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.armDelay) { [weak self] in
+                    MainActor.assumeIsolated { self?.arm() }
+                }
             }
         }
 
@@ -94,11 +102,20 @@ public enum WriteAlert {
                 panel.orderFrontRegardless()
                 panel.makeFirstResponder(alert.buttons.first)
                 NSApp.requestUserAttention(.criticalRequest)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.armDelay) { [weak self] in
+                    MainActor.assumeIsolated { self?.arm() }
+                }
             }
         }
 
         @objc private func pressed(_ sender: NSButton) {
             finish(approved: sender === alert.buttons.last)
+        }
+
+        /// Let Approve be clicked. Called once the prompt has been on screen for ``armDelay``.
+        func arm() {
+            guard !finished else { return }
+            alert.buttons.first { $0.title == "Approve" }?.isEnabled = true
         }
 
         func cancel() {

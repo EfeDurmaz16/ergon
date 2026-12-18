@@ -50,6 +50,10 @@ struct CodeGenerator {
     var appName: String
     var targetModule: String?
 
+    /// `appName` escaped as inside a Swift string literal, for comments and string literals in
+    /// generated code. A target or folder name with a quote, a backslash or a newline stays text.
+    var shownName: String { String(literal(appName).dropFirst().dropLast()) }
+
     // MARK: Files
 
     func actionsFile(_ actions: [(ErgonManifest.Action, Candidate)]) throws -> String {
@@ -70,7 +74,7 @@ struct CodeGenerator {
         lines += imports.sorted().map { "import \($0)" }
         if live { lines += ["#if canImport(AppKit)", "import AppKit", "#endif"] }
         lines.append("")
-        lines.append("/// Actions selected in ergon.json, exposed by `\(appName) mcp`.")
+        lines.append("/// Actions selected in ergon.json, exposed by `\(shownName) mcp`.")
         lines.append("enum ErgonActions {")
         lines.append("    static var all: [DynamicTool] {")
         lines.append("        var tools: [DynamicTool] = []")
@@ -117,7 +121,7 @@ struct CodeGenerator {
         if live { lines += liveServer() }
         lines.append("}")
         lines.append("")
-        lines.append("/// Optional app setup for `\(appName) mcp`, such as loading a store the actions read. Conform in your own file:")
+        lines.append("/// Optional app setup for `\(shownName) mcp`, such as loading a store the actions read. Conform in your own file:")
         lines.append("///")
         lines.append("///     extension ErgonActions: ErgonSetup {")
         lines.append("///         static func setUp() async throws { try await Store.shared.load() }")
@@ -147,7 +151,7 @@ struct CodeGenerator {
             return stamped("""
             import ErgonMCP
 
-            /// Starts the MCP server when launched as `\(appName) mcp`, otherwise the app as before.
+            /// Starts the MCP server when launched as `\(shownName) mcp`, otherwise the app as before.
             @main
             enum ErgonEntry {
                 @MainActor static func main() {
@@ -163,7 +167,7 @@ struct CodeGenerator {
         return stamped("""
         import ErgonMCP
 
-        /// `\(appName) mcp` relays to the running app, which shows each write for approval. When the app is
+        /// `\(shownName) mcp` relays to the running app, which shows each write for approval. When the app is
         /// closed, it serves the reads itself and each write fails with a message to open the app. Any other launch starts the app as before.
         @main
         enum ErgonEntry {
@@ -181,13 +185,13 @@ struct CodeGenerator {
     }
 
     /// Members of `ErgonActions` that serve the tools from the running app, for writes.
-    private func liveServer() -> [String] {
+    func liveServer() -> [String] {
         [
             "",
             "    /// The live server, kept while the app runs.",
             "    @MainActor private static var live: LiveSocketServer?",
             "",
-            "    /// Serves these tools to `\(appName) mcp` from the running app once it has finished launching. Each",
+            "    /// Serves these tools to `\(shownName) mcp` from the running app once it has finished launching. Each",
             "    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.",
             "    @MainActor static func serveLiveAfterLaunch() {",
             "        #if canImport(AppKit)",
@@ -207,7 +211,7 @@ struct CodeGenerator {
             "                name: \(literal(appName)), actions: all, reads: reads, writes: writes,",
             "                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })",
             "        } catch {",
-            "            FileHandle.standardError.write(Data(\"ergon: the \(appName) live server did not start. \\(error)\\n\".utf8))",
+            "            FileHandle.standardError.write(Data(\"ergon: the \(shownName) live server did not start. \\(error)\\n\".utf8))",
             "        }",
             "    }",
             "    #endif",
@@ -473,8 +477,8 @@ struct CodeGenerator {
         if action.check == true {
             let when: [String] = action.effect == .write
                 ? ["/// Optional check for `\(action.name)` with its typed arguments, run before the approval sheet and again",
-                   "/// after approval, before \(appName)'s code. Conform in your own file:"]
-                : ["/// Optional check for `\(action.name)` with its typed arguments, run before \(appName)'s code. Conform in",
+                   "/// after approval, before \(shownName)'s code. Conform in your own file:"]
+                : ["/// Optional check for `\(action.name)` with its typed arguments, run before \(shownName)'s code. Conform in",
                    "/// your own file:"]
             hooks["ErgonCheck" + name] = (when + [
                 "///",

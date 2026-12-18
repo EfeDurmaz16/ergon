@@ -34,9 +34,10 @@ public final class MCPServer {
     private let features: JSONValue = .object(["tools": .object([:])])
 
     /// Publish selected reads. Nothing outside `names` can be listed or called.
+    /// Receipts keep SHA-256 digests of arguments and results unless `receiptContent` is `.full`.
     public convenience init(
         name: String = "ergon", actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL,
-        receiptContent: ReceiptContent = .full
+        receiptContent: ReceiptContent = .digests
     ) throws {
         try self.init(
             name: name, actions: actions, exposing: names, allowingWrites: [], receiptsURL: receiptsURL,
@@ -48,7 +49,7 @@ public final class MCPServer {
     /// `name` is reported as `serverInfo.name`, so a client can tell apps apart.
     public init(
         name: String = "ergon", actions: [DynamicTool], exposing reads: Set<String>,
-        allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .full,
+        allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .digests,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
         info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
