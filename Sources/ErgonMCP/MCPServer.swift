@@ -213,9 +213,19 @@ public final class MCPServer {
 
     /// Like ``handle(_:)`` for one of several peers. Give each connection its own session.
     public func handle(_ line: String, session: Session) async -> String? {
+        let value = JSONValue(jsonString: line)
+        // 2026-07-28 has no handshake: a client says who it is on each request. Like the name in
+        // `initialize`, this is the client's own claim.
+        if case .object(let request)? = value, case .object(let params)? = request["params"],
+            case .object(let meta)? = params["_meta"], meta[Self.versionField] != nil,
+            case .object(let client)? = meta["io.modelcontextprotocol/clientInfo"],
+            let name = client["name"]?.stringValue, !name.isEmpty
+        {
+            session.clientName = name
+        }
         // Every receipt this request writes names the client, as the client named itself.
-        await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await respond(line, session: session)
+        return await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
+            await respond(value, session: session)
         }
     }
 
@@ -226,8 +236,10 @@ public final class MCPServer {
         return String(PreviewText.visible(String(line)).prefix(64))
     }
 
-    private func respond(_ line: String, session: Session) async -> String? {
-        guard let value = JSONValue(jsonString: line) else { return failure(.null, -32700, "Parse error") }
+    private nonisolated static let versionField = "io.modelcontextprotocol/protocolVersion"
+
+    private func respond(_ value: JSONValue?, session: Session) async -> String? {
+        guard let value else { return failure(.null, -32700, "Parse error") }
         guard case .object(let request) = value, request["jsonrpc"] == .string("2.0"),
             let method = request["method"]?.stringValue
         else {
@@ -247,7 +259,7 @@ public final class MCPServer {
         else {
             return failure(id, -32602, "Invalid params")
         }
-        let version = meta["io.modelcontextprotocol/protocolVersion"]
+        let version = meta[Self.versionField]
         let versions: JSONValue = .array([.string(modern), .string(legacy)])
         var result: [String: JSONValue] = [:]
         if let version {
@@ -265,6 +277,10 @@ public final class MCPServer {
                 result["ttlMs"] = .number(0)
                 result["cacheScope"] = .string("private")
             }
+        } else if meta["io.modelcontextprotocol/clientCapabilities"] != nil || meta["io.modelcontextprotocol/clientInfo"] != nil {
+            // The per-request fields of 2026-07-28 without the one that is required. Other keys
+            // under that prefix exist in 2025-11-25 too, so they decide nothing.
+            return failure(id, -32602, "Missing \(Self.versionField)")
         } else if method == "initialize" {
             guard session.handshake == .new, params["protocolVersion"]?.stringValue != nil,
                 case .object = params["capabilities"], case .object(let client) = params["clientInfo"],

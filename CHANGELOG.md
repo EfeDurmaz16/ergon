@@ -45,6 +45,7 @@ First version meant for outside developers. Not tagged yet.
 - Optional `about:` text turns on one MCP resource, `ergon://<app>/about`, that describes the app and its exposed actions for a model. Off by default. `ergon add --about` and `ergon generate --about` record it in `ergon.json` and generate the argument.
 - `ergon log --export <file>` writes an app's receipts to one signed file, and `ergon log verify <file> [--key fingerprint]` checks it from the file alone. `ergon log --export-key` prints the signing key's fingerprint.
 - Fixed: `ergon log --limit` was ignored.
+- 2026-07-28 clients are named from `io.modelcontextprotocol/clientInfo` on each request, so the prompt and the receipts say who asked without a handshake. Per-request fields without a protocol version now get `-32602` instead of `-32002`.
 - Call limits: each client gets a burst and a steady rate for reads and for writes (`MCPServer.limits`, standard 60 reads then 10 a second, 5 writes then one every two seconds), and all clients together four times that. Over the limit a call fails with `rate_limited` and `retryAfterSeconds`.
 - Writes that arrive while a prompt is open now wait in line (up to eight) instead of failing with `write_pending`. The sheet shows how many are waiting and has Deny All. `PendingWrites.current` gives a custom prompt the same count and `denyAll()`.
 - `AIPause`: a switch the app can bind to a menu item. While set, every call fails with `paused`.
