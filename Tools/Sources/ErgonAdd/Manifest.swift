@@ -50,6 +50,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// after the element before its own), "package-argument", "product-argument" (a whole
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
+        /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
+        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
+        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }

@@ -258,12 +258,6 @@ The catalog entry's app is under a temporary folder, where its bundle id does no
 
 Fix: Register the installed copy before shipping.
 
-### A build script phase fails when the project is under /tmp
-
-Seen in the large-app sweep when replaying open source projects from copies in `/tmp`: Xcode runs script phases in a sandbox (`ENABLE_USER_SCRIPT_SANDBOXING`), and because `/tmp` is a link to `/private/tmp`, Xcode rewrites the paths. A phase can then be refused access to a file that is in its inputs. The same project builds from a folder that is not under `/tmp`.
-
-Fix: for replays and CI recipes, copy the project into a folder that is not behind a link, such as one under your home folder or `$RUNNER_TEMP` on GitHub Actions, and run `ergon add` and `ergon build` there. The build cache is already outside `/tmp` (see the build cache in [quickstart.md](quickstart.md)).
-
 ## Not checked
 
 ### app_binary_unknown

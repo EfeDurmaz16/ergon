@@ -574,6 +574,103 @@ struct XcodeProjectTests {
         _ = try fixture.plan("Configured/Echo.swift#echo(_:)")
     }
 
+    @Test func pluginsAndMacrosGetANoteAndErgonJSONArgumentsReachTheLine() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let path = "Plain.xcodeproj/project.pbxproj"
+        // What Xcode writes for a target that runs SwiftLint's build tool plugin, as CodeEdit does.
+        try fixture.write(path, try #require(fixture.read(path)) + "\n/* productName = \"plugin:SwiftLintBuildToolPlugin\"; */\n")
+        let workspace = try fixture.workspace
+        let macros = workspace.xcodeBuildFolder + "/SourcePackages/checkouts/swift-case-paths"
+        try FileManager.default.createDirectory(atPath: macros, withIntermediateDirectories: true)
+        try ".macro(name: \"CasePathsMacros\")".write(toFile: macros + "/Package.swift", atomically: true, encoding: .utf8)
+        var manifest = try #require(try workspace.loadManifest())
+        let notes = try #require(workspace.xcodeBuild(manifest)).notes
+        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("\"-skipPackagePluginValidation\"") }, "\(notes)")
+        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") }, "\(notes)")
+        // Arguments in ergon.json go on the line, after the folders and before the settings, and silence the notes.
+        try fixture.write("ergon.json", try #require(fixture.read("ergon.json")).replacingOccurrences(
+            of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"xcodebuildArguments\" : [\"-skipPackagePluginValidation\", \"-skipMacroValidation\", \"OTHER_SWIFT_FLAGS=-D ERGON\"],"))
+        manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.xcodebuildArguments?.count == 3)
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains("/SourcePackages' -skipPackagePluginValidation -skipMacroValidation 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
+        #expect(plan.notes.isEmpty, "\(plan.notes)")
+        // A later add keeps them.
+        try fixture.add(greetingID)
+        #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
+    }
+
+    @Test func whatStopsABuildOnThisMacIsFoundBeforeTheBuild() throws {
+        let fixture = try XcodeFixture("Phases")
+        defer { fixture.cleanUp() }
+        try fixture.add("Phases/Count.swift#count(words:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let path = "/usr/bin:/bin"  // no swiftlint here
+        var problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems == [.init(kind: .scriptTool, problem: "The \"SwiftLint\" phase of Phases runs swiftlint, which is not installed.",
+                                   fix: "brew install swiftlint, or skip it for Ergon builds only: ergon build --stub swiftlint", tool: "swiftlint")])
+        #expect(workspace.xcodePreflight(manifest, stubs: ["swiftlint"], path: path).isEmpty)
+        // A phase that checks first (`if which swiftlint`) does not fail without it.
+        let pbxproj = "Phases.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(pbxproj))
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "shellScript = \"swiftlint lint --quiet\\n\";",
+                                                             with: "shellScript = \"if which swiftlint >/dev/null; then swiftlint lint; fi\\n\";"))
+        #expect(workspace.xcodePreflight(manifest, path: path).isEmpty)
+        // A generator writes code the build needs: no stand-in.
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "swiftgen config run"))
+        problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems.map(\.fix) == ["brew install swiftgen"])
+        #expect(throws: AddError.self) { try workspace.xcodeStubFolder(["swiftgen"]) }
+        try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok"))
+
+        // CocoaPods, Carthage, a missing binary framework and a submodule not checked out.
+        try fixture.write("Podfile", "platform :osx, '14.0'\n")
+        try fixture.write(".gitmodules", "[submodule \"Vendor/Lib\"]\n\tpath = Vendor/Lib\n\turl = https://example.com/lib.git\n")
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("Vendor/Lib"), withIntermediateDirectories: true)
+        try fixture.write("Cartfile", "github \"example/Thing\"\n")
+        let withFrameworks = text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok").replacingOccurrences(
+            of: "/* End PBXFileReference section */",
+            with: "\t\tAAAAAAAAAAAAAAAAAAAAAAA1 /* Thing.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Carthage/Build/Thing.xcframework; sourceTree = \"<group>\"; };\n\t\tAAAAAAAAAAAAAAAAAAAAAAA2 /* Vendor.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Frameworks/Vendor.xcframework; sourceTree = \"<group>\"; };\n/* End PBXFileReference section */")
+        try fixture.write(pbxproj, withFrameworks)
+        problems = workspace.xcodePreflight(manifest, path: path)
+        #expect(problems.map(\.kind) == [.cocoaPods, .carthage, .submodule, .binaryFramework], "\(problems)")
+        #expect(problems.first?.fix.hasSuffix("&& pod install") == true)
+        #expect(problems.dropFirst().first?.problem == "The project uses Carthage (Cartfile), and Carthage/Build/Thing.xcframework is not built.")
+        #expect(problems.dropFirst(2).first?.fix.hasSuffix("submodule update --init --recursive") == true)
+        #expect(problems.last?.problem.hasPrefix("The project links Frameworks/Vendor.xcframework, which is not in the folder") == true)
+        // Installed Pods that match the lock are fine.
+        try fixture.write("Podfile.lock", "PODFILE CHECKSUM: 1\n")
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent("Pods"), withIntermediateDirectories: true)
+        try fixture.write("Pods/Manifest.lock", "PODFILE CHECKSUM: 2\n")
+        #expect(workspace.xcodePreflight(manifest, path: path).first?.problem.hasPrefix("Pods/Manifest.lock does not match") == true)
+        try fixture.write("Pods/Manifest.lock", "PODFILE CHECKSUM: 1\n")
+        #expect(workspace.xcodePreflight(manifest, path: path).first?.kind == .carthage)
+    }
+
+    @Test func aFailedBuildLogIsReadForItsCause() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let log = """
+        PhaseScriptExecution Run\\ SwiftLint /tmp/x/Script-1.sh (in target 'Phases' from project 'Phases')
+            /bin/sh -c /tmp/x/Script-1.sh
+        /tmp/x/Script-1.sh: line 2: swiftlint: command not found
+        Command PhaseScriptExecution failed with a nonzero exit code
+        /tmp/x/App.swift:1:8: error: no such module 'Kingfisher'
+        ** BUILD FAILED **
+        """
+        let notes = workspace.xcodeBuildFailureNotes(log: log)
+        #expect(notes == [
+            "The script phase \"Run SwiftLint\" failed. It runs swiftlint, which is not installed. Install it, or skip it for Ergon builds only: ergon build --stub swiftlint.",
+            "The build cannot find the module Kingfisher: a dependency that was never fetched (pod install, carthage bootstrap, git submodule update --init) or a package that did not resolve.",
+        ])
+        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("-skipPackagePluginValidation") == true)
+        #expect(workspace.xcodeBuildFailureNotes(log: "** BUILD FAILED **").isEmpty)
+    }
+
     @Test func oneSourceFileGoesInAndOutByteForByte() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }

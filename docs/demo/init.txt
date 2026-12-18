@@ -14,8 +14,8 @@ Picked for you (--yes): Sources/Pantry/Pantry.swift#Pantry.items()
 == Add
 
 # 'Sources/Pantry/Pantry.swift#Pantry.items()'
-  new      Sources/Pantry/ErgonActions.generated.swift  +44 -0
-  new      Sources/Pantry/ErgonEntry.generated.swift  +16 -0
+  new      Sources/Pantry/ErgonActions.generated.swift  +45 -0
+  new      Sources/Pantry/ErgonEntry.generated.swift  +17 -0
   changed  Sources/Pantry/PantryApp.swift  +0 -1  @main moves from PantryApp to the generated Ergon…
   changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Pantry.
   new      ergon.json  +31 -0
