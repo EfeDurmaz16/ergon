@@ -267,6 +267,15 @@ extension Workspace {
         return rest.hasPrefix("<true/>") ? (file as NSString).lastPathComponent : nil
     }
 
+    /// Swift files of the project's framework and library targets, by path relative to the root,
+    /// with the module each compiles in.
+    func xcodeLibraryModules(_ project: String) -> [String: String] {
+        let folder = xcodeProjectFolder(project)
+        guard let text = read(project + "/project.pbxproj"),
+              let modules = try? XcodeProjectEditor.libraryModules(text, projectFolder: folder) else { return [:] }
+        return Dictionary(modules.map { (relative(folder + "/" + $0.key, to: root), $0.value) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.
     public func findXcodeProject() -> String? { (try? discoverXcodeProject()) ?? nil }
 

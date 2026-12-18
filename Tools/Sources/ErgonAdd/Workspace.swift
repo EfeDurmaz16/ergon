@@ -218,7 +218,32 @@ public struct Workspace {
     // MARK: Scan
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
-        try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
+        var report = try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return report }
+        // In an Xcode project the module is the target that compiles the file, not a path guess:
+        // a file of a framework target is in that framework, every other file in the app.
+        let modules = xcodeLibraryModules(project)
+        for index in report.candidates.indices {
+            report.candidates[index].moduleHint = modules[report.candidates[index].file]
+        }
+        return report
+    }
+
+    /// A declaration in a framework of the Xcode project must be public for the app to call it.
+    func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
+        guard manifest.target.kind == .xcode, let module = candidate.moduleHint else { return }
+        let app: String? = generatedModule(manifest)
+        let access: String = candidate.signature.effectiveAccessLevel
+        guard module != app, access != "public", access != "open" else { return }
+        let target: String = manifest.target.name ?? "app"
+        throw AddError("\(candidate.qualifiedName) is in the \(module) framework, and the generated code is in the app target \(target). Make it public, then run ergon add again.")
+    }
+
+    /// The module the generated files compile in: the SwiftPM target, or the Xcode app target.
+    func generatedModule(_ manifest: ErgonManifest) -> String? {
+        if let module = manifest.target.module { return module }
+        guard manifest.target.kind == .xcode, let product = manifest.target.product else { return nil }
+        return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
     }
 
     // MARK: Add and remove
@@ -246,6 +271,7 @@ public struct Workspace {
         guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
+        try checkVisible(candidate, manifest)
         let name = request.name ?? defaultName(candidate)
         guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
             throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
@@ -295,7 +321,7 @@ public struct Workspace {
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           acceptedEffects: accepted)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
@@ -377,7 +403,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -387,7 +413,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)

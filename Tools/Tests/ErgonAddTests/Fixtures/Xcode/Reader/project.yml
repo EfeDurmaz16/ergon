@@ -1,0 +1,20 @@
+name: Reader
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Reader:
+    type: application
+    platform: macOS
+    sources: [Reader]
+    dependencies:
+      - target: ReaderKit
+  ReaderKit:
+    type: framework
+    platform: macOS
+    sources: [ReaderKit]
