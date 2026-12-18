@@ -50,7 +50,7 @@ enum ErgonActions {
             DynamicTool.read(
                 "hoursLogged", description: "Hours logged on a project, rounded to a quarter hour.",
                 inputs: [
-                    .input("project", String.self),
+                    .input("project", String.self, description: "project: hours logged on project."),
                 ],
                 run: { @MainActor (inputs: ActionInputs) async throws -> Double in
                     let project: String = try inputs.required("project")
@@ -338,7 +338,7 @@ struct PolicyGeneratorTests {
                                    limits: ["number=1...", "label=a|b"], check: true))
         let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
         for line in [
-            #"                    .input("number", Int.self, optional: true, limits: InputLimits(minimum: 1)),"#,
+            #"                    .input("number", Int.self, description: "number: Default: 1.", optional: true, limits: InputLimits(minimum: 1)),"#,
             #"                    .input("label", String.self, limits: InputLimits(allowed: ["a", "b"])),"#,
             "            .checked { @MainActor (inputs: ActionInputs) async throws in",
             "                guard let check = (ErgonActions.self as Any) as? ErgonCheckPick.Type else { return }",

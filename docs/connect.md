@@ -2,6 +2,28 @@
 
 Three commands take a built app to a first call from an AI client. None of them starts a client, and `connect` is the only one that writes outside your project.
 
+## `ergon init`
+
+One command from a project folder to a verified call. It scans, shows the most likely functions
+first, adds the ones you pick, builds, makes one real call and shows you the answer, records it as
+the example, verifies through Codex, registers the app in the catalog and asks before it allows
+its reads. It ends with the one command left, `ergon connect <client>`, which it never runs.
+
+```sh
+ergon init                                   # asks at each choice
+ergon init --yes                             # picks reads that need no guessing; says what it picked
+ergon init --yes --pick 'invoiceTotal={"project":"Acme","hourlyRate":120}'
+ergon init --dry-run                         # the scan and the picks, nothing written
+```
+
+`--pick` takes a number from the list, an id, or a name, with optional arguments for the first
+call as JSON, and repeats. A first call whose answer differs between two runs is refused as an
+example, because `ergon verify` could never match it. `--no-catalog` stops after verify. Running
+it again on a project that already has tools keeps them and goes on from where it stopped.
+
+Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
+package and for an Xcode project.
+
 ## `ergon doctor`
 
 Run it in the app's project folder when something does not work. It changes nothing.
@@ -76,6 +98,49 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `mark_invalid` | warn | a mark cannot be read, so `ergon add --marked` adds nothing |
 
 Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
+
+Sandbox and signing, from the built app's signature (see [shipping.md](shipping.md)). On a Debug
+build the signing states are hints; on any other build they are warnings.
+
+| State | Means | Fix |
+| --- | --- | --- |
+| `sandbox_container_receipts` | The app is sandboxed, so its receipts are in its container, not in `~/Library/Application Support` | Read them with `ergon log --dir <the folder it prints>` |
+| `sandbox_catalog_register` | A sandboxed app cannot write the shared catalog, so opening it does not register it | `ergon catalog register <binary>` after each install |
+| `old_ergon_long_socket` | Sandboxed, and the local Ergon checkout predates long socket paths: the live server does not start | Update the checkout and rebuild |
+| `get_task_allow` | The signature has `get-task-allow`, which the notary service refuses | Export a Developer ID archive |
+| `entitlements_dropped` | The project sets entitlements but the built signature has none | Sign again with `--entitlements`, or let Xcode sign |
+| `hardened_runtime_off` | No hardened runtime in the signature | `ENABLE_HARDENED_RUNTIME = YES`; Ergon needs no exception |
+| `no_timestamp` | Ad hoc signature, or no secure timestamp | Sign with a Developer ID identity and `--timestamp` |
+| `nested_sandbox_client` | A client entry starts the sandboxed app under `sandbox-exec`, where it crashes | Start it unsandboxed: `ergon connect <client> --per-app` |
+| `launch_target_under_tmp` | The catalog entry's app is under a temporary folder, where its bundle id does not resolve; `--launch` uses the path | Register the installed copy before shipping |
+
+### `ergon doctor --fix`
+
+Some states have a fix that is one safe command. `--fix` shows each one, asks, runs it, and
+checks again:
+
+```
+Fixes, in this order:
+  ergon generate --project /Users/you/Timesheet   [generated_stale]
+  ergon build --project /Users/you/Timesheet   [app_not_built]
+  ergon catalog register /Users/you/Timesheet/.build/debug/Timesheet   [catalog_not_registered]
+
+Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
+```
+
+| It runs | For |
+| --- | --- |
+| `ergon add --marked` | `mark_not_added` |
+| `ergon generate` | `generated_stale`, `xcode_not_linked`, `mcp_check_failed` |
+| `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
+| `chmod 700 <folder>` | `socket_folder_unsafe` |
+| `ergon catalog register <binary>` | `catalog_not_registered` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
+
+`--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,
+never changes the Ergon dependency and never writes code: those states keep their line of advice.
+Without `--clients` it does not touch an AI client's config file, and says which command it left out.
 
 ## `ergon connect`
 

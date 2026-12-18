@@ -110,6 +110,17 @@ public func verifyWritesClosed(
     }
 }
 
+/// Where a check's own `mcp` process writes receipts: a new folder under the temporary
+/// directory, or under the app's container when the app is sandboxed and can write nowhere else.
+/// nil when the caller already chose a folder with `ERGON_RECEIPTS_DIR`.
+func checkReceiptsFolder(
+    command: [String], environment: [String: String], temporary: URL = FileManager.default.temporaryDirectory
+) -> URL? {
+    if let chosen = environment["ERGON_RECEIPTS_DIR"], !chosen.isEmpty { return nil }
+    let base = command.first.flatMap { IsolatedHome.sandboxTemporary(for: $0) } ?? temporary
+    return base.appending(path: "ergon-verify-\(UUID().uuidString)", directoryHint: .isDirectory)
+}
+
 /// Walks each write through the real flow in the running app, with the developer at the prompt.
 ///
 /// The server is launched with the caller's own environment, so `<App> mcp` relays to the open
@@ -128,6 +139,11 @@ public func verifyWritesLive(
         repeatCount: 0)
     var environment = ProcessInfo.processInfo.environment
     environment["ERGON_LOCAL"] = nil
+    // The `mcp` process this starts keeps its own receipt log. A check is not real use, so that
+    // log goes to a folder removed afterwards. The open app's own log is the app's and stays.
+    let receipts = checkReceiptsFolder(command: command, environment: environment)
+    if let receipts { environment["ERGON_RECEIPTS_DIR"] = receipts.path(percentEncoded: false) }
+    defer { if let receipts { try? FileManager.default.removeItem(at: receipts) } }
     let session = WriteSession(
         command: command, environment: environment, directory: URL(filePath: FileManager.default.currentDirectoryPath),
         timeout: timeout)

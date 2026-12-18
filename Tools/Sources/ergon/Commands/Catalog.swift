@@ -67,8 +67,9 @@ func runCatalog(_ arguments: [String]) async {
             let output = String(decoding: data, as: UTF8.self)
             print(output, terminator: "")
             // The app prints "Registered <id> in <directory>" first.
+            // The id is the word after "Registered" or "Already registered".
             let id = output.split(separator: "\n").first(where: { $0.contains("egistered ") })?
-                .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"
+                .split(separator: " ").drop(while: { !$0.hasSuffix("egistered") }).dropFirst().first.map(String.init) ?? "<app-id>"
             print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(id)`.")
         case "allow":
             let options = parse(Array(rest.dropFirst()), flags: ["--writes", "--launch"], values: ["--only", "--client"])

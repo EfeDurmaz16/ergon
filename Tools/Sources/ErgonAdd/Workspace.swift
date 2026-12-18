@@ -149,6 +149,10 @@ public struct Workspace {
             guard FileManager.default.fileExists(atPath: dependency.path! + "/Sources/ErgonMCP") else {
                 throw AddError("\(dependency.path!) does not look like an ergon checkout (no Sources/ErgonMCP).")
             }
+            // A relative path stays relative, now to the package: that is what Package.swift
+            // reads and what still works after the folder that holds both is moved or cloned.
+            // An Xcode project file needs the absolute path to work its own relative one out.
+            if !path.hasPrefix("/"), isSwiftPM { dependency.path = relative(dependency.path!, to: root) }
         }
 
         let target: ErgonManifest.TargetInfo
@@ -325,12 +329,9 @@ public struct Workspace {
     }
 
     func defaultDescription(_ candidate: Candidate, app: String) -> String {
-        if let title = candidate.appIntent?.description ?? candidate.appIntent?.title, !title.isEmpty { return title }
-        if let doc = candidate.docComment?.text {
-            let paragraph = doc.components(separatedBy: "\n\n").first ?? doc
-            let text = paragraph.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty { return String(text.prefix(300)) }
-        }
+        // The same text scan judges: an intent's description, title and summary, or the doc
+        // comment's first paragraph and what it says is returned.
+        if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."
     }
 
@@ -411,7 +412,7 @@ public struct Workspace {
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
-            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon),
+            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon, root: root),
                    note: "Adds the ergon package and the ErgonMCP product to \(name).")
         }
         change(ErgonManifest.fileName, try manifest.encoded())

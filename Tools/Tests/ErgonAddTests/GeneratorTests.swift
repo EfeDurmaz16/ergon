@@ -117,7 +117,7 @@ enum ErgonActions {
             DynamicTool.read(
                 "hoursLogged", description: "Hours logged on a project, rounded to a quarter hour.",
                 inputs: [
-                    .input("project", String.self),
+                    .input("project", String.self, description: "project: hours logged on project."),
                 ],
                 run: { @MainActor (inputs: ActionInputs) async throws -> Double in
                     let project: String = try inputs.required("project")
@@ -129,7 +129,7 @@ enum ErgonActions {
             DynamicTool.read(
                 "invoiceTotal", description: "The billable amount for a project.",
                 inputs: [
-                    .input("project", String.self),
+                    .input("project", String.self, description: "project: invoice total for project."),
                     .input("hourlyRate", Int.self),
                 ],
                 run: { @MainActor (inputs: ActionInputs) async throws -> Int in
@@ -577,8 +577,8 @@ struct IntentGenerationTests {
         for line in [
             "        tools += intent(\"pick\") {",
             "            guard Pick.authenticationPolicy == .alwaysAllowed, runsInBackground(Pick.self) else { throw ErgonError.generation(\"Only background intents without system authentication can run directly.\") }",
-            "                    .input(\"selected\", Bool.self, optional: true),",
-            "                    .input(\"number\", Int.self, optional: true),",
+            "                    .input(\"selected\", Bool.self, description: \"selected: Default: true.\", optional: true),",
+            "                    .input(\"number\", Int.self, description: \"number: Default: 1.\", optional: true),",
             "                    .input(\"label\", String.self),",
             "                    let intent = Pick()",
             "                    let selected: Bool? = try inputs.optional(\"selected\")",

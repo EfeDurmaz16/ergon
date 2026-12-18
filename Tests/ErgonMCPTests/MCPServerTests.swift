@@ -247,3 +247,67 @@ extension MCPServerTests {
         #expect(try await call("row")["structuredContent"] == .object(["value": .number(3)]))
     }
 }
+
+extension MCPServerTests {
+    /// A collection read hands out one page, says how much is left, and tells the client how
+    /// to get the rest, in text and in `_meta["dev.ergon/page"]`.
+    @Test func aPagedReadSaysWhatItLeftOut() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let numbers = DynamicTool.read(
+            "numbers", description: "Numbers",
+            inputs: [
+                .input("limit", Int.self, optional: true, limits: InputLimits(minimum: 1, maximum: 200)),
+                .input("offset", Int.self, optional: true, limits: InputLimits(minimum: 0)),
+            ],
+            run: { (inputs: ActionInputs) async throws -> [Int] in
+                ResultPage.page(Array(1...120), limit: try inputs.optional("limit"), offset: try inputs.optional("offset"))
+            })
+        let server = try MCPServer(actions: [numbers], exposing: ["numbers"], receiptsURL: directory.appending(path: "test.jsonl"))
+        func call(_ arguments: String) async throws -> [String: JSONValue] {
+            let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(metadata),"name":"numbers","arguments":\#(arguments)}}"#
+            let reply = try #require(await server.handle(line))
+            let body = try JSONDecoder().decode([String: JSONValue].self, from: Data(reply.utf8))
+            guard case .object(let result) = body["result"] else { throw MCPServer.ConfigurationError.invalidSelection }
+            return result
+        }
+        func texts(_ result: [String: JSONValue]) -> [String] {
+            guard case .array(let blocks)? = result["content"] else { return [] }
+            return blocks.compactMap { block in
+                guard case .object(let fields) = block else { return nil }
+                return fields["text"]?.stringValue
+            }
+        }
+        func page(_ result: [String: JSONValue]) -> JSONValue? {
+            guard case .object(let meta)? = result["_meta"] else { return nil }
+            return meta[MCPServer.pageField]
+        }
+
+        // No limit: the first 50, with the note as a second block so the first stays the JSON value.
+        let first = try await call("{}")
+        guard case .object(let value)? = first["structuredContent"], case .array(let items)? = value["value"] else {
+            Issue.record("no structured array"); return
+        }
+        #expect(items.count == 50 && items.first == .number(1))
+        #expect(texts(first).count == 2)
+        #expect(texts(first).last == "Truncated: showing items 1 to 50 of 120, 70 more. Call again with offset 50 for the next page.")
+        #expect(page(first) == .object(["total": .number(120), "offset": .number(0), "returned": .number(50), "nextOffset": .number(50)]))
+
+        // The last page has no next offset.
+        let last = try await call(#"{"offset":100,"limit":200}"#)
+        #expect(texts(last).last == "Showing items 101 to 120 of 120, the last page.")
+        #expect(page(last) == .object(["total": .number(120), "offset": .number(100), "returned": .number(20)]))
+
+        // Past the end: nothing, and a sentence that says why.
+        #expect(texts(try await call(#"{"offset":500}"#)).last == "No items at offset 500: there are 120 in all.")
+
+        // A limit over the cap is refused by the published schema, not silently cut.
+        let tooMany = try await call(#"{"limit":500}"#)
+        #expect(tooMany["isError"] == .bool(true))
+
+        // Everything fits: one block, and the total is still reported.
+        let whole = DynamicTool.read("few", description: "Few") { () async throws -> [Int] in ResultPage.page([1, 2], limit: nil, offset: nil) }
+        let small = try MCPServer(actions: [whole], exposing: ["few"], receiptsURL: directory.appending(path: "few.jsonl"))
+        let reply = try #require(await small.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(metadata),"name":"few"}}"#))
+        #expect(!reply.contains("Truncated") && reply.contains(#""total":2"#))
+    }
+}

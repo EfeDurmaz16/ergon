@@ -178,4 +178,39 @@ struct UpgradeTests {
         #expect(after.contains(repository))
         #expect(!after.contains("XCLocalSwiftPackageReference") && !after.contains("ergon-clients"))
     }
+
+    @Test func anErgonLineUnderAnotherSpellingIsNotAddedTwice() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        // Written by hand before the first `ergon add`, relative to the package.
+        let package = try #require(fixture.read("Package.swift"))
+        try #require(package.contains("targets: ["))
+        try fixture.write("Package.swift", package.replacingOccurrences(of: "targets: [", with: "dependencies: [\n        .package(name: \"ergon\", path: \"../ergon\"),\n    ],\n    targets: [", options: [], range: package.range(of: "targets: [")))
+        // `ergon add --ergon-path` with the absolute spelling of the same folder.
+        try fixture.add("Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)", .read)
+        let after = try #require(fixture.read("Package.swift"))
+        #expect(after.components(separatedBy: ".package(").count == 2, "one package line, not two")
+        #expect(after.contains(#".package(name: "ergon", path: "../ergon")"#))
+        #expect(after.contains(#".product(name: "ErgonMCP", package: "ergon")"#))
+    }
+
+    @Test func aRelativeCheckoutPathStaysRelativeToThePackage() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        // As typed in a shell: relative to where the command runs.
+        let typed = relative(fixture.ergon.path, to: FileManager.default.currentDirectoryPath)
+        try #require(!typed.hasPrefix("/"))
+        let manifest = try workspace.add(AddRequest(candidateID: "Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)",
+                                                    effect: .read, ergonPath: typed))
+        #expect(manifest.ergon.path == "../ergon")
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        #expect(try #require(fixture.read("Package.swift")).contains(#".package(name: "ergon", path: "../ergon")"#))
+        // An absolute path is kept as given.
+        let other = try Fixture()
+        defer { other.cleanUp() }
+        let absolute = try other.workspace.add(AddRequest(candidateID: "Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)",
+                                                          effect: .read, ergonPath: other.ergon.path))
+        #expect(absolute.ergon.path?.hasPrefix("/") == true)
+    }
 }

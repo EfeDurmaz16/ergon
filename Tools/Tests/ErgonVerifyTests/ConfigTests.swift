@@ -124,3 +124,16 @@ struct CatalogPassThroughTests {
         #expect(catalogHint(["ergon_apps", "maccy__shortened"], wanted: "timesheet__invoiceTotal").contains("ergon catalog allow timesheet"))
     }
 }
+
+@Suite("Receipts of a check")
+struct CheckReceiptsTests {
+    @Test func aLiveWriteCheckKeepsItsOwnReceiptsOutOfTheAppsFolder() throws {
+        let temporary = URL(filePath: "/tmp/somewhere", directoryHint: .isDirectory)
+        let folder = try #require(checkReceiptsFolder(command: ["/Apps/Notes"], environment: ["HOME": "/Users/me"], temporary: temporary))
+        #expect(folder.path.hasPrefix("/tmp/somewhere/ergon-verify-"))
+        // Two checks never share a folder, so removing one cannot remove the other's.
+        #expect(checkReceiptsFolder(command: ["/Apps/Notes"], environment: [:], temporary: temporary) != folder)
+        // A folder the developer chose is theirs: it is used as it is and not removed.
+        #expect(checkReceiptsFolder(command: ["/Apps/Notes"], environment: ["ERGON_RECEIPTS_DIR": "/tmp/mine"], temporary: temporary) == nil)
+    }
+}
