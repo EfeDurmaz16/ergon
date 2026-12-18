@@ -51,9 +51,11 @@ xcodebuild -project Sandboxed.xcodeproj -target Sandboxed -configuration Release
     CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= COMPILER_INDEX_STORE_ENABLE=NO \
     SYMROOT="$work/build" build > "$work/build.log" 2>&1 || { tail -40 "$work/build.log"; fail "build failed"; }
 codesign --verify --deep --strict "$app" || fail "codesign --verify failed"
-codesign -dvv "$app" 2>&1 | grep -q 'flags=.*runtime' || fail "no hardened runtime"
-codesign -d --entitlements - --xml "$app" 2>/dev/null | grep -q 'com.apple.security.app-sandbox</key><true/>' \
-    || fail "the signature does not turn the sandbox on"
+# Read whole outputs first: with pipefail, grep -q closing a pipe early fails the command.
+signature=$(codesign -dvv "$app" 2>&1)
+entitlements=$(codesign -d --entitlements - --xml "$app" 2>/dev/null)
+[[ "$signature" == *"flags="*"runtime"* ]] || fail "no hardened runtime"
+[[ "$entitlements" == *"com.apple.security.app-sandbox</key><true/>"* ]] || fail "the signature does not turn the sandbox on"
 
 socket="$container/tmp/ergon-$(id -u)/Sandboxed.sock"
 step "socket path is ${#socket} bytes"
@@ -75,7 +77,7 @@ if grep -q 'longer than' "$work/mcp.err"; then cat "$work/mcp.err"; fail "socket
 
 step "receipts are in the container and their chain verifies"
 [ -f "$receipts/receipts.jsonl" ] || fail "no receipts in $receipts"
-"$ergon" log --dir "$receipts" | grep -q 'chain verified' || fail "ergon log did not verify the chain"
+[[ "$("$ergon" log --dir "$receipts")" == *"chain verified"* ]] || fail "ergon log did not verify the chain"
 
 step "ergon catalog register writes the entry in an isolated catalog"
 "$ergon" catalog register "$binary" > "$work/register.txt" || { cat "$work/register.txt"; fail "register failed"; }
@@ -84,16 +86,22 @@ entry="$ERGON_CATALOG_DIR/apps/sandboxed.json"
 grep -q "\"socket\" : \"$socket\"" "$entry" || { cat "$entry"; fail "the entry does not name the container socket"; }
 
 step "ergon verify on the signed binary"
-"$ergon" verify --direct --binary "$binary" | grep -q '1/1 verified' || fail "ergon verify --direct failed"
-"$ergon" verify --writes --binary "$binary" | grep -q '1/1 writes verified' || fail "ergon verify --writes failed"
+[[ "$("$ergon" verify --direct --binary "$binary")" == *"1/1 verified"* ]] || fail "ergon verify --direct failed"
+[[ "$("$ergon" verify --writes --binary "$binary")" == *"1/1 writes verified"* ]] || fail "ergon verify --writes failed"
 
 if [ "$gui" = "--gui" ]; then
     step "open the app hidden and relay a read over the live socket"
+    rm -f "$socket"  # left by an earlier run that was killed
     open -g -j -n --stderr "$work/app.err" --env ERGON_CATALOG_DIR="$receipts/catalog" --env ERGON_RECEIPTS_DIR="$receipts" "$app"
     launched=1
     for _ in $(seq 1 50); do [ -S "$socket" ] && break; sleep 0.2; done
     [ -S "$socket" ] || { cat "$work/app.err" 2>/dev/null; fail "the app did not create $socket"; }
-    call > "$work/live.out" || true
+    # The socket file can be there a moment before the app accepts on it.
+    for _ in $(seq 1 10); do
+        call > "$work/live.out" || true
+        grep -q 'Relaying to the running Sandboxed app' "$work/mcp.err" && break
+        sleep 0.5
+    done
     grep -q 'Relaying to the running Sandboxed app' "$work/mcp.err" || { cat "$work/mcp.err"; fail "mcp did not relay"; }
     grep -q '"text":"cba"' "$work/live.out" || fail "no answer through the app"
 fi
