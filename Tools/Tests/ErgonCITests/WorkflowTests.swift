@@ -51,7 +51,7 @@ struct WorkflowTests {
         #expect(plan.file.path == repo.workflow.path)
         // Three steps run in the app folder: generate, build, verify. A space needs quotes in YAML.
         #expect(plan.new.components(separatedBy: #"working-directory: "apps/My App""#).count == 4)
-        #expect(plan.new.contains("run: swift build --product 'Timesheet'"))
+        #expect(plan.new.contains("run: ergon build"))
         #expect(plan.new.contains("run: ergon verify --direct"))
         #expect(plan.new.contains("ERGON_REF: main"))
         #expect(plan.notes.count == 1)  // only the "pin the ref" note
@@ -94,16 +94,16 @@ struct WorkflowTests {
         #expect(try String(contentsOf: repo.workflow, encoding: .utf8) == "name: newer\n")
     }
 
-    @Test func xcodeAppBuildsWhereVerifyLooksAndWithoutSigning() throws {
+    @Test func anXcodeFolderWithNoRecordedProjectHasNothingToBuildInCI() throws {
         let repo = try Repo(appFolder: "")
         defer { repo.remove() }
         try repo.manifest(target: #"{ "kind": "xcode", "name": "Time Sheet", "path": "TimeSheet", "project": "Time Sheet.xcodeproj", "product": "TimeSheet" }"#)
-        let plan = try CIInit.plan(project: repo.app.path)
-        #expect(plan.new.contains("run: xcodebuild -project 'Time Sheet.xcodeproj' -target 'Time Sheet' -configuration Debug COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(Workspace.xcodeBuildFolder)' CODE_SIGNING_ALLOWED=NO build"))
+        #expect(try CIInit.plan(project: repo.app.path).new.contains("run: ergon build"))
 
-        // An Xcode folder added before ergon edited projects has no build command to generate.
+        // An Xcode folder added before ergon edited projects: `ergon build` would fail on the runner.
         try repo.manifest(target: #"{ "kind": "xcode", "path": "TimeSheet" }"#)
         #expect(throws: CIError.self) { try CIInit.plan(project: repo.app.path) }
+        #expect(!FileManager.default.fileExists(atPath: repo.workflow.path))
     }
 
     @Test func namesWhatWillFailInCIBeforeTheFirstRun() throws {
