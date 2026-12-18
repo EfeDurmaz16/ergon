@@ -201,3 +201,23 @@ struct RealCodexTests {
         #expect(direct.first?.verified == true)
     }
 }
+
+@Suite("ergon call", .enabled(if: hasPython, "needs /usr/bin/python3"))
+struct CallTests {
+    @Test func returnsTheRealValueToPasteIntoExpect() async throws {
+        let entry = try await callDirect(command: server("ok"), tool: "entry")
+        #expect(entry.failure == nil)
+        #expect(entry.value == ["title": "Swift", "pinned": false, "uses": 2, "tags": ["a"], "source": nil])
+        #expect(entry.source == "structuredContent")
+        let echo = try await callDirect(command: server("ok"), tool: "echo", arguments: ["value": 5.25])
+        #expect(echo.value == 5.25)
+        let text = try await callDirect(command: server("ok"), tool: "textOnly")
+        #expect(text.value == "Design Review at 10:00" && text.source == "text")
+    }
+
+    @Test func refusesWritesAndReportsToolErrors() async throws {
+        let write = try await callDirect(command: server("ok"), tool: "write")
+        #expect(write.failure?.kind == .notReadOnly && write.value == nil)
+        #expect(try await callDirect(command: server("ok"), tool: "fails").failure?.kind == .toolError)
+    }
+}
