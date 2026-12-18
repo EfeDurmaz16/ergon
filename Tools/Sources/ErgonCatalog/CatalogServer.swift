@@ -249,6 +249,9 @@ public actor CatalogServer {
     /// Same field as `MCPServer.idempotencyKeyField` in ErgonMCP.
     static let idempotencyKeyField = "dev.ergon/idempotencyKey"
 
+    /// The name an app is given for a client that reaches it through the catalog.
+    public static func relayedName(_ client: String?) -> String { AppProcess.relayedName(client) }
+
     static let appsDescriptor: JSON = [
         "name": .string(appsTool),
         "description": """

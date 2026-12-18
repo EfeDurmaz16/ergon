@@ -242,6 +242,17 @@ struct ServerTests {
         await server.shutdown()
     }
 
+    @Test func aNameOfInvisibleCharactersDoesNotHideTheClient() {
+        // Cleaned before it is cut, so padding cannot push the visible part out.
+        let padding = String(repeating: "\u{200B}", count: 20) + String(repeating: " ", count: 5)
+        #expect(CatalogServer.relayedName(padding + "Codex") == "Codex via Ergon catalog")
+        #expect(CatalogServer.relayedName("Co\u{0007}d\u{202E}ex\n") == "Codex via Ergon catalog")
+        // Nothing visible is the same as no name.
+        #expect(CatalogServer.relayedName(padding) == "Ergon catalog")
+        #expect(CatalogServer.relayedName(" \t ") == "Ergon catalog")
+        #expect(CatalogServer.relayedName(nil) == "Ergon catalog")
+    }
+
     @Test func denyTakesEffectAndNotifies() async throws {
         defer { catalog.remove() }
         try catalog.store.allow("fake")

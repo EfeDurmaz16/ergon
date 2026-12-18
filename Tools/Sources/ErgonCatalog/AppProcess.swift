@@ -29,10 +29,16 @@ final class AppProcess: @unchecked Sendable {
 
     /// The name an app sees for a client that reaches it through the catalog: the client's own
     /// name, cut to 20 characters so the whole text fits the 40 the prompt shows, and marked as
-    /// arriving through the catalog. Without a name, the catalog alone.
+    /// arriving through the catalog. Without a visible name, the catalog alone.
+    ///
+    /// Control and format characters are dropped before the cut. The app drops them too, after
+    /// it, so padding made of them would otherwise push the visible part of the name out.
     static func relayedName(_ client: String?) -> String {
-        guard let client, !client.isEmpty else { return "Ergon catalog" }
-        return String(client.prefix(20)) + " via Ergon catalog"
+        let visible = String(String.UnicodeScalarView((client ?? "").unicodeScalars.filter {
+            $0.properties.generalCategory != .control && $0.properties.generalCategory != .format
+        })).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !visible.isEmpty else { return "Ergon catalog" }
+        return String(visible.prefix(20)).trimmingCharacters(in: .whitespaces) + " via Ergon catalog"
     }
 
     init(app: AllowedApp, environment: [String: String], client: String? = nil) {
