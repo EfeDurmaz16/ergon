@@ -58,6 +58,8 @@ public enum WriteAlert {
                     self?.cleanUp()
                     continuation.resume(returning: response == .alertSecondButtonReturn)
                 }
+                // Keyboard focus starts on Deny too, so Space cannot approve by accident.
+                alert.window.makeFirstResponder(alert.buttons.first)
                 NSApp.requestUserAttention(.informationalRequest)
             }
         }
