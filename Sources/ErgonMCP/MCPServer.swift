@@ -149,8 +149,11 @@ public final class MCPServer {
                 InputValidation.supports(tool.inputSchema)
             else { throw ConfigurationError.unsupportedTool(tool.name) }
         }
+        // An app's logs share their duplicate rules: the app and a client's own `mcp` process
+        // each write one, and which process gets which file changes from launch to launch.
         runtime = try ActionRuntime(
-            actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL, content: receiptContent)
+            actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL, content: receiptContent,
+            sharedLogs: ReceiptStore.isAppLog(receiptsURL.lastPathComponent))
     }
 
     /// Forget the legacy handshake, for a new peer on stdio.
@@ -510,6 +513,11 @@ public final class MCPServer {
                 )
             } catch ActionRuntime.InvocationError.unresolved {
                 return ("Previous write unresolved. No new execution.", Problem(.unresolved))
+            } catch ErgonError.corruptReceiptLog(let detail) {
+                return (
+                    "\(self.name) cannot tell whether this write already ran: \(detail). Write not run.",
+                    Problem(.unverified)
+                )
             } catch let refusal as any ToolRefusal {
                 return (refusal.reason, Problem(refusal))
             }

@@ -110,8 +110,8 @@ import Testing
         }
 
         let reopened = try ReceiptStore(url: url)
-        #expect(await reopened.successReceipt(for: "key-success") != nil)
-        #expect(await reopened.hasUnresolvedPending(for: "key-interrupted"))
-        #expect(await !reopened.hasUnresolvedPending(for: "key-success"))
+        #expect(try await reopened.successReceipt(for: "key-success") != nil)
+        #expect(try await reopened.hasUnresolvedPending(for: "key-interrupted"))
+        #expect(try await !reopened.hasUnresolvedPending(for: "key-success"))
     }
 }

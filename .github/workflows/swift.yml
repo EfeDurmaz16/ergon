@@ -19,13 +19,16 @@ jobs:
     # Nothing a job runs may write the runner user's own Ergon folders: apps and `ergon` started
     # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
     env:
-      ERGON_CATALOG_DIR: ${{ runner.temp }}/ergon-catalog
-      ERGON_RECEIPTS_DIR: ${{ runner.temp }}/ergon-receipts
       ERGON_CATALOG_REGISTER: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The runner context is not available in job env, so the folders are set here.
+      - name: Point the Ergon folders at the runner's temporary folder
+        run: |
+          echo "ERGON_CATALOG_DIR=$RUNNER_TEMP/ergon-catalog" >> "$GITHUB_ENV"
+          echo "ERGON_RECEIPTS_DIR=$RUNNER_TEMP/ergon-receipts" >> "$GITHUB_ENV"
       - name: Record the real Ergon folders
         run: ./scripts/check-real-folders.sh record "$RUNNER_TEMP/ergon-real-folders.txt"
       - name: Show Apple toolchain
