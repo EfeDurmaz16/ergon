@@ -6,7 +6,7 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 ## In five commands
 
-From the package root of a SwiftPM Mac app that has no Ergon code. This is a real run on the [Timesheet example](Examples/Timesheet), with long paths shortened:
+From the package root of a SwiftPM Mac app that has no Ergon code. This is a real run on the [Timesheet example](Examples/Timesheet), with the output shortened:
 
 ```console
 $ ergon scan .
@@ -48,7 +48,7 @@ There are two ways in:
 ## Reads and writes
 
 - **Reads** run without asking. `ergon verify` and `ergon call` check them against your recorded example.
-- **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` serves reads only and lists no writes.
+- **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` still serves reads, and each write fails with a message to open the app.
 - **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
 - **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
 - **Receipts** record each call in a local log with digests only, never arguments or results.
@@ -108,7 +108,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 
 ## Current limits
 
-- Writes need a window for the approval sheet. A menu-bar-only app denies every write.
+- The approval prompt for a menu-bar-only app is a standalone panel. It is newer than the windowed sheet and has had less testing.
 - Xcode project apps need the manual package step. `ergon add` edits SwiftPM manifests only.
 - `ergon verify` and `ergon call` check reads only. Writes have no automated check, because nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.

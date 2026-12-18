@@ -188,7 +188,7 @@ extension ErgonActions: ErgonCheckInvoiceTotal {
 
 Rebuild with `swift build`. The check runs before the action. For a write it runs before the approval sheet and again after approval. The `InputRejected` text becomes the tool error and nothing else of the tool runs. Any other error is reported without its text. Without the conformance, no check runs. An optional input arrives as an optional parameter, such as `number: Int?`.
 
-`ergon call` with a rejected input exits 1 but prints only "The tool returned an error result." The client sees the full message.
+`ergon call` with a rejected input exits 1 but prints only `The tool returned an error result. Check the input schema and provider availability.` The client sees the full message, such as `project must be one of: Acme, Northwind.`
 
 ## Writes
 
@@ -229,7 +229,7 @@ This is how a write runs:
 - `Timesheet mcp` relays the client to the running app over a local socket, `ergon-<uid>/Timesheet.sock` in the app's temporary folder. Only processes with your user id can connect.
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
 - A denied write does not run and leaves a `denied` receipt. An approved write runs once; the same call again is refused as a duplicate. If the client disconnects while the sheet is open, the write is denied.
-- When the app is closed, `Timesheet mcp` serves your reads itself, lists no writes, and prints `Timesheet is not running. Open it and try again. Serving reads only from this process.` on stderr.
+- When the app is closed, `Timesheet mcp` serves your reads itself. Writes stay listed, and each call fails without running with `Timesheet is not running. Open Timesheet to approve this write.`
 
 To see the sheet, start the app with `.build/debug/Timesheet`, then ask your client to call `logWork`. The sample write stores data in `~/Library/Application Support/Timesheet/entries.json`. Delete that file to go back to the sample entries.
 
@@ -239,7 +239,7 @@ For a friendlier sheet, add `--preview` and conform to the generated `ErgonPrevi
 
 Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
 
-Writes need a window. A menu-bar-only app denies every write.
+The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
 
 ### Approve writes in a hand-written entry
 
