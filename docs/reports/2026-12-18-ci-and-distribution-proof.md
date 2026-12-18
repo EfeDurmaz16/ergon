@@ -71,3 +71,55 @@ refusal.
 
 Not done: an `.xcodeproj` app. The package reference there is written by the Xcode editor, which
 does not replace an existing reference or know `branch` yet; `ergon upgrade` says so and stops.
+
+## The generated workflow on an Xcode project
+
+An unmodified clone of Maccy (commit 4f63376), a real `.xcodeproj` app with no `Package.swift`.
+
+| Step | Result |
+| --- | --- |
+| `ergon add 'Maccy/Extensions/String+Shortened.swift#String.shortened(to:)' --read --example ... --expect '"Ergon in "'` | 5 files written, the project file among them |
+| `ergon ci init` | workflow written, branch `master` found, note about the local checkout with the Xcode fix |
+| Install ergon | built from this branch, on `PATH` |
+| `ergon generate` and `git diff --exit-code` | no difference |
+| `ergon build` | `xcodebuild`, unsigned, `** BUILD SUCCEEDED **`, app in `.build/xcode/Debug/Maccy.app` |
+| `ergon verify --direct` | `1/1 verified` |
+
+The job ran with a throwaway `HOME` and receipts folder. Maccy was never opened: `verify --direct`
+starts `Maccy mcp`, which answers before any window exists. The workflow builds with `ergon build`
+for both project kinds now, so it has no separate `swift build` or `xcodebuild` line to keep right.
+
+Not proven: the same job on a GitHub-hosted runner. The copy still used a local Ergon checkout,
+which a hosted runner does not have; `ergon upgrade` cannot change an Xcode project's package
+reference yet, and `ci init` and `doctor` say what to do by hand.
+
+## `ergon doctor`: states added on 18 December
+
+Sixteen names, each with one fix. The full table is in [connect.md](../connect.md).
+
+| Area | Names |
+| --- | --- |
+| Where the Ergon package comes from | `dependency_local_path`, `dependency_checkout_missing` |
+| The app's AI access switches (`access.json`) | `access_off`, `access_unreadable`, `access_action_off` |
+| Catalog grants per client | `catalog_client_only`, `catalog_writes_not_allowed`, `catalog_tools_not_allowed`, `catalog_client_narrower`, `catalog_no_launch` |
+| Examples and write rules | `example_missing`, `write_repeatable`, `write_not_pinned`, `strong_unavailable` |
+| Live objects | `receiver_hook_missing`, `live_object_needs_app` |
+
+A healthy project also prints one `write rules` line that states, for every write, how it asks
+and what happens on a repeat.
+
+Checked against the built Maccy copy by speaking MCP to `Maccy mcp` with each `access.json`:
+
+| `access.json` | `ergon doctor` | The app |
+| --- | --- | --- |
+| missing | ok | lists `shortened`, the call returns `"Ergon in "` |
+| `{"enabled":false}` | FAIL `access_off`, exit 1 | lists nothing, the call is refused with `access_off` |
+| `shortened` in `disabledActions` | warn `access_action_off` | lists nothing, the call is refused |
+| not JSON | FAIL `access_unreadable`, exit 1 | lists nothing, the call is refused |
+
+`ergon verify` passes in all four cases, because it gives the app its own empty settings folder.
+That is why doctor has to name these: the project is fine and the tool is still missing in the client.
+
+Not covered: the `// @ErgonAction` mark and `ergon add --marked`. They are on another branch that
+is not in the integration branch yet, so doctor has nothing to read. Seven tests cover the rest;
+`strong_unavailable` is tested with a stand-in for the Touch ID question and not on a Mac without a password.
