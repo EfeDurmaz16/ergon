@@ -1,0 +1,42 @@
+# Changelog
+
+All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org). Until 1.0, a minor version can break APIs, generated code and the `ergon.json` format.
+
+## 0.1.0 (unreleased)
+
+First version meant for outside developers. Not tagged yet.
+
+### The `ergon` CLI (`Tools/`)
+
+- `ergon scan` reads Swift sources only and lists functions, methods, computed properties and App Intents that can become MCP tools, with JSON types, the receiver to call, effect hints, the reason a candidate cannot be bound, and the exact id for `add`.
+- `ergon add <id> --read | --write` records the tool in `ergon.json` and generates the binding, a new entry point for `<App> mcp`, and the `ErgonMCP` dependency in `Package.swift`. Every change is printed as a diff first; `--dry-run` writes nothing. The dependency is a local checkout (`--ergon-path`) or a URL and version (`--ergon-url`, `--ergon-from`).
+- `--limit` puts value ranges, string lengths, allowed values and array sizes in the tool's input schema, and the server enforces the same schema. `--check` adds a typed hook for bounds that depend on app data.
+- `--write` generates in-app approval: `<App> mcp` relays to the running app over a per-user Unix socket, and the app asks Approve or Deny. `--preview` adds a hook for the text of that prompt.
+- `ergon call` runs one read through the built app and prints the line that records its result as the example.
+- `ergon verify` calls every read with an example through an isolated `codex app-server` and compares the result by type and value. `--direct` skips Codex. `--repeat N --json` reports timings.
+- `ergon generate`, `ergon remove` and `ergon list` keep the generated files in step with `ergon.json` and refuse to overwrite hand-edited ones without `--force`.
+- `scripts/install.sh` builds the CLI from a checkout and installs it to `~/.local/bin` or a chosen prefix.
+
+### The `ErgonMCP` library
+
+- A stdio MCP server for selected reads and approved writes, running on macOS 14 and later.
+- `WriteAlert`: an approval sheet on the app's window, or a standalone panel for an app with no window. Deny is the default.
+- Writes run once per call. A repeated call is refused as a duplicate, and a client that disconnects while the prompt is open gets a denial.
+- When the app is closed, reads are served from the `mcp` process and writes fail with a message to open the app.
+- Local receipts in a hash-chained log, with digests of arguments and results only.
+
+### Examples and docs
+
+- [Quickstart](docs/quickstart.md) from a copy of `Examples/Timesheet` to a Codex-verified call, including limits, checks and writes.
+- `Examples/Maccy`: an existing App Intent bound from source.
+- `Examples/CotEditor/Live`: a live write in CotEditor with in-app approval and native Undo.
+
+### Also in the repository
+
+The `Ergon` library with on-device model routing, the playground and iOS demo, and the Node.js `Connect` kit. These are earlier experiments and are not part of the 0.1.0 install path.
+
+### Not done
+
+- No tagged release, Swift package index entry or Homebrew formula. A formula template is in `scripts/homebrew/ergon.rb`.
+- Claude Desktop has not been tested.
+- `ergon add` does not edit Xcode projects.
