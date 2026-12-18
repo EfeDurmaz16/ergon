@@ -15,6 +15,9 @@ private let ergon: URL? = {
     return candidates.compactMap { $0 }.first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
 }()
 
+/// Set in CI, where a skipped suite would hide a broken client: missing tools then fail the run.
+private let required = ProcessInfo.processInfo.environment["ERGON_REQUIRE_CLIENT_TESTS"] == "1"
+
 struct ErgonClientSourceTests {
     /// The library is for any Swift AI app: Foundation only, no model framework, no syntax tools.
     @Test func importsOnlyFoundation() throws {
@@ -41,8 +44,8 @@ struct ErgonClientSourceTests {
 /// is refused as if the app were closed, so no approval UI can appear.
 @Suite(
     "Catalog client against ergon",
-    .enabled(if: FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
-    .enabled(if: ergon != nil, "needs ergon: build Tools (swift build in Tools) or set ERGON_BIN"),
+    .enabled(if: required || FileManager.default.isExecutableFile(atPath: python), "needs /usr/bin/python3"),
+    .enabled(if: required || ergon != nil, "needs ergon: build Tools (swift build in Tools) or set ERGON_BIN"),
     .timeLimit(.minutes(1)))
 struct ErgonCatalogClientTests {
     let root = FileManager.default.temporaryDirectory.appending(path: "ergon-client-test-\(UUID())")
@@ -66,6 +69,9 @@ struct ErgonCatalogClientTests {
     }
 
     func registered() throws {
+        // Reached without them only when ERGON_REQUIRE_CLIENT_TESTS=1: fail, do not skip.
+        try #require(ergon != nil, "ERGON_REQUIRE_CLIENT_TESTS=1 but no ergon at $ERGON_BIN or Tools/.build/debug")
+        try #require(FileManager.default.isExecutableFile(atPath: python), "ERGON_REQUIRE_CLIENT_TESTS=1 but no \(python)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try ergonCLI(
             "register", "--server", "fake", python, "-I", fakeApp.path(percentEncoded: false),
