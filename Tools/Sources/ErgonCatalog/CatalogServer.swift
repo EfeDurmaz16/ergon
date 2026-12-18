@@ -154,7 +154,7 @@ public actor CatalogServer {
         guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed),
             let app = allowedApps().first(where: { $0.id == appID }), let effect = app.tools[tool]
         else {
-            return Self.failure(id, -32602, "Unknown tool")
+            return Self.unknownTool(id)
         }
         let arguments = params["arguments"] ?? .object([:])
         guard case .object = arguments else { return Self.failure(id, -32602, "Expected an arguments object") }
@@ -168,7 +168,7 @@ public actor CatalogServer {
             let process = try await process(for: app)
             // The app's own list decides the effect; a tool that changed effect since it was allowed is refused.
             guard let descriptor = try await process.tools()[tool], Self.effect(of: descriptor) == effect else {
-                return Self.failure(id, -32602, "Unknown tool")
+                return Self.unknownTool(id)
             }
             let reply = try await process.request(
                 "tools/call", ["name": .string(tool), "arguments": arguments], timeout: callTimeout)
@@ -331,6 +331,15 @@ public actor CatalogServer {
         encode(["jsonrpc": "2.0", "id": id, "result": .object(result)])
     }
 
+    /// A tool this client may not reach: not registered, not allowed, or changed since. The same
+    /// JSON-RPC error an Ergon app sends for a name it does not serve, with a code in `data`.
+    static func unknownTool(_ id: JSON) -> String {
+        encode([
+            "jsonrpc": "2.0", "id": id,
+            "error": ["code": -32602, "message": "Unknown tool", "data": ["dev.ergon/error": ["code": .string(ErrorCode.unknownTool)]]],
+        ])
+    }
+
     static func failure(_ id: JSON, _ code: Int64, _ message: String) -> String {
         encode(["jsonrpc": "2.0", "id": id, "error": ["code": .integer(code), "message": .string(message)]])
     }
@@ -345,6 +354,9 @@ public actor CatalogServer {
 
     /// Codes for refusals the catalog itself makes. An app's own codes pass through unchanged.
     public enum ErrorCode {
+        /// Not registered, not allowed for this client, or changed since it was allowed. A
+        /// JSON-RPC error, so it is in `error.data`, not in `_meta`. Nothing ran.
+        public static let unknownTool = "unknown_tool"
         /// `--launch`: `open` failed. Nothing ran.
         public static let launchFailed = "launch_failed"
         /// `--launch`: the app did not create its live socket in time. Nothing ran.
