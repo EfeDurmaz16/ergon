@@ -145,6 +145,28 @@ The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporar
 
 `ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add them only when you want that client to use the app.
 
+### One entry for every app
+
+Instead of one client entry per app, configure the client once with the local catalog:
+
+```toml
+[mcp_servers.ergon-catalog]
+command = "/absolute/path/to/ergon"
+args = ["catalog", "mcp"]
+startup_timeout_sec = 30
+```
+
+Then add apps without touching the client again:
+
+```sh
+ergon catalog register .build/debug/Pantry   # or launch the app once: it registers itself
+ergon catalog list                            # registered apps, their tools, and what is allowed
+ergon catalog allow pantry                    # reads only; add --writes, or --only <tool>
+ergon catalog deny pantry
+```
+
+A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. Codex 0.172 picks up a newly allowed app in a new session. See [the decision](decisions/2026-12-18-local-catalog.md).
+
 ## When the source changes
 
 `ergon generate` rebuilds the bindings from `ergon.json`. If a selected function was renamed or its signature changed, `generate` names it and stops. Run `ergon remove <tool>` and `ergon add` it again with its new id. The previously generated binding can still build and pass `verify` until you regenerate, so run `ergon generate` after editing a selected function.

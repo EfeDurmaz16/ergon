@@ -1,7 +1,7 @@
 import Foundation
 
 /// Why reading the next message failed.
-enum LineError: Error, Equatable {
+package enum LineError: Error, Equatable {
     case timeout
     /// Standard output closed (the process exited or closed it).
     case ended
@@ -14,8 +14,8 @@ enum LineError: Error, Equatable {
 /// A child process that speaks newline-delimited JSON on stdin/stdout. Standard error is
 /// kept in a bounded buffer for diagnostics. Every read has a hard timeout; callers kill
 /// the process when one fires.
-final class LineProcess: @unchecked Sendable {
-    static let maxLine = 4 * 1024 * 1024
+package final class LineProcess: @unchecked Sendable {
+    package static let maxLine = 4 * 1024 * 1024
     static let maxStderr = 64 * 1024
 
     private let process = Process()
@@ -30,7 +30,7 @@ final class LineProcess: @unchecked Sendable {
     private var nextToken: UInt64 = 0
     private var stderrTail = Data()
 
-    init(executable: URL, arguments: [String], environment: [String: String], directory: URL) {
+    package init(executable: URL, arguments: [String], environment: [String: String], directory: URL) {
         process.executableURL = executable
         process.arguments = arguments
         process.environment = environment
@@ -40,9 +40,9 @@ final class LineProcess: @unchecked Sendable {
         process.standardError = errors
     }
 
-    var processIdentifier: Int32 { process.processIdentifier }
+    package var processIdentifier: Int32 { process.processIdentifier }
 
-    func start() throws(LineError) {
+    package func start() throws(LineError) {
         // A write to a closed pipe must fail with EPIPE, not kill the verifier.
         signal(SIGPIPE, SIG_IGN)
         output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -66,7 +66,7 @@ final class LineProcess: @unchecked Sendable {
         }
     }
 
-    func send(_ value: JSON) throws(LineError) {
+    package func send(_ value: JSON) throws(LineError) {
         do {
             var data = try value.encoded()
             data.append(0x0A)
@@ -77,7 +77,7 @@ final class LineProcess: @unchecked Sendable {
     }
 
     /// The next message, waiting at most `timeout`.
-    func next(timeout: Duration) async throws -> JSON {
+    package func next(timeout: Duration) async throws -> JSON {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<JSON, Error>) in
             lock.lock()
             if !queue.isEmpty {
@@ -167,7 +167,7 @@ final class LineProcess: @unchecked Sendable {
     }
 
     /// The last `count` non-empty lines of standard error.
-    func stderrLines(last count: Int = 12) -> [String] {
+    package func stderrLines(last count: Int = 12) -> [String] {
         lock.lock()
         let text = String(decoding: stderrTail, as: UTF8.self)
         lock.unlock()
@@ -177,20 +177,20 @@ final class LineProcess: @unchecked Sendable {
         return Array(lines.suffix(count))
     }
 
-    var isRunning: Bool { process.isRunning }
+    package var isRunning: Bool { process.isRunning }
 
-    var exitStatus: Int32? { process.isRunning ? nil : process.terminationStatus }
+    package var exitStatus: Int32? { process.isRunning ? nil : process.terminationStatus }
 
-    func closeInput() {
+    package func closeInput() {
         try? input.fileHandleForWriting.close()
     }
 
-    func kill() {
+    package func kill() {
         if process.isRunning { Foundation.kill(process.processIdentifier, SIGKILL) }
     }
 
     /// Closes stdin, waits up to `grace` for a clean exit, then kills.
-    func shutdown(grace: Duration = .seconds(2)) async {
+    package func shutdown(grace: Duration = .seconds(2)) async {
         closeInput()
         let clock = ContinuousClock()
         let deadline = clock.now + grace
@@ -210,7 +210,7 @@ final class LineProcess: @unchecked Sendable {
 }
 
 extension Duration {
-    var seconds: Double {
+    package var seconds: Double {
         let c = components
         return Double(c.seconds) + Double(c.attoseconds) / 1e18
     }

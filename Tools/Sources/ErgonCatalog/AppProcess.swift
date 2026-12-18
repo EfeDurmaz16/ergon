@@ -1,0 +1,149 @@
+import ErgonVerify
+import Foundation
+
+struct AppProcessError: Error, CustomStringConvertible {
+    var description: String
+    init(_ description: String) { self.description = description }
+}
+
+/// One allowed app's own MCP server (`<binary> mcp`), started on first use. Requests may overlap:
+/// replies are matched by id. The app answers them in its own order and applies its own policy.
+final class AppProcess: @unchecked Sendable {
+    static let protocolVersion = "2025-11-25"
+
+    let app: AllowedApp
+    private let process: LineProcess
+    private let lock = NSLock()
+    private var pending: [Int64: CheckedContinuation<JSON, Error>] = [:]
+    private var lastID: Int64 = 0
+    private var ended: String?
+    /// The descriptors from the app's last `tools/list`, by tool name.
+    private var listed: [String: JSON]?
+
+    init(app: AllowedApp, environment: [String: String]) {
+        self.app = app
+        process = LineProcess(
+            executable: URL(filePath: app.command[0]), arguments: Array(app.command.dropFirst()),
+            environment: environment, directory: FileManager.default.temporaryDirectory)
+    }
+
+    var isAlive: Bool {
+        lock.withLock { ended == nil } && process.isRunning
+    }
+
+    func start(timeout: Duration = .seconds(30)) async throws {
+        do { try process.start() } catch { throw AppProcessError("\(app.name) could not be launched: \(error).") }
+        Task.detached { [self] in await readLoop() }
+        let reply = try await request(
+            "initialize",
+            [
+                "protocolVersion": .string(Self.protocolVersion), "capabilities": .object([:]),
+                "clientInfo": ["name": "ergon-catalog", "version": "1"],
+            ], timeout: timeout)
+        guard reply["result"] != nil else { throw AppProcessError("\(app.name) refused initialize: \(reply.compactText)") }
+        do {
+            try process.send(["jsonrpc": "2.0", "method": "notifications/initialized"])
+        } catch {
+            throw AppProcessError("\(app.name) closed its input: \(error).")
+        }
+    }
+
+    /// The app's tool descriptors, listed now.
+    func listTools(timeout: Duration = .seconds(30)) async throws -> [String: JSON] {
+        let reply = try await request("tools/list", .object([:]), timeout: timeout)
+        guard let tools = reply["result"]?["tools"]?.arrayValue else {
+            throw AppProcessError("\(app.name) sent no tool list: \(reply["error"]?.compactText ?? "no result").")
+        }
+        var byName: [String: JSON] = [:]
+        for tool in tools { if let name = tool["name"]?.stringValue { byName[name] = tool } }
+        lock.withLock { listed = byName }
+        return byName
+    }
+
+    /// The last listed descriptors, or a fresh list.
+    func tools() async throws -> [String: JSON] {
+        if let cached = lock.withLock({ listed }) { return cached }
+        return try await listTools()
+    }
+
+    /// Sends a request and returns the whole reply message, with `result` or `error`.
+    func request(_ method: String, _ params: JSON, timeout: Duration) async throws -> JSON {
+        let id: Int64 = lock.withLock {
+            lastID += 1
+            return lastID
+        }
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<JSON, Error>) in
+            let failure: String? = lock.withLock {
+                if let ended { return ended }
+                pending[id] = continuation
+                return nil
+            }
+            if let failure {
+                continuation.resume(throwing: AppProcessError("\(app.name) stopped: \(failure)"))
+                return
+            }
+            do {
+                try process.send(["jsonrpc": "2.0", "id": .integer(id), "method": .string(method), "params": params])
+            } catch {
+                take(id)?.resume(throwing: AppProcessError("\(app.name) closed its input: \(error)."))
+                return
+            }
+            Task.detached { [self] in
+                try? await Task.sleep(for: timeout)
+                take(id)?.resume(
+                    throwing: AppProcessError("\(app.name) did not answer \(method) within \(Int(timeout.seconds)) s."))
+            }
+        }
+    }
+
+    private func take(_ id: Int64) -> CheckedContinuation<JSON, Error>? {
+        lock.withLock { pending.removeValue(forKey: id) }
+    }
+
+    private func readLoop() async {
+        while true {
+            let message: JSON
+            do {
+                message = try await process.next(timeout: .seconds(3600))
+            } catch let error as LineError where error == .timeout {
+                continue
+            } catch {
+                finish("\(error)")
+                return
+            }
+            guard let fields = message.objectValue else { continue }
+            if fields["method"] != nil {
+                // A request from the app (only ping is expected). Notifications are dropped.
+                if let id = fields["id"] {
+                    let reply: JSON =
+                        fields["method"] == "ping"
+                        ? ["jsonrpc": "2.0", "id": id, "result": .object([:])]
+                        : ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Not supported"]]
+                    try? process.send(reply)
+                }
+                continue
+            }
+            guard case .integer(let id) = fields["id"] else { continue }
+            take(id)?.resume(returning: message)
+        }
+    }
+
+    private func finish(_ reason: String) {
+        let waiting: [CheckedContinuation<JSON, Error>] = lock.withLock {
+            if ended == nil { ended = reason }
+            defer { pending = [:] }
+            return Array(pending.values)
+        }
+        let tail = process.stderrLines(last: 3).joined(separator: " | ")
+        for continuation in waiting {
+            continuation.resume(
+                throwing: AppProcessError("\(app.name) exited (\(reason))\(tail.isEmpty ? "" : ". stderr: \(tail)")"))
+        }
+    }
+
+    var stderrTail: [String] { process.stderrLines(last: 5) }
+
+    func stop() async {
+        await process.shutdown(grace: .milliseconds(500))
+    }
+}

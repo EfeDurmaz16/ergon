@@ -43,6 +43,12 @@ extension MCPServer {
     /// `ERGON_LOCAL=1` in the environment skips the running app and serves reads only from this
     /// process, so tooling such as `ergon verify` checks the binding without touching the user's
     /// open app. Writes are never served that way.
+    ///
+    /// With `registerInCatalog`, a normal launch also writes the app's entry in the per-user Ergon
+    /// catalog (see ``CatalogEntry``) when it is missing or out of date, and never fails the launch.
+    /// `mcp --register` writes it and exits, recording the command line it was given minus
+    /// `--register`. A registered app stays unreachable through `ergon catalog mcp` until the user
+    /// runs `ergon catalog allow`.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
@@ -54,14 +60,48 @@ extension MCPServer {
         liveSocket: String? = nil,
         whenAppIsClosed: LiveFallback = .refuse,
         prepare: @escaping @MainActor @Sendable () async throws -> Void = {},
+        registerInCatalog: Bool = true,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
-        guard arguments.count >= 2, arguments[1] == "mcp" else { return }
+        guard arguments.count >= 2, arguments[1] == "mcp" else {
+            if registerInCatalog, Thread.isMainThread, let executable = ownExecutable() {
+                // Best effort: a launch never fails because the catalog cannot be written.
+                do {
+                    let actions = actions()
+                    let entry = try MainActor.assumeIsolated {
+                        try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: [executable, "mcp"])
+                    }
+                    try entry.register(in: CatalogEntry.directory())
+                } catch {
+                    note("Ergon catalog entry not written: \(error)")
+                }
+            }
+            return
+        }
         let options = Array(arguments.dropFirst(2))
-        guard options.isEmpty || options == ["--check"] else {
-            fail("Usage: \(name) mcp [--check]. Unexpected: \(options.joined(separator: " "))")
+        guard options.isEmpty || options == ["--check"] || options == ["--register"] else {
+            fail("Usage: \(name) mcp [--check | --register]. Unexpected: \(options.joined(separator: " "))")
         }
         guard Thread.isMainThread else { fail("Call serveIfRequested from the main thread.") }
+        if options == ["--register"] {
+            guard let executable = ownExecutable() else { fail("Cannot find this app's executable path.") }
+            // The real command line, so flags the app strips before this call (such as a test mode) are kept.
+            let command = [executable] + CommandLine.arguments.dropFirst().filter { $0 != "--register" }
+            do {
+                let actions = actions()
+                let entry = try MainActor.assumeIsolated {
+                    _ = validate(actions, reads: reads, writes: writes)
+                    return try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: command)
+                }
+                let directory = try CatalogEntry.directory()
+                let wrote = try entry.register(in: directory)
+                print("\(wrote ? "Registered" : "Already registered") \(entry.id) in \(directory.path(percentEncoded: false))")
+                for tool in entry.tools { print("\(tool.name)\t\(tool.effect)") }
+                exit(0)
+            } catch {
+                fail("Cannot register \(name) in the Ergon catalog. \(error)")
+            }
+        }
         var writes = writes
         var unavailable: String?
         #if canImport(Darwin)
