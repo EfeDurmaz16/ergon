@@ -121,14 +121,16 @@ public let testedCodexVersionPrefix = "0.172."
 /// Only run trusted local servers: annotations are declarations, not sandboxing.
 public func verifyWithCodex(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
-    codexExecutable: URL? = nil
+    codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:]
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     let codex = try locateCodex(codexExecutable, path: path)
     let home: IsolatedHome
     do {
-        home = try IsolatedHome.create()
+        var created = try IsolatedHome.create()
+        created.extra = serverEnvironment
+        home = created
         try home.writeCodexConfig(command: command)
     } catch {
         throw VerifyFailure(.codexFailed, "Cannot prepare an isolated Codex home. Check temporary directory permissions.")
@@ -145,13 +147,16 @@ public func verifyWithCodex(
 /// `notifications/initialized`, `tools/list`, `tools/call`. Fast, and usable for clients we
 /// cannot drive. Results are labeled `.direct`; this never claims a Codex verification.
 public func verifyDirect(
-    command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30)
+    command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30),
+    serverEnvironment: [String: String] = [:]
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     let home: IsolatedHome
     do {
-        home = try IsolatedHome.create()
+        var created = try IsolatedHome.create()
+        created.extra = serverEnvironment
+        home = created
     } catch {
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
     }
@@ -200,6 +205,18 @@ func validate(command: [String], cases: [VerifyCase], repeatCount: Int) throws(V
                 .invalidInput, "Expected value for \(c.tool) must be finite JSON at most 32 levels deep.")
         }
     }
+}
+
+/// `ergon_apps` is the catalog's own tool. When it is all there is, or the app's tools are
+/// missing, the fix is in the catalog and not in the app.
+func catalogHint(_ listed: [String], wanted: String) -> String {
+    guard listed.contains("ergon_apps") else { return "" }
+    if listed == ["ergon_apps"] {
+        return " This server is the Ergon catalog, and it serves no app here: verify runs it with an empty home."
+            + " Run `ergon verify --catalog`, which passes your catalog folder through, and check `ergon catalog list`."
+    }
+    let app = wanted.components(separatedBy: "__").first ?? wanted
+    return " The catalog does not serve it. `ergon catalog list` shows what is registered; `ergon catalog allow \(app)` allows its reads."
 }
 
 func isValidToolName(_ name: String) -> Bool {
@@ -431,7 +448,8 @@ struct CaseRunner {
             let listed = tools.keys.sorted()
             r.failure = VerifyFailure(
                 .toolNotListed,
-                "Tool \(c.tool) is not listed. Listed tools: \(listed.isEmpty ? "none" : listed.joined(separator: ", ")).")
+                "Tool \(c.tool) is not listed. Listed tools: \(listed.isEmpty ? "none" : listed.joined(separator: ", "))."
+                    + catalogHint(listed, wanted: c.tool))
             return r
         }
         if let failure = readOnlyFailure(descriptor, tool: c.tool) {
