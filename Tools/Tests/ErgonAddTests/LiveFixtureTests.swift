@@ -167,11 +167,11 @@ struct LiveFixtureBuildTests {
         let desk = try Desk(realErgon: true)
         defer { desk.cleanUp() }
         _ = try desk.addAll()
-        let build = try run("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
         #expect(build.status == 0, "\(build.output.suffix(4000))")
         // A plain launch registers the app in the user's Ergon catalog and writes receipts. Both
         // go to this run's own folder, so the test leaves nothing on the machine it runs on.
-        let test = try run(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
+        let test = try runWithDeadline(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
             "ERGON_CATALOG_DIR": desk.base.appendingPathComponent("catalog").path,
             "ERGON_RECEIPTS_DIR": desk.base.appendingPathComponent("receipts").path,
         ])
@@ -180,30 +180,30 @@ struct LiveFixtureBuildTests {
         #expect(!test.output.contains("FAIL"))
         #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 42, "\(test.output)")
     }
+}
 
-    /// Runs a process with a deadline; one still running at the deadline is terminated.
-    private func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                     environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString).log")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: log)
-        defer { try? FileManager.default.removeItem(at: log) }
-        process.standardOutput = handle
-        process.standardError = handle
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if process.isRunning {
-            process.terminate()
-            process.waitUntilExit()
-            return (-1, "timed out after \(Int(timeout)) s\n" + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
-        }
-        try handle.close()
-        return (process.terminationStatus, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
+/// Runs a process with a deadline; one still running at the deadline is terminated.
+func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
+                 environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString).log")
+    FileManager.default.createFile(atPath: log.path, contents: nil)
+    let handle = try FileHandle(forWritingTo: log)
+    defer { try? FileManager.default.removeItem(at: log) }
+    process.standardOutput = handle
+    process.standardError = handle
+    process.standardInput = FileHandle.nullDevice
+    try process.run()
+    let deadline = Date().addingTimeInterval(timeout)
+    while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+    if process.isRunning {
+        process.terminate()
+        process.waitUntilExit()
+        return (-1, "timed out after \(Int(timeout)) s\n" + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
     }
+    try handle.close()
+    return (process.terminationStatus, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
 }
