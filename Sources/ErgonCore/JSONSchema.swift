@@ -5,11 +5,39 @@ extension ErgonSchema {
     /// Ranges are checked here because FoundationModels traps on an inverted
     /// `ClosedRange`, and a one-sided range has no closed form.
     package var isValid: Bool {
+        var shapes: [String: [SchemaProperty]] = [:]
+        return isWellFormed && hasOneShapePerName(&shapes, root: true)
+    }
+
+    /// Nested objects are published under their name, so two different shapes cannot share one.
+    private func hasOneShapePerName(_ shapes: inout [String: [SchemaProperty]], root: Bool = false) -> Bool {
+        switch self {
+        case .object(let name, let properties):
+            if !root {
+                if let known = shapes[name], known != properties { return false }
+                shapes[name] = properties
+            }
+            return properties.allSatisfy { $0.schema.hasOneShapePerName(&shapes) }
+        case .array(let item): return item.hasOneShapePerName(&shapes)
+        default: return true
+        }
+    }
+
+    /// Whether any part of this schema is an object.
+    package var containsObject: Bool {
+        switch self {
+        case .object: true
+        case .array(let item): item.containsObject
+        default: false
+        }
+    }
+
+    private var isWellFormed: Bool {
         switch self {
         case .object(let name, let properties):
             return isValidName(name) && Set(properties.map(\.name)).count == properties.count
-                && properties.allSatisfy { isValidName($0.name) && $0.schema.isValid && $0.limits.fits($0.schema) }
-        case .array(let item): return item.isValid
+                && properties.allSatisfy { isValidName($0.name) && $0.schema.isWellFormed && $0.limits.fits($0.schema) }
+        case .array(let item): return item.isWellFormed
         case .integer(nil, nil), .number(nil, nil): return true
         case .integer(let low?, let high?): return low <= high
         case .number(let low?, let high?): return low.isFinite && high.isFinite && low <= high
@@ -39,6 +67,8 @@ extension ErgonSchema {
             var fields: [String: JSONValue] = ["type": .string("string")]
             if !choices.isEmpty { fields["enum"] = .array(choices.map(JSONValue.string)) }
             return .object(fields)
+        case .formatted(let format):
+            return .object(["type": .string("string"), "format": .string(format.rawValue)])
         case .number(let minimum, let maximum):
             var fields: [String: JSONValue] = ["type": .string("number")]
             if let minimum, let maximum {
@@ -105,7 +135,7 @@ extension InputLimits {
                 }
         case .array:
             return self == InputLimits(maxItems: maxItems) && (maxItems ?? 0) >= 0
-        case .boolean, .object:
+        case .boolean, .object, .formatted:
             return false
         }
     }

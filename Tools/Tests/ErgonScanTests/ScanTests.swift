@@ -546,3 +546,92 @@ struct TableTests {
         #expect(!table.contains("#Store.load(_:)'"))
     }
 }
+
+@Suite("Type coverage")
+struct TypeCoverageScanTests {
+    private func object(_ type: ErgonType?) -> [ObjectProperty]? {
+        guard case let .object(_, properties)? = type else { return nil }
+        return properties
+    }
+
+    @Test func codingKeysRenameAndOmitProperties() throws {
+        let c = try candidate(scan("""
+        struct Entry: Codable {
+            var project: String
+            var start: Date
+            var cache: Int = 0
+            enum CodingKeys: String, CodingKey { case project, start = "started_at" }
+        }
+        func log(_ entry: Entry) -> Entry { entry }
+        """), "log")
+        #expect(c.binding.status == .bindable)
+        let input = try #require(object(c.binding.inputs.first?.type))
+        #expect(input.map(\.name) == ["project", "started_at"])
+        #expect(input.last?.swiftName == "start")
+        #expect(input.last?.type == .string(swift: "Date", format: "date-time"))
+    }
+
+    @Test func customDecodingIsNotAnInput() throws {
+        let report = scan("""
+        struct Custom: Codable {
+            var name: String
+            init(from decoder: Decoder) throws { name = "" }
+        }
+        struct Wrapped: Codable {
+            @Clamped var level: Int
+        }
+        func a(_ value: Custom) -> Int { 0 }
+        func b(_ value: Wrapped) -> Int { 0 }
+        func c() -> Custom { fatalError() }
+        """)
+        #expect(codes(try candidate(report, "a")).contains(.customDecoding))
+        #expect(codes(try candidate(report, "b")).contains(.customDecoding))
+        // Reading the properties of a result needs no decoder.
+        #expect(try candidate(report, "c").binding.status == .bindable)
+    }
+
+    @Test func constantsWithAValueAreNotInputFields() throws {
+        let c = try candidate(scan("""
+        struct Entry: Codable {
+            let kind = "entry"
+            var project: String
+        }
+        func log(_ entry: Entry) -> Int { 0 }
+        """), "log")
+        #expect(object(c.binding.inputs.first?.type)?.map(\.name) == ["project"])
+    }
+
+    @Test func transientEntityIsNotAnInput() throws {
+        let c = try candidate(scan("""
+        import AppIntents
+        struct Clip: TransientAppEntity {
+            static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Clip")
+            @Property(title: "Text") var text: String?
+            var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "Clip") }
+        }
+        struct Paste: AppIntent {
+            static let title: LocalizedStringResource = "Paste"
+            @Parameter(title: "Clip") var clip: Clip
+            func perform() async throws -> some IntentResult { .result() }
+        }
+        """), "Paste")
+        #expect(c.binding.status == .notBindable)
+    }
+
+    @Test func actorAndEffectfulInitAreRecordedOnTheReceiver() throws {
+        let report = scan("""
+        actor Counter {
+            init() {}
+            func bump() -> Int { 1 }
+        }
+        final class Remote {
+            init() async throws {}
+            func ping() -> String { "pong" }
+        }
+        """)
+        #expect(try candidate(report, "Counter.bump").binding.receiver.isActor == true)
+        let remote = try candidate(report, "Remote.ping").binding.receiver
+        #expect(remote.initializer?.isAsync == true)
+        #expect(remote.initializer?.isThrowing == true)
+    }
+}

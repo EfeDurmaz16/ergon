@@ -41,6 +41,27 @@ extension Double: ActionInput {
     }
 }
 
+/// An ISO 8601 date and time with a time zone, such as `2026-12-18T09:30:00Z`. Results are
+/// written in UTC.
+extension Date: ActionInput {
+    public static var actionInputSchema: ErgonSchema { .formatted(.dateTime) }
+    public static var actionOutputSchema: JSONValue { .object(["type": .string("string")]) }
+    public static func decodeActionInput(_ value: JSONValue) -> Self? { value.stringValue.flatMap(ActionValue.date) }
+}
+
+/// A URL with a scheme, or an absolute file path, which becomes a file URL.
+extension URL: ActionInput {
+    public static var actionInputSchema: ErgonSchema { .formatted(.uriReference) }
+    public static var actionOutputSchema: JSONValue { .object(["type": .string("string")]) }
+    public static func decodeActionInput(_ value: JSONValue) -> Self? { value.stringValue.flatMap(ActionValue.url) }
+}
+
+extension UUID: ActionInput {
+    public static var actionInputSchema: ErgonSchema { .formatted(.uuid) }
+    public static var actionOutputSchema: JSONValue { .object(["type": .string("string")]) }
+    public static func decodeActionInput(_ value: JSONValue) -> Self? { value.stringValue.flatMap(UUID.init(uuidString:)) }
+}
+
 extension Array: ActionOutput where Element: ActionOutput {
     public static var actionOutputSchema: JSONValue {
         .object(["type": .string("array"), "items": Element.actionOutputSchema])
@@ -95,7 +116,7 @@ public struct OutputField: Sendable, Equatable {
 
     // JSON Schema 2020-12 accepts a list of types, so a nullable string is
     // {"type": ["string", "null"]} and keeps every other keyword.
-    private static func nullable(_ schema: JSONValue) -> JSONValue {
+    static func nullable(_ schema: JSONValue) -> JSONValue {
         guard case .object(var fields) = schema, let type = fields["type"]?.stringValue else { return schema }
         fields["type"] = .array([.string(type), .string("null")])
         return .object(fields)
@@ -209,11 +230,7 @@ extension DynamicTool {
                     let output = try await run(input)
                     if !(Output.self is OptionalOutput.Type), let text = output as? String { return text }
                     do {
-                        let bytes = try JSONEncoder().encode(output)
-                        if case .object(let fields) = Output.actionOutputSchema, fields["type"] == .string("string") {
-                            return try JSONDecoder().decode(String.self, from: bytes)
-                        }
-                        return String(decoding: bytes, as: UTF8.self)
+                        return try ActionCoding.text(output)
                     } catch {
                         // The approved handler has already succeeded. A failed receipt would allow a retry.
                         if preview != nil { return "Action completed. Result encoding failed." }

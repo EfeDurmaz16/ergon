@@ -98,6 +98,47 @@ public enum AppIntentAdapter {
         }
     }
 
+    /// The entity with this identifier, found through the entity's own `defaultQuery`, which is
+    /// how the system resolves an entity parameter. `id` is the text form of the entity's `id`.
+    /// Throws ``InputRejected`` when the text is not an identifier or nothing has it.
+    public static func entity<E: AppEntity>(_ type: E.Type, id: String, argument: String) async throws -> E {
+        guard let found = try await entities(type, ids: [id], argument: argument).first else {
+            throw InputRejected("No \(argument) has the id \(id.prefix(80)).")
+        }
+        return found
+    }
+
+    /// The entities with these identifiers, in the order asked for. Every one must exist.
+    public static func entities<E: AppEntity>(_ type: E.Type, ids: [String], argument: String) async throws -> [E] {
+        var identifiers: [E.ID] = []
+        for id in ids {
+            guard let identifier = E.ID.entityIdentifier(for: id) else {
+                throw InputRejected("\(argument) is not a valid id: \(id.prefix(80)).")
+            }
+            identifiers.append(identifier)
+        }
+        let found = try await E.defaultQuery.entities(for: identifiers)
+        var ordered: [E] = []
+        for (identifier, id) in zip(identifiers, ids) {
+            guard let match = found.first(where: { $0.id == identifier }) else {
+                throw InputRejected("No \(argument) has the id \(id.prefix(80)).")
+            }
+            ordered.append(match)
+        }
+        return ordered
+    }
+
+    /// The text form of an entity's identifier, which ``entity(_:id:argument:)`` takes back.
+    public static func identifier<E: AppEntity>(of entity: E) -> String {
+        entity.id.entityIdentifierString
+    }
+
+    /// Whether this intent may be run directly: it needs no system authentication and no
+    /// foreground app. Generated bindings that set several parameters check this themselves.
+    public static func runsDirectly<I: AppIntent>(_ type: I.Type) -> Bool {
+        type.authenticationPolicy == .alwaysAllowed && runsInBackground(type)
+    }
+
     private static func check<I: AppIntent>(_ type: I.Type) throws {
         guard type.authenticationPolicy == .alwaysAllowed, runsInBackground(type) else {
             throw ErgonError.generation("Only background intents without system authentication can run directly.")

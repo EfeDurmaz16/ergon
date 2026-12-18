@@ -173,9 +173,7 @@ struct CodeGenerator {
         var plans: [InputPlan] = []
         var receiverValue: InputPlan?
         if binding.receiver.strategies.first == .valueInput, let first = inputs.first, first.name == "self" {
-            let type = try inputType(first.type, subject: "the receiver")
-            receiverValue = InputPlan(json: "self", variable: "receiver", label: nil, swiftType: type.swift,
-                                      choices: type.choices, enumType: type.enumType, mode: .required)
+            receiverValue = try inputPlan(json: "self", variable: "receiver", label: nil, type: first.type, mode: .required, subject: "the receiver")
             inputs = inputs.dropFirst()
         }
         var used: Set<String> = ["inputs", "receiver", "value"]
@@ -188,7 +186,6 @@ struct CodeGenerator {
                 continue
             }
             guard let input = inputs.popFirst() else { throw NotGeneratable(description: "inputs do not match the parameters") }
-            let type = try inputType(input.type, subject: "parameter \(parameter.name)")
             let isOptional: Bool
             if case .optional = input.type { isOptional = true } else { isOptional = false }
             let mode: InputPlan.Mode
@@ -198,8 +195,8 @@ struct CodeGenerator {
             var variable = identifier(parameter.name)
             while used.contains(variable) { variable += "_" }
             used.insert(variable)
-            plans.append(InputPlan(json: input.name, variable: variable, label: parameter.label, swiftType: type.swift,
-                                   choices: type.choices, enumType: type.enumType, mode: mode))
+            plans.append(try inputPlan(json: input.name, variable: variable, label: parameter.label, type: input.type,
+                                       mode: mode, subject: "parameter \(parameter.name)"))
             slots.append((mode == .defaulted ? variable : nil, (parameter.label.map { "\($0): " } ?? "") + variable))
         }
         let defaulted = plans.filter { $0.mode == .defaulted }
@@ -212,7 +209,7 @@ struct CodeGenerator {
 
         // Body
         var body: [String] = []
-        for plan in [receiverValue].compactMap({ $0 }) + plans { body += decode(plan) }
+        for plan in [receiverValue].compactMap({ $0 }) + plans { body += decodeForCall(plan) }
         let live = try liveReceiver(candidate, action: action)
         let receiver = try live.map { _ in ReceiverExpression(text: "receiver", prefixTry: "") } ?? receiverExpression(candidate)
         if let live {
@@ -220,24 +217,18 @@ struct CodeGenerator {
             // Last check, with no suspension point before a synchronous change.
             if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
         }
-        let effects = candidate.signature
-        let prefix = (effects.throwsKind != .none ? "try " : "") + (effects.isAsync ? "await " : "")
+        // callPrefix covers the member, the way its receiver is made, and actor isolation.
+        let prefix = callPrefix(candidate)
 
         func call(_ present: Set<String>) -> String {
             let member = identifier(candidate.signature.name)
             let target = receiver.isEmpty ? member : "\(receiver.text).\(member)"
-            if candidate.kind == .computedProperty { return prefix + receiver.prefixTry + target }
+            if candidate.kind == .computedProperty { return prefix + target }
             let arguments = slots.filter { $0.variable.map(present.contains) ?? true }.map(\.text)
-            return prefix + receiver.prefixTry + "\(target)(\(arguments.joined(separator: ", ")))"
+            return prefix + "\(target)(\(arguments.joined(separator: ", ")))"
         }
         func result(_ expression: String) -> [String] {
-            switch output.style {
-            case .direct: return ["return \(expression)"]
-            case .rawValue: return ["return \(expression).rawValue"]
-            case let .wrap(name): return ["return \(name)(\(expression))"]
-            case let .wrapEach(name): return ["return \(expression).map(\(name).init)"]
-            case .void: return [expression, "return \(literal(action.name + " completed."))"]
-            }
+            output.statements(expression, completed: literal(action.name + " completed."))
         }
         if defaulted.isEmpty {
             body += result(call([]))
@@ -260,6 +251,7 @@ struct CodeGenerator {
 
         let all = try withLimits([receiverValue].compactMap { $0 } + plans, action: action)
         var imports: Set<String> = []
+        if usesAppIntents(all, wrappers) { imports.insert("AppIntents") }
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live)
         var members: [String: String] = [:]
@@ -276,7 +268,7 @@ struct CodeGenerator {
         lines.append("    \(literal(action.name)), description: \(literal(action.description)),")
         lines.append("    inputs: [" + (schema.isEmpty ? "]," : ""))
         if !schema.isEmpty {
-            lines += schema.map { "        \($0)," }
+            lines += schema.map { "        " + $0.replacingOccurrences(of: "\n", with: "\n        ") + "," }
             lines.append("    ],")
         }
         if action.effect == .write {
@@ -295,16 +287,6 @@ struct CodeGenerator {
         return lines.joined(separator: "\n")
     }
 
-    func schemaEntry(_ plan: InputPlan) -> String {
-        let optional = plan.mode == .required ? "" : ", optional: true"
-        let limits = plan.limit.map { ", limits: " + limitsLiteral($0) } ?? ""
-        if let choices = plan.choices {
-            return ".choice(\(literal(plan.json)), [\(choices.map(literal).joined(separator: ", "))]\(optional)\(limits))"
-        }
-        return ".input(\(literal(plan.json)), \(plan.swiftType).self\(optional)\(limits))"
-    }
-
-
     // MARK: App Intents
 
     func intentCode(_ candidate: Candidate, action: ErgonManifest.Action) throws -> ActionCode {
@@ -315,18 +297,12 @@ struct CodeGenerator {
         if let policy = info.authenticationPolicy, !policy.contains("alwaysAllowed") {
             throw NotGeneratable(description: "the intent requires authentication (\(policy)); AppIntentAdapter runs only intents with alwaysAllowed")
         }
-        guard info.returnsValueType != nil else {
-            throw NotGeneratable(description: "the intent returns no value; AppIntentAdapter needs ReturnsValue<T>")
-        }
+        // AppIntentAdapter binds at most one plain input and needs a returned value. Everything
+        // else sets the parameters itself: several inputs, an App Entity found by id, a value
+        // that needs converting, or an intent that returns nothing.
         let inputs = candidate.binding.inputs
-        if inputs.count > 1 {
-            guard action.effect == .read else {
-                throw NotGeneratable(description: "the intent has \(inputs.count) parameters; intent writes need exactly one in this version")
-            }
-            return try multiInputIntentCode(candidate, action: action, info: info)
-        }
-        if action.effect == .write, inputs.count != 1 {
-            throw NotGeneratable(description: "intent writes need exactly one parameter in this version")
+        if try !fitsAdapter(candidate, action: action, info: info) {
+            return try directIntentCode(candidate, action: action, info: info)
         }
         let type = candidate.qualifiedName
         var wrappers: [String: String] = [:]
@@ -335,7 +311,10 @@ struct CodeGenerator {
         if scalar(output) == nil {
             switch output {
             case let .array(element) where scalar(element) != nil: break
-            case let .entity(name, properties), let .object(name, properties):
+            case let .entity(name, properties):
+                let wrapper = try makeWrapper(name, properties, wrappers: &wrappers, isEntity: true)
+                map = "map: { \(wrapper)($0) }"
+            case let .object(name, properties):
                 let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
                 map = "map: { \(wrapper)($0) }"
             default:
@@ -346,10 +325,10 @@ struct CodeGenerator {
         var arguments = ["\(type).self", "name: \(literal(action.name))", "description: \(literal(action.description))"]
         var plans: [InputPlan] = []
         if let input = inputs.first {
-            let plan = try inputType(input.type, subject: "parameter \(input.name)")
-            plans = try withLimits([InputPlan(json: input.name, variable: identifier(input.name), label: input.name,
-                                              swiftType: plan.swift, choices: plan.choices, enumType: plan.enumType,
-                                              mode: .required)], action: action)
+            let made = try inputPlan(json: input.name, variable: identifier(input.name), label: input.name, type: input.type,
+                                     mode: .required, subject: "parameter \(input.name)")
+            let plan = (swift: made.swiftType, enumType: made.enumType)
+            plans = try withLimits([made], action: action)
             arguments.append("argument: \(literal(input.name))")
             let property = identifier(input.name)
             let bind: String
@@ -381,60 +360,6 @@ struct CodeGenerator {
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,
                           wrappers: wrappers, imports: imports, hooks: hooks(action, plans))
-    }
-
-    /// A read intent with several parameters. AppIntentAdapter binds one input, so this sets each
-    /// `@Parameter` on a fresh intent itself, after the same checks the adapter makes. A parameter
-    /// left out keeps the intent's own default.
-    func multiInputIntentCode(_ candidate: Candidate, action: ErgonManifest.Action, info: AppIntentInfo) throws -> ActionCode {
-        let type = candidate.qualifiedName
-        var plans: [InputPlan] = []
-        var used: Set<String> = ["inputs", "intent", "value"]
-        for input in candidate.binding.inputs {
-            let plan = try inputType(input.type, subject: "parameter \(input.name)")
-            var variable = identifier(input.name)
-            while used.contains(variable) { variable += "_" }
-            used.insert(variable)
-            plans.append(InputPlan(json: input.name, variable: variable, label: input.name, swiftType: plan.swift,
-                                   choices: plan.choices, enumType: plan.enumType, mode: input.required ? .required : .passthrough))
-        }
-        var wrappers: [String: String] = [:]
-        let output = candidate.binding.output ?? .void
-        let outputType: String
-        let result: String
-        if let scalar = scalar(output) {
-            (outputType, result) = (scalar, "value")
-        } else {
-            switch output {
-            case let .array(element) where scalar(element) != nil:
-                (outputType, result) = ("[\(scalar(element)!)]", "value")
-            case let .entity(name, properties), let .object(name, properties):
-                let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
-                (outputType, result) = (wrapper, "\(wrapper)(value)")
-            default:
-                throw NotGeneratable(description: "the intent returns \(output.shortDescription); this version maps scalars, arrays of them, entities, and structs")
-            }
-        }
-
-        // Inputs are `@Parameter` properties only, whose setters do not mutate the intent.
-        var body = ["let intent = \(type)()"]
-        for plan in plans {
-            body += decode(plan)
-            let property = identifier(plan.json)
-            body.append(plan.mode == .required ? "intent.\(property) = \(plan.variable)"
-                                                : "if let \(plan.variable) { intent.\(property) = \(plan.variable) }")
-        }
-        body.append("guard let value = try await intent.perform().value else { throw ErgonError.generation(\"The intent returned no value.\") }")
-        body.append("return \(result)")
-
-        let limited = try withLimits(plans, action: action)
-        let check = "guard \(type).authenticationPolicy == .alwaysAllowed, runsInBackground(\(type).self) else { "
-            + "throw ErgonError.generation(\"Only background intents without system authentication can run directly.\") }"
-        let expression = check + "\nreturn " + tool(action: action, plans: limited, outputType: outputType, body: body)
-        var imports: Set<String> = ["AppIntents"]
-        if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
-        return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: true,
-                          wrappers: wrappers, imports: imports, checksBackground: true, hooks: hooks(action, limited))
     }
 }
 

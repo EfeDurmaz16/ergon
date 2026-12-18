@@ -29,9 +29,15 @@ private struct Liar: ActionOutputObject {
     static let actionOutputFields: [OutputField] = [.required("text", String.self), .required("count", Int.self)]
 }
 
+private struct Nest<Inner: ActionOutputObject>: ActionOutputObject {
+    let inner: Inner
+    static var actionOutputFields: [OutputField] { [.required("inner", Inner.self)] }
+}
+
+/// Seven objects deep, one more than the server publishes.
 private struct Deep: ActionOutputObject {
-    let clip: Clip
-    static let actionOutputFields: [OutputField] = [.required("clip", Clip.self)]
+    let clip: Nest<Nest<Nest<Nest<Clip>>>>
+    static let actionOutputFields: [OutputField] = [.required("clip", Nest<Nest<Nest<Nest<Clip>>>>.self)]
 }
 
 // An app's own entity. Ergon never conforms it to ActionOutput.
@@ -123,7 +129,7 @@ struct ObjectOutputTests {
         let actions: [DynamicTool] = [
             .read("clip", description: "Clip") { clip },
             .read("liar", description: "Breaks its schema") { Liar(text: "x") },
-            .read("deep", description: "Too deep to publish") { Deep(clip: clip) },
+            .read("deep", description: "Too deep to publish") { Deep(clip: Nest(inner: Nest(inner: Nest(inner: Nest(inner: clip))))) },
         ]
         let server = try MCPServer(
             actions: actions, exposing: ["clip", "liar", "deep"], receiptsURL: directory.appending(path: "log.jsonl"))

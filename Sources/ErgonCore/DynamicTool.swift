@@ -188,9 +188,10 @@ public struct DynamicTool: Sendable {
     /// A second `checked` runs after the first.
     public func checked(_ check: @escaping @Sendable (ActionInputs) async throws -> Void) -> DynamicTool {
         let previous = self.check
+        let (schemas, definitions) = ActionInputs.parts(of: schema.jsonSchema)
         return DynamicTool(copying: self, arguments: arguments, prepare: prepare) { inputs in
             try await previous?(inputs)
-            try await check(inputs)
+            try await check(ActionInputs(arguments: inputs.arguments, schemas: schemas, definitions: definitions))
         }
     }
 
