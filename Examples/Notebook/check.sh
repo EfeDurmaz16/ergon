@@ -4,6 +4,10 @@
 set -eu
 cd "$(dirname "$0")"
 ERGON="${ERGON_BIN:-ergon}"
+# Keep the app's catalog entry and receipts out of the real Application Support.
+scratch="$(mktemp -d /tmp/ergon-notebook-check.XXXXXX)"
+trap 'rm -rf "$scratch"' EXIT
+export ERGON_CATALOG_DIR="$scratch/catalog" ERGON_RECEIPTS_DIR="$scratch/receipts" ERGON_CATALOG_REGISTER=0
 
 # The checked-in generated files are what the marks and ergon.json produce today.
 "$ERGON" generate --dry-run | grep -q "No changes"

@@ -345,7 +345,8 @@ extension Workspace {
 
 
     /// The project.pbxproj change for an Xcode app target, or nil for SwiftPM and plain folders.
-    func xcodeProjectChange(_ manifest: ErgonManifest, active: Bool, actionsPath: String, entryPath: String) throws
+    func xcodeProjectChange(_ manifest: ErgonManifest, active: Bool, actionsPath: String, entryPath: String,
+                            replacedErgonPath: String? = nil) throws
         -> (path: String, text: String, note: String, ownsFrameworksPhase: Bool)?
     {
         guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
@@ -358,7 +359,7 @@ extension Workspace {
         if manifest.entry?.style == .attribute { generated.append(entryPath) }
         let edit = XcodeProjectEdit(targetName: name, dependency: manifest.ergon,
                                     files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject),
-                                    ownsFrameworksPhase: manifest.target.addedFrameworksPhase == true)
+                                    ownsFrameworksPhase: manifest.target.addedFrameworksPhase == true, replacedPath: replacedErgonPath)
         let projectName = ((project as NSString).lastPathComponent as NSString).deletingPathExtension
         let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: folder, projectName: projectName)
         return (pbxproj, edited.text, active

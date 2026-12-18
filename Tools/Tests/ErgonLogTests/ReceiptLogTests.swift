@@ -37,6 +37,8 @@ struct ReceiptLogTests {
             ])
         let table = LogRenderer.table(report, limit: nil, timeZone: .gmt)
         #expect(table.hasPrefix("""
+            2 calls by 1 client and unnamed callers, nothing changed. Last call 2026-01-02 03:04:05.
+
             TIME                 TOOL  CLIENT      KIND  RESULT  LATENCY
             2026-01-02 03:04:05  a     -           read  ran        1 ms
             2026-01-02 03:04:05  b     Codex?[31m  read  ran        2 ms
@@ -208,6 +210,8 @@ struct ReceiptLogTests {
             ])
         let table = LogRenderer.table(report, limit: 3, timeZone: .gmt)
         #expect(table == """
+            4 calls, 1 change made, 1 denied. Last call 2026-01-02 03:05:07.
+
             TIME                 TOOL       KIND   RESULT       LATENCY
             2026-01-02 03:05:05  saveNote   write  approved     1250 ms
             2026-01-02 03:05:06  saveNote   write  denied             -
@@ -236,6 +240,44 @@ struct ReceiptLogTests {
         let decoded = try decoder.decode(LogReport.self, from: Data(json.utf8))
         #expect(decoded.files == report.files && decoded.entries == [report.entries[3]])
         #expect(json.contains(#""time" : "2026-01-02T03:05:07Z""#) && json.contains(#""state" : "broken""#))
+    }
+
+    @Test func filtersChooseWhatIsShownAndTheSummarySaysItInOneLine() {
+        func entry(_ second: Int, _ tool: String, _ kind: LogEntry.Kind, _ result: LogEntry.Result, _ client: String?) -> LogEntry {
+            LogEntry(time: Date(timeIntervalSince1970: Double(second)), tool: tool, kind: kind, result: result, latencyMS: 1, file: "receipts.jsonl", client: client)
+        }
+        let entries = [
+            entry(100, "invoiceTotal", .read, .ran, "Codex"), entry(200, "logWork", .write, .approved, "Codex"),
+            entry(300, "logWork", .write, .denied, "claude-ai"), entry(400, "invoiceTotal", .read, .ran, nil),
+        ]
+        func tools(_ filter: LogFilter) -> [Int] { entries.filter(filter.matches).map { Int($0.time.timeIntervalSince1970) } }
+        #expect(tools(LogFilter()) == [100, 200, 300, 400])
+        #expect(tools(LogFilter(client: "codex")) == [100, 200])
+        #expect(tools(LogFilter(client: "-")) == [400])
+        #expect(tools(LogFilter(tools: ["logWork"])) == [200, 300])
+        #expect(tools(LogFilter(results: [.denied, .approved])) == [200, 300])
+        #expect(tools(LogFilter(kind: .read)) == [100, 400])
+        // since is included, until is not, so two windows that meet never show a call twice.
+        #expect(tools(LogFilter(since: Date(timeIntervalSince1970: 200), until: Date(timeIntervalSince1970: 400))) == [200, 300])
+        #expect(tools(LogFilter(client: "Codex", kind: .write)) == [200])
+
+        #expect(LogFilter.result("not-run") == .notRun && LogFilter.result("Denied") == .denied && LogFilter.result("nope") == nil)
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(LogFilter.moment("2h", now: now) == now.addingTimeInterval(-7200))
+        #expect(LogFilter.moment("7d", now: now) == now.addingTimeInterval(-604_800))
+        #expect(LogFilter.moment("1970-01-02", timeZone: .gmt) == Date(timeIntervalSince1970: 86_400))
+        #expect(LogFilter.moment("1970-01-02 01:30", timeZone: .gmt) == Date(timeIntervalSince1970: 91_800))
+        #expect(LogFilter.moment("soon") == nil && LogFilter.moment("0h") == nil && LogFilter.moment("1970-13-40") == nil)
+
+        let report = LogReport(directory: "/r", files: [], entries: entries.filter(LogFilter(client: "codex").matches))
+        let table = LogRenderer.table(report, limit: nil, timeZone: .gmt, filteredFrom: 4)
+        #expect(table.hasPrefix("2 calls by 1 client, 1 change made. Last call 1970-01-01 00:03:20.\n"))
+        #expect(table.contains("Matching 2 of 4 calls in the log."))
+        let all = LogRenderer.table(LogReport(directory: "/r", files: [], entries: entries), limit: nil, timeZone: .gmt)
+        #expect(all.hasPrefix("4 calls by 2 clients and unnamed callers, 1 change made, 1 denied. Last call 1970-01-01 00:06:40.\n"))
+        #expect(!all.contains("Matching"))
+        let none = LogRenderer.table(LogReport(directory: "/r", files: [], entries: []), limit: nil, timeZone: .gmt, filteredFrom: 4)
+        #expect(none.hasPrefix("No call matches.\n"))
     }
 
     @Test func resolvesTheFolderForAnApp() {

@@ -233,6 +233,77 @@ struct AccessModelTests {
         #expect(model.clients.last?.status == .notAdded && model.problem == nil)
     }
 
+    @Test func aPaneNobodyEverConnectedToSaysHowToStartUntilSomethingConnects() async throws {
+        let sandbox = try Sandbox(installed: [.cursor])
+        defer { sandbox.cleanUp() }
+        try sandbox.write("{}", .cursor)
+        let model = model(sandbox)
+        model.refresh()
+        #expect(model.neverConnected && model.histories.isEmpty && model.activityProblem == nil && !model.settingsUnreadable)
+
+        model.add(.cursor)
+        #expect(!model.neverConnected)
+        model.remove(.cursor)
+        #expect(model.neverConnected)
+        // Removing the entry does not cut a connection that is already open, and the pane says so.
+        #expect(model.note?.contains("can still reach Timesheet until you quit it") == true)
+
+        // An AI app that reached it another way, such as a hand-written entry, also counts.
+        _ = try await runtime(sandbox.receipts).invoke(named: "invoiceTotal", argumentsJSON: "{}")
+        model.refresh()
+        #expect(!model.neverConnected)
+    }
+
+    @Test func eachAIAppGetsItsOwnHistoryWithCountsAndTheLatestFirst() {
+        func item(_ second: Int, _ result: ActivityItem.Result, _ client: String?) -> ActivityItem {
+            ActivityItem(
+                id: UUID(), time: Date(timeIntervalSince1970: Double(second)), tool: "logWork", isWrite: result != .read,
+                result: result, client: client)
+        }
+        // Newest first, as the log reader gives them.
+        var items = [item(900, .denied, "Codex"), item(800, .read, nil), item(700, .approved, "Codex"), item(600, .failed, "Codex")]
+        items += (0..<30).map { item(500 - $0, .read, "Cursor") }
+        let histories = ActivityLog.histories(items)
+        #expect(histories.map(\.client) == ["Codex", nil, "Cursor"])
+        #expect(histories[0].summary == "1 change, 1 denied, 1 not completed")
+        #expect(histories[0].last == Date(timeIntervalSince1970: 900))
+        #expect(histories[1].summary == "1 read")
+        // The counts cover everything read; the rows are capped.
+        #expect(histories[2].summary == "30 reads" && histories[2].items.count == ClientHistory.itemLimit)
+        #expect(histories[2].items.first?.time == Date(timeIntervalSince1970: 500))
+        #expect(AccessModel.historyName(nil) == "AI apps that gave no name")
+        #expect(AccessModel.spoken(items[0]) == "Log Work, denied by you, asked by Codex")
+        #expect(AccessModel.spoken(items[1]) == "Log Work, read")
+    }
+
+    @Test func aLogOrSettingsFileThatCannotBeReadIsSaidNotHidden() async throws {
+        let sandbox = try Sandbox()
+        defer { sandbox.cleanUp() }
+        _ = try await runtime(sandbox.receipts).invoke(named: "invoiceTotal", argumentsJSON: "{}")
+        let log = sandbox.receipts.appending(path: "receipts.jsonl")
+        let handle = try FileHandle(forWritingTo: log)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("not a receipt\n".utf8))
+        try handle.close()
+        let model = model(sandbox)
+        model.refresh()
+        #expect(model.activity.count == 1)
+        #expect(model.activityProblem == "1 entry in the activity log cannot be read and is not shown.")
+
+        // A log that cannot be opened at all.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: log.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: log.path) }
+        model.refresh()
+        #expect(model.activity.isEmpty && model.activityProblem?.hasPrefix("The activity log cannot be opened") == true)
+
+        // Saved switches that do not decode mean off for every server, and the pane says why.
+        try Data("{".utf8).write(to: sandbox.receipts.appending(path: AccessSettings.fileName))
+        model.refresh()
+        #expect(model.settingsUnreadable && !model.isEnabled)
+        model.setEnabled(true)
+        #expect(!model.settingsUnreadable && model.isEnabled)
+    }
+
     @Test func toolNamesReadAsWords() {
         #expect(AccessModel.title("logWork") == "Log Work")
         #expect(AccessModel.title("invoiceTotal2024") == "Invoice Total2024")
@@ -272,13 +343,14 @@ struct AccessModelTests {
         let model = model(sandbox, catalog: catalog)
         model.refresh()
         #expect(model.catalog.grants.map(\.tools) == [["invoiceTotal", "logWork"], ["invoiceTotal"]])
+        #expect(model.histories.map(\.client) == [nil, "codex-mcp-client"])
         let view = ErgonAccessView(model: model, live: false)
         let size = PaneSnapshot.host(view).fittingSize
         #expect(size.width >= 480 && size.height >= 560)
         let light = try #require(PaneSnapshot.png(view))
         #expect(light.count > 10_000)
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
-            try PaneSnapshot.png(view, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
+            try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
             try PaneSnapshot.png(view, appearance: .darkAqua, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
             model.setEnabled(false)
             try PaneSnapshot.png(ErgonAccessView(model: model, live: false))?.write(
