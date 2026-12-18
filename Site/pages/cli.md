@@ -1,6 +1,6 @@
 # CLI reference
 
-`ergon` selects the actions your app exposes, generates the binding, and checks it. This page follows the usage text built into `ergon` (`Tools/Sources/ergon/Commands/Support.swift`). The link check fails when the two disagree, so the synopsis lines below are the ones `ergon` accepts.
+`ergon` selects the actions your app exposes, generates the binding, and checks it. This page follows the usage text built into `ergon` (`Tools/Sources/ergon/Commands/Support.swift`). The build copies each synopsis from that text, so the lines below are the ones `ergon` accepts.
 
 Two rules hold for every command that writes:
 

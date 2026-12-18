@@ -10,7 +10,7 @@ Fails (exit 1) when:
 - a link into the repository (the repo URL in site.json, blob or tree at its ref)
   names a path that does not exist in this checkout,
 - an image is not a file of the site (no remote images),
-- the CLI reference does not list exactly the synopsis lines of `ergon`'s usage text.
+- the CLI reference lacks a usage block for a command of `ergon`, or has one for a command that does not exist.
 
 Other http(s) links are counted and not fetched.
 """
@@ -27,6 +27,9 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 SITE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(SITE_DIR))
+import build  # noqa: E402
+
 REPO_ROOT = SITE_DIR.parent
 
 
@@ -105,38 +108,16 @@ def check_site(site: Path, repo_root: Path, repo_url: str, repo_ref: str) -> tup
     return problems, counts
 
 
-def usage_synopsis(swift_source: str) -> list[str]:
-    """The synopsis lines of `let usage = \"\"\"...`: from `usage:` to the first blank line."""
-    match = re.search(r'let usage = """\n(.*?)\n\s*"""', swift_source, re.S)
-    if not match:
-        return []
-    lines, started = [], False
-    for line in match.group(1).split("\n"):
-        if line.strip() == "usage:":
-            started = True
-        elif started:
-            if not line.strip():
-                break
-            lines.append(" ".join(line.split()))
-    return lines
-
-
-def page_synopsis(markdown: str) -> list[str]:
-    """Lines of the ```usage blocks in the CLI reference."""
-    lines = []
-    for block in re.findall(r"^```usage[ \t]*\n(.*?)^```[ \t]*$", markdown, re.S | re.M):
-        lines.extend(" ".join(line.split()) for line in block.split("\n") if line.strip())
-    return lines
-
-
 def check_cli(repo_root: Path, cli: dict) -> list[str]:
-    source = repo_root / cli["usage"]
-    expected = usage_synopsis(source.read_text(encoding="utf-8"))
-    if not expected:
+    """The CLI reference has a usage block for every command of `ergon`, and for no other.
+    The lines inside a block are filled in by the build, so a new option needs no edit."""
+    groups = build.usage_groups((repo_root / cli["usage"]).read_text(encoding="utf-8"))
+    if not groups:
         return [f"{cli['usage']}: no usage text found"]
-    shown = page_synopsis((repo_root / cli["page"]).read_text(encoding="utf-8"))
-    problems = [f"{cli['page']}: missing usage line: {line}" for line in expected if line not in shown]
-    problems += [f"{cli['page']}: not in the usage text of ergon: {line}" for line in shown if line not in expected]
+    markdown = (repo_root / cli["page"]).read_text(encoding="utf-8")
+    shown = [command for block in build.USAGE_BLOCK.findall(markdown) for command in build.block_commands(block)]
+    problems = [f"{cli['page']}: no usage block for: ergon {command}" for command in groups if command not in shown]
+    problems += [f"{cli['page']}: not a command of ergon: ergon {command}" for command in shown if command not in groups]
     return problems
 
 

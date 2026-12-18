@@ -125,22 +125,21 @@ class SiteTests(unittest.TestCase):
         self.assertTrue(any("a.html: images/none.png:" in p for p in problems))
         self.assertTrue(any("c.html:" in p and "does not exist in the repository" in p for p in problems))
 
-    def test_cli_reference_must_list_exactly_the_usage_lines(self):
-        make_repo(
-            self.repo,
-            {
-                "Support.swift": 'let usage = """\nusage:\n  ergon scan [path]\n  ergon add <id>\n'
-                "            [--force]\n\n  scan  Read sources.\n\"\"\"\n",
-                "cli.md": "```usage\nergon add <id>\n          [--force]\nergon invented [--flag]\n```\n",
-            },
+    def test_cli_reference_follows_the_usage_text(self):
+        usage = (
+            'let usage = """\nusage:\n  ergon scan [path]\n  ergon add <id> [--new-flag]\n'
+            "            [--force]\n\n  scan  Read sources.\n\"\"\"\n"
         )
+        page = "```usage\nergon add <id>\n```\n\n```usage\nergon invented [--flag]\n```\n"
+        make_repo(self.repo, {"Support.swift": usage, "cli.md": page})
+        # A new option reaches the page with no edit to it.
+        filled = build.fill_usage(page, build.usage_groups(usage))
+        self.assertIn("```usage\nergon add <id> [--new-flag]\n          [--force]\n```", filled)
+        # A command without a section, and a section for no command, fail the check.
         problems = check_links.check_cli(self.repo, {"page": "cli.md", "usage": "Support.swift"})
         self.assertEqual(
             problems,
-            [
-                "cli.md: missing usage line: ergon scan [path]",
-                "cli.md: not in the usage text of ergon: ergon invented [--flag]",
-            ],
+            ["cli.md: no usage block for: ergon scan", "cli.md: not a command of ergon: ergon invented"],
         )
 
 

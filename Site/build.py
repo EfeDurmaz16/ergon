@@ -692,6 +692,53 @@ def _prepare_out(out_dir: Path) -> None:
     out_dir.mkdir(parents=True)
 
 
+def usage_groups(swift_source: str) -> dict[str, list[str]]:
+    """The synopsis of `let usage = \"\"\"...`, from `usage:` to the first blank line, grouped by
+    command: the word after `ergon`. A continuation line belongs to the command above it."""
+    match = re.search(r'let usage = """\n(.*?)\n\s*"""', swift_source, re.S)
+    groups: dict[str, list[str]] = {}
+    if not match:
+        return groups
+    started, current = False, None
+    for line in match.group(1).split("\n"):
+        if line.strip() == "usage:":
+            started = True
+        elif started:
+            if not line.strip():
+                break
+            line = line[2:] if line.startswith("  ") else line
+            words = line.split()
+            if words[0] == "ergon" and len(words) > 1:
+                current = words[1]
+            if current:
+                groups.setdefault(current, []).append(line.rstrip())
+    return groups
+
+
+USAGE_BLOCK = re.compile(r"^```usage[ \t]*\n(.*?)^```[ \t]*$", re.S | re.M)
+
+
+def block_commands(block: str) -> list[str]:
+    """The commands a ```usage block is about, in order."""
+    commands: list[str] = []
+    for line in block.split("\n"):
+        words = line.split()
+        if len(words) > 1 and words[0] == "ergon" and words[1] not in commands:
+            commands.append(words[1])
+    return commands
+
+
+def fill_usage(markdown: str, groups: dict[str, list[str]]) -> str:
+    """Replace the lines of each ```usage block with what `ergon` prints today for the commands
+    the block names, so an option added to the CLI shows up without an edit to the page."""
+
+    def fill(match: re.Match) -> str:
+        lines = [line for command in block_commands(match.group(1)) for line in groups.get(command, [])]
+        return "```usage\n" + ("\n".join(lines) + "\n" if lines else match.group(1)) + "```"
+
+    return USAGE_BLOCK.sub(fill, markdown)
+
+
 def build(config: dict, repo_root: Path, out_dir: Path, site_dir: Path = SITE_DIR) -> list[str]:
     """Write the site to out_dir. Returns warnings about links that do not resolve."""
     warnings: list[str] = []
@@ -713,6 +760,9 @@ def build(config: dict, repo_root: Path, out_dir: Path, site_dir: Path = SITE_DI
     for page in config["pages"]:
         source, output = page["source"], page["output"]
         text = (repo_root / source).read_text(encoding="utf-8")
+        cli = config.get("cli")
+        if cli and source == cli["page"]:
+            text = fill_usage(text, usage_groups((repo_root / cli["usage"]).read_text(encoding="utf-8")))
         if source.endswith(".md"):
             body, headings = render_markdown(
                 text, lambda url, is_image, s=source, o=output: linker.resolve(s, o, url, is_image)

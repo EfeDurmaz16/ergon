@@ -57,7 +57,7 @@ External `http` and `https` links are kept as written and are not fetched.
 - a `#anchor` is not an `id` on the target page (heading ids follow GitHub's rules, so anchors written for GitHub work),
 - a link into the repository names a path that does not exist in this checkout,
 - an image is not a file of the site,
-- the CLI reference (`Site/pages/cli.md`) does not list exactly the synopsis lines of the usage text in `Tools/Sources/ergon/Commands/Support.swift`. When a command or option changes, update the `usage` blocks in `cli.md` to match.
+- the CLI reference (`Site/pages/cli.md`) has no `usage` block for a command in the usage text of `Tools/Sources/ergon/Commands/Support.swift`, or has one for a command that is gone. The build fills each block from that text, so a new option needs no edit here. A new command needs a section.
 
 ## Files
 
