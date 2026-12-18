@@ -1,0 +1,976 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%1$@ asked %2$@ to do this. Nothing changes unless you approve.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ uygulamasından bunu yapmasını istedi. Siz onaylamadıkça hiçbir şey değişmez."
+          }
+        }
+      }
+    },
+    "%1$@ could not be written. %2$@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ yazılamadı. %2$@"
+          }
+        }
+      }
+    },
+    "%1$lld items removed, %2$lld added.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld öğe silinecek, %2$lld öğe eklenecek."
+          }
+        }
+      }
+    },
+    "%1$lld lines added, from line %2$lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld. satırdan başlayarak %1$lld satır eklenecek."
+          }
+        }
+      }
+    },
+    "%1$lld lines removed, %2$lld added, from line %3$lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%3$lld. satırdan başlayarak %1$lld satır silinecek, %2$lld satır eklenecek."
+          }
+        }
+      }
+    },
+    "%1$lld lines removed, from line %2$lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld. satırdan başlayarak %1$lld satır silinecek."
+          }
+        }
+      }
+    },
+    "%@ cannot be read.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ okunamıyor."
+          }
+        }
+      }
+    },
+    "%@ cannot read the choices you saved here, so everything is off.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ burada kaydettiğiniz seçimleri okuyamıyor, bu yüzden her şey kapalı."
+          }
+        }
+      }
+    },
+    "%@ cannot read the choices you saved here, so everything is off. Turn this on to start again with every action on.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ burada kaydettiğiniz seçimleri okuyamıyor, bu yüzden her şey kapalı. Tüm işlemler açık olarak yeniden başlamak için bunu açın."
+          }
+        }
+      }
+    },
+    "%@ could not be changed safely, so it was left as it is.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ güvenli biçimde değiştirilemedi, bu yüzden olduğu gibi bırakıldı."
+          }
+        }
+      }
+    },
+    "%@ is not installed on this Mac.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bu Mac'te kurulu değil."
+          }
+        }
+      }
+    },
+    "%@ is not valid JSON.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ geçerli bir JSON değil."
+          }
+        }
+      }
+    },
+    "%@ is set up with the setup text, not from this panel.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ bu panelden değil, kurulum metniyle ayarlanır."
+          }
+        }
+      }
+    },
+    "%lld change": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld değişiklik"
+          }
+        }
+      }
+    },
+    "%lld changes": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld değişiklik"
+          }
+        }
+      }
+    },
+    "%lld denied": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ret"
+          }
+        }
+      }
+    },
+    "%lld entries in the activity log cannot be read and are not shown.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik kaydındaki %lld girdi okunamıyor ve gösterilmiyor."
+          }
+        }
+      }
+    },
+    "%lld items added.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld öğe eklenecek."
+          }
+        }
+      }
+    },
+    "%lld items removed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld öğe silinecek."
+          }
+        }
+      }
+    },
+    "%lld not completed": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tamamlanmadı"
+          }
+        }
+      }
+    },
+    "%lld read": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld okuma"
+          }
+        }
+      }
+    },
+    "%lld reads": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld okuma"
+          }
+        }
+      }
+    },
+    "1 entry in the activity log cannot be read and is not shown.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik kaydındaki 1 girdi okunamıyor ve gösterilmiyor."
+          }
+        }
+      }
+    },
+    "1 item added.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 öğe eklenecek."
+          }
+        }
+      }
+    },
+    "1 item removed, %lld added.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 öğe silinecek, %lld öğe eklenecek."
+          }
+        }
+      }
+    },
+    "1 item removed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 öğe silinecek."
+          }
+        }
+      }
+    },
+    "1 line added, from line %lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. satırdan başlayarak 1 satır eklenecek."
+          }
+        }
+      }
+    },
+    "1 line removed, %1$lld added, from line %2$lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld. satırdan başlayarak 1 satır silinecek, %1$lld satır eklenecek."
+          }
+        }
+      }
+    },
+    "1 line removed, from line %lld.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld. satırdan başlayarak 1 satır silinecek."
+          }
+        }
+      }
+    },
+    "AI Apps": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay Zeka Uygulamaları"
+          }
+        }
+      }
+    },
+    "AI apps that gave no name": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ad vermeyen yapay zeka uygulamaları"
+          }
+        }
+      }
+    },
+    "AI apps you add can read from %1$@. Anything that changes your data asks you first, here in %1$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklediğiniz yapay zeka uygulamaları %1$@ verilerini okuyabilir. Verilerinizi değiştiren her işlem önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekle"
+          }
+        }
+      }
+    },
+    "Add %1$@ to %2$@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasını %2$@ uygulamasına ekle"
+          }
+        }
+      }
+    },
+    "Add %1$@ to %2$@?": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ uygulamasına eklensin mi?"
+          }
+        }
+      }
+    },
+    "Added": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklendi"
+          }
+        }
+      }
+    },
+    "Added to %1$@. Restart %1$@ to see %2$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasına eklendi. %2$@ uygulamasını görmek için %1$@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
+    "Added, but it opens another copy of %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklendi, ama %@ uygulamasının başka bir kopyasını açıyor"
+          }
+        }
+      }
+    },
+    "Add…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekle…"
+          }
+        }
+      }
+    },
+    "Allowed for another copy of %@. Nothing is shared this way until it is allowed again.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin, %@ uygulamasının başka bir kopyası için verilmiş. Yeniden izin verilene kadar bu yolla hiçbir şey paylaşılmaz."
+          }
+        }
+      }
+    },
+    "An AI client": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yapay zeka istemcisi"
+          }
+        }
+      }
+    },
+    "An AI client that calls itself \"%@\"": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kendini \"%@\" olarak tanıtan bir yapay zeka istemcisi"
+          }
+        }
+      }
+    },
+    "Approve": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onayla"
+          }
+        }
+      }
+    },
+    "Approved": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onaylandı"
+          }
+        }
+      }
+    },
+    "Asked by %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İsteyen: %@"
+          }
+        }
+      }
+    },
+    "By AI App": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay Zeka Uygulamasına Göre"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vazgeç"
+          }
+        }
+      }
+    },
+    "Changes data. Asks you every time.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veri değiştirir. Her seferinde size sorar."
+          }
+        }
+      }
+    },
+    "Copies what to add to %1$@ for %2$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ için %1$@ uygulamasına eklenecek metni kopyalar."
+          }
+        }
+      }
+    },
+    "Copy Setup": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurulumu Kopyala"
+          }
+        }
+      }
+    },
+    "Copy setup for %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için kurulumu kopyala"
+          }
+        }
+      }
+    },
+    "Denied": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reddedildi"
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reddet"
+          }
+        }
+      }
+    },
+    "Each name is what the AI app calls itself. %@ cannot check it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Her ad, yapay zeka uygulamasının kendine verdiği addır. %@ bunu doğrulayamaz."
+          }
+        }
+      }
+    },
+    "Every AI app": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm yapay zeka uygulamaları"
+          }
+        }
+      }
+    },
+    "Everything shared above": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yukarıda paylaşılan her şey"
+          }
+        }
+      }
+    },
+    "Failed": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başarısız"
+          }
+        }
+      }
+    },
+    "Interrupted": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yarıda kesildi"
+          }
+        }
+      }
+    },
+    "Last active %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son etkinlik: %@"
+          }
+        }
+      }
+    },
+    "Let AI apps use %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zeka uygulamaları %@ uygulamasını kullanabilsin"
+          }
+        }
+      }
+    },
+    "No AI app can reach %@ yet. Add it to one above, then restart that app.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz hiçbir yapay zeka uygulaması %@ uygulamasına ulaşamıyor. Yukarıdan birine ekleyin, sonra o uygulamayı yeniden başlatın."
+          }
+        }
+      }
+    },
+    "Not added": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenmedi"
+          }
+        }
+      }
+    },
+    "Not allowed. Nothing is shared this way.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İzin verilmedi. Bu yolla hiçbir şey paylaşılmıyor."
+          }
+        }
+      }
+    },
+    "Not found on this Mac": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'te bulunamadı"
+          }
+        }
+      }
+    },
+    "Not run": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalıştırılmadı"
+          }
+        }
+      }
+    },
+    "Nothing": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiçbir şey"
+          }
+        }
+      }
+    },
+    "Nothing is shared yet.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz hiçbir şey paylaşılmıyor."
+          }
+        }
+      }
+    },
+    "Nothing yet.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz bir şey yok."
+          }
+        }
+      }
+    },
+    "Nothing yet. No AI app has asked %@ for anything.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henüz bir şey yok. Hiçbir yapay zeka uygulaması %@ uygulamasından bir şey istemedi."
+          }
+        }
+      }
+    },
+    "One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with “ergon catalog allow” and “ergon catalog deny”. The switches above apply here too.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yapay zeka uygulamasındaki tek bir kayıt, Ergon kataloğundaki tüm uygulamalara ulaşabilir. Bu ayar Terminal'de “ergon catalog allow” ve “ergon catalog deny” komutlarıyla değiştirilir. Yukarıdaki anahtarlar burada da geçerlidir."
+          }
+        }
+      }
+    },
+    "Opens %@ when a change is asked for while it is closed, so you can approve it.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kapalıyken bir değişiklik istenirse onaylayabilmeniz için uygulamayı açar."
+          }
+        }
+      }
+    },
+    "Problem: %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sorun: %@"
+          }
+        }
+      }
+    },
+    "Read": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okundu"
+          }
+        }
+      }
+    },
+    "Reads only. Does not ask.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca okur. Sormaz."
+          }
+        }
+      }
+    },
+    "Recent Activity": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Son Etkinlik"
+          }
+        }
+      }
+    },
+    "Remove": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaldır"
+          }
+        }
+      }
+    },
+    "Remove %1$@ from %2$@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasını %2$@ uygulamasından kaldır"
+          }
+        }
+      }
+    },
+    "Removed from %1$@. If %1$@ is open, it can still reach %2$@ until you quit it. To stop it now, turn off the switch at the top.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ uygulamasından kaldırıldı. %1$@ açıksa, siz onu kapatana kadar %2$@ uygulamasına ulaşmaya devam edebilir. Hemen durdurmak için en üstteki anahtarı kapatın."
+          }
+        }
+      }
+    },
+    "Shared Catalog": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ortak Katalog"
+          }
+        }
+      }
+    },
+    "The activity log cannot be opened, so some activity is missing here. What AI apps can do is not affected.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik kaydı açılamıyor, bu yüzden burada bazı etkinlikler eksik. Yapay zeka uygulamalarının yapabilecekleri bundan etkilenmez."
+          }
+        }
+      }
+    },
+    "The catalog's files cannot be read, so nothing is shared this way.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Katalog dosyaları okunamıyor, bu yüzden bu yolla hiçbir şey paylaşılmıyor."
+          }
+        }
+      }
+    },
+    "The change could not be saved. %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklik kaydedilemedi. %@"
+          }
+        }
+      }
+    },
+    "The previous settings file was kept as %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Önceki ayar dosyası %@ adıyla saklandı."
+          }
+        }
+      }
+    },
+    "This adds one entry for %1$@ to %2$@. The file is copied first and nothing else in it changes. Restart %3$@ afterwards.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem %2$@ dosyasına %1$@ için tek bir kayıt ekler. Önce dosyanın bir kopyası alınır ve içindeki başka hiçbir şey değişmez. Sonra %3$@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
+    "This would change nothing.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu işlem hiçbir şeyi değiştirmez."
+          }
+        }
+      }
+    },
+    "Update %1$@ in %2$@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ içindeki %1$@ kaydını güncelle"
+          }
+        }
+      }
+    },
+    "Update…": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncelle…"
+          }
+        }
+      }
+    },
+    "What They Can Do": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neler Yapabilirler"
+          }
+        }
+      }
+    },
+    "[%lld more]": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[%lld tane daha]"
+          }
+        }
+      }
+    },
+    "approved by you": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "siz onayladınız"
+          }
+        }
+      }
+    },
+    "asked by %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "isteyen: %@"
+          }
+        }
+      }
+    },
+    "config.toml lists its MCP servers in a form this panel does not edit. Use the setup text instead.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "config.toml, MCP sunucularını bu panelin düzenlemediği bir biçimde listeliyor. Bunun yerine kurulum metnini kullanın."
+          }
+        }
+      }
+    },
+    "denied by you": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "siz reddettiniz"
+          }
+        }
+      }
+    },
+    "failed": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "başarısız oldu"
+          }
+        }
+      }
+    },
+    "interrupted": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yarıda kesildi"
+          }
+        }
+      }
+    },
+    "not run": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "çalıştırılmadı"
+          }
+        }
+      }
+    },
+    "read": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "okundu"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

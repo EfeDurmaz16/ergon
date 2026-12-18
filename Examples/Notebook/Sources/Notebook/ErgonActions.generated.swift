@@ -1,4 +1,4 @@
-// ergon:generated sha256:6b0a26225430f39d86e8163f90069f805c92c980bcaae03917818b05dcfdc6a9. Do not edit; run `ergon generate`.
+// ergon:generated sha256:4c1fa5afd44e903cd65eaef1a5170490d2be57438d73b69a4b5cd921b9998cd7. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -24,9 +24,11 @@ enum ErgonActions {
                     let title: String = try inputs.required("title")
                     let body: String = try inputs.required("body")
                     let receiver = try ErgonActions.currentNotebook()
+                    try ErgonPinnedContext.verify()
                     return receiver.addNote(title: title, body: body)
                 }
             )
+            .pinnedToReceiver { try ErgonActions.currentNotebook() }
         )
         tools.append(
             DynamicTool.approvalRequired(

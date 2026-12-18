@@ -13,7 +13,7 @@ Sheaf is a plain text editor in AppKit of about 200 lines: `NSDocument`, an `NST
 | Undo | An approved write is on the undo stack like typing, because it edits through `insertText(_:replacementRange:)`. |
 | Marked actions | Five `// @ErgonAction` comments are the whole selection. |
 | The access panel in AppKit | Sheaf > Settings hosts `ErgonAccessView` in an `NSHostingController`. See [SheafApp.swift](Sources/Sheaf/SheafApp.swift). |
-| A test with no person | `Sheaf --self-test` in [SelfTest.swift](Sources/Sheaf/SelfTest.swift) answers each prompt in code against a window that is never on screen. |
+| A test with no person | `Sheaf --self-test` in [SelfTest.swift](Sources/Sheaf/SelfTest.swift) answers each prompt in code against a window that is never on screen. Run it through `check.sh`, which keeps it out of your real catalog. |
 
 ## What the user sees before approving
 
