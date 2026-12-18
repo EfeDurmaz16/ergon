@@ -574,6 +574,34 @@ struct XcodeProjectTests {
         _ = try fixture.plan("Configured/Echo.swift#echo(_:)")
     }
 
+    @Test func pluginsAndMacrosGetANoteAndErgonJSONArgumentsReachTheLine() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let path = "Plain.xcodeproj/project.pbxproj"
+        // What Xcode writes for a target that runs SwiftLint's build tool plugin, as CodeEdit does.
+        try fixture.write(path, try #require(fixture.read(path)) + "\n/* productName = \"plugin:SwiftLintBuildToolPlugin\"; */\n")
+        let workspace = try fixture.workspace
+        let macros = workspace.xcodeBuildFolder + "/SourcePackages/checkouts/swift-case-paths"
+        try FileManager.default.createDirectory(atPath: macros, withIntermediateDirectories: true)
+        try ".macro(name: \"CasePathsMacros\")".write(toFile: macros + "/Package.swift", atomically: true, encoding: .utf8)
+        var manifest = try #require(try workspace.loadManifest())
+        let notes = try #require(workspace.xcodeBuild(manifest)).notes
+        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("\"-skipPackagePluginValidation\"") }, "\(notes)")
+        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") }, "\(notes)")
+        // Arguments in ergon.json go on the line, after the folders and before the settings, and silence the notes.
+        try fixture.write("ergon.json", try #require(fixture.read("ergon.json")).replacingOccurrences(
+            of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"xcodebuildArguments\" : [\"-skipPackagePluginValidation\", \"-skipMacroValidation\", \"OTHER_SWIFT_FLAGS=-D ERGON\"],"))
+        manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.xcodebuildArguments?.count == 3)
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains("/SourcePackages' -skipPackagePluginValidation -skipMacroValidation 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
+        #expect(plan.notes.isEmpty, "\(plan.notes)")
+        // A later add keeps them.
+        try fixture.add(greetingID)
+        #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
+    }
+
     @Test func oneSourceFileGoesInAndOutByteForByte() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }
