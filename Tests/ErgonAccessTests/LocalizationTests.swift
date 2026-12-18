@@ -17,7 +17,7 @@ import Testing
     private static let userFacing = [
         "ErgonMCP/WriteAlert.swift", "ErgonCore/ContextChanges.swift", "ErgonAccess/ErgonAccessView.swift",
         "ErgonAccess/AccessModel.swift", "ErgonAccess/Activity.swift", "ErgonAccess/CatalogAccess.swift",
-        "ErgonAccess/ClientConfig.swift",
+        "ErgonAccess/ClientConfig.swift", "ErgonAccess/ErgonFirstRun.swift",
     ]
 
     /// Literals in those files that are not shown as prose: names of products and files, and identifiers.

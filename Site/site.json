@@ -16,6 +16,8 @@
     {"source": "docs/live-writes.md", "output": "live-writes.html", "nav": "Live writes", "group": "For Mac app developers"},
     {"source": "docs/action-marker.md", "output": "action-marker.html", "nav": "Marking actions in code", "group": "For Mac app developers"},
     {"source": "docs/access-pane.md", "output": "access-pane.html", "nav": "The AI access pane", "group": "For Mac app developers"},
+    {"source": "docs/first-run.md", "output": "first-run.html", "nav": "Tell the user once", "group": "For Mac app developers"},
+    {"source": "docs/localization.md", "output": "localization.html", "nav": "Languages", "group": "For Mac app developers"},
     {"source": "docs/connect.md", "output": "connect.html", "nav": "Connect a client", "group": "For Mac app developers"},
     {"source": "docs/ci.md", "output": "ci.html", "nav": "Verify in CI", "group": "For Mac app developers"},
     {"source": "Site/pages/cli.md", "output": "cli.html", "nav": "CLI reference", "group": "For Mac app developers"},

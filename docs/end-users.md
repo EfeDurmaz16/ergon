@@ -10,6 +10,10 @@ This page is for someone who uses a Mac app that was built with Ergon. It says w
 - You can turn everything off, or one action off, in the app's settings. It takes effect at once.
 - Everything stays on your Mac. Ergon sends nothing to a server of its own. What the AI app does with an answer is up to that AI app.
 
+## The first time
+
+An app may show a short note the first time you open it after it gained this feature. It says that AI apps can work with the app, that nothing is connected until you add the app to an AI app, and that anything that changes your data asks you first. It appears once. Everything it mentions can be changed later in the app's settings.
+
 ## Where to look
 
 Open your app's settings and find the AI access pane.

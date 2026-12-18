@@ -2,10 +2,10 @@
 import AppKit
 import SwiftUI
 
-/// Renders the pane off screen, for tests and for documentation images. No window is shown.
+/// Renders the pane, or any other view, off screen, for tests and for documentation images. No window is shown.
 @MainActor
 enum PaneSnapshot {
-    static func host(_ view: ErgonAccessView, height: CGFloat? = nil) -> NSHostingView<ErgonAccessView> {
+    static func host<Content: View>(_ view: Content, height: CGFloat? = nil) -> NSHostingView<Content> {
         let host = NSHostingView(rootView: view)
         var size = host.fittingSize
         if let height { size.height = height }
@@ -16,7 +16,7 @@ enum PaneSnapshot {
 
     /// A PNG of the pane, at its ideal size or as tall as asked, so a long pane fits in one image.
     /// The window that backs the drawing is never put on screen.
-    static func png(_ view: ErgonAccessView, appearance: NSAppearance.Name = .aqua, height: CGFloat? = nil) -> Data? {
+    static func png<Content: View>(_ view: Content, appearance: NSAppearance.Name = .aqua, height: CGFloat? = nil) -> Data? {
         let host = host(view, height: height)
         let window = NSWindow(
             contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)

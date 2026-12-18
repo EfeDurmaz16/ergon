@@ -1,6 +1,6 @@
 # Languages
 
-The text Ergon itself shows a person is in English and Turkish: the approval prompt, the summary of what a write would change, the access pane and the activity history.
+The text Ergon itself shows a person is in English and Turkish: the approval prompt, the summary of what a write would change, the access pane, the activity history and the [first-run explainer](first-run.md).
 
 All of it is in one String Catalog, [Localizable.xcstrings](../Sources/ErgonCore/Resources/Localizable.xcstrings). The key of each entry is the English text.
 
@@ -30,7 +30,7 @@ SwiftPM and Xcode compile the catalog into a resource bundle next to your binary
 
 ## Adding a text or a language
 
-1. Wrap the English text in `L("...")`. Values go in as `%@` and `%lld`, with `%1$@` when there are several.
+1. Wrap the English text in `L("...")`, with the text on the same line as `L(`. Values go in as `%@` and `%lld`, with `%1$@` when there are several.
 2. Add the key to the catalog with a translation for every language.
 3. Run `swift test --filter LocalizationTests`.
 
