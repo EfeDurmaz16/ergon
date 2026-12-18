@@ -59,9 +59,10 @@ struct PrivacyDocTests {
     @Test func theCommandLineToolHasNoNetworkCodeOutsideDescribe() throws {
         let folders = try FileManager.default.contentsOfDirectory(atPath: Self.root.appending(path: "Tools/Sources").path)
             .filter { $0 != "ErgonDescribe" && !$0.hasPrefix(".") }.sorted().map { "Tools/Sources/" + $0 }
-        // The scanner looks for these names in the developer's code to warn about a tool that
-        // would reach the network. It calls nothing.
-        let hits = try Self.networkUses(in: folders, allowing: ["HintScanner.swift": "callee.contains("])
+        // The scanner and `ergon init --yes` look for these names in the developer's code to warn
+        // about a tool that would reach the network or the system. They call nothing.
+        let hits = try Self.networkUses(in: folders, allowing: ["HintScanner.swift": "callee.contains(",
+                                                                "InitSafety.swift": "\"URLSession\", \"NSSound\""])
         #expect(hits == [])
     }
 

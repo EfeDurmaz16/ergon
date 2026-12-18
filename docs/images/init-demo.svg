@@ -38,7 +38,7 @@ text { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #C9
 <text class="head" x="20" y="524" style="animation-delay:2.5s" xml:space="preserve">== Build</text>
 <text class="out" x="20" y="543" style="animation-delay:2.5s" xml:space="preserve">swift build --package-path &#x27;~/try/Pantry&#x27;</text>
 <text class="out" x="20" y="562" style="animation-delay:2.5s" xml:space="preserve">Building. The full log is in ~/try/Pantry/.build/ergon-build.log</text>
-<text class="out" x="20" y="581" style="animation-delay:2.5s" xml:space="preserve">Built in 33 s.</text>
+<text class="out" x="20" y="581" style="animation-delay:2.5s" xml:space="preserve">Built.</text>
 <text class="out" x="20" y="600" style="animation-delay:2.5s" xml:space="preserve"></text>
 <text class="head" x="20" y="619" style="animation-delay:2.5s" xml:space="preserve">== First call</text>
 <text class="out" x="20" y="638" style="animation-delay:2.5s" xml:space="preserve">items {} returned [&quot;rice&quot;,&quot;lentils&quot;,&quot;olive oil&quot;]</text>
@@ -48,7 +48,7 @@ text { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #C9
 <text class="out" x="20" y="714" style="animation-delay:2.5s" xml:space="preserve"></text>
 <text class="head" x="20" y="733" style="animation-delay:2.5s" xml:space="preserve">== Verify</text>
 <text class="out" x="20" y="752" style="animation-delay:2.5s" xml:space="preserve">Path: direct MCP over stdio, not a Codex verification</text>
-<text class="out" x="20" y="771" style="animation-delay:2.5s" xml:space="preserve">Server: /var/folders/7x/672w195d6vqbvcnwq1hm7tkc0000gn/T/ergon-demo.ulskjf5w/home/try/Pantry/.build…</text>
+<text class="out" x="20" y="771" style="animation-delay:2.5s" xml:space="preserve">Server: ~/try/Pantry/.build/debug/Pantry mcp</text>
 <text class="out" x="20" y="790" style="animation-delay:2.5s" xml:space="preserve">Startup: 0.0 s, tool list 0 ms</text>
 <text class="ok" x="20" y="809" style="animation-delay:2.5s" xml:space="preserve">verified  items {}  expected [&quot;rice&quot;,&quot;lentils&quot;,&quot;olive oil&quot;]  actual [&quot;rice&quot;,&quot;lentils&quot;,&quot;olive oil&quot;] …</text>
 <text class="ok" x="20" y="828" style="animation-delay:2.5s" xml:space="preserve">1/1 verified.</text>

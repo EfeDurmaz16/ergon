@@ -25,7 +25,7 @@ For every changed line, run it with --diff, or look with git diff.
 == Build
 swift build --package-path '~/try/Pantry'
 Building. The full log is in ~/try/Pantry/.build/ergon-build.log
-Built in 33 s.
+Built.
 
 == First call
 items {} returned ["rice","lentils","olive oil"]
@@ -35,7 +35,7 @@ For every changed line, run it with --diff, or look with git diff.
 
 == Verify
 Path: direct MCP over stdio, not a Codex verification
-Server: /var/folders/7x/672w195d6vqbvcnwq1hm7tkc0000gn/T/ergon-demo.ulskjf5w/home/try/Pantry/.build…
+Server: ~/try/Pantry/.build/debug/Pantry mcp
 Startup: 0.0 s, tool list 0 ms
 verified  items {}  expected ["rice","lentils","olive oil"]  actual ["rice","lentils","olive oil"] …
 1/1 verified.
