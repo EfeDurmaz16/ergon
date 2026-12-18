@@ -12,7 +12,14 @@ func runBuild(_ arguments: [String]) {
         let command: String
         if manifest.target.kind == .swiftpm {
             command = "swift build --package-path " + ReportRenderer.shellQuoted(workspace.root)
-        } else if let build = workspace.xcodeBuild(manifest) {
+        } else if workspace.xcodeBuild(manifest) != nil {
+            // Resolve packages first, so a binary framework (Sparkle) can change the line.
+            if let resolve = workspace.xcodeResolveCommand(manifest), !options.flags.contains("--print") {
+                print(resolve)
+                let status = shell(resolve)
+                guard status == 0 else { exit(status) }
+            }
+            guard let build = workspace.xcodeBuild(manifest) else { fail("ergon.json names no Xcode target.") }
             for note in build.notes { FileHandle.standardError.write(Data("note: \(note)\n".utf8)) }
             command = build.command
         } else {
@@ -20,15 +27,20 @@ func runBuild(_ arguments: [String]) {
         }
         print(command)
         if options.flags.contains("--print") { exit(0) }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", command]
-        try process.run()
-        process.waitUntilExit()
-        exit(process.terminationStatus)
+        exit(shell(command))
     } catch let error as AddError {
         fail(error.description)
     } catch {
         fail("\(error)")
     }
+}
+
+/// Runs `command` with /bin/sh, output to this terminal, and returns its exit status.
+private func shell(_ command: String) -> Int32 {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/sh")
+    process.arguments = ["-c", command]
+    do { try process.run() } catch { fail("Cannot run /bin/sh: \(error)") }
+    process.waitUntilExit()
+    return process.terminationStatus
 }

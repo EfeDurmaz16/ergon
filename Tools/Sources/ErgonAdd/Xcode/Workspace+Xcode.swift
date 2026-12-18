@@ -26,12 +26,28 @@ extension Workspace {
     public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let quote = ReportRenderer.shellQuoted
+        var (parts, notes) = xcodeOptions(project: project, target: name)
+        if let signing = xcodeSigning(project: project, target: name) {
+            // Only the app target's bundle id changes: other targets (Pods, extensions) expand
+            // ERGON_BUNDLE_SUFFIX_<their name> to nothing and keep their own.
+            parts += [quote("PRODUCT_BUNDLE_IDENTIFIER=$(inherited)$(ERGON_BUNDLE_SUFFIX_$(TARGET_NAME:c99extidentifier))"),
+                      "ERGON_BUNDLE_SUFFIX_" + c99Identifier(name) + "=.ergon-test", "CODE_SIGNING_ALLOWED=NO"]
+            let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
+            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
+        }
+        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(root + "/" + Self.xcodeBuildFolder), "build"]
+        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
+    }
+
+    /// `xcodebuild` and what it builds (workspace or project, scheme or target), before any build
+    /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
+    private func xcodeOptions(project: String, target name: String) -> (parts: [String], notes: [String]) {
+        let quote = ReportRenderer.shellQuoted
         let output = root + "/" + Self.xcodeBuildFolder
         var notes: [String] = []
         var parts = ["xcodebuild"]
-        let scheme = xcodeScheme(project: project, target: name)
         let workspace = xcodeWorkspace(project: project)
-        if let scheme {
+        if let scheme = xcodeScheme(project: project, target: name) {
             if let workspace {
                 parts += ["-workspace", quote(root + "/" + workspace)]
             } else {
@@ -44,13 +60,8 @@ extension Workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
         }
-        if let signing = xcodeSigning(project: project, target: name) {
-            let bundle = signing.bundleID.map { $0 + ".ergon-test" } ?? "dev.ergon.test.\(manifest.target.product ?? name)"
-            parts += ["PRODUCT_BUNDLE_IDENTIFIER=" + quote(bundle), "CODE_SIGNING_ALLOWED=NO"]
-            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
-        }
-        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(output), "build"]
-        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
+        parts += ["-clonedSourcePackagesDirPath", quote(output + "/" + Self.sourcePackagesFolder)]
+        return (parts, notes)
     }
 
     /// The executable `xcodeBuild` produces.
@@ -166,11 +177,50 @@ extension Workspace {
         if let framework = info.embeddedFrameworks.first {
             reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
+        for identity in info.remotePackages {
+            guard let framework = binaryFramework(identity) else { continue }
+            reasons.append("links \(framework) from the \(identity) package, a binary framework signed by its vendor, which an ad hoc signed app cannot load")
+            break
+        }
         if let sandbox = xcodeSandbox(info, project: project) {
             reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
         }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID)
+    }
+
+    /// Inside `xcodeBuildFolder`: where the build line resolves Swift packages.
+    public static let sourcePackagesFolder = "SourcePackages"
+
+    /// A binary framework the resolved package `identity` ships, such as Sparkle.xcframework.
+    /// SwiftPM unpacks those to SourcePackages/artifacts/<identity>/<target>/<name>.xcframework.
+    private func binaryFramework(_ identity: String) -> String? {
+        let artifacts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/artifacts/" + identity
+        let manager = FileManager.default
+        for target in ((try? manager.contentsOfDirectory(atPath: artifacts)) ?? []).sorted() {
+            let items = ((try? manager.contentsOfDirectory(atPath: artifacts + "/" + target)) ?? []).sorted()
+            if let framework = items.first(where: { $0.hasSuffix(".xcframework") }) { return framework }
+        }
+        return nil
+    }
+
+    /// The command that resolves the app target's remote packages into `xcodeBuildFolder`, when it
+    /// links some and they are not resolved yet. `ergon build` runs it first, so the signing check
+    /// can see binary frameworks before the first build.
+    public func xcodeResolveCommand(_ manifest: ErgonManifest) -> String? {
+        guard let project = manifest.target.project, let name = manifest.target.name,
+              let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
+        let checkouts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
+        guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
+        return (xcodeOptions(project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
+    }
+
+    /// Xcode's `c99extidentifier`: letters, digits and underscores, not starting with a digit.
+    func c99Identifier(_ name: String) -> String {
+        var text = String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
+        if let first = text.first, first.isNumber { text = "_" + text }
+        return text
     }
 
     /// Where the App Sandbox is turned on for the target, or nil when it is off.

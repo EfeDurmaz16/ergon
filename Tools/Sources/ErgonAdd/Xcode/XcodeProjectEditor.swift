@@ -94,6 +94,9 @@ enum XcodeProjectEditor {
         var sandboxSetting: String?
         /// `CODE_SIGN_ENTITLEMENTS`, relative to the project's folder.
         var entitlements: String?
+        /// SwiftPM identities of the remote packages whose products the target links. One can
+        /// ship a binary framework (Sparkle does), which shows only once the package is resolved.
+        var remotePackages: [String] = []
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -120,8 +123,15 @@ enum XcodeProjectEditor {
             }
         }
         let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
+        var remote: [String] = []
+        for dependency in target.packageProductDependencies ?? [] {
+            guard let url = dependency.package?.repositoryURL else { continue }
+            let identity = remoteIdentity(url)
+            if !remote.contains(identity) { remote.append(identity) }
+        }
         return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"),
-                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"))
+                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"),
+                       remotePackages: remote)
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
@@ -277,6 +287,13 @@ enum XcodeProjectEditor {
         if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
         guard !FileManager.default.fileExists(atPath: folder) else { return false }
         return packageIdentity(reference.relativePath) == packageIdentity(path)
+    }
+
+    /// SwiftPM's identity for a package URL: the last path component without `.git`, lowercased.
+    static func remoteIdentity(_ url: String) -> String {
+        var last = url.split(separator: "/").last.map(String.init) ?? url
+        if last.hasSuffix(".git") { last.removeLast(4) }
+        return last.lowercased()
     }
 
     /// SwiftPM's identity for a local package: its folder name, lowercased.
