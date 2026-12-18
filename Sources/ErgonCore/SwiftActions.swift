@@ -2,12 +2,15 @@ import Foundation
 
 /// A result whose JSON representation can be described before running the action.
 public protocol ActionOutput: Encodable, Sendable {
+    /// The JSON Schema of the encoded value, published as the tool's output schema.
     static var actionOutputSchema: JSONValue { get }
 }
 
 /// One required field. Decoding must be pure and reject values outside the advertised schema.
 public protocol ActionInput: ActionOutput {
+    /// What kind of argument this type is, published in the tool's input schema.
     static var actionInputSchema: ErgonSchema { get }
+    /// The value for an argument a client sent, or nil when it is not one this type accepts.
     static func decodeActionInput(_ value: JSONValue) -> Self?
 }
 
