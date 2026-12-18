@@ -20,14 +20,15 @@ final class FakeEditor {
 struct ContextPinningTests {
     let editor = FakeEditor()
 
-    func server(approve: Bool = true) throws -> MCPServer {
+    /// `verifying: false` is a hand-written handler that forgot `ErgonPinnedContext.verify()`.
+    func server(approve: Bool = true, verifying: Bool = true) throws -> MCPServer {
         let editor = editor
         let tool = DynamicTool.approvalRequired(
             "dedupe", description: "Delete duplicate lines in the selection", inputs: [],
             preview: { _ in ActionPreview(title: "dedupe", detail: "") },
             run: { @MainActor _ -> String in
                 editor.beforeWrite(editor)
-                try ErgonPinnedContext.verify()
+                if verifying { try ErgonPinnedContext.verify() }
                 editor.writes += 1
                 return "done"
             }
@@ -42,15 +43,17 @@ struct ContextPinningTests {
         }
     }
 
-    func call(_ server: MCPServer) async -> (text: String, isError: Bool) {
+    func call(_ server: MCPServer) async -> (text: String, isError: Bool, code: String?) {
         _ = await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#)
         _ = await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
         let line = await server.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"dedupe","arguments":{}}}"#)
         guard case .object(let response)? = line.flatMap(JSONValue.init(jsonString:)),
             case .object(let result)? = response["result"], case .array(let content)? = result["content"],
             case .object(let first)? = content.first, let text = first["text"]?.stringValue
-        else { return ("", true) }
-        return (text, result["isError"] == .bool(true))
+        else { return ("", true, nil) }
+        var code: String?
+        if case .object(let meta)? = result["_meta"], case .object(let error)? = meta["dev.ergon/error"] { code = error["code"]?.stringValue }
+        return (text, result["isError"] == .bool(true), code)
     }
 
     @Test func anUnchangedContextRunsTheWrite() async throws {
@@ -62,35 +65,41 @@ struct ContextPinningTests {
     @Test func aSelectionMovedAfterTheRequestWasShownWritesNothing() async throws {
         editor.whileAsking = { $0.token?.selection = [.init(location: 2, length: 3)] }
         let result = await call(try server())
-        #expect(result.isError && result.text.contains("context_changed") && result.text.contains("selection"))
+        #expect(result.isError && result.code == "context_changed" && result.text.contains("selection"))
         #expect(editor.writes == 0 && editor.asked == 1)
+    }
+
+    @Test func aHandlerThatNeverVerifiesIsStillRefused() async throws {
+        editor.whileAsking = { $0.token?.selection = [] }
+        let result = await call(try server(verifying: false))
+        #expect(result.code == "context_changed" && editor.writes == 0)
     }
 
     @Test func anEditAfterTheRequestWasShownWritesNothing() async throws {
         editor.whileAsking = { $0.token?.version = ErgonContextToken.version(ofText: "a\na\nb!") }
         let result = await call(try server())
-        #expect(result.isError && result.text.contains("context_changed") && result.text.contains("edited"))
+        #expect(result.isError && result.code == "context_changed" && result.text.contains("edited"))
         #expect(editor.writes == 0)
     }
 
     @Test func aClosedDocumentWritesNothing() async throws {
         editor.whileAsking = { $0.token = nil }
         let result = await call(try server())
-        #expect(result.isError && result.text.contains("context_changed") && result.text.contains("closed"))
+        #expect(result.isError && result.code == "context_changed" && result.text.contains("closed"))
         #expect(editor.writes == 0)
     }
 
     @Test func anotherDocumentInFrontWritesNothing() async throws {
         editor.whileAsking = { $0.token?.document = "other" }
         let result = await call(try server())
-        #expect(result.isError && result.text.contains("context_changed") && result.text.contains("Another document"))
+        #expect(result.isError && result.code == "context_changed" && result.text.contains("Another document"))
         #expect(editor.writes == 0)
     }
 
     @Test func anotherWindowInFrontWritesNothing() async throws {
         editor.whileAsking = { $0.token?.window = "w2" }
         let result = await call(try server())
-        #expect(result.isError && result.text.contains("context_changed") && result.text.contains("Another window"))
+        #expect(result.isError && result.code == "context_changed" && result.text.contains("Another window"))
         #expect(editor.writes == 0)
     }
 
@@ -98,7 +107,7 @@ struct ContextPinningTests {
     @Test func aChangeAfterTheLastRuntimeCheckStillWritesNothing() async throws {
         editor.beforeWrite = { $0.token?.selection = [] }
         let result = await call(try server())
-        #expect(result.isError)
+        #expect(result.isError && result.code == "context_changed")
         #expect(editor.writes == 0 && editor.asked == 1)
     }
 
@@ -125,6 +134,16 @@ struct ContextPinningTests {
         let line = await server.handle(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dedupe","arguments":{}}}"#)
         #expect(line?.contains("done") == true)
         #expect(editor.writes == 1)
+    }
+
+    /// Without the scope the second call would be a duplicate of the first: same tool, same arguments.
+    @Test func theSameCallOnAnotherSelectionIsANewWrite() async throws {
+        let server = try server()
+        #expect(await call(server).text == "done")
+        editor.token?.selection = [.init(location: 4, length: 1)]
+        let line = await server.handle(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dedupe","arguments":{}}}"#)
+        #expect(line?.contains("done") == true)
+        #expect(editor.writes == 2 && editor.asked == 2)
     }
 
     @Test func tokensDifferInEveryFieldAndNameTheCause() {

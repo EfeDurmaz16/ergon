@@ -67,7 +67,7 @@ public protocol ErgonContextProviding {
 }
 
 /// The context a write was approved for is not the current one. Nothing was written.
-public struct ErgonContextChanged: Error, Sendable, Equatable, CustomStringConvertible {
+public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertible {
     public enum Cause: String, Sendable, Equatable {
         /// The object is gone: its document or window was closed.
         case closed

@@ -32,7 +32,7 @@ extension DynamicTool {
                 }
                 pins.set(token, for: arguments)
                 let pin = ErgonPinnedContext.Pin(token: token, current: current)
-                return Call(
+                var pinnedCall = Call(
                     preview: call.preview,
                     execute: {
                         defer { pins.clear(arguments) }
@@ -41,6 +41,9 @@ extension DynamicTool {
                             return try await call.execute()
                         }
                     })
+                // The same arguments in another context are another write, not a duplicate.
+                pinnedCall.idempotencyScope = token.digest
+                return pinnedCall
             },
             check: { inputs in
                 try await previous?(inputs)
@@ -50,7 +53,7 @@ extension DynamicTool {
                 let now = await MainActor.run { try? current() }
                 if let changed = ErgonContextChanged.between(token, and: now) {
                     pins.clear(inputs.arguments)
-                    throw InputRejected(changed.description)
+                    throw changed
                 }
             })
     }
