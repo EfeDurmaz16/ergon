@@ -58,6 +58,8 @@ func runCatalog(_ arguments: [String]) async {
             guard FileManager.default.isExecutableFile(atPath: binary) else { fail("No executable at \(binary).") }
             var environment = ProcessInfo.processInfo.environment
             environment["ERGON_CATALOG_DIR"] = store.directory.path(percentEncoded: false)
+            // The app prints its entry and this process writes it: a sandboxed app may not write here.
+            environment["ERGON_CATALOG_PRINT"] = "1"
             let process = Process()
             process.executableURL = URL(filePath: binary)
             process.arguments = ["mcp"] + rest.dropFirst() + ["--register"]
@@ -66,12 +68,20 @@ func runCatalog(_ arguments: [String]) async {
             let pipe = Pipe()
             process.standardOutput = pipe
             try process.run()
-            let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            print(output, terminator: "")
             guard process.terminationStatus == 0 else {
+                print(String(decoding: data, as: UTF8.self), terminator: "")
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
+            if let entry = try store.registerPrinted(data) {
+                print("Registered \(entry.id) in \(store.directory.path(percentEncoded: false))")
+                for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
+                print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
+                return
+            }
+            let output = String(decoding: data, as: UTF8.self)
+            print(output, terminator: "")
             // The app prints "Registered <id> in <directory>" first.
             let id = output.split(separator: "\n").first(where: { $0.contains("egistered ") })?
                 .split(separator: " ").dropFirst().first.map(String.init) ?? "<app-id>"

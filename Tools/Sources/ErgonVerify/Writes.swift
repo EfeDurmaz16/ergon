@@ -54,7 +54,7 @@ public func verifyWritesClosed(
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
     let home: IsolatedHome
     do {
-        home = try IsolatedHome.create()
+        home = try IsolatedHome.create(command: command)
     } catch {
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
     }

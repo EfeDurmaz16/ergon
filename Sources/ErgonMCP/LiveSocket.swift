@@ -39,12 +39,13 @@ public enum LiveSocket {
     ///
     /// A sandboxed app and its own binary launched as `mcp` share one container, so both ends
     /// compute the same path. The directory is created with mode 0700 and checked on every call.
+    /// In a container the path is often longer than the 104 bytes of `sun_path`; ``connect(to:)``
+    /// and the server reach such a path from inside its directory (see ``withAddress(_:_:)``).
     public static func path(for name: String, in base: URL? = nil) throws -> String {
         let root = base ?? URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
         let directory = root.appending(path: "ergon-\(getuid())", directoryHint: .isDirectory).path
         let safe = name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
         let path = directory + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
-        guard path.utf8.count < socketPathCapacity else { throw Failure.pathTooLong(path) }
         if mkdir(directory, 0o700) != 0, errno != EEXIST { throw Failure.system("mkdir", errno) }
         var info = stat()
         guard lstat(directory, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
@@ -55,16 +56,16 @@ public enum LiveSocket {
 
     /// Connect to a listening app. Throws if nothing listens there.
     public static func connect(to path: String) throws -> Int32 {
-        var address = try address(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Failure.system("socket", errno) }
-        let result = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
+        let code: Int32
+        do {
+            code = try withAddress(path) { Darwin.connect(fd, $0, $1) }
+        } catch {
+            close(fd)
+            throw error
         }
-        guard result == 0 else {
-            let code = errno
+        guard code == 0 else {
             close(fd)
             throw Failure.system("connect", code)
         }
@@ -162,6 +163,37 @@ public enum LiveSocket {
         return address
     }
 
+    private static let directoryLock = NSLock()
+
+    /// Calls `body` with the address of `path` and returns 0 when it returned 0, else its errno.
+    ///
+    /// A path that fits `sun_path` is passed whole. A longer one is passed as its file name, with
+    /// the process working directory moved to the socket's directory for that one call and moved
+    /// back right after, under a lock. Darwin has no public `bindat` or `connectat`, so this is the
+    /// way to reach a socket deep in an app container. Only the long case changes directory.
+    static func withAddress(_ path: String, _ body: (UnsafePointer<sockaddr>, socklen_t) -> Int32) throws -> Int32 {
+        let length = socklen_t(MemoryLayout<sockaddr_un>.size)
+        func call(_ address: inout sockaddr_un) -> Int32 {
+            let result = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { body($0, length) } }
+            return result == 0 ? 0 : errno
+        }
+        if path.utf8.count < socketPathCapacity {
+            var whole = try address(path)
+            return call(&whole)
+        }
+        guard let slash = path.lastIndex(of: "/"), slash != path.startIndex else { throw Failure.pathTooLong(path) }
+        let directory = String(path[..<slash])
+        var name = try address(String(path[path.index(after: slash)...]))
+        directoryLock.lock()
+        defer { directoryLock.unlock() }
+        guard let saved = getcwd(nil, 0) else { throw Failure.system("getcwd", errno) }
+        defer { free(saved) }
+        guard chdir(directory) == 0 else { throw Failure.system("chdir", errno) }
+        let code = call(&name)
+        guard chdir(saved) == 0 else { throw Failure.system("chdir", errno) }
+        return code
+    }
+
     /// Without this option a write to a peer that has gone raises SIGPIPE, which ends the whole
     /// process. macOS refuses the option on a socket its peer already reset, so the result
     /// matters: a socket that did not take it must not be written to.
@@ -206,7 +238,6 @@ public final class LiveSocketServer {
         self.server = server
         self.path = path
         self.acceptPeer = acceptPeer
-        var address = try LiveSocket.address(path)
         // A live listener means another copy of the app is running. Never steal its socket.
         if let fd = try? LiveSocket.connect(to: path) {
             close(fd)
@@ -215,20 +246,22 @@ public final class LiveSocketServer {
         unlink(path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw LiveSocket.Failure.system("socket", errno) }
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
+        let bound: Int32
+        do {
+            bound = try LiveSocket.withAddress(path) { bind(fd, $0, $1) }
+        } catch {
+            close(fd)
+            throw error
         }
         // The queue is longer than the client limit: connections wait here while the main thread
         // is busy, and one that finds it full is refused as if the app were closed.
         guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 64) == 0,
             fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0
         else {
-            let code = errno
+            let code = bound != 0 ? bound : errno
             close(fd)
             unlink(path)
-            throw LiveSocket.Failure.system("listen", code)
+            throw LiveSocket.Failure.system(bound != 0 ? "bind" : "listen", code)
         }
         listener = fd
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)

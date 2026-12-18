@@ -79,7 +79,7 @@ Every write still asks the user in the app. The call starts no app.
 
 `ergon catalog allow <app-id> --writes --launch` lets a write reach a closed app. On such a write the catalog:
 
-1. runs `open -b <bundle id>`, or `open <app path>` when the entry has no bundle id;
+1. runs `open <app path>` while that bundle is there, else `open -b <bundle id>`. The path opens the exact copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and every `ergon build` copy shares one `.ergon-test` id;
 2. waits, 30 s at most, until the app's live socket accepts a connection. The probe connects and closes at once; the app serves several clients, so it takes no slot. A socket file left by a crash refuses, so it does not count;
 3. restarts the app's `mcp` process, which decided at start that the app was closed, so it now relays;
 4. forwards the call. The app asks the user as usual.

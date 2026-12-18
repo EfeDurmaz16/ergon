@@ -146,10 +146,27 @@ struct LiveSocketTests {
         ).serveOverSocket(named: "Test", in: base)
         defer { second.stop() }
         close(try LiveSocket.connect(to: path))
+    }
 
-        #expect(throws: LiveSocket.Failure.self) {
-            try LiveSocket.path(for: String(repeating: "x", count: 40), in: URL(filePath: "/tmp/" + String(repeating: "y", count: 60)))
-        }
+    /// A sandboxed app's temporary folder is in its container, `~/Library/Containers/<bundle id>/Data/tmp`,
+    /// so the socket path is often longer than the 104 bytes `sun_path` holds.
+    @Test func aSocketPathLongerThanSunPathIsServedAndReached() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let container = base.appending(path: "Containers/" + String(repeating: "c", count: 80) + "/Data/tmp", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        let before = FileManager.default.currentDirectoryPath
+        let live = try server(Host()).serveOverSocket(named: "Test", in: container)
+        defer { live.stop() }
+        #expect(live.path.utf8.count >= LiveSocket.socketPathCapacity)
+        let fd = try LiveSocket.connect(to: live.path)
+        let lookup = call("lookup", id: 1, arguments: #"{"text":"far"}"#)
+        let line = await Task.detached { () -> String? in
+            Client.send(fd, lookup)
+            return Client.readLine(fd)
+        }.value
+        close(fd)
+        #expect(line?.contains(#""text":"far""#) == true)
+        #expect(FileManager.default.currentDirectoryPath == before)
     }
 
     @Test func unavailableServerFailsEveryCallWithoutRunningIt() async throws {
