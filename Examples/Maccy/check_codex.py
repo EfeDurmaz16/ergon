@@ -1,8 +1,7 @@
 """Call Maccy's existing Get intent through Codex's app-server, without a model turn.
 
-Example-local: Connect's `verify` compares scalars only, and Ergon MCP has no object
-structuredContent yet, so this probe parses the text result and compares it as JSON.
-Writes a JSON Lines transcript of every frame exchanged with Codex.
+Connect `verify` covers the happy path (see README). This probe adds the rejected inputs,
+the two-app session with CotEditor, and a JSON Lines transcript of every frame.
 """
 import asyncio
 import json
@@ -15,7 +14,8 @@ ITEMS = {1: "İkinci uygulama: Maccy", 2: "Ergon synthetic item two", 3: "Ergon 
 
 
 def entity(text):
-    return {"text": text, "html": None, "richText": None, "file": None, "image": None}
+    # JSONEncoder omits nil, so a plain text item has only `text`.
+    return {"text": text}
 
 
 async def probe(home, binary, transcript, coteditor=None):
@@ -87,9 +87,9 @@ async def probe(home, binary, transcript, coteditor=None):
             result = await rpc(i, "mcpServer/tool/call", {"threadId": tid, "server": "maccy",
                                                           "tool": "getClipboardItem", "arguments": {"number": number}})
             calls.append((time.perf_counter() - before) * 1000)
-            if result.get("isError") or json.loads(result["content"][0]["text"]) != entity(text):
+            if result.get("isError") or result.get("structuredContent") != {"value": entity(text)}:
                 raise RuntimeError(f"Incorrect result for item {number}")
-            print(f"getClipboardItem({number}) -> {result['content'][0]['text']}")
+            print(f"getClipboardItem({number}) -> {json.dumps(result['structuredContent'], ensure_ascii=False)}")
         # The app's policy, not the client, rejects these. Number 4 would trap inside Get itself.
         for i, arguments in enumerate(({"number": 4}, {"number": 0}, {"number": "1"}, {}), 7):
             result = await rpc(i, "mcpServer/tool/call", {"threadId": tid, "server": "maccy",
@@ -140,3 +140,6 @@ if __name__ == "__main__":
         raise SystemExit("Codex probe timed out") from None
     except (RuntimeError, OSError) as error:
         raise SystemExit(str(error)) from None
+    finally:
+        # The test-mode server keeps its receipts here. They hold only the synthetic items.
+        shutil.rmtree(Path.home() / "Library/Application Support/MaccyTesting", ignore_errors=True)
