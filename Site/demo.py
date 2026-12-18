@@ -47,7 +47,9 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
         line = line.rstrip()
         line = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", line)
         # Build progress: "[19 / 67] ErgonMCP", "[Planning deferred tasks]". It differs on every run.
-        if re.match(r"^\[(\d+\s*/\s*\d+|[A-Z][A-Za-z-]*( [a-z]+)*( \d+\s*/\s*\d+)?)\]( \S+)?$", line) or line.startswith(("Building for", "warning: ")):
+        # Build progress. The newer build system prints "[Compiling 3/9] X"; the older one prints
+        # "[8/31] Compiling ErgonCore X.swift". A result such as ["Acme","Northwind"] is neither.
+        if re.match(r"^\[\d+\s*/\s*\d+\]( |$)", line) or re.match(r"^\[[A-Z][A-Za-z-]*( [a-z]+)*( \d+\s*/\s*\d+)?\]( \S+)?$", line) or line.startswith(("Building for", "warning: ")):
             continue
         # Compiler warnings from the build, with their source excerpt and footnote. They belong to
         # the toolchain in use, not to what ergon prints.

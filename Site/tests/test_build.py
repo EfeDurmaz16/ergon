@@ -215,6 +215,7 @@ class DemoTests(unittest.TestCase):
         raw = (
             "== Scan /tmp/s/home/Timesheet\n[19\u2009/\u200967] ErgonMCP\n[Planning deferred tasks]\n"
             "/repo/Sources/X.swift:50:41: warning: result unused\n 50 |   await run()\n    |         `- warning: result unused\n\n[#NoUsage]: <https://docs.swift.org/x>\n"
+            "[8/31] Compiling ErgonCore ContextToken.swift\n[0/10] Write sources\n"
             'Build complete! (20,41 sec)\n["Acme","Northwind"]\n'
             "Server: /tmp/s/home/Timesheet/.build/out/Products/Debug/Timesheet mcp\n--ergon-path /repo\n"
         )
