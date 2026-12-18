@@ -293,6 +293,33 @@ struct PolicyGeneratorTests {
         #expect(log.strong == nil && log.repeats == nil)
     }
 
+    /// "Move the front window left" or "restore": a command with no arguments has nothing in the
+    /// call to tell a retry from a new request, so the 10 minute rule would refuse normal use.
+    /// `ergon add` makes such a write repeatable unless the developer says otherwise. It still asks
+    /// for approval every time.
+    @Test func aWriteWithNoArgumentsIsRepeatableUnlessTheDeveloperSaysOtherwise() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Window.swift", "enum Window {\n    /// Moves the front window to the left half.\n    static func moveLeft() {}\n}\n")
+        let moveID = "Sources/Timesheet/Window.swift#Window.moveLeft()"
+        try fixture.add(AddRequest(candidateID: moveID, effect: .write))
+        func action(_ name: String) throws -> ErgonManifest.Action {
+            let manifest = try #require(try fixture.workspace.loadManifest())
+            return try #require(manifest.actions.first { $0.name == name })
+        }
+        #expect(try action("moveLeft").repeats == .repeatable && action("moveLeft").repeatsInferred == true)
+        #expect(try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift")).contains(".repeatable()"))
+        // A write with arguments keeps the window.
+        #expect(try action("logTime").repeats == nil && action("logTime").repeatsInferred == nil)
+        // A bare re-add changes nothing, and the developer's own choice wins and is remembered.
+        #expect(try fixture.add(AddRequest(candidateID: moveID, effect: .write)).isEmpty)
+        try fixture.add(AddRequest(candidateID: moveID, effect: .write, repeats: .window))
+        #expect(try action("moveLeft").repeats == nil && action("moveLeft").repeatsInferred == nil)
+        #expect(try fixture.add(AddRequest(candidateID: moveID, effect: .write)).isEmpty)
+        try fixture.add(AddRequest(candidateID: moveID, effect: .write, repeats: .repeatable))
+        #expect(try action("moveLeft").repeats == .repeatable && action("moveLeft").repeatsInferred == nil)
+    }
+
     @Test func strongApprovalAndRepeatRulesAreForWritesOnly() throws {
         let fixture = try writeFixture()
         defer { fixture.cleanUp() }

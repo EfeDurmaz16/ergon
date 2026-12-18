@@ -347,12 +347,22 @@ public struct Workspace {
         }
         let accepted = try EffectGate.accepted(
             candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
-        let repeats: ErgonManifest.Action.Repeats?
+        var repeats: ErgonManifest.Action.Repeats?
+        var repeatsInferred: Bool?
         switch request.repeats {
         case .window?: repeats = nil
         case .exactlyOnce?: repeats = .exactlyOnce
         case .repeatable?: repeats = .repeatable
-        case nil: repeats = existing?.repeats
+        case nil:
+            repeats = existing?.repeats
+            repeatsInferred = existing?.repeatsInferred
+            // A write with no arguments is a command on the app as it is now ("move the window
+            // left", "restore"). Nothing in the call tells a retry from a new request, so the 10
+            // minute rule would refuse normal use. It still asks for approval every time.
+            if existing == nil, effect == .write, candidate.binding.inputs.isEmpty {
+                repeats = .repeatable
+                repeatsInferred = true
+            }
         }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
                                           snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
@@ -362,7 +372,8 @@ public struct Workspace {
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
-                                          readContext: readContext ? true : nil, acceptedEffects: accepted)
+                                          readContext: readContext ? true : nil, acceptedEffects: accepted,
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }

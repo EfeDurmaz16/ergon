@@ -165,6 +165,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var acceptedEffects: [String]?
         /// When the same write call counts as a duplicate. Absent means the 10 minute window.
         public var repeats: Repeats?
+        /// True when `ergon add` chose `repeatable` because the write takes no arguments, and the
+        /// developer has not chosen a rule. Absent once they pass one.
+        public var repeatsInferred: Bool?
 
         public enum Repeats: String, Codable, Sendable {
             /// The same arguments never run twice.
@@ -177,7 +180,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil) {
+                    acceptedEffects: [String]? = nil, repeatsInferred: Bool? = nil) {
+            self.repeatsInferred = repeatsInferred
             self.showChanges = showChanges
             self.readContext = readContext
             self.acceptedEffects = acceptedEffects

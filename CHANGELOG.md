@@ -14,6 +14,7 @@ First version meant for outside developers. Not tagged yet.
 
 ### Fixes found on real apps
 
+- A write with no arguments, such as "move the front window left", is repeatable by default: `ergon add` records it and says so, and `--window` or `--exactly-once` changes it. The 10 minute duplicate rule stays for writes with arguments, and its refusal now names `--repeatable`. Every write still asks for approval.
 - `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
 - `<App> mcp` runs the main run loop on the main thread, so a main actor tool body that touches AppKit no longer crashes.
 - A receipt log has one writer across processes: a second process that opens the same file is refused instead of writing over the first one's lines.

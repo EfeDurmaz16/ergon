@@ -66,6 +66,10 @@ struct SplitLogTests {
         let relaunched = try server(host, log: "receipts.jsonl", content: content)
         #expect(await call(relaunched, "pay").code == "duplicate", "an exactly-once write ran again after a relaunch")
         #expect(await call(relaunched, "log").code == "duplicate", "the 10 minute window did not survive a relaunch")
+        // Only the window's refusal tells the developer how to allow a repeat. For a write marked
+        // exactly once the refusal is the point.
+        #expect(await call(relaunched, "log").text?.contains("--repeatable") == true)
+        #expect(await call(relaunched, "pay").text?.contains("--repeatable") == false)
         #expect(await call(relaunched, "log", n: 2).text == "log 2")
         #expect(host.runs == ["pay:1", "log:1", "log:2"])
     }
