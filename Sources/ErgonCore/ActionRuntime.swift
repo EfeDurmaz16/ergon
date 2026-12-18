@@ -55,6 +55,7 @@ public final class ActionRuntime {
     private let store: ReceiptStore
     private let content: ReceiptContent
     private var staged: [UUID: DynamicTool.Call] = [:]
+    private let now: @Sendable () -> Date
 
     /// Validate actions without opening a receipt log. Names must be unique
     /// and every schema must be expressible exactly as JSON Schema.
@@ -74,7 +75,16 @@ public final class ActionRuntime {
     ///   file per process, shared with ``Ergon`` if both run.
     /// - Parameter content: what the log keeps of arguments and results. `.digests` stores
     ///   SHA-256 digests only, for apps whose data is private (clipboard, documents).
-    public init(actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full) throws {
+    public convenience init(actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full) throws {
+        try self.init(actions: tools, receiptsURL: receiptsURL, content: content, now: { Date() })
+    }
+
+    /// `now` decides which earlier successes are inside a tool's duplicate window. Tests pass a clock.
+    package init(
+        actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full,
+        now: @escaping @Sendable () -> Date
+    ) throws {
+        self.now = now
         self.content = content
         actions = try Self.describe(tools)
         if let reversible = tools.first(where: { $0.effect == .reversible }) {
@@ -124,7 +134,9 @@ public final class ActionRuntime {
         staged[approval.id] = call
         pendingApprovals.append(approval)
 
-        if await store.successReceipt(for: approval.idempotencyKey) != nil {
+        if let prior = await store.successReceipt(for: approval.idempotencyKey),
+            prior.timestamp >= successSince(for: tool)
+        {
             try await deny(approval.id)
             throw InvocationError.alreadyCompleted(name)
         }
@@ -163,7 +175,8 @@ public final class ActionRuntime {
         do {
             reservation = try await store.reserve(
                 intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
-                idempotencyKey: approval.idempotencyKey)
+                idempotencyKey: approval.idempotencyKey,
+                successSince: tools[approval.toolName].map(successSince) ?? .distantPast)
         } catch let error as ErgonError {
             _ = try? await store.append(
                 intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
@@ -202,6 +215,14 @@ public final class ActionRuntime {
     /// The verified receipt trail, oldest first.
     public func receipts() async -> [Receipt] {
         await store.all()
+    }
+
+    /// Successes at or after this time make the same call a duplicate.
+    private func successSince(for tool: DynamicTool) -> Date {
+        switch tool.duplicates {
+        case .exactlyOnce: .distantPast
+        case .within(let seconds): now().addingTimeInterval(-seconds)
+        }
     }
 
     // Consume the token before any suspension point, so a second approve or

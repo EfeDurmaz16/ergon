@@ -180,8 +180,10 @@ package actor ReceiptStore {
     /// claims the user approved something they were never asked about.
     package func reserve(intent: String, toolName: String, argumentsJSON: String,
                  idempotencyKey: String,
-                 decision: Receipt.Decision = .approved) throws -> Reservation {
-        if let prior = successByKey[idempotencyKey] {
+                 decision: Receipt.Decision = .approved,
+                 successSince: Date = .distantPast) throws -> Reservation {
+        // A success older than `successSince` is outside the caller's duplicate window.
+        if let prior = successByKey[idempotencyKey], prior.timestamp >= successSince {
             return .alreadySucceeded(prior)
         }
         if unresolvedPendingKeys.contains(idempotencyKey) {

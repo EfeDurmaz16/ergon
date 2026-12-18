@@ -285,7 +285,7 @@ public final class MCPServer {
                 action = try await runtime.stage(named: name, argumentsJSON: arguments.jsonString)
             } catch ActionRuntime.InvocationError.alreadyCompleted {
                 // Do not prompt again or leak the old result.
-                return ("Duplicate write. Already completed, no new execution.", true)
+                return ("Duplicate write. The same call already ran recently, so it was not run again.", true)
             } catch ActionRuntime.InvocationError.unresolved {
                 return ("Previous write unresolved. No new execution.", true)
             } catch let rejected as InputRejected {

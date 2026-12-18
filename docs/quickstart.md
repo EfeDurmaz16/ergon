@@ -116,7 +116,7 @@ The check runs before the action. For a write it runs before the approval sheet 
 
 - `<App> mcp` relays the client to the running app over a local socket.
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
-- A denied write does not run and leaves a `denied` receipt. An approved write runs once; the same call again is refused as a duplicate.
+- A denied write does not run and leaves a `denied` receipt. An approved write runs once. The same call with the same arguments within 10 minutes is refused as a duplicate, so a client's retry never runs twice; after that it can run again, after a new approval. For a write that must never repeat, such as a payment, call `.exactlyOnce()` on the tool.
 - When the app is closed, `<App> mcp` serves your reads itself and lists no writes. Open the app to use them.
 - The running app serves one AI client at a time. A second client, such as Claude Desktop while Codex is connected, gets an error on its first request that says so. Quit the first client or remove the app from it, then try again.
 
