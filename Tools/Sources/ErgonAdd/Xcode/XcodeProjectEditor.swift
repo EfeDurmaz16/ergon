@@ -36,6 +36,9 @@ struct XcodeProjectEdit {
     /// The target's Frameworks phase was added by ergon (XcodeGen leaves it out when nothing is
     /// linked), so taking ErgonMCP out takes the phase out too.
     var ownsFrameworksPhase = false
+    /// The local checkout the project used until now, when `dependency` replaces it. Its
+    /// reference goes even when the folder is gone and has another name than the repository.
+    var replacedPath: String?
 }
 
 /// The edited project text, and whether ergon now owns the target's Frameworks phase.
@@ -192,7 +195,7 @@ enum XcodeProjectEditor {
                 target.packageProductDependencies?.append(dependency)
             }
             // The package reference follows ergon.json: local or remote, URL, version or branch.
-            syncPackage(dependency, edit.dependency, project, root, projectFolder: projectFolder)
+            syncPackage(dependency, edit.dependency, project, root, projectFolder: projectFolder, replacedPath: edit.replacedPath)
             // Linked, also after the line was removed by hand. An unlinked build file still in
             // the project is reused, so its id stays.
             let frameworks = try frameworksPhase()
@@ -271,7 +274,7 @@ enum XcodeProjectEditor {
     /// can (so ids stay), and attaches the ErgonMCP product to it. A local package's product has
     /// no `package`: Xcode resolves it by name.
     private static func syncPackage(_ dependency: XCSwiftPackageProductDependency, _ wanted: ErgonManifest.Dependency,
-                                    _ project: PBXProj, _ root: PBXProject, projectFolder: String) {
+                                    _ project: PBXProj, _ root: PBXProject, projectFolder: String, replacedPath: String? = nil) {
         func drop(_ reference: XCRemoteSwiftPackageReference) {
             let used = project.nativeTargets.contains { ($0.packageProductDependencies ?? []).contains { $0 !== dependency && $0.package === reference } }
             guard !used else { return }
@@ -294,7 +297,8 @@ enum XcodeProjectEditor {
             }
         } else if let url = wanted.url {
             let identity = remoteIdentity(url)
-            for reference in root.localPackages where isErgonLocal(reference, identity: identity, projectFolder: projectFolder) {
+            for reference in root.localPackages where isErgonLocal(reference, identity: identity, projectFolder: projectFolder)
+                || replacedPath.map({ isErgonCheckout(reference, path: $0, projectFolder: projectFolder) }) == true {
                 root.localPackages.removeAll { $0 === reference }
                 project.delete(object: reference)
             }
