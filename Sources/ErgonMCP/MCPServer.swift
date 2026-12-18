@@ -14,6 +14,7 @@ public final class MCPServer {
     private let runtime: ActionRuntime
     private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
+    private let deviceOwner: DeviceOwnerCheck
     /// True while a write waits for its decision or runs.
     package private(set) var writing = false
     /// Set when the peer stops sending. Queued reads are still answered, but no new write starts,
@@ -49,8 +50,10 @@ public final class MCPServer {
     public init(
         name: String = "ergon", actions: [DynamicTool], exposing reads: Set<String>,
         allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .digests,
+        deviceOwner: DeviceOwnerCheck = .localAuthentication,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
+        self.deviceOwner = deviceOwner
         info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
         self.name = name
         self.confirmWrite = confirmWrite
@@ -192,7 +195,11 @@ public final class MCPServer {
     // A root object works with both revisions. Keep text for older clients and all writes.
     private static func describe(_ tool: ActionRuntime.Action) -> JSONValue {
         var description: [String: JSONValue] = [
-            "name": .string(tool.name), "description": .string(tool.description),
+            "name": .string(tool.name),
+            "description": .string(
+                tool.approval == .deviceOwner
+                    ? tool.description + " Each call needs the user's approval in the app and then Touch ID or the account password."
+                    : tool.description),
             "inputSchema": tool.inputSchema,
             "annotations": .object(
                 tool.effect == .read
@@ -291,7 +298,13 @@ public final class MCPServer {
             } catch let rejected as InputRejected {
                 return (rejected.reason, true)
             }
-            guard !Task.isCancelled, await confirmWrite(action), !Task.isCancelled else {
+            // A tool that requires the device owner asks for Touch ID or the password after the host
+            // approves. Accessibility can press the host's button, not the system's prompt.
+            let strong = tools.first { $0.name == name }?.approval == .deviceOwner
+            var allowed = !Task.isCancelled
+            if allowed { allowed = await confirmWrite(action) && !Task.isCancelled }
+            if allowed, strong { allowed = await deviceOwner.confirm(Self.ownerReason(action)) && !Task.isCancelled }
+            guard allowed else {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", true)
             }
@@ -308,6 +321,12 @@ public final class MCPServer {
             for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }
             return ("Write outcome could not be verified.", true)
         }
+    }
+
+    /// The text the system prompt shows under the app's name.
+    private static func ownerReason(_ approval: Approval) -> String {
+        let title = PreviewText.visible(approval.preview.title).prefix(120)
+        return "approve \"\(title)\" for an AI client"
     }
 
     private func success(_ id: JSONValue, _ result: [String: JSONValue]) -> String {

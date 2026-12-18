@@ -22,6 +22,8 @@ public final class ActionRuntime {
         /// Schema of a typed action's result. Legacy registrations omit it.
         public let outputSchema: JSONValue?
         public let effect: DynamicTool.Effect
+        public let approval: DynamicTool.ApprovalPolicy
+        public let duplicates: DynamicTool.DuplicatePolicy
     }
 
     public enum ConfigurationError: Error, Equatable, Sendable {
@@ -67,7 +69,8 @@ public final class ActionRuntime {
             guard tool.schema.isValid else { throw ConfigurationError.invalidSchema(tool.name) }
             return Action(
                 name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
-                outputSchema: tool.outputSchema, effect: tool.effect)
+                outputSchema: tool.outputSchema, effect: tool.effect, approval: tool.approval,
+                duplicates: tool.duplicates)
         }
     }
 
