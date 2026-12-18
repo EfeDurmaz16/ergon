@@ -177,10 +177,24 @@ The apps on this Mac that a client may reach through one MCP entry. The catalog 
 ### `ergon doctor`
 
 ```usage
-ergon doctor [--project path] [--binary path] [--json] [--fix [--clients] [--yes] [--dry-run]]
+ergon doctor [--project path] [--binary path] [--json | --report] [--fix [--clients] [--yes] [--dry-run]]
 ```
 
 Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`), the live app, the catalog and each client's config. Every problem has a name and a one-line fix. Changes nothing. Exits 1 when a check fails. The names are listed in [Connect a client](../../docs/connect.md#ergon-doctor).
+
+### `ergon completions`
+
+```usage
+ergon completions [zsh | bash | fish]
+```
+
+Print the completion script for a shell. It is made from the usage text, so it lists exactly the commands and flags this `ergon` takes.
+
+```sh
+ergon completions zsh > ~/.zsh/completions/_ergon      # a folder on $fpath
+ergon completions bash > ~/.ergon-completion.bash      # then source it from ~/.bashrc
+ergon completions fish > ~/.config/fish/completions/ergon.fish
+```
 
 ### `ergon connect`
 

@@ -136,6 +136,10 @@ build the signing states are hints; on any other build they are warnings.
 | `nested_sandbox_client` | A client entry starts the sandboxed app under `sandbox-exec`, where it crashes | Start it unsandboxed: `ergon connect <client> --per-app` |
 | `launch_target_under_tmp` | The catalog entry's app is under a temporary folder, where its bundle id does not resolve; `--launch` uses the path | Register the installed copy before shipping |
 
+To report a problem, paste what `ergon doctor --report` prints. It has the versions, the shape of
+the project and every state that is not ok. The project folder, your home folder, temporary
+folders and your account name are replaced, so it is safe to post.
+
 ### `ergon doctor --fix`
 
 Some states have a fix that is one safe command. `--fix` shows each one, asks, runs it, and
@@ -197,6 +201,13 @@ To undo, copy the backup over the file, or delete the entry.
 `--live-list` (Codex only) also sets `features.mcp_tool_list_changed = true`. Codex 0.172 ships that feature off and marks it as in development. Without it an open Codex session keeps the tool list it started with, so an app you allow later appears in the next session.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
+
+The sandbox and signing states were run on a real build: the `Sandboxed` fixture, built Release and
+signed ad hoc with its entitlements and the hardened runtime. `ergon doctor --binary` reported
+the container receipts, `sandbox_catalog_register`, `get_task_allow` and `no_timestamp`; the same
+app signed again without entitlements reported `entitlements_dropped` and `hardened_runtime_off`;
+a Codex entry that wraps it in `sandbox-exec` reported `nested_sandbox_client`. The container is
+named under the account's home folder, not `$HOME`, because macOS keeps containers there.
 
 ### Taking the entry out again
 

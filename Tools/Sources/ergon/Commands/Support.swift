@@ -50,7 +50,7 @@ usage:
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
   ergon catalog mcp
-  ergon doctor [--project path] [--binary path] [--json]
+  ergon doctor [--project path] [--binary path] [--json | --report]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
@@ -58,6 +58,7 @@ usage:
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon completions [zsh | bash | fish]
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
 
@@ -65,7 +66,7 @@ usage:
             most likely to work as a first read, let you pick, add them, build the app, call each
             read once and record what it returned as its example, verify through Codex, then
             register the app in the catalog and allow its reads. It ends with the one command
-            left: ergon connect <client>. It adds reads only; a write is added with ergon add.
+            left: ergon connect <client>. Reads are added for you; one write is offered, never picked.
             --pick chooses without the question: a number from the list, a function name, or a
             candidate id, with the arguments for its first call after `=` when the generated
             ones would not do. --yes answers every question yes, and with no --pick takes the
@@ -207,12 +208,18 @@ usage:
   doctor    Check the toolchain, ergon.json, generated files, the built app (`mcp --check`), the live
             app, the catalog and each client's config. Every problem has a name and a one-line fix.
             Changes nothing. Exits 1 when a check fails.
+            --report prints the result as text to paste into an issue: versions, the shape of
+            the project and every state that is not ok, with the project folder, your home
+            folder, temporary folders and your account name replaced.
             --fix runs the fixes that are one safe command: regenerate, add marked functions,
             build, register and allow reads in the catalog, tighten a folder. Each command is
             shown first and you are asked before it runs (--yes skips the question, --dry-run
             only lists them). It never grants a write and never changes the Ergon dependency. A
             fix that edits an AI client's config file runs only with --clients as well. It checks
             again afterwards and prints what is left.
+  completions  Print the completion script for a shell, made from this usage text. For zsh, save
+            it as _ergon in a folder on $fpath; for bash, source it; for fish, save it as
+            ~/.config/fish/completions/ergon.fish.
   connect   Add the MCP entry to a client's config. By default the one catalog entry
             (`ergon catalog mcp`) that reaches every allowed app; --per-app adds this project's
             app on its own instead. The file is backed up beside itself first, the diff is shown,
