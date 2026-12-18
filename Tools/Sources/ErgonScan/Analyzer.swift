@@ -275,6 +275,13 @@ struct TypeMapper {
                 return .fail(issue(.unsupportedType, context, "`IntentFile` carries file contents, which MCP clients do not send as a tool argument",
                                    "add a variant of the intent or a function that takes a file path or URL string"))
             }
+            if let geometry = geometry(short) {
+                // These encode themselves as bare arrays, so Ergon gives them named fields.
+                // A parameter gets the same fields. Inside a Codable struct the struct decodes it itself.
+                if context.direction == .output || visiting.isEmpty { return .ok(geometry) }
+                return .fail(issue(.unsupportedType, context, "`\(name)` inside a Codable input decodes as a bare array, not as named fields",
+                                   "take it as its own parameter, or store its numbers as separate properties"))
+            }
             if frameworkObjects.contains(short) {
                 return .fail(issue(.unsupportedType, context, "`\(name)` is a framework object, not a JSON value",
                                    "take an identifier or value the app can use to find the \(short), and look it up inside the function"))
@@ -424,10 +431,25 @@ struct TypeMapper {
         case "UUID": return .string(swift: name, format: "uuid")
         case "Data": return .string(swift: name, format: "base64")
         case "Void": return .void
+        default: return nil
+        }
+    }
+
+    /// `NSRange`, and `CGSize`, `CGPoint` and `CGRect` under either name, as objects of their numbers.
+    private func geometry(_ name: String) -> ErgonType? {
+        func numbers(_ names: [String]) -> [ObjectProperty] { names.map { ObjectProperty(name: $0, type: .number(swift: "CGFloat")) } }
+        switch name {
         case "NSRange":
             return .object(name: "NSRange", properties: [
                 ObjectProperty(name: "location", type: .integer(swift: "Int")),
                 ObjectProperty(name: "length", type: .integer(swift: "Int")),
+            ])
+        case "CGSize", "NSSize": return .object(name: "CGSize", properties: numbers(["width", "height"]))
+        case "CGPoint", "NSPoint": return .object(name: "CGPoint", properties: numbers(["x", "y"]))
+        case "CGRect", "NSRect":
+            return .object(name: "CGRect", properties: [
+                ObjectProperty(name: "origin", type: .object(name: "CGPoint", properties: numbers(["x", "y"]))),
+                ObjectProperty(name: "size", type: .object(name: "CGSize", properties: numbers(["width", "height"]))),
             ])
         default: return nil
         }
