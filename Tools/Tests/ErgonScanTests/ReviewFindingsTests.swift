@@ -74,4 +74,21 @@ struct ScanReviewFindings {
         #expect(unbroken.hasSuffix("word...") && unbroken.count <= 303)
         #expect(Descriptions.shortened("Short.", to: 300) == "Short.")
     }
+
+    /// A client sees the argument label, the name the developer chose for callers.
+    @Test func inputsAreNamedByTheirLabels() throws {
+        let report = ErgonScanner.scan(sources: [SourceFile(path: "Sources/App/Tiler.swift", text: """
+        public struct Tiler {
+            public init() {}
+            public func place(placement name: String, on screen: Int = 0, _ quiet: Bool, upTo count: Int = 3, size: Int) -> String { name }
+            public func pair(first a: Int, first b: Int) -> Int { a + b }
+        }
+        """)])
+        let place = try #require(report.candidates.first { $0.qualifiedName == "Tiler.place" })
+        #expect(place.binding.inputs.map(\.name) == ["placement", "screen", "quiet", "count", "size"])
+        #expect(place.binding.inputs.map(\.swiftLabel) == ["placement", "on", nil, "upTo", "size"])
+        #expect(place.binding.inputs.map(\.required) == [true, false, true, false, true])
+        let pair = try #require(report.candidates.first { $0.qualifiedName == "Tiler.pair" })
+        #expect(pair.binding.inputs.map(\.name) == ["first", "b"])
+    }
 }
