@@ -36,6 +36,9 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
     case toolFailed = "tool_failed"
     /// The outcome could not be recorded or read back. Check the app before retrying.
     case unverified
+    /// The user turned AI access, or this tool, off in the app's settings. Do not retry; the
+    /// text says where the switch is.
+    case accessOff = "access_off"
 }
 
 /// The host chooses the tools and owns all write confirmations. One server can answer several
@@ -85,6 +88,10 @@ public final class MCPServer {
     /// When set, writes stay listed but every write call fails with this text before anything
     /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
     package var writesUnavailableMessage: String?
+    /// The app's name, for messages a client shows its user.
+    let appName: String
+    /// Where the user's own choices live. See ``AccessSettings``.
+    let accessDirectory: URL
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
@@ -119,6 +126,8 @@ public final class MCPServer {
         info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
         self.name = name
         self.confirmWrite = confirmWrite
+        appName = name
+        accessDirectory = receiptsURL.deletingLastPathComponent()
         guard reads.isDisjoint(with: writes) else { throw ConfigurationError.invalidSelection }
         let names = reads.union(writes)
         // Validate every registered action first, so a duplicate name cannot widen the selection.
@@ -147,6 +156,20 @@ public final class MCPServer {
 
     /// Like ``handle(_:)`` for one of several peers. Give each connection its own session.
     public func handle(_ line: String, session: Session) async -> String? {
+        // Every receipt this request writes names the client, as the client named itself.
+        await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
+            await respond(line, session: session)
+        }
+    }
+
+    /// One line, no invisible characters, at most 64 characters, or nil when there is no name.
+    static func receiptName(_ name: String?) -> String? {
+        guard let name, !name.isEmpty else { return nil }
+        let line = name.map { $0.isNewline || $0 == "\t" ? " " : $0 }
+        return String(PreviewText.visible(String(line)).prefix(64))
+    }
+
+    private func respond(_ line: String, session: Session) async -> String? {
         guard let value = JSONValue(jsonString: line) else { return failure(.null, -32700, "Parse error") }
         guard case .object(let request) = value, request["jsonrpc"] == .string("2.0"),
             let method = request["method"]?.stringValue
@@ -206,13 +229,15 @@ public final class MCPServer {
             return failure(id, -32002, "Server not initialized")
         }
 
+        // Read on every request, so a switch the user flips applies to a client that is already connected.
+        let access = AccessSettings.load(from: accessDirectory)
         switch method {
         case "server/discover" where version != nil:
             result["supportedVersions"] = versions
             result["capabilities"] = features
         case "tools/list":
             guard params["cursor"] == nil else { return failure(id, -32602, "Invalid cursor") }
-            result["tools"] = .array(tools.map(Self.describe))
+            result["tools"] = .array(tools.filter { access.allows($0.name) }.map(Self.describe))
         case "tools/call":
             guard let name = params["name"]?.stringValue, let tool = tools.first(where: { $0.name == name }) else {
                 return failure(id, -32602, "Unknown tool")
@@ -222,7 +247,12 @@ public final class MCPServer {
             }
             let text: String
             var problem: Problem?
-            if let unavailableMessage {
+            if let refusal = accessRefusal(name, access) {
+                // The user turned this off in the app's settings. Its own code, so a client does not
+                // ask again as it might after a refused prompt.
+                problem = Problem(.accessOff)
+                text = refusal
+            } else if let unavailableMessage {
                 problem = Problem(.appNotRunning)
                 text = unavailableMessage
             } else if tool.effect == .irreversible, let writesUnavailableMessage {

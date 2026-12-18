@@ -1,0 +1,97 @@
+import Foundation
+
+public enum LogRenderer {
+    /// Plain text: a header, one line per call (local time, tool, read or write, result, latency),
+    /// then the folder, counts by result and one chain line per file. `limit` keeps the most
+    /// recent calls; the counts still cover the whole log. No color codes.
+    public static func table(_ report: LogReport, limit: Int?, timeZone: TimeZone) -> String {
+        let shown = limited(report.entries, limit)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+
+        var lines: [String] = []
+        if shown.isEmpty {
+            lines.append("No calls recorded yet.")
+        } else {
+            let rows = shown.map { entry in
+                [formatter.string(from: entry.time), printable(entry.tool), entry.kind.rawValue, entry.result.label,
+                 latency(entry)]
+            }
+            let header = ["TIME", "TOOL", "KIND", "RESULT", "LATENCY"]
+            let widths = header.indices.map { column in
+                ([header] + rows).map { $0[column].count }.max() ?? 0
+            }
+            for row in [header] + rows {
+                let left = row.dropLast().enumerated().map { column, text in
+                    text.padding(toLength: widths[column], withPad: " ", startingAt: 0)
+                }
+                let last = row[row.count - 1]
+                let right = String(repeating: " ", count: widths[row.count - 1] - last.count) + last
+                lines.append((left + [right]).joined(separator: "  "))
+            }
+        }
+
+        lines.append("")
+        lines.append("Folder: \(report.directory)")
+        lines.append(counts(report.entries))
+        if shown.count < report.entries.count {
+            lines.append("Showing the last \(shown.count).")
+        }
+        if report.entries.contains(where: { $0.result == .interrupted }) {
+            lines.append("interrupted: approved, but the process stopped before it recorded an outcome. "
+                + "Ergon will not run that exact call again.")
+        }
+        for file in report.files {
+            var line = "\(printable(file.name)): \(file.receipts) receipt\(file.receipts == 1 ? "" : "s"), "
+                + file.chain.summary
+            if file.ignoredTornLine { line += ", unfinished last line ignored" }
+            lines.append(line + ".")
+        }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The report as pretty-printed JSON with sorted keys and ISO 8601 times, with `entries`
+    /// cut to the most recent `limit`. It holds the same summary as the table, nothing more.
+    public static func json(_ report: LogReport, limit: Int?) throws -> String {
+        var shown = report
+        shown.entries = limited(report.entries, limit)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return String(decoding: try encoder.encode(shown), as: UTF8.self) + "\n"
+    }
+
+    private static func limited(_ entries: [LogEntry], _ limit: Int?) -> [LogEntry] {
+        guard let limit else { return entries }
+        return Array(entries.suffix(max(0, limit)))
+    }
+
+    /// Nothing ran for a denied, refused or interrupted call, so a latency would mislead.
+    private static func latency(_ entry: LogEntry) -> String {
+        switch entry.result {
+        case .denied, .notRun, .interrupted: "-"
+        case .ran, .approved, .failed, .undone: "\(entry.latencyMS) ms"
+        }
+    }
+
+    private static func counts(_ entries: [LogEntry]) -> String {
+        let parts = LogEntry.Result.allCases.compactMap { result -> String? in
+            let count = entries.filter { $0.result == result }.count
+            return count == 0 ? nil : "\(count) \(result.label)"
+        }
+        let total = "\(entries.count) call\(entries.count == 1 ? "" : "s")"
+        return parts.isEmpty ? total + "." : total + ": " + parts.joined(separator: ", ") + "."
+    }
+
+    /// The log is a file anyone with the user's access can edit, so a tool name could carry
+    /// terminal escape sequences or bidirectional overrides. Show those as `?`.
+    static func printable(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { scalar in
+            let bidi = (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+            return scalar.properties.generalCategory == .control || bidi ? "?" : scalar
+        }))
+    }
+}

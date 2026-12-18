@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """A stand-in Ergon app server: `fake_app.py <log file> mcp`. Logs every request it receives."""
 import json
+import os
+import stat
 import sys
 
 log_path = sys.argv[1]
+# Like an Ergon app's `mcp`: decide once at start whether the app is open, by its live socket.
+SOCKET = os.environ.get("FAKE_APP_SOCKET")
+APP_OPEN = SOCKET is not None and os.path.exists(SOCKET) and stat.S_ISSOCK(os.stat(SOCKET).st_mode)
 TOOLS = [
     {"name": "echo", "description": "Echo text", "annotations": {"readOnlyHint": True},
      "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 5}},
@@ -47,8 +52,13 @@ for line in sys.stdin:
             else:
                 reply(message_id, {"content": [{"type": "text", "text": text}],
                                    "structuredContent": {"value": text}})
-        elif name == "save":
+        elif name == "save" and SOCKET is None:
             reply(message_id, {"isError": True, "content": [{"type": "text", "text": "Write denied by host."}]})
+        elif name == "save" and APP_OPEN:
+            reply(message_id, {"content": [{"type": "text", "text": "saved"}]})
+        elif name == "save":
+            reply(message_id, {"isError": True, "content": [{"type": "text", "text": "Fake is not running."}],
+                               "_meta": {"dev.ergon/error": {"code": "app_not_running"}}})
         else:
             reply(message_id, error={"code": -32602, "message": "Unknown tool"})
     else:

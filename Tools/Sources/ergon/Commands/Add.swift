@@ -30,10 +30,10 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     if manifest.target.kind == .swiftpm, let name = manifest.target.name {
         binary = workspace.root + "/.build/debug/" + name
         print("  swift build --package-path \(workspace.root)")
-    } else if let command = workspace.xcodeBuildCommand(manifest), let built = workspace.xcodeBinary(manifest) {
+    } else if let build = workspace.xcodeBuild(manifest), let built = workspace.xcodeBinary(manifest) {
         binary = built
-        print("  \(command)")
-        print("  (Add your usual signing flags if the target signs with a team.)")
+        print("  \(build.command)")
+        for note in build.notes { print("  (\(note))") }
     } else {
         binary = "<path to \(manifest.app).app>/Contents/MacOS/\(manifest.app)"
         print("  One time in Xcode: File > Add Package Dependencies..., enter \(manifest.ergon.url ?? manifest.ergon.path ?? "https://github.com/EfeDurmaz16/ergon.git"),")
@@ -60,10 +60,24 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet, or in a panel when it has no window.")
         print("When the app is closed, `mcp` serves reads only. A write fails with a message to open the app.")
+        print("The same write call within 10 minutes of a success is refused as a duplicate. Change that per write with --exactly-once or --repeatable; add --strong to also ask for Touch ID or the password.")
+        for action in manifest.actions where action.effect == .write {
+            for line in writeRuleLines(action) { print("  \(action.name) \(line)") }
+        }
     }
     let hooks = manifest.actions.flatMap { action -> [String] in
         let name = action.name.prefix(1).uppercased() + action.name.dropFirst()
         return (action.check == true ? ["ErgonCheck\(name)"] : []) + (action.preview == true ? ["ErgonPreview\(name)"] : [])
+    }
+    if manifest.actions.contains(where: { $0.receiver != nil }) {
+        print("")
+        print("Actions with --receiver run on the live object the user is working in, found again on every call. With no document or window open, the call fails with a message to open one.")
+        if manifest.actions.contains(where: { $0.receiver == .hook }) {
+            print("--receiver hook: conform ErgonActions to the ErgonReceiver<Type> protocol in \(Workspace.actionsFile). Until then every such call fails, and `mcp --check` says so.")
+        }
+    }
+    if manifest.actions.contains(where: { $0.context != nil }) {
+        print("Writes with --context selection are pinned to the document, text and selection shown in the approval prompt. If any of them changed before the write runs, nothing is written and the client gets context_changed.")
     }
     if !hooks.isEmpty {
         print("")
@@ -73,17 +87,46 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     }
 }
 
-/// The `warning:` lines the built app's `mcp --check` prints for hooks it asks for but never
-/// got, and whether a check is among them (the app then exits nonzero).
+/// `--strong | --no-strong` and one of `--exactly-once | --repeatable | --window`, as `ergon add`
+/// takes them. Absent flags are nil, so a re-add keeps what ergon.json has.
+func writeRules(_ options: Options) -> (strong: Bool?, repeats: AddRequest.RepeatRule?) {
+    if options.flags.contains("--strong") && options.flags.contains("--no-strong") {
+        fail("Pass --strong or --no-strong, not both.", code: 64)
+    }
+    let strong: Bool? = options.flags.contains("--strong") ? true : options.flags.contains("--no-strong") ? false : nil
+    let rules: [(String, AddRequest.RepeatRule)] = [
+        ("--exactly-once", .exactlyOnce), ("--repeatable", .repeatable), ("--window", .window),
+    ]
+    let chosen = rules.filter { options.flags.contains($0.0) }
+    if chosen.count > 1 {
+        fail("Pass one of --exactly-once, --repeatable and --window, not \(chosen.map(\.0).joined(separator: " and ")).", code: 64)
+    }
+    return (strong, chosen.first?.1)
+}
+
+/// One line per write rule that differs from the default, for `ergon list` and the next steps.
+func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
+    var lines: [String] = []
+    if action.strong == true { lines.append("strong: asks for Touch ID or the password after the prompt") }
+    switch action.repeats {
+    case .exactlyOnce?: lines.append("repeats: exactly once, the same arguments never run twice")
+    case .repeatable?: lines.append("repeats: repeatable, every approved call runs")
+    case nil: break
+    }
+    return lines
+}
+
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
-                                           "--preview", "--no-preview"],
+                                           "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
+                                           "--repeatable", "--window"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect", "--limit"])
+                                 "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
         case "add":
+            if options.positional.isEmpty { return try runInteractiveAdd(workspace, options: options) }
             guard options.positional.count == 1 else { fail("ergon add takes one candidate id\n\n" + usage, code: 64) }
             if options.flags.contains("--read") && options.flags.contains("--write") { fail("Pass --read or --write, not both.", code: 64) }
             let effect: ErgonManifest.Action.Effect? = options.flags.contains("--read") ? .read : options.flags.contains("--write") ? .write : nil
@@ -99,12 +142,15 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if options.flags.contains(on) && options.flags.contains(off) { fail("Pass \(on) or \(off), not both.", code: 64) }
                 return options.flags.contains(on) ? true : options.flags.contains(off) ? false : nil
             }
+            let rules = writeRules(options)
             let manifest = try workspace.add(AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
-                check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview")))
+                check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
+                strong: rules.strong, repeats: rules.repeats,
+                receiver: options.values["--receiver"], context: options.values["--context"]))
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -125,6 +171,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 let hook = action.name.prefix(1).uppercased() + action.name.dropFirst()
                 if action.check == true { print("\tcheck: ErgonCheck\(hook)") }
                 if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
+                if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
+                if let context = action.context { print("\tcontext: \(context.rawValue)") }
+                for line in writeRuleLines(action) { print("\t" + line) }
             }
         default:
             fail(usage, code: 64)

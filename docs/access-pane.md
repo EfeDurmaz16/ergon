@@ -1,0 +1,98 @@
+# The AI access pane
+
+`ErgonAccessView` is a SwiftUI settings pane for the person who uses your app. They never install the `ergon` CLI, so this is where they see what AI clients can reach in your app and where they turn it off.
+
+It needs macOS 14 and no model. It is in the `ErgonAccess` library.
+
+![The pane in a settings window: one master switch, four AI apps with Add and Remove, two actions with a switch each, what the shared catalog serves, and three recent calls](images/access-pane.png)
+
+## Add it
+
+Add the `ErgonAccess` product to your app target, next to `ErgonMCP`:
+
+```swift
+.executableTarget(
+    name: "Timesheet",
+    dependencies: [
+        .product(name: "ErgonMCP", package: "ergon"),
+        .product(name: "ErgonAccess", package: "ergon"),
+    ])
+```
+
+Then one line in your Settings scene, with the same values you pass to `MCPServer.serveIfRequested`. With `ergon add`, those are the generated `ErgonActions` members:
+
+```swift
+import ErgonAccess
+
+Settings {
+    ErgonAccessView(
+        name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes)
+}
+```
+
+If you pass `receiptsDirectory` to the server, pass the same folder to the view.
+
+## What the user sees
+
+| Section | What it shows | What they can do |
+|---|---|---|
+| Let AI apps use the app | One switch for everything | Turn all access off and on |
+| AI Apps | Codex, Claude Desktop, Claude Code and Cursor, each as Added, Not added, or Not found on this Mac | Add or remove this app's own entry |
+| What They Can Do | Every action you exposed, as "Reads only. Does not ask." or "Changes data. Asks you every time." | Turn one action off |
+| Shared Catalog | Only when the app is in the [local catalog](local-catalog.md): what `ergon catalog mcp` serves of it, for every client and for each client with its own grant | Nothing. `ergon catalog allow` and `deny` change it |
+| Recent Activity | The last calls: action, time, and Read, Approved, Denied, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
+
+## The switches are enforced by the server
+
+The pane writes `access.json` next to the receipt log, in `~/Library/Application Support/<name>/Ergon`. Every Ergon server for the app reads it on each request: the one in the running app, and the `<App> mcp` process a client starts.
+
+- With everything off, `tools/list` is empty and every call fails before any of your code runs, with `AI access is turned off in <App>. Turn it on in <App>'s settings to use its tools.`
+- With one action off, that action is not listed and a call to it fails with `<tool> is turned off in <App>'s settings.`
+- A change applies to the next request, also for a client that is already connected. A client that cached the tool list keeps showing a tool until it asks again, but calling it fails.
+- A missing file means the user never changed anything, so everything you exposed is on. A file that cannot be read turns everything off.
+
+Turning access off does not remove the app from a client's config. Removing the entry in "AI Apps" does.
+
+## The shared catalog section
+
+The pane reads the catalog's two files and never writes them: the app's entry `apps/<id>.json` and the user's `allowed.json`. It repeats the catalog's rules. A grant counts while its command is the registered command, and a tool counts while its effect is the one that was allowed.
+
+| The section shows | When |
+|---|---|
+| Nothing, the section is hidden | The app has no entry in the catalog. A sandboxed app is in this case, because it cannot see the shared catalog folder |
+| "Not allowed" | Registered, no grant |
+| "Allowed for another copy" | A grant exists for another executable, so the catalog serves nothing |
+| One row per grant | "Every AI app" for the every-client grant, then one row per client key. A client's own grant replaces the every-client grant for that client |
+| "cannot be read" | The entry or `allowed.json` is damaged or has a format the pane does not know. The catalog serves nothing then either |
+
+The switches in the pane also hold for the catalog, because the catalog calls the app's own `mcp` server.
+
+## Adding the app to a client
+
+"Add..." asks first, then writes one entry named after the app in kebab case (`Timesheet` becomes `timesheet`), with the path of the running executable and `mcp`:
+
+| Client | File | How |
+|---|---|---|
+| Codex | `~/.codex/config.toml`, or `$CODEX_HOME/config.toml` | Appends a `[mcp_servers.<name>]` table |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | Adds one member under `mcpServers` |
+| Cursor | `~/.cursor/mcp.json` | Adds one member under `mcpServers` |
+| Claude Code | `~/.claude.json` | Read only. The pane copies a `claude mcp add` command instead, because Claude Code rewrites that file while it runs |
+
+Every write:
+
+- copies the file first to `<file>.ergon-backup-<date>-<time>` in the same folder,
+- edits the text in place, so key order, spacing and every other entry stay as they were,
+- checks the result before saving: it must parse, and differ from the original only in this app's entry. If the check fails, nothing is written,
+- follows a symlinked config to its target and keeps the file's permissions.
+
+A file that is not valid JSON, or a `config.toml` that lists its servers as an inline table or dotted keys, is never edited. The pane says so and offers "Copy Setup".
+
+The entry holds the path the app is running from. If the user moves the app, the row reads "Added, but it opens another copy" and "Update..." repoints it.
+
+## Limits
+
+- A sandboxed app cannot read or write the client configs. Every row then offers "Copy Setup" with the text to paste.
+- "Added" means the client's config has the entry. It does not mean the client is running or connected right now.
+- Activity does not say which client made a call, because receipts do not record the client.
+- Activity reads the end of the receipt log and does not verify the hash chain. `ergon log` does.
+- The pane refreshes every two seconds while it is open.
