@@ -112,6 +112,28 @@ public struct ServerEntry: Sendable, Equatable, Codable {
         (args == Self.catalogArguments || args == Self.catalogArguments + ["--lazy"] || args == Self.catalogArguments + ["--eager"])
             && (command as NSString).lastPathComponent == "ergon"
     }
+
+    /// True when the entry is one `ergon connect` wrote, told by its form: it carries the
+    /// catalog's own name, starts `ergon`, has the catalog's arguments, or starts an app's own
+    /// binary with the one argument `mcp`. Anything else in a client's config (a server run
+    /// through npx, a script) is the user's, whatever its name, and is never rewritten, removed
+    /// or judged.
+    public var isErgons: Bool {
+        name == Self.catalogName || (command as NSString).lastPathComponent == "ergon" || args == Self.catalogArguments
+            || (args == ["mcp"] && command.contains("/"))
+    }
+
+    /// Why an existing entry of `name` must be left alone, or nil when Ergon may rewrite or
+    /// remove it. `current` is nil for an entry with no command (a remote server).
+    static func refusal(name: String, current: ServerEntry?) -> ConnectError? {
+        guard let current else {
+            guard name != catalogName else { return nil }
+            return ConnectError("There is already a server named \"\(name)\" that is not started by a command, so Ergon did not write it. It is left as it is.")
+        }
+        guard !current.isErgons else { return nil }
+        let line = ([current.command] + current.args).joined(separator: " ")
+        return ConnectError("There is already a server named \"\(name)\" that Ergon did not write (\(line)). It is left as it is.")
+    }
 }
 
 public struct ConnectError: Error, CustomStringConvertible, Equatable {

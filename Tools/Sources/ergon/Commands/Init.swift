@@ -30,9 +30,15 @@ enum InitPlan {
     }
 
     /// The candidates `--yes` tries, in order, when no `--pick` names one.
-    static func unattended(_ ranked: [Candidate]) -> [Candidate] {
-        // Among those with no sign of writing, the easiest to call first; ties keep the ranking.
-        let safe = ranked.enumerated().filter { $0.element.effectHints.isEmpty }
+    /// `source` reads a candidate's file; a candidate whose file cannot be read is not tried.
+    static func unattended(_ ranked: [Candidate], source: (String) -> String?) -> [Candidate] {
+        // Among those init may call with nobody watching, the easiest to call first; ties keep the ranking.
+        var files: [String: String?] = [:]
+        let safe = ranked.enumerated().filter { item in
+            let text = files[item.element.file] ?? source(item.element.file)
+            files[item.element.file] = text
+            return unattendedBlock(item.element, source: text) == nil && firstCallBlock(item.element) == nil
+        }
         return Array(safe.sorted {
             (likelyUnstable($0.element) ? 1 : 0, callCost($0.element), $0.offset) < (likelyUnstable($1.element) ? 1 : 0, callCost($1.element), $1.offset)
         }.map(\.element).prefix(unattendedTries))
@@ -145,10 +151,10 @@ func runInit(_ arguments: [String]) async {
         } else if !existing.isEmpty {
             print("ergon.json already has \(existing.count) tool(s): \(manifest!.actions.map(\.name).joined(separator: ", ")). Nothing new is picked; pass --pick to add one.")
         } else if yes || dryRun {
-            autoQueue = InitPlan.unattended(ranked)
+            autoQueue = InitPlan.unattended(ranked) { try? String(contentsOfFile: workspace.root + "/" + $0, encoding: .utf8) }
             guard let first = autoQueue.first else {
                 fail(ranked.isEmpty ? "The scan found nothing it can bind. `ergon scan` gives the reason for each candidate."
-                    : "Every candidate shows a sign of changing something, so none is picked for you. Pass --pick, or run `ergon add`.")
+                    : "--yes picks only a function that plainly reads the app's own data, and none of the \(ranked.count) candidates qualifies: each shows a sign of changing something, runs on a live object, belongs to a type that drives the app or the system, or sits in a file that reaches AppKit or a system service. Nothing was added or run. Choose one yourself: `ergon init` without --yes, or --pick <name>.")
             }
             autoQueue.removeFirst()
             print("Picked for you (--yes): \(first.id)")
@@ -200,7 +206,7 @@ func runInit(_ arguments: [String]) async {
         var binary = ""
         while true {
             step("Build")
-            let status = buildApp(workspace, manifest)
+            let status = buildApp(workspace, manifest, summary: true)
             guard status == 0 else { fail("\nThe build failed (status \(status)). Fix it, then run `ergon init` again: the tools stay added.") }
             binary = appBinary(options, workspace, manifest)
 
@@ -209,6 +215,11 @@ func runInit(_ arguments: [String]) async {
             for action in manifest.actions where action.effect == .read && action.verify == nil {
                 let pick = picks.first { $0.candidate.id == action.id }
                 let candidate = pick?.candidate ?? report.candidates.first { $0.id == action.id }
+                if let candidate, let reason = InitPlan.firstCallBlock(candidate) {
+                    print("\(action.name): not called here, because \(reason). Open the app and call it yourself: ergon call \(action.name) --arguments '{...}'")
+                    unusable.append(action)
+                    continue
+                }
                 guard let callArguments = InitPlan.firstArguments(pick, candidate: candidate) else {
                     print("\(action.name): an input has no simple example value. Call it yourself: ergon call \(action.name) --arguments '{...}'")
                     unusable.append(action)
@@ -234,9 +245,10 @@ func runInit(_ arguments: [String]) async {
                     print("Not recorded. Later: " + recordExampleCommand(action, arguments: callArguments, value: value))
                     continue
                 }
-                var request = AddRequest(candidateID: action.id, name: action.name, effect: action.effect,
+                let request = AddRequest(candidateID: action.id, name: action.name, effect: action.effect,
                                          example: .init(arguments: callArguments, expected: value))
-                request.acceptEffect = true
+                // Not accepted here: what the developer accepted when adding is in ergon.json, and
+                // a sign of writing that appeared since then must stop this, not pass with it.
                 let next = try workspace.add(request)
                 _ = try applyPlan(workspace, next, options: options)
                 manifest = next
@@ -270,13 +282,13 @@ func runInit(_ arguments: [String]) async {
             if let withWrite = try initOfferWrite(workspace: workspace, manifest: manifest, report: report, options: options, confirm: confirm) {
                 manifest = withWrite
                 step("Build")
-                if buildApp(workspace, manifest) != 0 {
+                if buildApp(workspace, manifest, summary: true) != 0 {
                     // The read is verified and must stay usable: the write goes back out.
                     let added = manifest.actions.filter { action in !before.actions.contains { $0.id == action.id } }
                     for action in added { _ = try applyPlan(workspace, try workspace.remove(name: action.name), options: options) }
                     print("\nThe build failed with the write in it, so it was taken back out (\(added.map(\.name).joined(separator: ", "))). The usual cause is a missing ErgonReceiver hook.")
                     manifest = try workspace.loadManifest() ?? before
-                    guard buildApp(workspace, manifest) == 0 else { fail("\nThe build still fails. Fix it, then run `ergon init` again.") }
+                    guard buildApp(workspace, manifest, summary: true) == 0 else { fail("\nThe build still fails. Fix it, then run `ergon init` again.") }
                 } else {
                     binary = appBinary(options, workspace, manifest)
                     step("Verify the write, app closed")

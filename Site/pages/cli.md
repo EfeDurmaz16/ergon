@@ -190,6 +190,14 @@ ergon doctor [--project path] [--binary path] [--json | --report] [--fix [--clie
 
 Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`), the live app, the catalog and each client's config. Every problem has a name and a one-line fix. Changes nothing. Exits 1 when a check fails. The names are listed in [Connect a client](../../docs/connect.md#ergon-doctor).
 
+### `ergon version`
+
+```usage
+ergon version [--check [--project path] [--json]]
+```
+
+Print this CLI's version. `--check` compares it with the Ergon package the project's app builds with and prints the one command that brings them together when they differ.
+
 ### `ergon completions`
 
 ```usage
