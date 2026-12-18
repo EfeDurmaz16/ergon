@@ -1,4 +1,5 @@
-// ergon:generated sha256:1210244869a28e96aec9b4daea7a84bb949b1eef0fb7a90f8e709828f1f8864d. Do not edit; run `ergon generate`.
+// ergon:generated sha256:7c3814c479211df825491c5636c4d9f58294260a9c8428f635b880f1b0976304. Do not edit; run `ergon generate`.
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -151,7 +152,8 @@ enum ErgonActions {
 
     /// Serves these tools to `Notebook mcp` from the running app once it has finished launching. Each
     /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
-    @MainActor static func serveLiveAfterLaunch() {
+    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.
+    static func serveLiveAfterLaunch() {
         #if canImport(AppKit)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
@@ -162,12 +164,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Notebook", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Notebook live server did not start. \(error)\n".utf8))
         }

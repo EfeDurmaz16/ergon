@@ -1,4 +1,5 @@
-// ergon:generated sha256:add27548df1c069416116e1ed62a827f8f7e134ebad6a2a916bfef2e003f1afb. Do not edit; run `ergon generate`.
+// ergon:generated sha256:70dc05186cd32d8b7fbe44e59c31b9c940947487f81aab1a26786bbfc76e0bb6. Do not edit; run `ergon generate`.
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -20,7 +21,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("removeDuplicateLines", in: receiver) {
-                            _ = receiver.removeDuplicateLines(nil)
+                            receiver.removeDuplicateLines(nil)
                         }
                     }
                 },
@@ -58,7 +59,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("sortSelectedLines", in: receiver) {
-                            _ = receiver.sortSelectedLines(nil)
+                            receiver.sortSelectedLines(nil)
                         }
                     }
                 },
@@ -85,7 +86,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("uppercaseSelection", in: receiver) {
-                            _ = receiver.uppercaseSelection(nil)
+                            receiver.uppercaseSelection(nil)
                         }
                     }
                 },
@@ -142,7 +143,8 @@ enum ErgonActions {
 
     /// Serves these tools to `Sheaf mcp` from the running app once it has finished launching. Each
     /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
-    @MainActor static func serveLiveAfterLaunch() {
+    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.
+    static func serveLiveAfterLaunch() {
         #if canImport(AppKit)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
@@ -153,12 +155,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Sheaf", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Sheaf live server did not start. \(error)\n".utf8))
         }
