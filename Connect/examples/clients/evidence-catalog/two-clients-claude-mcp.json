@@ -10,7 +10,7 @@
         "TMPDIR": "$PROOF",
         "ERGON_CATALOG_DIR": "$PROOF/catalog",
         "ERGON_RECEIPTS_DIR": "$PROOF/receipts",
-        "ERGON": "/private/tmp/ergon-8w3z08-catalog/Tools/.build/debug/ergon",
+        "ERGON": "$ERGON_BIN/ergon",
         "ERGON_TAP": "$PROOF/tap.jsonl"
       }
     }

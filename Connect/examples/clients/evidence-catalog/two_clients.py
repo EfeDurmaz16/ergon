@@ -82,6 +82,7 @@ APPS = os.path.commonpath([os.path.realpath(p) for p in (timesheet, coteditor)])
 
 def scrub(text):
     pairs = ((root, "$PROOF"), (APPS, "$APPS"), (os.path.dirname(os.path.realpath(ergon)), "$ERGON_BIN"),
+             (os.path.dirname(os.path.abspath(ergon)), "$ERGON_BIN"),
              (here, "$EVIDENCE"), (os.path.expanduser("~"), "~"))
     for path, name in pairs:
         for form in sorted({path, path.removeprefix("/private")}, key=len, reverse=True):
