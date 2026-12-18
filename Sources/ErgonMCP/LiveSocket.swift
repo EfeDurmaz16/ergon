@@ -104,6 +104,43 @@ public enum LiveSocket {
         }
     }
 
+    /// Answer a client the app cannot serve now, then close it. The error carries the id of the
+    /// client's first request, so the client shows it as the answer to that request. Notifications
+    /// before it are skipped. Waits at most two seconds and reads at most 64 KiB; after that the
+    /// error goes out with a null id.
+    static func refuseBusy(_ fd: Int32, message: String) {
+        defer { close(fd) }
+        var timeout = timeval(tv_sec: 2, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var id = JSONValue.null
+        var pending: [UInt8] = []
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        search: while pending.count < 65_536 {
+            let count = read(fd, &chunk, chunk.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { break }
+            pending.append(contentsOf: chunk[0..<count])
+            while let newline = pending.firstIndex(of: 0x0A) {
+                let line = String(decoding: pending[..<newline], as: UTF8.self)
+                pending.removeSubrange(...newline)
+                guard case .object(let request)? = JSONValue(jsonString: line) else { break search }
+                switch request["id"] {
+                case nil: continue
+                case .string(let value)?: id = .string(value)
+                case .number(let n)? where abs(n) <= 9_007_199_254_740_991 && n.rounded() == n: id = .number(n)
+                default: break
+                }
+                break search
+            }
+        }
+        let error: JSONValue = .object([
+            "jsonrpc": .string("2.0"), "id": id,
+            "error": .object(["code": .number(-32001), "message": .string(message)]),
+        ])
+        let bytes = Array((error.jsonString + "\n").utf8)
+        writeAll(fd, bytes, bytes.count)
+    }
+
     // MARK: Internals
 
     static let socketPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
@@ -217,12 +254,12 @@ public final class LiveSocketServer {
                 continue
             }
             guard connection == nil, !isStopped else {
-                let busy = #"{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Another client is connected."}}"#
-                let bytes = Array((busy + "\n").utf8)
-                DispatchQueue.global().async {
-                    LiveSocket.writeAll(fd, bytes, bytes.count)
-                    close(fd)
-                }
+                let name = server.name
+                let message = isStopped
+                    ? "\(name) is shutting down. Try again once it is open."
+                    : "\(name) is already serving another AI client, and it serves one client at a time. "
+                        + "Quit that client or remove \(name) from it, then try again."
+                DispatchQueue.global().async { LiveSocket.refuseBusy(fd, message: message) }
                 continue
             }
             server.resetSession()

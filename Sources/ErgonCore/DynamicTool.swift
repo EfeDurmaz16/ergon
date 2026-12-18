@@ -29,6 +29,32 @@ public struct DynamicTool: Sendable {
     /// The schema of a typed Swift action's result, if known.
     public let outputSchema: JSONValue?
 
+    /// When a write with the same arguments counts as a duplicate of one that already succeeded.
+    /// Used by ``ActionRuntime``, the model-free path the MCP server drives.
+    public enum DuplicatePolicy: Sendable, Equatable {
+        /// A success within this many seconds makes the same call a duplicate. After that it may
+        /// run again, after a new approval.
+        case within(TimeInterval)
+        /// Each distinct call runs at most once for the life of the receipt log.
+        case exactlyOnce
+
+        /// Ten minutes: long enough to catch a client's retries, short enough that "clear the
+        /// history" works again later.
+        public static let defaultWindow: TimeInterval = 600
+    }
+
+    /// How a write is approved.
+    public enum ApprovalPolicy: Sendable, Equatable {
+        /// The host's own prompt, such as ``WriteAlert``.
+        case prompt
+        /// The host's prompt, and then the device owner proves presence with Touch ID or the
+        /// account password. A process that can press buttons through Accessibility cannot answer it.
+        case deviceOwner
+    }
+
+    public private(set) var duplicates: DuplicatePolicy = .within(DuplicatePolicy.defaultWindow)
+    public private(set) var approval: ApprovalPolicy = .prompt
+
     package struct Call: Sendable {
         package let preview: @Sendable () -> ActionPreview
         package let execute: @Sendable () async throws -> String
@@ -106,6 +132,8 @@ public struct DynamicTool: Sendable {
         undoRun = tool.undoRun
         self.check = check
         hooks = tool.hooks
+        duplicates = tool.duplicates
+        approval = tool.approval
     }
 
     /// The same tool, recording that its binding asks the app for `name`, such as
@@ -113,6 +141,28 @@ public struct DynamicTool: Sendable {
     public func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool {
         var copy = self
         copy.hooks.append(AppHook(kind: kind, name: name, found: found))
+        return copy
+    }
+
+    /// The same write, run at most once per distinct call for the life of the receipt log.
+    /// Use it where repeating the same call is never right, such as sending one payment.
+    public func exactlyOnce() -> DynamicTool {
+        var copy = self
+        copy.duplicates = .exactlyOnce
+        return copy
+    }
+
+    /// The same write with another duplicate window, in seconds.
+    public func duplicates(within seconds: TimeInterval) -> DynamicTool {
+        var copy = self
+        copy.duplicates = .within(max(0, seconds))
+        return copy
+    }
+
+    /// The same write, approved only after the device owner authenticates. See ``ApprovalPolicy/deviceOwner``.
+    public func requiringDeviceOwner() -> DynamicTool {
+        var copy = self
+        copy.approval = .deviceOwner
         return copy
     }
 

@@ -13,11 +13,17 @@ import AppKit
 ///         await WriteAlert.confirm(approval, attachedTo: NSApp.mainWindow)
 ///     }
 public enum WriteAlert {
+    /// False in a process that never started AppKit, such as `<App> mcp` with no live socket,
+    /// where `NSApp` is nil and reading it traps. Replaceable in tests.
+    @MainActor static var applicationIsRunning: () -> Bool = { NSApp != nil }
+
     @MainActor
     public static func confirm(
         _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client",
         timeout: Duration = .seconds(300)
     ) async -> Bool {
+        // No application, no prompt: deny.
+        guard applicationIsRunning() else { return false }
         guard !Task.isCancelled else { return false }
         // An app launched from a terminal may have no key or main window until it is activated.
         let visible = NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
