@@ -6,6 +6,9 @@ import Foundation
 
 let usage = """
 usage:
+  ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
+             [--project path] [--target name-or-folder] [--dry-run]
+             [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -41,6 +44,18 @@ usage:
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
 
+  init      From a project folder to a verified tool in one command: scan, show the candidates
+            most likely to work as a first read, let you pick, add them, build the app, call each
+            read once and record what it returned as its example, verify through Codex, then
+            register the app in the catalog and allow its reads. It ends with the one command
+            left: ergon connect <client>. It adds reads only; a write is added with ergon add.
+            --pick chooses without the question: a number from the list, a function name, or a
+            candidate id, with the arguments for its first call after `=` when the generated
+            ones would not do. --yes answers every question yes, and with no --pick takes the
+            first candidate that shows no sign of changing anything. --no-catalog stops after
+            verify. --direct verifies without Codex. With no --ergon-path or --ergon-url the app
+            takes the Ergon package from its repository, branch main. Run it again at any time:
+            what is already done is not done twice.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
             The table shows at most 50 candidates, bindable ones first, and says how many it hid.
@@ -162,7 +177,7 @@ struct Options {
 }
 
 /// Options that may be given more than once.
-let repeatable: Set<String> = ["--limit", "--only"]
+let repeatable: Set<String> = ["--limit", "--only", "--pick"]
 
 func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
     var options = Options()
