@@ -38,7 +38,9 @@ public enum ResultPage {
     /// Collects the ``Info`` of the call running in this task.
     public final class Recorder: Sendable {
         private let state = OSAllocatedUnfairLock<Info?>(initialState: nil)
+        /// An empty recorder.
         public init() {}
+        /// What the call recorded, or nil when it returned no page.
         public var info: Info? { state.withLock { $0 } }
         fileprivate func record(_ info: Info) { state.withLock { $0 = info } }
     }

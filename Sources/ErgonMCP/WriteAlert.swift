@@ -39,6 +39,9 @@ public enum WriteAlert {
         return String(PreviewText.visible(process).prefix(60))
     }
 
+    /// Asks the user to approve one write, as a sheet on `window` or a panel when there is none.
+    /// Returns true only for a yes. No answer within `timeout`, a cancelled task, or no running
+    /// application all count as no.
     @MainActor
     public static func confirm(
         _ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(),

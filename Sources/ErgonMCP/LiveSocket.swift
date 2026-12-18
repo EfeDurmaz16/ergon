@@ -13,6 +13,7 @@ import Darwin
 /// Only a peer with the same user id is served, checked with `getpeereid`. A dropped connection
 /// cancels any write waiting for approval, so it is denied and receipted, never run.
 public enum LiveSocket {
+    /// Why a live socket could not be served or reached.
     public enum Failure: Error, Equatable, CustomStringConvertible {
         /// `sun_path` holds 104 bytes including the terminator.
         case pathTooLong(String)
@@ -22,6 +23,7 @@ public enum LiveSocket {
         case alreadyServing(String)
         /// The peer runs as another user.
         case foreignPeer(uid_t)
+        /// A system call failed: which one, and its `errno`.
         case system(String, Int32)
 
         public var description: String {
@@ -223,7 +225,9 @@ public enum LiveSocket {
 /// private serial queue, so the UI keeps running while a client waits for an answer.
 @MainActor
 public final class LiveSocketServer {
+    /// The path of the socket file.
     public let path: String
+    /// True after the server was stopped. A stopped server does not start again.
     public private(set) var isStopped = false
 
     package let server: MCPServer

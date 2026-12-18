@@ -66,8 +66,12 @@ public enum ErgonError: Error, LocalizedError, Equatable, Sendable {
 /// Why the on-device model cannot run. Lives in the model-free core so that
 /// ``ErgonError`` does too; `Ergon.UnavailableReason` names the same type.
 public enum ErgonUnavailableReason: Sendable, Equatable {
+    /// This device cannot run the on-device model.
     case deviceNotEligible
+    /// Apple Intelligence is turned off in System Settings.
     case appleIntelligenceNotEnabled
+    /// The model is still downloading or preparing.
     case modelNotReady
+    /// The system gave a reason this version does not know.
     case unknown
 }
