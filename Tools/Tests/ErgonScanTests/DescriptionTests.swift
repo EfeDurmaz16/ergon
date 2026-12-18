@@ -26,6 +26,13 @@ struct DescriptionTests {
             /// Totals.
             func sum() -> Int { 0 }
         }
+        /// Keeps what was copied. Longer notes follow.
+        struct Shelf {
+            static let shared = Shelf()
+            var count: Int { 0 }
+            func items(matching text: String, newest: Bool = true) -> [String] { [] }
+            func clear() {}
+        }
         struct TagEntity: AppEntity {
             static let typeDisplayRepresentation = TypeDisplayRepresentation(name: "Tag")
             static let defaultQuery = TagQuery()
@@ -135,6 +142,33 @@ struct DescriptionTests {
 
         let printed = ReportRenderer.table(Self.report)
         #expect(printed.contains("           describe   no doc comment: a model would see only the name `total`\n"
-            + "                      fix: add a /// comment that says what it returns and when to call it, or pass --description to ergon add"))
+            + "                      ergon add would use: Total, on store. Returns a whole number.\n"
+            + "                      fix: add a /// comment that says what it returns and when to call it, or pass --describe to ergon add"))
+    }
+
+    /// A thin candidate gets a description made of what its declaration shows and no more.
+    @Test func aThinCandidateGetsAProposalFromItsDeclaration() throws {
+        #expect(try Self.candidate("Shelf.items(matching:newest:)").proposedDescription
+            == "Items matching text newest, on shelf. Takes text (text), newest (true or false, optional). "
+            + "Returns a list of texts. Shelf: Keeps what was copied.")
+        #expect(try Self.candidate("Shelf.count").proposedDescription
+            == "Shelf's count. Returns a whole number. Shelf: Keeps what was copied.")
+        #expect(try Self.candidate("Shelf.clear()").proposedDescription
+            == "Clear, on shelf. Returns nothing. Shelf: Keeps what was copied.")
+        // Text the source has, however short, is kept in front.
+        #expect(try Self.candidate("Store.sum()").proposedDescription == "Totals. Returns a whole number.")
+        #expect(try Self.candidate("Sync").proposedDescription == "Sync. Returns text.")
+        // A candidate that is not thin gets none.
+        #expect(try Self.candidate("Store.hours(on:since:)").proposedDescription == nil)
+
+        let printed = ReportRenderer.table(Self.report)
+        #expect(printed.contains("                      ergon add would use: Clear, on shelf. Returns nothing. Shelf: Keeps what was copied.\n"))
+    }
+
+    @Test func aThinDescriptionCountsAgainstACandidateInTheRanking() throws {
+        let thin = Relevance.rank(try Self.candidate("Store.total()"))
+        let described = Relevance.rank(try Self.candidate("Store.hours(on:since:)"))
+        #expect(thin.doubts.contains("thin description") && !described.doubts.contains("thin description"))
+        #expect(described.score > thin.score)
     }
 }

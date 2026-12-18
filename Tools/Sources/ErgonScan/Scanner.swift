@@ -100,6 +100,7 @@ public enum ErgonScanner {
             Suggestions.attach(to: &candidates[index])
             Descriptions.attach(to: &candidates[index])
         }
+        assessor.proposeDescriptions(&candidates)
         candidates.sort { ($0.file, $0.line, $0.column, $0.id) < ($1.file, $1.line, $1.column, $1.id) }
         limits.sort { ($0.code.rawValue, $0.path ?? "", $0.detail) < ($1.code.rawValue, $1.path ?? "", $1.detail) }
 

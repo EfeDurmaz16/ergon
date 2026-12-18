@@ -146,7 +146,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
                                            "--all", "--yes", "--keep-catalog"],
-                        values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
+                        values: ["--name", "--description", "--describe", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
@@ -172,7 +172,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             let rules = writeRules(options)
             var request = AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
-                description: options.values["--description"], target: options.values["--target"],
+                description: options.values["--describe"] ?? options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
@@ -181,7 +181,15 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 showChanges: toggle("--show-changes", "--no-show-changes"))
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
-            let manifest = try workspace.add(request)
+            let (manifest, proposed) = try workspace.addReporting(request)
+            if let proposed {
+                // Shown so the developer can accept it by doing nothing, or replace it.
+                print("description  \(proposed)")
+                print("             Built from the declaration, because the source has no text a model could choose this tool by.")
+                print("             It is stored in ergon.json; your source is not changed. To write your own:")
+                print("             ergon add \(ReportRenderer.shellQuoted(request.candidateID)) \(effect == .write ? "--write" : "--read") --describe \"...\"")
+                print("")
+            }
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
