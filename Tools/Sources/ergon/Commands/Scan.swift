@@ -6,7 +6,7 @@ import Foundation
 
 /// The table's default cap. A real app has hundreds of candidates; the ones that can be bound
 /// come first and the rest are counted, never dropped without a word.
-let scanTableCap = 50
+let scanTableCap = 20
 
 func runScan(_ arguments: [String]) {
     let options = parse(arguments, flags: ["--json", "--include-tests", "--bindable", "--all"], values: ["--filter", "--max"])
@@ -28,8 +28,21 @@ func runScan(_ arguments: [String]) {
         if json {
             print(try ReportRenderer.json(view.report))
         } else {
-            print(ReportRenderer.table(view.report))
-            for line in view.notes { print(line) }
+            if options.flags.contains("--all") || options.values["--filter"] != nil {
+                // Every candidate in source order, with the reason for each one that cannot be bound.
+                print(ReportRenderer.table(view.report))
+                for line in view.notes { print(line) }
+            } else {
+                // The first look: what is most likely worth exposing, best first, with its add line.
+                let summary = report.summary
+                print("Scanned \(summary.filesScanned) Swift files in \(report.root)")
+                print("Nothing is selected. Pick what to expose with `ergon add`, or let `ergon init` walk you through it.")
+                print("")
+                print(ReportRenderer.ranked(report, limit: cap))
+                print("")
+                print("\(summary.candidates) candidates: \(summary.bindable) bindable, \(summary.notBindable) not bindable, \(summary.appIntents) App Intents")
+                print("--all lists every candidate with the reason it can or cannot be bound. --filter <text> narrows that list. --max N shows more of this one.")
+            }
             print(String(format: "Scan took %.2f s.", Date().timeIntervalSince(started)))
         }
     } catch let error as ScanError {
@@ -53,8 +66,10 @@ struct ScanView {
         if bindableOnly { kept = kept.filter { $0.binding.status == .bindable } }
         let matched = kept
         if let cap, kept.count > cap {
-            // Keep source order, but give the room to what can be added.
-            let bindable = Set(kept.filter { $0.binding.status == .bindable }.prefix(cap).map(\.id))
+            // Keep source order, but give the room to what is most worth adding.
+            var pool = full
+            pool.candidates = kept
+            let bindable = Set(Relevance.ranked(pool).prefix(cap).map(\.candidate.id))
             var room = cap - bindable.count
             kept = kept.filter { candidate in
                 if bindable.contains(candidate.id) { return true }

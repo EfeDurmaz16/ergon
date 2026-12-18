@@ -1,0 +1,293 @@
+import ErgonAdd
+import ErgonCatalog
+import ErgonScan
+import ErgonVerify
+import Foundation
+
+/// One `--pick`: a candidate and, when given, the arguments for its first call.
+struct InitPick: Equatable {
+    var candidate: Candidate
+    var arguments: JSON?
+}
+
+/// The choices `ergon init` makes before it touches the project. No I/O, so it is tested directly.
+enum InitPlan {
+    /// How many candidates the question shows. `ergon add` lists every one.
+    static let shown = 8
+    static let repository = "https://github.com/EfeDurmaz16/ergon.git"
+
+    /// Lower is easier to call for the first time: it needs no live object, its inputs have
+    /// simple example values, and there are few of them.
+    static func callCost(_ candidate: Candidate) -> Int {
+        (candidate.binding.receiver.kind == .instance ? 6 : 0)
+            + (InteractiveAdd.suggestedArguments(for: candidate) == nil ? 8 : 0)
+            + min(candidate.binding.inputs.count, 5)
+    }
+
+    /// Bindable candidates that are not tools yet, most useful first (the scan's own ranking).
+    static func ranked(_ report: ScanReport, existing: Set<String>) -> [Candidate] {
+        Relevance.ranked(report).map(\.candidate).filter { !existing.contains($0.id) }
+    }
+
+    /// The candidates `--yes` tries, in order, when no `--pick` names one.
+    static func unattended(_ ranked: [Candidate]) -> [Candidate] {
+        // Among those with no sign of writing, the easiest to call first; ties keep the ranking.
+        let safe = ranked.enumerated().filter { $0.element.effectHints.isEmpty }
+        return Array(safe.sorted {
+            (likelyUnstable($0.element) ? 1 : 0, callCost($0.element), $0.offset) < (likelyUnstable($1.element) ? 1 : 0, callCost($1.element), $1.offset)
+        }.map(\.element).prefix(unattendedTries))
+    }
+
+    /// An answer that is a place, a moment or a fresh id usually differs from run to run, so it
+    /// cannot be a recorded example. Tried last: each failed try costs a build.
+    static func likelyUnstable(_ candidate: Candidate) -> Bool {
+        let type = (candidate.signature.returnType ?? "").filter { !"?! ".contains($0) }
+        return ["URL", "Date", "UUID", "Foundation.URL", "Foundation.Date", "Foundation.UUID"].contains(type)
+    }
+
+    /// How many candidates `--yes` tries before it gives up. Each try is an add and a build.
+    static let unattendedTries = 3
+
+    /// `--pick` text: a number from the list, a candidate id, or a name, optionally `=<json>`.
+    static func resolve(_ text: String, ranked: [Candidate], all: [Candidate]) throws -> InitPick {
+        var what = text
+        var arguments: JSON?
+        if let split = text.range(of: "={") {
+            what = String(text[..<split.lowerBound])
+            let json = String(text[text.index(before: split.upperBound)...])
+            do { arguments = try JSON.parse(json) } catch { throw AddError("--pick \(what): the arguments are not valid JSON: \(json)") }
+        }
+        if let number = Int(what) {
+            guard ranked.indices.contains(number - 1) else {
+                throw AddError("--pick \(number): the list has \(ranked.count) candidate(s). Run `ergon init --dry-run` to see them.")
+            }
+            return InitPick(candidate: ranked[number - 1], arguments: arguments)
+        }
+        let bindable = all.filter { $0.binding.status == .bindable }
+        let matches = bindable.filter { candidate in
+            let symbol = candidate.id.split(separator: "#", maxSplits: 1).last.map(String.init) ?? candidate.id
+            let base = symbol.split(separator: "(").first.map(String.init) ?? symbol
+            return candidate.id == what || symbol == what || base == what || base.hasSuffix("." + what)
+        }
+        if matches.count == 1 { return InitPick(candidate: matches[0], arguments: arguments) }
+        if matches.isEmpty {
+            let blocked = all.contains { $0.id == what || $0.id.hasSuffix("#" + what) || $0.qualifiedName.hasSuffix(what) }
+            throw AddError(blocked
+                ? "--pick \(what): the scan found it but cannot bind it. `ergon scan --filter \(what)` says why."
+                : "--pick \(what): no candidate has that number, name or id. `ergon scan --bindable` lists them.")
+        }
+        throw AddError("--pick \(what) matches \(matches.count) candidates. Use one id:\n" + matches.map { "  " + ReportRenderer.shellQuoted($0.id) }.joined(separator: "\n"))
+    }
+
+    /// The arguments for a tool's first call: the ones given, else an example value per input.
+    static func firstArguments(_ pick: InitPick?, candidate: Candidate?) -> JSON? {
+        if let given = pick?.arguments { return given }
+        guard let candidate else { return nil }
+        return InteractiveAdd.suggestedArguments(for: candidate).flatMap { try? JSON.parse($0) }
+    }
+}
+
+/// `ergon init`: scan, pick, add, build, record an example, verify, register and allow.
+func runInit(_ arguments: [String]) async {
+    var options = parse(arguments, flags: ["--yes", "--no-catalog", "--dry-run", "--direct", "--diff", "--force"],
+                        values: ["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch", "--pick"])
+    guard options.positional.isEmpty else { fail("ergon init takes no positional argument\n\n" + usageForThisCommand(), code: 64) }
+    let yes = options.flags.contains("--yes")
+    let dryRun = options.flags.contains("--dry-run")
+    func step(_ title: String) { print("\n== \(title)"); fflush(stdout) }
+    func confirm(_ question: String) -> Bool {
+        if yes { return true }
+        print(question + " [Y/n] ", terminator: "")
+        fflush(stdout)
+        guard let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased() else { return false }
+        return answer.isEmpty || answer == "y" || answer == "yes"
+    }
+    do {
+        let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
+        var manifest = try workspace.loadManifest()
+        if manifest == nil, options.values["--ergon-path"] == nil, options.values["--ergon-url"] == nil {
+            options.values["--ergon-url"] = InitPlan.repository
+            if options.values["--ergon-from"] == nil, options.values["--ergon-branch"] == nil { options.values["--ergon-branch"] = "main" }
+        }
+
+        step("Scan \(workspace.root)")
+        let report = try ErgonScanner.scan(root: workspace.root, options: ScanOptions(targetModule: manifest?.target.name))
+        let existing = Set((manifest?.actions ?? []).map(\.id))
+        let ranked = InitPlan.ranked(report, existing: existing)
+        print("\(report.summary.candidates) candidates, \(report.summary.bindable) can become tools, \(existing.count) already are.")
+
+        var picks: [InitPick] = []
+        var items: [(label: String, request: AddRequest)] = []
+        // With --yes and no --pick: the candidates to try next when the first cannot be an example.
+        var autoQueue: [Candidate] = []
+        if let texts = options.lists["--pick"] {
+            for text in texts {
+                let pick = try InitPlan.resolve(text, ranked: ranked, all: report.candidates)
+                picks.append(pick)
+                guard !existing.contains(pick.candidate.id) else { continue }
+                // Not accepted on the developer's behalf: a pick with a sign of writing is refused by add, with the reason.
+                items.append((ReportRenderer.shellQuoted(pick.candidate.id), AddRequest(candidateID: pick.candidate.id, effect: .read)))
+            }
+        } else if !existing.isEmpty {
+            print("ergon.json already has \(existing.count) tool(s): \(manifest!.actions.map(\.name).joined(separator: ", ")). Nothing new is picked; pass --pick to add one.")
+        } else if yes || dryRun {
+            autoQueue = InitPlan.unattended(ranked)
+            guard let first = autoQueue.first else {
+                fail(ranked.isEmpty ? "The scan found nothing it can bind. `ergon scan` gives the reason for each candidate."
+                    : "Every candidate shows a sign of changing something, so none is picked for you. Pass --pick, or run `ergon add`.")
+            }
+            autoQueue.removeFirst()
+            print("Picked for you (--yes): \(first.id)")
+            picks.append(InitPick(candidate: first))
+            items.append((ReportRenderer.shellQuoted(first.id), AddRequest(candidateID: first.id, effect: .read)))
+        } else {
+            guard !ranked.isEmpty else { fail("The scan found nothing it can bind. `ergon scan` gives the reason for each candidate.") }
+            var short = report
+            short.candidates = Array(ranked.prefix(InitPlan.shown))
+            if ranked.count > short.candidates.count {
+                print("The \(short.candidates.count) most likely to work as a first tool, of \(ranked.count). `ergon add` lists all of them.")
+            }
+            let outcome = InteractiveAdd.run(report: short, existing: [], readLine: { prompt in
+                print(prompt, terminator: "")
+                fflush(stdout)
+                return readLine()
+            }, write: { print($0) })
+            guard case .selected(let choices) = outcome else {
+                if case .cancelled(let reason) = outcome { fail(reason) }
+                return
+            }
+            for choice in choices {
+                if let candidate = ranked.first(where: { $0.id == choice.candidateID }) { picks.append(InitPick(candidate: candidate)) }
+                items.append((choice.name, choice.request))
+            }
+        }
+
+        if !items.isEmpty {
+            step("Add")
+            let result = try addEach(items, workspace: workspace, options: options)
+            if dryRun {
+                print("\nDry run: nothing was written, built or registered.")
+                exit(0)
+            }
+            if result.added.isEmpty { fail("\nNothing was added, so there is nothing to build.") }
+            manifest = try workspace.loadManifest()
+        } else if dryRun {
+            print("\nDry run: nothing to add. Without --dry-run the app is built, verified and registered.")
+            exit(0)
+        }
+        guard var manifest, !manifest.actions.isEmpty else { fail("ergon.json has no tools.") }
+
+        var binary = ""
+        while true {
+            step("Build")
+            let status = buildApp(workspace, manifest)
+            guard status == 0 else { fail("\nThe build failed (status \(status)). Fix it, then run `ergon init` again: the tools stay added.") }
+            binary = appBinary(options, workspace, manifest)
+
+            step("First call")
+            var unusable: [ErgonManifest.Action] = []
+            for action in manifest.actions where action.effect == .read && action.verify == nil {
+                let pick = picks.first { $0.candidate.id == action.id }
+                let candidate = pick?.candidate ?? report.candidates.first { $0.id == action.id }
+                guard let callArguments = InitPlan.firstArguments(pick, candidate: candidate) else {
+                    print("\(action.name): an input has no simple example value. Call it yourself: ergon call \(action.name) --arguments '{...}'")
+                    unusable.append(action)
+                    continue
+                }
+                let result = try await callDirect(command: [binary, "mcp"], tool: action.name, arguments: callArguments)
+                guard result.failure == nil, let value = result.value else {
+                    print("\(action.name) \(callArguments.compactText) did not answer: \(result.failure?.description ?? "no value"). Try other arguments: ergon call \(action.name) --arguments '{...}'")
+                    unusable.append(action)
+                    continue
+                }
+                print("\(action.name) \(callArguments.compactText) returned \(value.compactText)")
+                // Every call runs in a new empty home folder. An answer that differs between two
+                // calls (a path, a time, a random id) can never be matched by verify.
+                let again = try await callDirect(command: [binary, "mcp"], tool: action.name, arguments: callArguments)
+                guard again.value == value else {
+                    print("A second call returned \(again.value?.compactText ?? "nothing"). The answer changes from call to call, so it cannot be this tool's example.")
+                    unusable.append(action)
+                    continue
+                }
+                // The app's own answer becomes the expected value, so the developer is asked whether it is right.
+                guard confirm("Is that the right answer? It becomes this tool's example, and verify fails when it changes.") else {
+                    print("Not recorded. Later: " + recordExampleCommand(action, arguments: callArguments, value: value))
+                    continue
+                }
+                var request = AddRequest(candidateID: action.id, name: action.name, effect: action.effect,
+                                         example: .init(arguments: callArguments, expected: value))
+                request.acceptEffect = true
+                let next = try workspace.add(request)
+                _ = try applyPlan(workspace, next, options: options)
+                manifest = next
+            }
+            if manifest.actions.contains(where: { $0.effect == .read && $0.verify != nil }) { break }
+            // Nobody chose these, so a pick that cannot be verified is taken back and the next is tried.
+            guard let next = autoQueue.first else { break }
+            autoQueue.removeFirst()
+            for action in unusable where picks.contains(where: { $0.candidate.id == action.id }) {
+                print("\nTaking \(action.name) back out.")
+                _ = try applyPlan(workspace, try workspace.remove(name: action.name), options: options)
+            }
+            print("Picked for you (--yes): \(next.id)")
+            picks = [InitPick(candidate: next)]
+            let result = try addEach([(ReportRenderer.shellQuoted(next.id), AddRequest(candidateID: next.id, effect: .read))],
+                                     workspace: workspace, options: options)
+            guard let added = result.manifest else { continue }
+            manifest = added
+        }
+        guard manifest.actions.contains(where: { $0.effect == .read && $0.verify != nil }) else {
+            fail("\nNo read has an example yet, so nothing can be verified. Record one with `ergon call`, then run `ergon init` again.")
+        }
+
+        step("Verify")
+        let verify = ["verify", "--project", workspace.root, "--binary", binary] + (options.flags.contains("--direct") ? ["--direct"] : [])
+        guard runSelf(verify) == 0 else { fail("\nVerify failed. The app is built and the tools are added; `ergon doctor` names what is wrong.") }
+
+        if options.flags.contains("--no-catalog") {
+            print("\nVerified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect <client> --per-app")
+            exit(0)
+        }
+        step("Catalog")
+        guard runSelf(["catalog", "register", binary]) == 0 else { fail("\nThe app could not register itself in the catalog.") }
+        let store = try CatalogStore.standard()
+        // /tmp and /private/tmp are one folder: compare the files, not the spellings.
+        let real = { (path: String) in URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+        guard let entry = store.entries().0.first(where: { $0.command.first.map(real) == real(binary) }) else {
+            fail("The app registered, but no catalog entry names \(binary). `ergon catalog list` shows what is there.")
+        }
+        let reads = entry.tools.filter { $0.effect == .read }.map(\.name)
+        guard confirm("Let AI clients on this Mac call \(entry.name)'s reads (\(reads.joined(separator: ", "))) through the one ergon entry?") else {
+            print("Not allowed. Later: ergon catalog allow \(entry.id)")
+            exit(0)
+        }
+        guard runSelf(["catalog", "allow", entry.id]) == 0 else { fail("\nergon catalog allow \(entry.id) failed.") }
+        guard runSelf(["verify", "--catalog", "--direct", "--project", workspace.root]) == 0 else {
+            fail("\nThe app verified on its own but not through the catalog. `ergon doctor` names what is wrong.")
+        }
+
+        print("\nDone. \(entry.name) answers as \(reads.map { entry.id + CatalogName.separator + $0 }.joined(separator: ", ")).")
+        print("One command left, for the client you use:")
+        print("  ergon connect codex          (or claude-desktop, claude-code, cursor)")
+        exit(0)
+    } catch let error as AddError {
+        fail(error.description)
+    } catch let error as CatalogError {
+        fail(error.description)
+    } catch let failure as VerifyFailure {
+        fail(failure.description)
+    } catch {
+        fail("init failed: \(error)", code: 70)
+    }
+}
+
+/// Runs this ergon with `arguments`, output to this terminal, and returns its exit status.
+private func runSelf(_ arguments: [String]) -> Int32 {
+    fflush(stdout)
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: ergonExecutablePath())
+    process.arguments = arguments
+    do { try process.run() } catch { fail("Cannot run ergon itself: \(error)") }
+    process.waitUntilExit()
+    return process.terminationStatus
+}
