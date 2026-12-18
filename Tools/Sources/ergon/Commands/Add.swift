@@ -119,7 +119,7 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--marked"],
+                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
@@ -151,7 +151,8 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
-                receiver: options.values["--receiver"], context: options.values["--context"]))
+                receiver: options.values["--receiver"], context: options.values["--context"],
+                showChanges: toggle("--show-changes", "--no-show-changes")))
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -174,6 +175,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
+                if action.showChanges == true { print("\tpreview: shows what would change") }
                 for line in writeRuleLines(action) { print("\t" + line) }
             }
         default:

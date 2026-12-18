@@ -170,6 +170,12 @@ final class TypeIndex {
     }
 
     /// Whether `name` is itself a live framework class, for extensions of one.
+    /// `FileDocument` when `entry` is a value type document. A struct cannot be found again, but
+    /// the window that edits it can hand out a binding to it.
+    func liveValueBase(of entry: TypeEntry) -> String? {
+        entry.kind == .struct ? conformances(of: entry, in: ["FileDocument"]).first : nil
+    }
+
     func isLiveObjectBase(_ name: String) -> Bool {
         liveObjectBases.contains(name)
     }
@@ -482,7 +488,8 @@ struct TypeMapper {
             return receiver
         }
 
-        if member.signature.isMutating {
+        let liveValue = entry.flatMap { index.liveValueBase(of: $0) }
+        if member.signature.isMutating, liveValue == nil {
             issues.append(BindingIssue(code: .mutatingMember, subject: "declaration",
                                 message: "a mutating member changes a value that generated code would then discard",
                                 fix: "add a non-mutating function that takes the value and returns the new value"))
@@ -580,6 +587,18 @@ struct TypeMapper {
             } else if receiver.strategies.first == .defaultInit {
                 receiver.caveat = "every call creates a new \(simple); pass `--receiver current` to run on the one a window shows"
             }
+        }
+
+        if let liveValue {
+            // A mutating member only makes sense on the document a window edits: any other
+            // receiver would change a copy and drop it.
+            if member.signature.isMutating { receiver.strategies = [] }
+            if receiver.strategies.first == .defaultInit {
+                receiver.caveat = "every call runs on a new \(simple); pass `--receiver current` to run on the document a window shows"
+            }
+            receiver.strategies.append(.liveObject)
+            receiver.liveBase = liveValue
+            if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
         }
 
         if receiver.strategies.isEmpty {
