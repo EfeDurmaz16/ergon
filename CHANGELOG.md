@@ -12,6 +12,8 @@ First version meant for outside developers. Not tagged yet.
 - `ergon add <id> --read | --write` records the tool in `ergon.json` and generates the binding, a new entry point for `<App> mcp`, and the `ErgonMCP` dependency in `Package.swift`. Every change is printed as a diff first; `--dry-run` writes nothing. The dependency is a local checkout (`--ergon-path`) or a URL and version (`--ergon-url`, `--ergon-from`).
 - `--limit` puts value ranges, string lengths, allowed values and array sizes in the tool's input schema, and the server enforces the same schema. `--check` adds a typed hook for bounds that depend on app data.
 - `--write` generates in-app approval: `<App> mcp` relays to the running app over a per-user Unix socket, and the app asks Approve or Deny. `--preview` adds a hook for the text of that prompt.
+- `--receiver current` binds a member of a live app object, such as a document, a window or a text view, and finds the object the user is working in on every call. `--receiver hook` asks the app for it through a generated protocol.
+- `--context selection` pins a write to the document, text and selection shown in the approval prompt. If any of them changed before the write runs, nothing is written and the client gets `context_changed`.
 - `ergon call` runs one read through the built app and prints the line that records its result as the example.
 - `ergon verify` calls every read with an example through an isolated `codex app-server` and compares the result by type and value. `--direct` skips Codex. `--repeat N --json` reports timings.
 - `ergon verify --writes` checks every write without running it: listed as a write, the approval and repeat rules from `ergon.json`, and refused with `app_not_running` while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with the developer pressing the buttons.
@@ -24,6 +26,8 @@ First version meant for outside developers. Not tagged yet.
 - A stdio MCP server for selected reads and approved writes, running on macOS 14 and later.
 - `WriteAlert`: an approval sheet on the app's window, or a standalone panel for an app with no window. Deny is the default.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
+- Each receipt names the calling client in an optional `client` field. Older logs stay valid. A call refused because the user turned access off carries the code `access_off`.
+- The in-app model path uses the same 10 minute duplicate window as MCP, instead of refusing a repeated intent forever.
 - `requiringDeviceOwner()` asks for Touch ID or the password after the prompt for chosen writes.
 - Several AI clients can be connected to one running app at once, with one write waiting for a decision at a time. The prompt names the client that asks.
 - A failed call carries a stable code in `_meta["dev.ergon/error"].code`, listed in [docs/mcp.md](docs/mcp.md#what-a-client-can-rely-on).

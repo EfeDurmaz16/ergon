@@ -26,15 +26,16 @@ index 0473241..74a05a7 100644
          "SWIFT_STRICT_CONCURRENCY": "complete",
          "SWIFT_UPCOMING_FEATURE_CONCISE_MAGIC_FILE": "YES",
 diff --git a/CotEditor/Sources/Application/AppDelegate.swift b/CotEditor/Sources/Application/AppDelegate.swift
-index b2caec1..76e1ae9 100644
+index b2caec1..6a45ab8 100644
 --- a/CotEditor/Sources/Application/AppDelegate.swift
 +++ b/CotEditor/Sources/Application/AppDelegate.swift
-@@ -65,7 +65,7 @@ extension Logger {
- }
- 
- 
--@main
-+// Ergon demo: the entry point is ErgonMain, so `CotEditor mcp` can relay before AppKit starts.
- @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+@@ -165,6 +165,9 @@ extension Logger {
      
-     // MARK: Enums
+     func applicationDidFinishLaunching(_ notification: Notification) {
+         
++        #if DEBUG
++        DemoHooks.install()  // Ergon demo: test hooks for unattended runs, off unless ERGON_DEMO_HOOKS=1.
++        #endif
+         RemoteEditingController.shared.start()
+         KeyBindingManager.shared.applyShortcutsToMainMenu()
+         CloudSettingsManager.shared.start()

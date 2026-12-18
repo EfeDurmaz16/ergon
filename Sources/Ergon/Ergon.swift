@@ -64,6 +64,10 @@ public final class Ergon {
     @ObservationIgnored private var continuation: AsyncThrowingStream<Event, Error>.Continuation?
     @ObservationIgnored var currentIntent = ""
     @ObservationIgnored private var runGeneration = 0
+    /// The clock for the duplicate window. Internal so tests can move it.
+    @ObservationIgnored var now: @Sendable () -> Date = { Date() }
+    /// A success older than this is not a duplicate any more: the same window the MCP path uses.
+    private var duplicatesSince: Date { now().addingTimeInterval(-DynamicTool.DuplicatePolicy.defaultWindow) }
     /// The wrapped tools actually handed to the model session. Internal so
     /// tests can drive a gate exactly the way the model would.
     @ObservationIgnored private(set) var gatedTools: [any FoundationModels.Tool] = []
@@ -208,7 +212,7 @@ public final class Ergon {
         }
     }
 
-    /// Execute a staged call. Exactly-once: a key that already succeeded
+    /// Execute a staged call. A key that succeeded in the last 10 minutes
     /// returns the original receipt without executing; a key whose previous
     /// execution was interrupted throws instead of re-executing (fail closed).
     /// Tool failures do not throw; they return a receipt with a `failure`
@@ -236,7 +240,8 @@ public final class Ergon {
             reservation = try await store.reserve(intent: approval.intent,
                                                   toolName: approval.toolName,
                                                   argumentsJSON: approval.argumentsJSON,
-                                                  idempotencyKey: approval.idempotencyKey)
+                                                  idempotencyKey: approval.idempotencyKey,
+                                                  successSince: duplicatesSince)
         } catch let error as ErgonError {
             // The refusal itself is part of the audit trail.
             _ = try? await store.append(intent: approval.intent, toolName: approval.toolName,
@@ -413,7 +418,8 @@ public final class Ergon {
                                       argumentsJSON: action.argumentsJSON)
         let reservation = try await store.reserve(intent: currentIntent, toolName: action.toolName,
                                                  argumentsJSON: action.argumentsJSON,
-                                                 idempotencyKey: key, decision: .autoRun)
+                                                 idempotencyKey: key, decision: .autoRun,
+                                                 successSince: duplicatesSince)
         if case .alreadySucceeded(let prior) = reservation {
             if case .success(let summary) = prior.outcome { return summary }
             return "Already done."

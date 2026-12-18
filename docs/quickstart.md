@@ -249,9 +249,29 @@ It starts `<App> mcp` the same isolated way and checks, for every write in `ergo
 
 To see the whole flow once, open the app and run `ergon verify --writes --live`. For each write that has a recorded example it calls the write three times: you press Deny and it expects the code `denied`, you press Approve and it compares the result with the example, and the same call again must come back as `duplicate` without a new prompt (skipped for a repeatable write). You press the buttons; nothing in Ergon approves a write for you, and there is no test switch that does. It changes the app's real data once per write, so it asks you to type `yes` first.
 
+`scripts/live-write-check.sh` in the Ergon checkout does all of this on a throwaway copy of Timesheet: the closed check, the live walk, and two clients connected at once with one strong write. It takes about two minutes and needs you at the prompt.
+
 Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
 
 The sheet attaches to the app's visible window. A menu-bar-only app with no window gets the same prompt as a standalone panel.
+
+### Actions on the open document
+
+Most actions in a document app are methods of a live object: a document, a window controller, a text view. A new instance would not be the one the user sees, so `ergon scan` lists these with the receiver `current <Type> (--receiver)` and `ergon add` asks you to choose:
+
+```sh
+ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --write \
+    --receiver current --context selection
+```
+
+- `--receiver current` finds the object again on every call: the front document, the front window or its controller, or the view with focus in the front window. It is AppKit only. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
+- `--receiver hook` generates an `ErgonReceiver<Type>` protocol instead. Conform `ErgonActions` to it and return the object yourself, or nil when there is none. Use it for UIKit and for objects the front window does not lead to.
+- An `@IBAction` parameter such as `sender: Any?` is not an input. The generated call passes nil.
+- `--check` and `--preview` hooks of such an action get the object as their first parameter, `receiver:`.
+
+`--context selection` pins a write to what the user approved. When the write is staged, Ergon records the document, the window, a hash of the text and the selected ranges. After Approve it reads them again, and once more on the main actor inside the handler, right before your method runs. If anything differs, nothing is written and the client gets the code `context_changed` with the reason: the selection moved, the text was edited, another document or window is in front, or it was closed. The client should read the state again and ask again. The same call on another selection is a new write, not a duplicate.
+
+Without `--preview`, the sheet of a pinned write shows the document name and the selected text.
 
 ### Approve writes in a hand-written entry
 
@@ -297,7 +317,7 @@ ergon catalog allow pantry                    # reads only; add --writes, or --o
 ergon catalog deny pantry
 ```
 
-A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app only with `features.mcp_tool_list_changed = true` in its config; otherwise in a new session. Per-client grants, `ergon_apps`, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
+A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
 
 ## When the source changes
 

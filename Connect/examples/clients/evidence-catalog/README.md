@@ -1,4 +1,17 @@
-# One Codex entry, three apps
+# One catalog entry: two clients, three apps
+
+## Two clients ([two_clients.py](two_clients.py))
+
+The same `ergon catalog mcp`, started through [catalog-tap.sh](catalog-tap.sh) so what each client sends is on record, served a real Codex 0.172 `app-server` (no model turn, temporary `CODEX_HOME`) and Claude Code 2.1.340 (`claude -p --model haiku`, subscription login, [two-clients-claude-mcp.json](two-clients-claude-mcp.json) with `--strict-mcp-config`, `--setting-sources project`, `--no-session-persistence`, from an empty folder). Results: [two-clients.json](two-clients.json); Codex frames: [two-clients-transcript.jsonl](two-clients-transcript.jsonl); Claude Code turns: [claude-1-codex-only.jsonl](claude-1-codex-only.jsonl), [claude-2-claude-allowed.jsonl](claude-2-claude-allowed.jsonl) (the init event is trimmed to the ergon tools).
+
+| Step | Codex | Claude Code |
+| --- | --- | --- |
+| `allow timesheet`, `allow coteditor --client codex` | lists `coteditor__*` and `timesheet__hoursLogged`; `countWords` returns `Words: 4` | loads `ergon_apps` and `timesheet__hoursLogged` only; the model calls `ergon_apps` and answers `timesheet` |
+| `allow coteditor --client claude-code` | unchanged | loads `coteditor__countWords` and `coteditor__inspectLineEndings`; the model calls `countWords` and answers `Words: 4` |
+| `deny coteditor --client codex` | open session drops `coteditor__*`; a call by name gets `-32602` with `unknown_tool` | |
+
+`clientInfo.name` sent: Codex `codex-mcp-client` 0.172.0, Claude Code `claude-code` 2.1.340. The MCP servers recorded in `~/.claude.json` (user and per project) and `~/.codex/config.toml` hashed the same before and after. Claude Code left an empty `~/.claude/projects/<temp folder>/memory` folder for the temporary working folder, which was removed after the run. No app window or approval UI opened; every process the script started exited.
+
 
 ## Three apps in one open session ([three_apps.py](three_apps.py))
 
@@ -53,6 +66,8 @@ Two `codex exec` runs, no API key: `auth.json` is copied into the temporary home
 ## Reproduce
 
 ```sh
+python3 -I two_clients.py <ergon> <Timesheet binary> <CotEditor host binary> <out dir>
+python3 -I three_apps.py <ergon> <Timesheet binary> <Maccy binary> <CotEditor host binary> <out dir>
 python3 -I run.py <ergon> <Timesheet binary> <Maccy binary> <out dir>
 ./model-turn.sh <ergon> <Timesheet binary> <Maccy binary> <out dir>
 ```
@@ -61,4 +76,4 @@ Pass resolved absolute paths. Paths in these files are replaced by `$PROOF` (the
 
 ## Not covered
 
-Claude Desktop (not launched), an approved write, and a running GUI app (so `running: true` and the open or quit restart were checked in unit tests only). Without `features.mcp_tool_list_changed`, Codex keeps an open session's first list; see [docs/local-catalog.md](../../../../docs/local-catalog.md#codex-and-toolslist_changed).
+Claude Desktop (not launched), an approved write, `--launch` with a real app (tested headlessly with a fake app only), and a running GUI app (so `running: true` and the open or quit restart were checked in unit tests only). Without `features.mcp_tool_list_changed`, Codex keeps an open session's first list; see [docs/local-catalog.md](../../../../docs/local-catalog.md#codex-and-toolslist_changed).

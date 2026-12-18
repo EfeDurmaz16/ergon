@@ -32,11 +32,14 @@ final class AccessModel {
     private let store: ClientConfigStore
     private let exposed: [(name: String, detail: String, isWrite: Bool)]
     private let activityLimit: Int
+    private let catalogDirectory: URL?
 
     private(set) var isEnabled = true
     private(set) var actions: [Action] = []
     private(set) var clients: [Client] = []
     private(set) var activity: [ActivityItem] = []
+    /// What the shared catalog serves of this app. Shown only when the app is registered there.
+    private(set) var catalog = CatalogAccess(state: .notRegistered)
     /// The last thing that went wrong, in words for the user. Cleared by the next success.
     var problem: String?
     /// What the last change did, such as where the backup went.
@@ -44,8 +47,9 @@ final class AccessModel {
 
     init(
         appName: String, actions: [(name: String, detail: String, isWrite: Bool)], directory: URL,
-        store: ClientConfigStore, activityLimit: Int = 8
+        store: ClientConfigStore, activityLimit: Int = 8, catalogDirectory: URL? = nil
     ) {
+        self.catalogDirectory = catalogDirectory
         self.appName = appName
         exposed = actions.sorted { $0.name < $1.name }
         self.directory = directory
@@ -64,6 +68,7 @@ final class AccessModel {
             Client(client: $0, status: store.status($0), editable: $0.editable && !store.sandboxed)
         }
         activity = ActivityLog.recent(in: directory, limit: activityLimit)
+        catalog = CatalogAccess.read(appName: appName, directory: catalogDirectory)
     }
 
     func setEnabled(_ enabled: Bool) {

@@ -45,6 +45,11 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     public let decision: Decision
     public let outcome: Outcome
     public let latencyMS: Int
+    /// The name the calling client gave for itself (`clientInfo.name` over MCP), cleaned and
+    /// capped. It is the client's own claim, not proof. Absent when the client gave none, for a
+    /// call made by the in-app model, and in every receipt written before this field existed;
+    /// an absent value is left out of the line, so those receipts keep their hash.
+    public let client: String?
     public let prevHash: String
     public let hash: String
 
@@ -65,6 +70,7 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         let decision: Decision
         let outcome: Outcome
         let latencyMS: Int
+        var client: String? = nil
         let prevHash: String
     }
 
@@ -72,7 +78,7 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         Body(id: id, timestamp: timestamp, intent: intent, toolName: toolName,
              argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
              decision: decision, outcome: outcome, latencyMS: latencyMS,
-             prevHash: prevHash)
+             client: client, prevHash: prevHash)
     }
 
     package init(body: Body) {
@@ -85,6 +91,7 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         self.decision = body.decision
         self.outcome = body.outcome
         self.latencyMS = body.latencyMS
+        self.client = body.client
         self.prevHash = body.prevHash
         self.hash = Self.computeHash(of: body)
     }
@@ -104,4 +111,9 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         decoder.dateDecodingStrategy = .iso8601
         return decoder
     }()
+}
+
+/// The client the current task is serving, written into every receipt appended from it.
+package enum ReceiptClient {
+    @TaskLocal package static var name: String?
 }
