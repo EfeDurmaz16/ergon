@@ -373,5 +373,13 @@ func removeErgonDependency(_ text: String, targetName: String, dependency: Ergon
             if (try? addErgonDependency(candidate, targetName: targetName, dependency: dependency, root: root)) == text { return (candidate, true) }
         }
     }
+    // No candidate is proven. Something was added after ergon's element, so the comma that
+    // came with it may now separate its neighbours: take the first cut that still parses.
+    for package in packages {
+        for product in products {
+            let candidate = without(package, product)
+            if !Parser.parse(source: candidate).hasError { return (candidate, false) }
+        }
+    }
     return (without(packages[0], products[0]), false)
 }

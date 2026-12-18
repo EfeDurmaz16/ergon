@@ -146,6 +146,29 @@ struct RemoveAllTests {
         // --force is the developer saying the edit can go.
         #expect(try fixture.workspace.planRemoveAll(force: true).changes.contains { $0.path == path && $0.new == nil })
     }
+
+    @Test func aDependencyAddedAfterErgonKeepsItsSeparator() throws {
+        let start = """
+        // swift-tools-version: 6.1
+        import PackageDescription
+        let package = Package(
+            name: "App",
+            targets: [
+                .executableTarget(name: "App", dependencies: ["Other"])
+            ]
+        )
+
+        """
+        let dependency = ErgonManifest.Dependency.remote(url: "https://example.com/ergon.git", branch: "main")
+        let added = try addErgonDependency(start, targetName: "App", dependency: dependency, root: "/nowhere")
+        // The developer appends one more after ergon's.
+        let product = #".product(name: "ErgonMCP", package: "ergon")"#
+        try #require(added.contains(product + "]"))
+        let edited = added.replacingOccurrences(of: product + "]", with: product + #", "Extra"]"#)
+        let removed = try removeErgonDependency(edited, targetName: "App", dependency: dependency, root: "/nowhere", commas: nil)
+        #expect(!removed.exact)
+        #expect(removed.text.contains(#"dependencies: ["Other", "Extra"]"#), "\(removed.text)")
+    }
 }
 
 @Suite struct DeploymentNoteTests {

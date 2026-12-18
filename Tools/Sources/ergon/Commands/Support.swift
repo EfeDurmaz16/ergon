@@ -53,7 +53,7 @@ usage:
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
-  ergon connect <client>... --remove [--per-app] [--project path] [--dry-run] [--yes] [--json]
+  ergon connect <client>... --remove [--per-app [--project path] | --name entry] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]

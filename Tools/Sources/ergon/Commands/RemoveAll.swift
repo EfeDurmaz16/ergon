@@ -59,7 +59,7 @@ func removeAll(_ workspace: Workspace, options: Options) throws {
     let name = clientConfigName(manifest.app)
     for client in Client.allCases {
         guard let servers = try? Connector.servers(client, environment: environment), let entry = servers[name], !entry.isCatalog else { continue }
-        print("\(client.displayName) still has the entry \"\(name)\". Take it out with: ergon connect \(client.rawValue) --remove --per-app --project \(workspace.root)")
+        print("\(client.displayName) still has the entry \"\(name)\". Take it out with: ergon connect \(client.rawValue) --remove --name \(name)")
     }
     print("Done. \(manifest.app) has no Ergon in it. `git status` shows what changed.")
 }
