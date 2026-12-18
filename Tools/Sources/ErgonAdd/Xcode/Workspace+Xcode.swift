@@ -118,6 +118,9 @@ extension Workspace {
             }
         }
         parts += ["-clonedSourcePackagesDirPath", quote(output + "/" + Self.sourcePackagesFolder)]
+        let extra = manifest.target.xcodebuildArguments ?? []
+        parts += extra.map { $0.allSatisfy { $0.isLetter || $0.isNumber || "-_=./:".contains($0) } ? $0 : quote($0) }
+        notes += xcodeValidationNotes(project: project, target: name, arguments: extra)
         return (parts, notes)
     }
 
@@ -363,6 +366,33 @@ extension Workspace {
             if let framework = items.first(where: { $0.hasSuffix(".xcframework") }) { return framework }
         }
         return nil
+    }
+
+    /// Command-line xcodebuild refuses package plugins and macros that nobody approved in Xcode
+    /// ("Validate plug-in", "Validate macro"). CodeEdit runs the SwiftLint plugin. A note names
+    /// what was found and the flag that skips the check, which ergon never adds by itself: it is
+    /// the developer's call that they trust the code.
+    func xcodeValidationNotes(project: String, target: String, arguments: [String]) -> [String] {
+        var notes: [String] = []
+        let text = read(project + "/project.pbxproj") ?? ""
+        let plugins = Set(text.components(separatedBy: "productName = \"plugin:").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) }).sorted()
+        if !plugins.isEmpty, !arguments.contains("-skipPackagePluginValidation") {
+            notes.append("The project runs the package plugin\(plugins.count == 1 ? "" : "s") \(plugins.joined(separator: ", ")). Command-line xcodebuild stops at \"Validate plug-in\" until a plugin is trusted in Xcode. If you trust \(plugins.count == 1 ? "it" : "them"), add \"xcodebuildArguments\": [\"-skipPackagePluginValidation\"] to \"target\" in ergon.json.")
+        }
+        let macros = xcodeMacroPackages()
+        if !macros.isEmpty, !arguments.contains("-skipMacroValidation") {
+            notes.append("The package\(macros.count == 1 ? "" : "s") \(macros.joined(separator: ", ")) declare\(macros.count == 1 ? "s" : "") Swift macros. Command-line xcodebuild stops at \"Validate macro\" until a macro is trusted in Xcode. If you trust \(macros.count == 1 ? "it" : "them"), add \"-skipMacroValidation\" to \"xcodebuildArguments\" in ergon.json's \"target\".")
+        }
+        return notes
+    }
+
+    /// Resolved packages whose manifest declares a `.macro` target, by checkout folder name.
+    func xcodeMacroPackages() -> [String] {
+        let checkouts = xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: checkouts)) ?? []).sorted().filter { name in
+            guard let manifest = try? String(contentsOfFile: checkouts + "/" + name + "/Package.swift", encoding: .utf8) else { return false }
+            return manifest.contains(".macro(")
+        }
     }
 
     /// The command that resolves the app target's remote packages into `xcodeBuildFolder`, when it
