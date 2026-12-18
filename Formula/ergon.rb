@@ -13,6 +13,11 @@ class Ergon < Formula
   depends_on macos: :sonoma
 
   def install
+    # Homebrew puts a clang wrapper first on PATH that adds its own SDK flags. The Swift build
+    # engine already passes an SDK and a response file, and the C sources of swift-syntax then
+    # fail to compile. Take the wrapper off PATH so Xcode's clang runs as it does outside Homebrew.
+    shims = Superenv.shims_path.to_s
+    ENV["PATH"] = ENV["PATH"].split(":").reject { |dir| dir == shims }.join(":")
     # SwiftPM starts its own sandbox, which cannot nest inside Homebrew's.
     system "swift", "build", "--disable-sandbox", "-c", "release",
            "--package-path", "Tools", "--product", "ergon"

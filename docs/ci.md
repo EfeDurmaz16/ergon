@@ -40,7 +40,9 @@ updates the file. With nothing to change it says so and writes nothing.
 
 ## What it tells you before the first run
 
-- `ergon.json` points at a local Ergon checkout. CI has no such folder; depend on the repository URL.
+- `ergon.json` points at a local Ergon checkout. CI has no such folder. Change the `ergon` entry of
+  `ergon.json` and the `.package` line of `Package.swift` to the repository URL; no command does
+  that for an existing project yet.
 - No read has an example. `ergon verify` then has nothing to check and fails.
 - The ref is `main`. That follows ergon as it changes.
 

@@ -165,7 +165,7 @@ public enum CIInit {
 
         var notes: [String] = []
         if let path = manifest.ergon.path {
-            notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder: the build step fails until the app depends on \(CIWorkflow.repository) (ergon add --ergon-url).")
+            notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder: the build step fails until the `ergon` entry of ergon.json and the .package line of Package.swift name \(CIWorkflow.repository) instead.")
         }
         let examples = manifest.actions.filter { $0.effect == .read && $0.verify != nil }.count
         if examples == 0 {
