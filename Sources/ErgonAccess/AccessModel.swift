@@ -38,6 +38,12 @@ final class AccessModel {
     private(set) var actions: [Action] = []
     private(set) var clients: [Client] = []
     private(set) var activity: [ActivityItem] = []
+    /// The same calls, one group for each AI app that made them.
+    private(set) var histories: [ClientHistory] = []
+    /// Why some activity is missing from the pane, in words for the user.
+    private(set) var activityProblem: String?
+    /// The saved switches exist and cannot be read. Servers treat that as everything off.
+    private(set) var settingsUnreadable = false
     /// What the shared catalog serves of this app. Shown only when the app is registered there.
     private(set) var catalog = CatalogAccess(state: .notRegistered)
     /// The last thing that went wrong, in words for the user. Cleared by the next success.
@@ -67,7 +73,11 @@ final class AccessModel {
         clients = AIClient.allCases.map {
             Client(client: $0, status: store.status($0), editable: $0.editable && !store.sandboxed)
         }
-        activity = ActivityLog.recent(in: directory, limit: activityLimit)
+        settingsUnreadable = Self.settingsUnreadable(in: directory)
+        let read = ActivityLog.read(in: directory)
+        activity = Array(read.items.prefix(activityLimit))
+        histories = ActivityLog.histories(read.items)
+        activityProblem = Self.activityProblem(read)
         catalog = CatalogAccess.read(appName: appName, directory: catalogDirectory)
     }
 
@@ -92,7 +102,8 @@ final class AccessModel {
     func remove(_ client: AIClient) {
         perform {
             try store.remove(client)
-            return "Removed from \(client.displayName)."
+            // A client that is running keeps the connection it already has.
+            return "Removed from \(client.displayName). If \(client.displayName) is open, it can still reach \(appName) until you quit it. To stop it now, turn off the switch at the top."
         }
     }
 
@@ -101,6 +112,54 @@ final class AccessModel {
     /// Where a client keeps the file the panel would change, for the confirmation text.
     func configPath(_ client: AIClient) -> String {
         store.location(client).file.path.replacingOccurrences(of: store.home.path, with: "~")
+    }
+
+    /// No AI app has this app in its settings, the shared catalog does not serve it, and nothing
+    /// was ever asked. The pane then says how to start, not just "Nothing yet".
+    var neverConnected: Bool {
+        activity.isEmpty && catalog.state != .allowed
+            && !clients.contains { row in
+                if case .added = row.status { return true }
+                if case .outdated = row.status { return true }
+                return false
+            }
+    }
+
+    nonisolated static func settingsUnreadable(in directory: URL) -> Bool {
+        let url = directory.appending(path: AccessSettings.fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return false }
+        guard let data = try? Data(contentsOf: url) else { return true }
+        return (try? JSONDecoder().decode(AccessSettings.self, from: data)) == nil
+    }
+
+    nonisolated static func activityProblem(_ read: ActivityRead) -> String? {
+        if read.unreadableLogs > 0 {
+            return "The activity log cannot be opened, so some activity is missing here. What AI apps can do is not affected."
+        }
+        if read.skippedLines > 0 {
+            let entries = read.skippedLines == 1 ? "1 entry" : "\(read.skippedLines) entries"
+            return "\(entries) in the activity log cannot be read and \(read.skippedLines == 1 ? "is" : "are") not shown."
+        }
+        return nil
+    }
+
+    /// One activity row as one sentence, for VoiceOver: what, how it ended, and who asked.
+    nonisolated static func spoken(_ item: ActivityItem) -> String {
+        let ending: String
+        switch item.result {
+        case .read: ending = "read"
+        case .approved: ending = "approved by you"
+        case .denied: ending = "denied by you"
+        case .notRun: ending = "not run"
+        case .failed: ending = "failed"
+        case .interrupted: ending = "interrupted"
+        }
+        return ([title(item.tool), ending] + (item.client.map { ["asked by \(String($0.prefix(40)))"] } ?? [])).joined(separator: ", ")
+    }
+
+    /// The name on a history group. The name is the AI app's own claim, so it is shown as given.
+    nonisolated static func historyName(_ client: String?) -> String {
+        client.map { String($0.prefix(40)) } ?? "AI apps that gave no name"
     }
 
     nonisolated static func title(_ name: String) -> String {
