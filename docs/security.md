@@ -139,6 +139,30 @@ Not guaranteed: anything once the receipt folder is deleted, because the folder 
 | A file that is not a log is reported, not a crash. | `TamperTests.aLogThatIsNotALogIsReportedNotThrown` |
 | Damage in an archived log fails the report and names the file. | `TamperTests.damageInAnArchivedLogFailsTheWholeReportAndNamesTheFile` |
 | A log over 4 MiB is set aside at the next start, nothing is deleted, and its writes still count. | `ReceiptRotationTests.aLargeLogIsSetAsideAtOpenAndItsWritesStillCount` |
+| An export verifies from the file alone, and making it changes nothing in the receipt folder. | `ExportTests.anExportVerifiesOnItsOwnAndTheLogFolderIsOnlyRead` |
+| A changed receipt in an export is caught, also when its digest is fixed. | `ExportTests.aChangedReceiptIsCaughtEvenWhenItsDigestIsFixed` |
+| Removed receipts, a removed log, a removed or changed head, and changed labels are caught. | `ExportTests.removedReceiptsARemovedLogAndChangedLabelsAreCaught` |
+| A log that was already broken exports as broken. | `ExportTests.aLogThatWasAlreadyBrokenIsExportedAndReportedBroken` |
+| The signing key is made once, readable only by the user, never in the export, and never replaced when damaged. | `ExportTests.theKeyIsMadeOnceKeptPrivateAndNeverReplaced` |
+| An export signed again with another key passes on its own and fails against the fingerprint. | `ExportTests.aFileSignedAgainByAnotherKeyIsCaughtOnlyWithTheFingerprint` |
+
+#### Exporting receipts for someone else
+
+```
+ergon log Timesheet --export timesheet-receipts.json
+ergon log verify timesheet-receipts.json --key "5978 643c c98c 3cb9 8ff9 5a79 b50f 9f94"
+```
+
+The export is one JSON file with every receipt line of every log of the app, byte for byte, and an Ed25519 signature. `verify` runs on any Mac with `ergon` and needs nothing but the file. It checks the signature, each log's digest, and every hash chain again, and exits 1 when anything fails.
+
+What a passing check shows, and what it does not:
+
+| Shown | Not shown |
+|---|---|
+| The file is what the holder of the key exported; no receipt was changed, removed or added afterwards. | Whose key it is. The file carries its own public key, so a changed file signed with a new key passes without `--key`. Send the fingerprint (`ergon log --export-key`) another way than with the file. |
+| Each log in it is one whole chain that agrees with its head. | That the log was honest before the export. A person who can write the receipt folder can rebuild a chain, as `TamperTests.aPersonWhoRedoesTheHashesIsNotCaught` records. |
+
+The key is a file readable only by the user, `~/Library/Application Support/Ergon/export-key` or `$ERGON_EXPORT_KEY`. It is not in the Keychain and not tied to a person or a device, so it is as safe as the user's account. The export holds the receipts as the app stored them: digests by default, the arguments and results themselves if the app set `receiptContent: .full`. An export is always the whole log; the filters of `ergon log` do not apply.
 
 Not guaranteed, and tested as such in `TamperTests.aPersonWhoRedoesTheHashesIsNotCaught`: the chain is plain SHA-256 and its head sits next to the log. Someone who can write the folder can add a receipt with a correct hash, remove the ending together with the head, or write the whole log again. The log shows damage and careless edits. It is not evidence against the user, or against a program running as the user.
 
