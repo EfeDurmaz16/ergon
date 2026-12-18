@@ -1,3 +1,4 @@
+import ErgonScan
 import Foundation
 
 /// Something that answers one prompt with text: the developer's own Codex or Claude Code
@@ -68,12 +69,18 @@ public struct CLIModelClient: ModelClient {
         switch kind {
         case .codex:
             // No user config, so none of the developer's MCP servers start; the login is kept.
+            // The read-only sandbox still lets a shell command read any file, so the tools that
+            // could look outside the prompt are switched off.
             return ["exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-                    "--ignore-rules", "--color", "never", "-o", reply.path, "-"]
+                    "--ignore-rules", "--color", "never"]
+                + Self.codexToolsOff.flatMap { ["-c", "features.\($0)=false"] } + ["-o", reply.path, "-"]
         case .claude:
             return ["-p", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--output-format", "text"]
         }
     }
+
+    /// Codex features that let a run read files, run commands or reach other services.
+    static let codexToolsOff = ["shell_tool", "apps", "plugins", "hooks", "browser_use", "computer_use"]
 
     public func complete(_ prompt: String) throws -> String {
         guard let executable else { throw ModelClientError(unavailable() ?? "No client.") }
@@ -134,7 +141,8 @@ public struct CLIModelClient: ModelClient {
             throw TimedOut()
         }
         process.waitUntilExit()
-        group.wait()
+        // A child that outlives the process can hold the pipes open; do not wait on it for ever.
+        _ = group.wait(timeout: .now() + 5)
         return (process.terminationStatus, collected.output, collected.error)
     }
 
@@ -153,12 +161,40 @@ public struct CLIModelClient: ModelClient {
 public enum ModelUse {
     /// The reason model commands are refused here, nil when they may run.
     public static func refusal(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        for name in ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "XCS"] {
+        for name in ["CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "TF_BUILD", "XCS", "JENKINS_URL", "TEAMCITY_VERSION", "CIRCLECI", "TRAVIS"] {
             if let value = environment[name], !value.isEmpty, value != "0", value.lowercased() != "false" {
                 return "This command asks a model and does not run in CI (\(name) is set). Run it on your own machine."
             }
         }
         return nil
+    }
+
+    /// `source` with every string literal that reads as a credential replaced, so a test token
+    /// in a default argument or a body never leaves the machine.
+    public static func redacted(_ source: String) -> String {
+        var output = ""
+        var literal: String?
+        var escaped = false
+        for character in source {
+            if var current = literal {
+                if escaped { escaped = false; current.append(character); literal = current; continue }
+                if character == "\\" { escaped = true; current.append(character); literal = current; continue }
+                if character == "\"" || character == "\n" {
+                    output += "\"" + (character == "\"" && Descriptions.looksSecret(current) ? "<redacted>" : current)
+                    output.append(character)
+                    literal = nil
+                    continue
+                }
+                current.append(character)
+                literal = current
+            } else if character == "\"" {
+                literal = ""
+            } else {
+                output.append(character)
+            }
+        }
+        if let literal { output += "\"" + (Descriptions.looksSecret(literal) ? "<redacted>" : literal) }
+        return output
     }
 
     /// The first JSON object in a reply, which models often wrap in a code fence or a sentence.
@@ -173,9 +209,8 @@ public enum ModelUse {
         let flat = text.unicodeScalars.map { scalar -> Character in
             scalar == "\n" || scalar == "\t" || scalar == "\r" ? " " : Character(scalar)
         }
-        let kept = String(flat.filter { character in
-            character.unicodeScalars.allSatisfy { $0.properties.generalCategory != .control && $0.properties.generalCategory != .format }
-        })
+        // The same filter every description passes: nothing that draws nothing is kept.
+        let kept = Descriptions.visible(String(flat))
         let collapsed = kept.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
         return String(collapsed.prefix(limit))
     }

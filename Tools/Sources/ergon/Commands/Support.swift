@@ -10,7 +10,6 @@ usage:
              [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
-  ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon menus [path] [--filter text] [--json]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -34,7 +33,11 @@ usage:
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
-  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+  ergon facade [--project path] [--json]
+  ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
+            [--returns Type] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--dry-run] [--add]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when] [--correlation id]
@@ -180,10 +183,27 @@ usage:
             home, catalog and receipts folders and never reaches the open app. Reads run in it;
             writes are listed, cannot run there and are never approved. Each run stops when
             the wanted tool or any write is called.
+  facade    For what a user would ask an app that scan cannot bind: live objects, callbacks,
+            private members. With no argument it lists the objects the app keeps (shared
+            instances, file-scope objects, the app delegate) and what it already answers from
+            outside (URL handlers, command lists, AppleScript commands, App Intents).
+            `facade new` writes one static function into <App>Answers.swift, beside the object
+            it calls, with the access to that object written and the rest marked <#...#>.
+            --over names a listed id. --from starts from a member scan refused and keeps its
+            signature: an app-owned receiver becomes the app's own object, and a completion
+            handler is wrapped so the call returns its value. Over a command list it writes
+            the whole function and limits the argument to the list's names. The file is public
+            when generated code lands in another module. --draft-with asks your own codex or
+            claude login to fill the marked spots: the text is shown before it is sent and the
+            draft before it is kept. It prints the `ergon add` line; --add runs it when no
+            marked spot is left.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it
-            runs in an empty folder with its tools off. The draft is printed next to the
+            runs in an empty folder with its tools off. The exact text is printed first and
+            nothing is sent until you answer yes or pass --send; --dry-run prints it and sends
+            nothing. String literals that read as credentials are replaced before sending.
+            The draft is printed next to the
             description built from the declaration alone. It is stored in ergon.json only when
             you answer yes, or pass --accept; your source is never changed. For a candidate that
             is not a tool yet, it prints the `ergon add` line with the draft. It never runs on

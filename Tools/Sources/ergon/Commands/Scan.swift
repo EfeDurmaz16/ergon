@@ -9,7 +9,7 @@ import Foundation
 let scanTableCap = 20
 
 func runScan(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--json", "--include-tests", "--bindable", "--all"], values: ["--filter", "--max"])
+    let options = parse(arguments, flags: ["--json", "--include-tests", "--bindable", "--all"], values: ["--filter", "--max", "--target"])
     guard options.positional.count <= 1 else { fail("only one path is accepted\n\n" + usageForThisCommand(), code: 64) }
     var cap: Int? = options.flags.contains("--all") ? nil : scanTableCap
     if let text = options.values["--max"] {
@@ -19,6 +19,9 @@ func runScan(_ arguments: [String]) {
     }
     var scanOptions = ScanOptions()
     scanOptions.includeTests = options.flags.contains("--include-tests")
+    // The target generated code goes into: named here, or the one ergon.json already records.
+    let scanRoot = options.positional.first ?? FileManager.default.currentDirectoryPath
+    scanOptions.targetModule = options.values["--target"] ?? (try? Workspace(root: scanRoot).loadManifest())?.target.name
     let started = Date()
     do {
         let report = try ErgonScanner.scan(root: options.positional.first ?? FileManager.default.currentDirectoryPath, options: scanOptions)
@@ -41,6 +44,7 @@ func runScan(_ arguments: [String]) {
                 print(ReportRenderer.ranked(report, limit: cap))
                 print("")
                 print("\(summary.candidates) candidates: \(summary.bindable) bindable, \(summary.notBindable) not bindable, \(summary.appIntents) App Intents")
+                if let line = ReportRenderer.moduleNote(summary) { print(line) }
                 print("--all lists every candidate with the reason it can or cannot be bound. --filter <text> narrows that list. --max N shows more of this one.")
             }
             print(String(format: "Scan took %.2f s.", Date().timeIntervalSince(started)))

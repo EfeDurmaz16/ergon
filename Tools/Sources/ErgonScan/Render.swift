@@ -67,6 +67,7 @@ public enum ReportRenderer {
         out.append("")
         let s = report.summary
         out.append("\(s.candidates) candidates: \(s.bindable) bindable, \(s.notBindable) not bindable, \(s.appIntents) App Intents")
+        if let line = moduleNote(s) { out.append(line) }
         if !s.byIssue.isEmpty {
             let issues = s.byIssue.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map { "\($0.key) \($0.value)" }
             out.append("not bindable by reason: \(issues.joined(separator: ", "))")
@@ -90,6 +91,14 @@ public enum ReportRenderer {
             arguments += ["--receiver", findsItself ? "current" : "hook"]
         }
         return arguments
+    }
+
+    /// What the bindable count means when the sources hold more than one module.
+    public static func moduleNote(_ summary: Summary) -> String? {
+        if let target = summary.targetModule { return "counted for target \(target): members of other modules bind only when they are public" }
+        guard let modules = summary.bindableByModule, !modules.isEmpty else { return nil }
+        let parts = modules.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.map { "\($0.key) \($0.value)" }
+        return "bindable by module: \(parts.joined(separator: ", ")). Generated code goes into one target and reaches other modules only through public members; pass --target <module> to count for it."
     }
 
     /// One line to paste into a shell, with the id quoted.

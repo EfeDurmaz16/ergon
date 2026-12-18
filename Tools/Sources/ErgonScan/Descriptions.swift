@@ -53,7 +53,10 @@ public enum Descriptions {
                 if !parts.isEmpty { notes[parameter.name] = parts.map(sentence).joined(separator: " ") }
             }
         }
-        if let text = description { description = String(text.prefix(300)) }
+        // The one place every description and input note leaves from: nothing a reader cannot see
+        // goes on to ergon.json or a client's tool list.
+        description = description.map { shortened(visible($0), to: 300) }
+        notes = notes.mapValues(visible).filter { !$0.value.isEmpty }
         return ToolText(description: description, parameters: notes, thin: thin(description, candidate))
     }
 
@@ -117,7 +120,55 @@ public enum Descriptions {
             let line = first.split(separator: ". ").first.map(String.init) ?? first
             sentences.append("\(owner): " + sentence(String(line.prefix(120))))
         }
-        return String(sentences.joined(separator: " ").prefix(300))
+        return shortened(visible(sentences.joined(separator: " ")), to: 300)
+    }
+
+    /// `text` without characters that draw nothing: Unicode tag characters, direction overrides,
+    /// zero width marks, controls, private use. A model reads them and a developer cannot.
+    public static func visible(_ text: String) -> String {
+        var scalars = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .format, .control, .privateUse, .surrogate, .unassigned: continue
+            case .lineSeparator, .paragraphSeparator: scalars.append(" ")
+            default:
+                // Variation selectors and the tag block's base are marks that draw nothing alone.
+                if (0xFE00...0xFE0F).contains(scalar.value) || (0xE0000...0xE0FFF).contains(scalar.value) { continue }
+                scalars.append(scalar)
+            }
+        }
+        return String(scalars).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `text` cut to `limit` characters at the end of a sentence, or else at the end of a word.
+    static func shortened(_ text: String, to limit: Int) -> String {
+        guard text.count > limit else { return text }
+        let head = String(text.prefix(limit))
+        let characters = Array(head)
+        // The last sentence end that keeps at least a third of the room.
+        var index = characters.count - 1
+        while index >= limit / 3 {
+            if ".!?".contains(characters[index]), index + 1 == characters.count || characters[index + 1] == " " {
+                return String(characters[...index])
+            }
+            index -= 1
+        }
+        guard let space = head.lastIndex(of: " ") else { return head }
+        return head[..<space].trimmingCharacters(in: CharacterSet(charactersIn: " ,;:")) + "..."
+    }
+
+    /// True when a string default should not be published: it reads as a credential, not as a
+    /// value a caller would type.
+    public static func looksSecret(_ value: String) -> Bool {
+        let lower = value.lowercased()
+        let marks = ["sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "akia", "aiza",
+                     "bearer ", "basic ", "token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "-----begin", "eyj"]
+        if marks.contains(where: lower.contains) { return true }
+        // A long run with no spaces that mixes letters and digits: a key, a hash or an id.
+        if value.count >= 16, !value.contains(" "), value.contains(where: \.isNumber), value.contains(where: \.isLetter) { return true }
+        // An address with a user part, as in https://name:pass@host.
+        if lower.contains("://"), lower.contains("@") { return true }
+        return false
     }
 
     /// A JSON-facing type in words a model reads as a value, not as Swift.
@@ -211,7 +262,8 @@ public enum Descriptions {
         if value == "true" || value == "false" || Double(value.replacingOccurrences(of: "_", with: "")) != nil { return value }
         if value.hasPrefix("\""), value.hasSuffix("\""), value.count >= 2, !value.contains("\\") {
             let inner = String(value.dropFirst().dropLast())
-            return inner.isEmpty || inner.contains("\"") ? nil : inner
+            if inner.isEmpty || inner.contains("\"") || looksSecret(inner) { return nil }
+            return inner
         }
         if value.hasPrefix("."), value.dropFirst().allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }), value.count > 1 {
             return String(value.dropFirst())

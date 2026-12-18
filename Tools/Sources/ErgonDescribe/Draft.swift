@@ -142,7 +142,7 @@ public enum DescriptionDraft {
         """]
         func block(_ name: String, _ text: String?) {
             guard let text, !text.isEmpty else { return }
-            parts.append("<\(name)>\n\(text.replacingOccurrences(of: "</\(name)>", with: ""))\n</\(name)>")
+            parts.append("<\(name)>\n\(ModelUse.redacted(text).replacingOccurrences(of: "</\(name)>", with: ""))\n</\(name)>")
         }
         block("name", context.name)
         block("declaration", context.declaration)
@@ -183,6 +183,18 @@ public enum DescriptionDraft {
         -> (context: DraftContext, draft: String) {
         var context = context(for: candidate, root: root)
         context.ownerDoc = ownerDoc
-        return (context, try parse(try client.complete(prompt(context))))
+        return (context, try draft(from: context, client: client))
+    }
+
+    /// The one way a draft is asked for from a command: nothing is sent on a dry run, and nothing
+    /// is sent until `confirm` says yes. nil means nothing left this machine.
+    public static func draftIfAllowed(from context: DraftContext, client: any ModelClient, dryRun: Bool, confirm: () -> Bool) throws -> String? {
+        guard !dryRun, confirm() else { return nil }
+        return try draft(from: context, client: client)
+    }
+
+    /// The draft for a context already shown to the developer.
+    public static func draft(from context: DraftContext, client: any ModelClient) throws -> String {
+        try parse(try client.complete(prompt(context)))
     }
 }

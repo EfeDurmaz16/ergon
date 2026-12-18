@@ -341,7 +341,8 @@ public struct Workspace {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
-        let name = request.name ?? defaultName(candidate)
+        // A re-add that names nothing keeps the name the tool already has.
+        let name = request.name ?? manifest.actions.first(where: { $0.id == candidate.id })?.name ?? defaultName(candidate)
         guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
             throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
         }
