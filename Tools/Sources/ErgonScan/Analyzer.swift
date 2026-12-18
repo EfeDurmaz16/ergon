@@ -170,6 +170,12 @@ final class TypeIndex {
     }
 
     /// Whether `name` is itself a live framework class, for extensions of one.
+    /// `FileDocument` when `entry` is a value type document. A struct cannot be found again, but
+    /// the window that edits it can hand out a binding to it.
+    func liveValueBase(of entry: TypeEntry) -> String? {
+        entry.kind == .struct ? conformances(of: entry, in: ["FileDocument"]).first : nil
+    }
+
     func isLiveObjectBase(_ name: String) -> Bool {
         liveObjectBases.contains(name)
     }
@@ -269,6 +275,13 @@ struct TypeMapper {
                 return .fail(issue(.unsupportedType, context, "`IntentFile` carries file contents, which MCP clients do not send as a tool argument",
                                    "add a variant of the intent or a function that takes a file path or URL string"))
             }
+            if let geometry = geometry(short) {
+                // These encode themselves as bare arrays, so Ergon gives them named fields.
+                // A parameter gets the same fields. Inside a Codable struct the struct decodes it itself.
+                if context.direction == .output || visiting.isEmpty { return .ok(geometry) }
+                return .fail(issue(.unsupportedType, context, "`\(name)` inside a Codable input decodes as a bare array, not as named fields",
+                                   "take it as its own parameter, or store its numbers as separate properties"))
+            }
             if frameworkObjects.contains(short) {
                 return .fail(issue(.unsupportedType, context, "`\(name)` is a framework object, not a JSON value",
                                    "take an identifier or value the app can use to find the \(short), and look it up inside the function"))
@@ -318,7 +331,7 @@ struct TypeMapper {
         case .actor:
             return .fail(issue(.unsupportedType, context, "`\(name)` is an actor, not a value", "take an identifier and look the actor up inside the function"))
         case .enum:
-            return mapEnum(entry, context)
+            return mapEnum(entry, context, insideCodable: !visiting.isEmpty && context.direction == .input)
         case .struct, .class:
             if visiting.contains(name) { return .ok(.reference(name: name)) }
             let isInput = context.direction == .input
@@ -374,20 +387,28 @@ struct TypeMapper {
         }
     }
 
-    private func mapEnum(_ entry: TypeEntry, _ context: MapContext) -> MapResult {
+    private func mapEnum(_ entry: TypeEntry, _ context: MapContext, insideCodable: Bool) -> MapResult {
         let name = entry.qualifiedName
         let stringRaw: Set<String> = ["String"]
         let intRaw: Set<String> = ["Int", "Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"]
         let inherited = entry.container.inherited.map { $0.split(separator: ".").last.map(String.init) ?? $0 }
         let isAppEnum = inherited.contains("AppEnum")
         let raw = inherited.first { stringRaw.contains($0) || intRaw.contains($0) } ?? (isAppEnum ? "String" : nil)
-        guard let raw else {
-            return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has no String or Int raw value",
-                               "declare a raw value type: `enum \(entry.container.path.last ?? name): String`"))
-        }
         if entry.container.enumCases.contains(where: \.hasAssociatedValues) {
             return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has cases with associated values",
-                               "use a raw-value enum, or a Codable struct for the payload"))
+                               "use an enum without associated values, or a Codable struct for the payload"))
+        }
+        guard let raw else {
+            // A plain enum is sent by case name. Its own Codable form is an object per case, so a
+            // Codable input that holds one would not decode the name.
+            if insideCodable {
+                return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` inside a Codable input has no raw value to decode from",
+                                   "declare a raw value type: `enum \(entry.container.path.last ?? name): String`"))
+            }
+            if entry.container.enumCases.isEmpty {
+                return .fail(issue(.enumWithoutRawValue, context, "enum `\(name)` has no cases", "use a type that has values"))
+            }
+            return .ok(.enumeration(name: name, rawType: "case", cases: entry.container.enumCases.map { EnumCaseValue(name: $0.name, rawValue: $0.name) }))
         }
         var cases: [EnumCaseValue] = []
         var next = 0
@@ -418,10 +439,25 @@ struct TypeMapper {
         case "UUID": return .string(swift: name, format: "uuid")
         case "Data": return .string(swift: name, format: "base64")
         case "Void": return .void
+        default: return nil
+        }
+    }
+
+    /// `NSRange`, and `CGSize`, `CGPoint` and `CGRect` under either name, as objects of their numbers.
+    private func geometry(_ name: String) -> ErgonType? {
+        func numbers(_ names: [String]) -> [ObjectProperty] { names.map { ObjectProperty(name: $0, type: .number(swift: "CGFloat")) } }
+        switch name {
         case "NSRange":
             return .object(name: "NSRange", properties: [
                 ObjectProperty(name: "location", type: .integer(swift: "Int")),
                 ObjectProperty(name: "length", type: .integer(swift: "Int")),
+            ])
+        case "CGSize", "NSSize": return .object(name: "CGSize", properties: numbers(["width", "height"]))
+        case "CGPoint", "NSPoint": return .object(name: "CGPoint", properties: numbers(["x", "y"]))
+        case "CGRect", "NSRect":
+            return .object(name: "CGRect", properties: [
+                ObjectProperty(name: "origin", type: .object(name: "CGPoint", properties: numbers(["x", "y"]))),
+                ObjectProperty(name: "size", type: .object(name: "CGSize", properties: numbers(["width", "height"]))),
             ])
         default: return nil
         }
@@ -482,7 +518,8 @@ struct TypeMapper {
             return receiver
         }
 
-        if member.signature.isMutating {
+        let liveValue = entry.flatMap { index.liveValueBase(of: $0) }
+        if member.signature.isMutating, liveValue == nil {
             issues.append(BindingIssue(code: .mutatingMember, subject: "declaration",
                                 message: "a mutating member changes a value that generated code would then discard",
                                 fix: "add a non-mutating function that takes the value and returns the new value"))
@@ -580,6 +617,18 @@ struct TypeMapper {
             } else if receiver.strategies.first == .defaultInit {
                 receiver.caveat = "every call creates a new \(simple); pass `--receiver current` to run on the one a window shows"
             }
+        }
+
+        if let liveValue {
+            // A mutating member only makes sense on the document a window edits: any other
+            // receiver would change a copy and drop it.
+            if member.signature.isMutating { receiver.strategies = [] }
+            if receiver.strategies.first == .defaultInit {
+                receiver.caveat = "every call runs on a new \(simple); pass `--receiver current` to run on the document a window shows"
+            }
+            receiver.strategies.append(.liveObject)
+            receiver.liveBase = liveValue
+            if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
         }
 
         if receiver.strategies.isEmpty {

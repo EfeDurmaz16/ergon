@@ -418,7 +418,7 @@ final class Collector: SyntaxVisitor {
                     continue
                 }
                 records.containers[scope.containerIndex].storedProperties.append(StoredProperty(
-                    name: name, type: annotation.map { TypeRef.from($0) },
+                    name: name, type: annotation.map { TypeRef.from($0) } ?? binding.initializer.flatMap { inferredType($0.value) },
                     typeText: annotation.map { collapse($0.trimmedDescription) },
                     hasInitializer: binding.initializer != nil, isLet: isLet,
                     hasWrapper: !node.attributes.isEmpty))
@@ -657,3 +657,34 @@ func dedupe(_ hints: [EffectHint]) -> [EffectHint] {
 }
 
 import Foundation
+
+/// The type of a stored property written without one, when its initial value leaves no doubt:
+/// a literal, or a call with no arguments on a type name, such as `UUID()` or `[String]()`.
+/// Anything else stays unknown, because a failable or overloaded initializer could change it.
+func inferredType(_ value: ExprSyntax) -> TypeRef? {
+    if value.is(StringLiteralExprSyntax.self) { return .named(["String"], []) }
+    if value.is(BooleanLiteralExprSyntax.self) { return .named(["Bool"], []) }
+    if value.is(IntegerLiteralExprSyntax.self) { return .named(["Int"], []) }
+    if value.is(FloatLiteralExprSyntax.self) { return .named(["Double"], []) }
+    if let prefix = value.as(PrefixOperatorExprSyntax.self), prefix.operator.text == "-" {
+        return inferredType(prefix.expression)
+    }
+    guard let call = value.as(FunctionCallExprSyntax.self), call.arguments.isEmpty, call.trailingClosure == nil else { return nil }
+    func typeName(_ expression: ExprSyntax) -> [String]? {
+        if let reference = expression.as(DeclReferenceExprSyntax.self) {
+            let name = reference.baseName.text
+            return name.first?.isUppercase == true ? [name] : nil
+        }
+        if let member = expression.as(MemberAccessExprSyntax.self), let base = member.base, let path = typeName(base) {
+            let name = member.declName.baseName.text
+            return name.first?.isUppercase == true ? path + [name] : nil
+        }
+        return nil
+    }
+    if let path = typeName(call.calledExpression) { return .named(path, []) }
+    if let array = call.calledExpression.as(ArrayExprSyntax.self), array.elements.count == 1,
+       let element = array.elements.first.flatMap({ typeName($0.expression) }) {
+        return .array(.named(element, []))
+    }
+    return nil
+}

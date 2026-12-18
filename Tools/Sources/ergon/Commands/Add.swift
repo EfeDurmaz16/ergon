@@ -139,9 +139,9 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--marked", "--diff"],
+                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -164,14 +164,18 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 return options.flags.contains(on) ? true : options.flags.contains(off) ? false : nil
             }
             let rules = writeRules(options)
-            let manifest = try workspace.add(AddRequest(
+            var request = AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
-                receiver: options.values["--receiver"], context: options.values["--context"]))
+                receiver: options.values["--receiver"], context: options.values["--context"],
+                showChanges: toggle("--show-changes", "--no-show-changes"))
+            request.acceptEffect = options.flags.contains("--accept-effect")
+            request.about = options.values["--about"]
+            let manifest = try workspace.add(request)
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -179,11 +183,13 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
             _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
         case "generate":
-            guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
+            guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
+            if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
             _ = try applyPlan(workspace, manifest, options: options)
         case "list":
             guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
             if manifest.actions.isEmpty { print("No tools selected.") }
+            if let about = manifest.about { print("about: \(about)") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {
@@ -194,7 +200,11 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
+                if action.showChanges == true { print("\tpreview: shows what would change") }
                 for line in writeRuleLines(action) { print("\t" + line) }
+                if let accepted = action.acceptedEffects, action.effect == .read {
+                    print("\taccepted effect hints: " + accepted.joined(separator: ", "))
+                }
             }
         default:
             fail(usage, code: 64)

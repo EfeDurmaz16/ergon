@@ -158,15 +158,25 @@ struct DeclarationTests {
         let report = scan("""
         enum Mode: String { case fast, slow = "s" }
         enum Plain { case a, b }
+        enum Shape { case circle(Double), square }
+        struct Order: Codable { var plain: Plain }
         func setMode(_ mode: Mode) {}
         func pick(_ plain: Plain) {}
+        func draw(_ shape: Shape) {}
+        func place(_ order: Order) {}
         """)
         let c = try candidate(report, "setMode")
         #expect(c.binding.status == .bindable)
         #expect(c.binding.inputs.first?.type == .enumeration(name: "Mode", rawType: "string", cases: [
             EnumCaseValue(name: "fast", rawValue: "fast"), EnumCaseValue(name: "slow", rawValue: "s"),
         ]))
-        #expect(codes(try candidate(report, "pick")) == [.enumWithoutRawValue])
+        // An enum without a raw value is sent by case name.
+        #expect(try candidate(report, "pick").binding.inputs.first?.type == .enumeration(name: "Plain", rawType: "case", cases: [
+            EnumCaseValue(name: "a", rawValue: "a"), EnumCaseValue(name: "b", rawValue: "b"),
+        ]))
+        #expect(codes(try candidate(report, "draw")) == [.enumWithoutRawValue])
+        // Inside a Codable input the struct's own decoder reads it, and that wants an object per case.
+        #expect(codes(try candidate(report, "place")) == [.enumWithoutRawValue])
     }
 
     @Test func optionalAndDefault() throws {
@@ -231,11 +241,46 @@ struct DeclarationTests {
         #expect(c.binding.inputs.map(\.swiftLabel) == ["on"])
     }
 
-    @Test func nsRangeMapsToLocationAndLength() throws {
-        let c = try candidate(scan("import Foundation\nfunc word(in range: NSRange) -> String { \"\" }"), "word")
-        #expect(c.binding.inputs.first?.type == .object(name: "NSRange", properties: [
+    @Test func rangesAndGeometryHaveNamedFields() throws {
+        let report = scan("""
+        import Foundation
+        struct Crop: Codable { var area: CGRect }
+        func word(in range: NSRange) -> String { "" }
+        func frame() -> NSRect { .zero }
+        func crop(_ value: Crop) {}
+        """)
+        #expect(try candidate(report, "word").binding.inputs.first?.type == .object(name: "NSRange", properties: [
             ObjectProperty(name: "location", type: .integer(swift: "Int")), ObjectProperty(name: "length", type: .integer(swift: "Int")),
         ]))
+        let numbers = { (names: [String]) in names.map { ObjectProperty(name: $0, type: .number(swift: "CGFloat")) } }
+        #expect(try candidate(report, "frame").binding.output == .object(name: "CGRect", properties: [
+            ObjectProperty(name: "origin", type: .object(name: "CGPoint", properties: numbers(["x", "y"]))),
+            ObjectProperty(name: "size", type: .object(name: "CGSize", properties: numbers(["width", "height"]))),
+        ]))
+        // The struct's own decoder reads a CGRect as a bare array, so the named fields would not decode.
+        let crop = try candidate(report, "crop")
+        #expect(crop.binding.status == .notBindable)
+        #expect(crop.binding.issues.first?.fix.contains("its own parameter") == true)
+    }
+
+    @Test func untypedStoredPropertiesTakeTheTypeOfAPlainInitialValue() throws {
+        let c = try candidate(scan("""
+        import Foundation
+        struct Item: Codable {
+            var title = ""
+            var count = 0
+            var ratio = 1.5
+            var done = false
+            let id = UUID()
+            var tags = [String]()
+            var link = URL(string: "x")
+        }
+        func first() -> Item { Item() }
+        func plain() -> Plain { Plain() }
+        struct Plain: Codable { var title = ""; var id = UUID() }
+        """), "plain")
+        guard case let .object(_, properties)? = c.binding.output else { Issue.record("not an object"); return }
+        #expect(properties.map(\.type) == [.string(swift: "String", format: nil), .string(swift: "UUID", format: "uuid")])
     }
 
     @Test func crossModuleNeedsPublic() throws {
@@ -539,7 +584,7 @@ struct TableTests {
         let bindable = try candidate(report, "Store.count")
         #expect(bindable.id == "Sources/App/Store's.swift#Store.count(matching:)")
         // The quoted form pastes back into a shell as the exact id.
-        #expect(table.contains(#"id         'Sources/App/Store'\''s.swift#Store.count(matching:)'"#))
+        #expect(table.contains(#"add        ergon add 'Sources/App/Store'\''s.swift#Store.count(matching:)' --read"#))
         #expect(ReportRenderer.shellQuoted("a b#c(d:)") == "'a b#c(d:)'")
         let unbound = try candidate(report, "Store.load")
         #expect(unbound.binding.status == .notBindable)

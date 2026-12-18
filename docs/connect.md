@@ -31,6 +31,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `no_project` | FAIL | no `Package.swift` or `.xcodeproj` in the folder |
 | `no_manifest` | warn | no `ergon.json` yet |
 | `manifest_invalid` | FAIL | `ergon.json` cannot be read |
+| `read_with_effect` | warn | a read's function shows signs of changing something that nobody accepted with `--accept-effect` |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
 | `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
@@ -93,7 +94,7 @@ Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the on
 | Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
 | Cursor | `~/.cursor/mcp.json` |
 
-By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [catalog.md](catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
+By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [local-catalog.md](local-catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
 
 What it does to the file:
 

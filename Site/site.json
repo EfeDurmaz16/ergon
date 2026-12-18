@@ -1,0 +1,28 @@
+{
+  "repo": {
+    "url": "https://github.com/EfeDurmaz16/ergon",
+    "ref": "main"
+  },
+  "assets": {
+    "docs/images": "images"
+  },
+  "cli": {
+    "page": "Site/pages/cli.md",
+    "usage": "Tools/Sources/ergon/Commands/Support.swift"
+  },
+  "pages": [
+    {"source": "Site/pages/index.html", "output": "index.html", "title": "Ergon: your Mac app's own actions as MCP tools", "description": "Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app."},
+    {"source": "docs/quickstart.md", "output": "quickstart.html", "nav": "Quickstart", "group": "For Mac app developers"},
+    {"source": "docs/live-writes.md", "output": "live-writes.html", "nav": "Live writes", "group": "For Mac app developers"},
+    {"source": "docs/action-marker.md", "output": "action-marker.html", "nav": "Marking actions in code", "group": "For Mac app developers"},
+    {"source": "docs/access-pane.md", "output": "access-pane.html", "nav": "The AI access pane", "group": "For Mac app developers"},
+    {"source": "docs/connect.md", "output": "connect.html", "nav": "Connect a client", "group": "For Mac app developers"},
+    {"source": "docs/ci.md", "output": "ci.html", "nav": "Verify in CI", "group": "For Mac app developers"},
+    {"source": "Site/pages/cli.md", "output": "cli.html", "nav": "CLI reference", "group": "For Mac app developers"},
+    {"source": "docs/clients.md", "output": "clients.html", "nav": "Client contract", "group": "For AI client builders"},
+    {"source": "docs/mcp.md", "output": "mcp.html", "nav": "MCP server", "group": "For AI client builders"},
+    {"source": "docs/local-catalog.md", "output": "local-catalog.html", "nav": "The local catalog", "group": "For AI client builders"},
+    {"source": "docs/end-users.md", "output": "end-users.html", "nav": "Using an Ergon app", "group": "For people using the app"},
+    {"source": "docs/security.md", "output": "security.html", "nav": "What Ergon protects", "group": "For everyone"}
+  ]
+}

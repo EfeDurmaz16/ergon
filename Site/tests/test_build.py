@@ -1,0 +1,147 @@
+"""One test per way the site build can break. Run: python3 -m unittest discover Site/tests"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SITE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SITE))
+
+import build  # noqa: E402
+import check_links  # noqa: E402
+
+REPO_URL = "https://example.test/ergon"
+
+
+def make_repo(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+def site_config(*sources: str) -> dict:
+    return {
+        "repo": {"url": REPO_URL, "ref": "main"},
+        "assets": {"docs/images": "images"},
+        "pages": [
+            {"source": s, "output": Path(s).stem + ".html", "nav": Path(s).stem, "group": "Docs"} for s in sources
+        ],
+    }
+
+
+class RendererTests(unittest.TestCase):
+    def test_table_keeps_alignment_and_an_escaped_pipe_inside_code(self):
+        html, _ = build.render_markdown(
+            "| Input | `--limit` |\n| --- | ---: |\n| `String` | `unit='hours\\|minutes'` |\n"
+        )
+        self.assertIn('<div class="table-wrap">', html)
+        self.assertIn("<th>Input</th>", html)
+        self.assertIn('<th style="text-align: right"><code>--limit</code></th>', html)
+        self.assertIn("<td><code>String</code></td>", html)
+        self.assertIn("<code>unit='hours|minutes'</code>", html)
+
+    def test_nested_list_stays_inside_its_parent_item(self):
+        html, _ = build.render_markdown("- one\n  - inner\n- two\n")
+        self.assertEqual(
+            html.replace("\n", ""),
+            "<ul><li>one<ul><li>inner</li></ul></li><li>two</li></ul>",
+        )
+
+    def test_code_fence_escapes_markup_and_keeps_its_language(self):
+        html, _ = build.render_markdown('```swift\nif a < b && c > d { print("<b>") }\n```\n')
+        self.assertEqual(
+            html,
+            '<pre><code class="language-swift">if a &lt; b &amp;&amp; c &gt; d { print("&lt;b&gt;") }\n</code></pre>',
+        )
+
+    def test_heading_ids_match_github_anchors(self):
+        # The docs link to these anchors, as GitHub writes them.
+        html, headings = build.render_markdown(
+            "## 1. Install the `ergon` command\n## Codex and `tools/list_changed`\n## Writes\n## Writes\n"
+        )
+        self.assertEqual(
+            [anchor for _, anchor, _ in headings],
+            ["1-install-the-ergon-command", "codex-and-toolslist_changed", "writes", "writes-1"],
+        )
+        self.assertIn('<h2 id="codex-and-toolslist_changed">Codex and <code>tools/list_changed</code></h2>', html)
+
+
+class SiteTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo, self.out = self.root / "repo", self.root / "out"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_links_go_to_pages_assets_or_the_repository(self):
+        make_repo(
+            self.repo,
+            {
+                "docs/a.md": "# A\n\n[b](b.md#part) [tool](../Examples/tool.py) [folder](../Examples) "
+                "[not a page](other.md) [web](https://example.com/x.md) ![shot](images/p.png)\n",
+                "docs/b.md": "# B\n\n## Part\n",
+                "docs/index.md": "# Home\n",
+                "docs/other.md": "# Other\n",
+                "docs/images/p.png": "png",
+                "Examples/tool.py": "print()\n",
+            },
+        )
+        warnings = build.build(site_config("docs/index.md", "docs/a.md", "docs/b.md"), self.repo, self.out)
+        page = (self.out / "a.html").read_text(encoding="utf-8")
+        self.assertEqual(warnings, [])
+        self.assertIn('href="b.html#part"', page)
+        self.assertIn(f'href="{REPO_URL}/blob/main/Examples/tool.py"', page)
+        self.assertIn(f'href="{REPO_URL}/tree/main/Examples"', page)
+        self.assertIn(f'href="{REPO_URL}/blob/main/docs/other.md"', page)
+        self.assertIn('href="https://example.com/x.md"', page)
+        self.assertIn('src="images/p.png"', page)
+        self.assertTrue((self.out / "images" / "p.png").is_file())
+
+    def test_checker_reports_a_missing_page_anchor_image_and_repository_path(self):
+        make_repo(
+            self.repo,
+            {
+                "docs/a.md": "# A\n\n[gone](gone.md) [anchor](b.md#nope) [ok](b.md#part) ![x](images/none.png)\n",
+                "docs/b.md": "# B\n\n## Part\n",
+                "docs/index.md": "# Home\n",
+                "docs/images/p.png": "png",
+            },
+        )
+        warnings = build.build(site_config("docs/index.md", "docs/a.md", "docs/b.md"), self.repo, self.out)
+        self.assertEqual(warnings, ["docs/a.md: gone.md: no such file in the repository"])
+        (self.out / "c.html").write_text(f'<a href="{REPO_URL}/blob/main/docs/gone.md">x</a>', encoding="utf-8")
+
+        problems, _ = check_links.check_site(self.out, self.repo, REPO_URL, "main")
+        self.assertEqual(len(problems), 4, problems)
+        self.assertTrue(any("a.html: gone.md:" in p for p in problems))
+        self.assertTrue(any('a.html: b.html#nope: no id "nope"' in p for p in problems))
+        self.assertTrue(any("a.html: images/none.png:" in p for p in problems))
+        self.assertTrue(any("c.html:" in p and "does not exist in the repository" in p for p in problems))
+
+    def test_cli_reference_follows_the_usage_text(self):
+        usage = (
+            'let usage = """\nusage:\n  ergon scan [path]\n  ergon add <id> [--new-flag]\n'
+            "            [--force]\n\n  scan  Read sources.\n\"\"\"\n"
+        )
+        page = "```usage\nergon add <id>\n```\n\n```usage\nergon invented [--flag]\n```\n"
+        make_repo(self.repo, {"Support.swift": usage, "cli.md": page})
+        # A new option reaches the page with no edit to it.
+        filled = build.fill_usage(page, build.usage_groups(usage))
+        self.assertIn("```usage\nergon add <id> [--new-flag]\n          [--force]\n```", filled)
+        # A command without a section, and a section for no command, fail the check.
+        problems = check_links.check_cli(self.repo, {"page": "cli.md", "usage": "Support.swift"})
+        self.assertEqual(
+            problems,
+            ["cli.md: no usage block for: ergon scan", "cli.md: not a command of ergon: ergon invented"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

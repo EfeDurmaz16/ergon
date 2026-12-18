@@ -41,6 +41,15 @@ struct LiveReceiver {
     var base: String?
     var mode: ErgonManifest.Action.LiveReceiver
     var context: ErgonManifest.Action.Context?
+    /// The member is `mutating`, so the changed value has to be written back.
+    var mutates = false
+
+    /// A value type document, reached through the `ErgonLiveValue` box its window attached.
+    var isValue: Bool { base == "FileDocument" }
+    /// What the accessor returns.
+    var found: String { isValue ? "ErgonLiveValue<\(type)>" : type }
+    /// What to read the selection, the name and the window from.
+    var anchor: String { isValue ? "box" : "receiver" }
 
     private var typeID: String { type.replacingOccurrences(of: ".", with: "") }
     /// The generated member of `ErgonActions` that returns the object or throws `InputRejected`.
@@ -48,11 +57,14 @@ struct LiveReceiver {
     /// The protocol the app conforms `ErgonActions` to, with `--receiver hook`.
     var hookProtocol: String { "ErgonReceiver" + typeID }
     var hookMethod: String { "receiver" + typeID }
-    /// The statement that binds `receiver` in generated closures.
-    var lookup: String { "let receiver = try ErgonActions.\(accessor)()" }
+    /// The statements that bind `receiver` in generated closures.
+    func lookup(mutable: Bool = false) -> [String] {
+        guard isValue else { return ["let receiver = try ErgonActions.\(accessor)()"] }
+        return ["let box = try ErgonActions.\(accessor)()", "\(mutable && mutates ? "var" : "let") receiver = box.value"]
+    }
 }
 
-private let documentBases: Set<String> = ["NSDocument", "NSPersistentDocument", "NSDocumentController", "NSTextView", "NSText"]
+private let documentBases: Set<String> = ["FileDocument", "NSDocument", "NSPersistentDocument", "NSDocumentController", "NSTextView", "NSText"]
 private let windowBases: Set<String> = ["NSWindow", "NSWindowController", "NSPanel"]
 private let modelBases: Set<String> = ["ObservableObject", "ReferenceFileDocument", "Observable"]
 private let appKitOnly = "--receiver current knows AppKit objects only"
@@ -80,7 +92,14 @@ extension CodeGenerator {
         if action.context != nil, action.effect != .write {
             throw NotGeneratable(description: "--context is for writes: it pins what the user approved. A read has no approval")
         }
-        return LiveReceiver(type: type, base: receiver.liveBase, mode: mode, context: action.context)
+        if mode == .hook, receiver.liveBase == "FileDocument" {
+            throw NotGeneratable(description: "\(type) is a value, so there is no object for a hook to return. Pass --receiver current and put .ergonLive($document) on the view that edits it")
+        }
+        if action.showChanges == true, candidate.signature.isAsync {
+            throw NotGeneratable(description: "--show-changes tries the action before the prompt, and an async action cannot be tried in place. Pass --no-show-changes, or --preview to write the text yourself")
+        }
+        return LiveReceiver(type: type, base: receiver.liveBase, mode: mode, context: action.context,
+                            mutates: candidate.signature.isMutating)
     }
 
     /// What the client is told when there is no object to act on.
@@ -97,7 +116,13 @@ extension CodeGenerator {
         var lines: [String] = []
         switch live.mode {
         case .current:
-            if let base = live.base, modelBases.contains(base) {
+            if live.isValue {
+                lines += [
+                    "/// The \(live.type) of the window the user is working in, found again on every call. It is a",
+                    "/// value, so the window hands out a box around its binding: put `.ergonLive($document)` on",
+                    "/// the view that edits it. Throws when no window shows one.",
+                ]
+            } else if let base = live.base, modelBases.contains(base) {
                 lines += [
                     "/// The \(live.type) of the window the user is working in, found again on every call. A window",
                     "/// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with",
@@ -110,8 +135,8 @@ extension CodeGenerator {
                 ]
             }
             lines += [
-                "@MainActor static func \(live.accessor)() throws -> \(live.type) {",
-                "    guard let object = ErgonLiveObject.current(\(live.type).self) else { throw InputRejected(\(literal(nothingOpen(live)))) }",
+                "@MainActor static func \(live.accessor)() throws -> \(live.found) {",
+                "    guard let object = ErgonLiveObject.current(\(live.found).self) else { throw InputRejected(\(literal(nothingOpen(live)))) }",
                 "    return object",
                 "}",
             ]
@@ -148,10 +173,13 @@ extension CodeGenerator {
         ].joined(separator: "\n"))
     }
 
-    /// `.pinned { ... }` after the tool, for `--context selection`.
-    func pinnedModifier(_ live: LiveReceiver?) -> [String] {
-        guard let live, live.context == .selection else { return [] }
-        return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"]
+    /// `.pinned { ... }` after a write on a live object. With `--context selection` it is pinned to
+    /// the object, its content and its selection. Without, to the object alone: a write never
+    /// lands on another document than the one that was in front when the user was asked.
+    func pinnedModifier(_ live: LiveReceiver?, effect: ErgonManifest.Action.Effect) -> [String] {
+        guard let live, effect == .write else { return [] }
+        if live.context == .selection { return [".pinned { ErgonContextToken.selection(of: try ErgonActions.\(live.accessor)()) }"] }
+        return [".pinnedToReceiver { try ErgonActions.\(live.accessor)() }"]
     }
 
     /// `.hook(.receiver, ...)` after the tool, so `mcp --check` names a missing receiver hook.
@@ -161,18 +189,26 @@ extension CodeGenerator {
     }
 
     /// The `preview:` argument of a write on a live object. The app's `ErgonPreview<Tool>` gets
-    /// the object first. Without one, a selection write shows the document and the selected text.
-    func livePreviewClosure(_ action: ErgonManifest.Action, _ plans: [InputPlan], live: LiveReceiver) -> [String] {
+    /// the object first. Without one, `--show-changes` tries the action (`dry`, statements that
+    /// call it on `receiver`) and shows the lines it would remove and add, and a selection write
+    /// shows the document and the selected text.
+    func livePreviewClosure(_ action: ErgonManifest.Action, _ plans: [InputPlan], live: LiveReceiver, dry: [String] = []) -> [String] {
         let name = hookName(action)
         let custom = action.preview == true
         let selection = live.context == .selection
+        let changes = action.showChanges == true
         var lines = ["preview: { inputs in"]
         lines.append("    let plain = ActionPreview(title: \(literal(action.name)), detail: inputs.arguments.jsonString)")
-        guard custom || selection else { return lines + ["    return plain", "},"] }
+        guard custom || selection || changes else { return lines + ["    return plain", "},"] }
         lines.append("    // The runtime asks for a preview on the main thread. Anywhere else, use the plain one.")
         lines.append("    guard Thread.isMainThread else { return plain }")
         lines.append("    return MainActor.assumeIsolated {")
-        lines.append("        guard let receiver = try? ErgonActions.\(live.accessor)() else { return plain }")
+        if live.isValue {
+            lines.append("        guard let box = try? ErgonActions.\(live.accessor)() else { return plain }")
+            lines.append("        let receiver = box.value")
+        } else {
+            lines.append("        guard let receiver = try? ErgonActions.\(live.accessor)() else { return plain }")
+        }
         if custom {
             lines.append("        if let custom = (ErgonActions.self as Any) as? ErgonPreview\(name).Type {")
             lines.append("            let make = { () throws -> ActionPreview in")
@@ -182,18 +218,33 @@ extension CodeGenerator {
             lines.append("            if let made = try? make() { return made }")
             lines.append("        }")
         }
-        if selection {
-            if plans.isEmpty {
-                lines.append("        return ActionPreview.selection(\(literal(action.name)), of: receiver)")
-            } else {
-                lines.append("        var shown = ActionPreview.selection(\(literal(action.name)), of: receiver)")
-                lines.append("        shown.detail = \"Arguments: \\(inputs.arguments.jsonString)\\n\\n\" + shown.detail")
-                lines.append("        return shown")
-            }
+        let title = literal(action.name)
+        let fallback = "ActionPreview.selection(\(title), of: \(live.anchor))"
+        var shown: [String]
+        if changes, live.isValue {
+            // A value is tried on a copy, so nothing can reach the document.
+            shown = ["let tried = { () throws -> \(live.type) in", "    \(live.mutates ? "var" : "let") receiver = receiver"]
+            shown += dry.map { "    " + $0 }
+            shown += ["    return receiver", "}"]
+            shown.append("guard let after = try? tried() else { return \(fallback) }")
+            shown.append("var shown = ActionPreview.changes(\(title), from: receiver, to: after, name: ErgonLiveObject.name(of: box))")
+        } else if changes {
+            // Tried on the object itself, with every change it asks for recorded and refused.
+            shown = ["var shown = ActionPreview.changes(\(title), in: receiver) {"] + dry.map { "    " + $0 } + ["}"]
+        } else if selection {
+            shown = ["var shown = \(fallback)"]
         } else {
             lines.append("        _ = receiver")
             lines.append("        return plain")
+            return lines + ["    }", "},"]
         }
+        if plans.isEmpty {
+            shown = shown.map { $0.replacingOccurrences(of: "var shown = ", with: "return ") }
+        } else {
+            shown.append("shown.detail = \"Arguments: \\(inputs.arguments.jsonString)\\n\\n\" + shown.detail")
+            shown.append("return shown")
+        }
+        lines += shown.map { "        " + $0 }
         lines.append("    }")
         lines.append("},")
         return lines

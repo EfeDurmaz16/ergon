@@ -27,13 +27,8 @@ extension EditorTextView {
     }
 }
 
-extension ErgonActions: ErgonCheckDeleteDuplicateLines, ErgonPreviewDeleteDuplicateLines {
+extension ErgonActions: ErgonCheckDeleteDuplicateLines {
     static func checkDeleteDuplicateLines(receiver: EditorTextView) throws {
         guard receiver.selectedRanges.count == 1, receiver.selectedRange.length > 0 else { throw InputRejected("Select the lines to process first, as one range. With nothing selected CotEditor would process the whole document.") }
-    }
-
-    static func previewDeleteDuplicateLines(receiver: EditorTextView) -> ActionPreview {
-        let (before, after) = receiver.duplicateLineOutcome
-        return ActionPreview(title: "Delete Duplicate Lines", detail: "\(receiver.documentName): \(before.count) selected lines, \(before.count - after.count) duplicates to delete.\n\nBefore (\(before.count) lines):\n\(before.joined(separator: "\n"))\n\nAfter (\(after.count) lines):\n\(after.joined(separator: "\n"))")
     }
 }

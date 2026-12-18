@@ -180,11 +180,25 @@ public enum WriteAlert {
             if let text = scroll.documentView as? NSTextView {
                 text.isEditable = false
                 text.isSelectable = true
-                text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
-                text.string = detail
+                text.textStorage?.setAttributedString(detailText(detail))
                 text.setAccessibilityIdentifier("ergon.preview")
             }
             return scroll
+        }
+
+        /// The preview text, with a line that starts with "- " in red and one that starts with
+        /// "+ " in green, as a before and after preview writes them. The marks stay in the text,
+        /// so the color adds nothing a reader who cannot see it would miss.
+        static func detailText(_ detail: String) -> NSAttributedString {
+            let font = NSFont.monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
+            let out = NSMutableAttributedString()
+            let lines = detail.split(separator: "\n", omittingEmptySubsequences: false)
+            for (index, line) in lines.enumerated() {
+                let color: NSColor = line.hasPrefix("- ") ? .systemRed : line.hasPrefix("+ ") ? .systemGreen : .labelColor
+                out.append(NSAttributedString(
+                    string: line + (index < lines.count - 1 ? "\n" : ""), attributes: [.font: font, .foregroundColor: color]))
+            }
+            return out
         }
     }
 }

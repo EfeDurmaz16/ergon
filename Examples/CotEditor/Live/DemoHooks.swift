@@ -28,6 +28,7 @@ import OSLog
             ("dev.ergon.demo.press", press),
             ("dev.ergon.demo.undo", { _ in undo() }),
             ("dev.ergon.demo.dump", { _ in dump() }),
+            ("dev.ergon.demo.sheet", { _ in dumpSheet() }),
             ("dev.ergon.demo.newdoc", { _ in newDocument() }),
         ]
         for (name, hook) in hooks {
@@ -93,6 +94,23 @@ import OSLog
         
         guard let textView else { return }
         try? textView.string.write(toFile: NSTemporaryDirectory() + "ergon-dump.txt", atomically: true, encoding: .utf8)
+    }
+    
+    
+    /// Write the text the approval sheet shows to <container tmp>/ergon-sheet.txt.
+    private static func dumpSheet() {
+        
+        let sheets = NSApp.windows.compactMap(\.attachedSheet)
+        let texts = sheets.flatMap { self.textViews(in: $0.contentView) }.filter { $0.accessibilityIdentifier() == "ergon.preview" }
+        try? (texts.first?.string ?? "").write(toFile: NSTemporaryDirectory() + "ergon-sheet.txt", atomically: true, encoding: .utf8)
+    }
+    
+    
+    private static func textViews(in view: NSView?) -> [NSTextView] {
+        
+        guard let view else { return [] }
+        if let text = view as? NSTextView { return [text] }
+        return view.subviews.flatMap { self.textViews(in: $0) }
     }
     
     

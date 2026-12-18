@@ -13,10 +13,10 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--receiver current|hook|none]
-            [--context selection|none] [--dry-run] [--diff] [--force]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
+            [--context selection|none] [--show-changes | --no-show-changes] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
-  ergon generate [--project path] [--dry-run] [--diff] [--force]
+  ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
@@ -66,10 +66,19 @@ usage:
             --context selection pins a write to the document, text and selection shown in the approval
             prompt. If any of them changed before the write runs, nothing is written and the client
             gets context_changed.
+            --show-changes makes the approval prompt of a live write show the lines it would remove
+            and add. The action is tried first with every change refused, so it has to edit text the
+            way AppKit expects (insertText, or shouldChangeText before the change), or be a mutating
+            member of a value type document, which is tried on a copy. Not for async actions.
             --strong also asks for Touch ID or the account password after the app's prompt, which a
             process pressing buttons through Accessibility cannot answer.
             A write with the same arguments within 10 minutes of a success is refused as a duplicate
             (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
+            --about records a sentence or two on what the app is. The app then serves it, with the
+            list of exposed actions, as the MCP resource ergon://<app>/about. --about '' removes it.
+            --read is refused when the scan found signs that the function changes something (a file
+            write, an assignment to state, a save). Add it with --write, or pass --accept-effect
+            after reading the code; ergon.json records which hints you accepted.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.

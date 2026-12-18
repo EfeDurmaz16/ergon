@@ -21,7 +21,12 @@ public enum InteractiveAdd {
 
         /// What to pass to `Workspace.add`. Fields the picker does not ask about (`ergonPath`,
         /// `target`, `limits`, and the rest) are left for the caller to fill from its flags.
-        public var request: AddRequest { AddRequest(candidateID: candidateID, name: name, effect: effect) }
+        /// A read chosen here was confirmed by typing `read` after its effect hints were shown.
+        public var request: AddRequest {
+            var request = AddRequest(candidateID: candidateID, name: name, effect: effect)
+            request.acceptEffect = effect == .read
+            return request
+        }
     }
 
     public enum Outcome: Sendable, Equatable {
@@ -241,7 +246,7 @@ public enum InteractiveAdd {
         case .boolean: return .bool(true)
         case .integer: return .integer(1)
         case .number: return .double(1.5)
-        case let .enumeration(_, "string", cases): return cases.first.map { .string($0.rawValue) }
+        case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases): return cases.first.map { .string($0.rawValue) }
         case let .optional(wrapped): return example(wrapped, inArray: inArray)
         case let .array(element) where !inArray: return example(element, inArray: true).map { .array([$0]) }
         default: return nil

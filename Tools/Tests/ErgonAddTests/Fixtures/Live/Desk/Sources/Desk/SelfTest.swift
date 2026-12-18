@@ -12,6 +12,8 @@ enum SelfTest {
     private static var whileAsking: @MainActor () -> Void = {}
     private static var server: MCPServer!
     private static var nextID = 1
+    /// The text of the last approval prompt.
+    private static var asked = ""
 
     nonisolated static func start() -> Never {
         MainActor.assumeIsolated {
@@ -69,7 +71,8 @@ enum SelfTest {
             server = try MCPServer(
                 name: "Desk", actions: ErgonActions.all, exposing: ErgonActions.reads, allowingWrites: ErgonActions.writes,
                 receiptsURL: URL.temporaryDirectory.appending(path: "desk-self-test-\(UUID()).jsonl")
-            ) { _ in
+            ) { approval in
+                asked = approval.preview.detail
                 whileAsking()
                 return true
             }
@@ -89,6 +92,7 @@ enum SelfTest {
         await tasks()
         await library()
         await draft()
+        await memo()
     }
 
     // An NSDocument and the NSTextView subclass in its window.
@@ -103,12 +107,16 @@ enum SelfTest {
         var result = await call("wordCount")
         check("NSDocument: read on the open document", result.text == "4", result.text)
         result = await write("appendSignature")
-        check("NSDocument: approved write", result.code == nil && paper.textView.string.hasSuffix("-- Sent from Desk"), result.text)
+        check("NSDocument: approved write", result.code == nil && paper.textView.string.hasSuffix("-- Sent from Desk"), result.text + " / " + paper.textView.string.debugDescription)
+
+        await twoDocuments()
+        window.orderFrontRegardless()
 
         paper.textView.string = "hello world"
         paper.textView.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("uppercaseSelection")
         check("NSTextView: approved write on the selection", result.code == nil && paper.textView.string == "HELLO world", result.text)
+        check("NSTextView: the prompt showed the change", asked.hasSuffix("1 line removed, 1 added, from line 1.\n\n- hello world\n+ HELLO world"), asked)
 
         paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
         result = await write("uppercaseSelection") { paper.textView.setSelectedRange(NSRange(location: 0, length: 5)) }
@@ -117,6 +125,58 @@ enum SelfTest {
         paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
         result = await write("uppercaseSelection") { paper.textView.string = "HELLO there" }
         check("NSTextView: text edited while asking", result.code == "context_changed" && paper.textView.string == "HELLO there", result.text)
+    }
+
+    // Two documents: a write lands on the one that was in front when the user was asked, or nowhere.
+    private static func twoDocuments() async {
+        func open(_ text: String) -> (document: PaperDocument, window: NSWindow) {
+            let document = PaperDocument()
+            document.textView.string = text
+            let window = self.window(document.textView)
+            document.addWindowController(NSWindowController(window: window))
+            return (document, window)
+        }
+
+        // New documents: the one above already got its signature, so the same call on it within
+        // 10 minutes would be refused as a duplicate before anyone is asked.
+        let (first, firstWindow) = open("first")
+        defer {
+            firstWindow.orderOut(nil)
+            first.close()
+        }
+
+        // Another document comes to the front while the prompt is up, and stays there.
+        var other: (document: PaperDocument, window: NSWindow)?
+        var result = await write("appendSignature") { other = open("second") }
+        guard let second = other else { return check("two documents: the second one opens", false) }
+        check("two documents: the other one in front at approval", result.code == "context_changed" && first.textView.string == "first" && second.document.textView.string == "second", result.text + " / " + first.textView.string + " / " + second.document.textView.string)
+
+        // The user looks at the other document and comes back before approving.
+        firstWindow.orderFrontRegardless()
+        result = await write("appendSignature") {
+            second.window.orderFrontRegardless()
+            firstWindow.orderFrontRegardless()
+        }
+        check("two documents: back on the first one at approval", result.code == nil && first.textView.string == "first\n-- Sent from Desk" && second.document.textView.string == "second", result.text + " / " + first.textView.string)
+        result = await call("wordCount")
+        check("two documents: a read follows the front document", result.text == "5", result.text)
+
+        // The same call on the other document is another write. On the same one it is a duplicate.
+        second.window.orderFrontRegardless()
+        result = await write("appendSignature")
+        check("two documents: the same call on the other document runs", result.code == nil && second.document.textView.string == "second\n-- Sent from Desk", result.text + " / " + second.document.textView.string)
+        result = await write("appendSignature")
+        check("two documents: the same call on the same document is a duplicate", result.code == "duplicate" && second.document.textView.string == "second\n-- Sent from Desk", "\(result)")
+
+        // The document the user was asked about is closed while the prompt is up.
+        let third = open("third")
+        result = await write("appendSignature") {
+            third.window.orderOut(nil)
+            third.document.close()
+        }
+        check("two documents: the approved one closed while asking", result.code == "context_changed" && second.document.textView.string == "second\n-- Sent from Desk" && first.textView.string == "first\n-- Sent from Desk", result.text)
+        second.window.orderOut(nil)
+        second.document.close()
     }
 
     // A table in a view controller: the selected rows.
@@ -187,9 +247,37 @@ enum SelfTest {
         editor.setSelectedRange(NSRange(location: 6, length: 4))
         var result = await write("quoteSelection")
         check("SwiftUI TextEditor: approved write on the selection", result.code == nil && editor.string == "alpha \"beta\" gamma", result.text + " / " + editor.string)
+        check("SwiftUI TextEditor: the prompt showed the change", asked.hasSuffix("- alpha beta gamma\n+ alpha \"beta\" gamma"), asked)
 
         editor.setSelectedRange(NSRange(location: 0, length: 5))
         result = await write("quoteSelection") { editor.setSelectedRange(NSRange(location: 13, length: 5)) }
         check("SwiftUI TextEditor: selection moved while asking", result.code == "context_changed" && editor.string == "alpha \"beta\" gamma", result.text)
+    }
+
+    private struct MemoHost: View {
+        @State var memo = MemoFile(text: "first\n\nsecond\n\nthird")
+        var body: some View { MemoView(document: $memo) }
+    }
+
+    // A value type document: found through the binding its view handed over.
+    private static func memo() async {
+        let window = window(NSHostingView(rootView: MemoHost()))
+        defer { window.orderOut(nil) }
+        guard let box = ErgonLiveObject.current(ErgonLiveValue<MemoFile>.self) else {
+            return check("FileDocument value: its binding is found", false, "no live value in the front window")
+        }
+
+        var result = await call("lineCount")
+        check("FileDocument value: read on the open memo", result.text == "5", result.text)
+
+        result = await write("removeEmptyLines") { box.value.text += "\nlate" }
+        check("FileDocument value: edited while asking", result.code == "context_changed" && box.value.text.hasSuffix("third\nlate"), result.text)
+
+        box.value.text = "first\n\nsecond\n\nthird"
+        // Let the TextEditor show the new text, as it has long done when a person asks.
+        try? await Task.sleep(for: .milliseconds(200))
+        result = await write("removeEmptyLines")
+        check("FileDocument value: approved write goes back through the binding", result.code == nil && box.value.text == "first\nsecond\nthird", result.text + " / " + box.value.text)
+        check("FileDocument value: the prompt showed the change", asked.contains("2 lines removed, from line 2.") && asked.contains("- \n  second\n- "), asked)
     }
 }

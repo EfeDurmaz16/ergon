@@ -1,0 +1,24 @@
+#!/bin/sh
+# Checks that the showcase still matches its sources. Opens no window and changes no data.
+# Usage: Examples/Notebook/check.sh   (ERGON_BIN=/path/to/ergon to use a built CLI)
+set -eu
+cd "$(dirname "$0")"
+ERGON="${ERGON_BIN:-ergon}"
+
+# The checked-in generated files are what the marks and ergon.json produce today.
+"$ERGON" generate --dry-run | grep -q "No changes"
+"$ERGON" add --marked --dry-run | grep -q "5 marked actions are already added as marked"
+
+"$ERGON" build
+BIN=.build/out/Products/Debug/Notebook
+
+# Two reads and three writes, and no warning about a missing hook.
+CHECK="$("$BIN" mcp --check 2>&1)"
+echo "$CHECK"
+[ "$(echo "$CHECK" | grep -c "	read$")" -eq 2 ]
+[ "$(echo "$CHECK" | grep -c "	write$")" -eq 3 ]
+[ "$(echo "$CHECK" | wc -l | tr -d ' ')" -eq 5 ]
+
+# Every write is listed with its rules and refused while the app is closed.
+"$ERGON" verify --writes
+echo "Notebook showcase: ok"

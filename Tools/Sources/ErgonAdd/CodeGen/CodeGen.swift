@@ -51,6 +51,9 @@ struct ActionCode {
 struct CodeGenerator {
     var appName: String
     var targetModule: String?
+    /// ergon.json's `about`, passed to every generated server call when present.
+    var about: String?
+    /// `about: "<text>", ` for a generated call, or nothing.
 
     /// `appName` escaped as inside a Swift string literal, for comments and string literals in
     /// generated code. A target or folder name with a quote, a backslash or a newline stays text.
@@ -213,9 +216,9 @@ struct CodeGenerator {
         let live = try liveReceiver(candidate, action: action)
         let receiver = try live.map { _ in ReceiverExpression(text: "receiver", prefixTry: "") } ?? receiverExpression(candidate)
         if let live {
-            body.append(live.lookup)
+            body += live.lookup(mutable: true)
             // Last check, with no suspension point before a synchronous change.
-            if live.context != nil { body.append("try ErgonPinnedContext.verify()") }
+            if action.effect == .write { body.append("try ErgonPinnedContext.verify()") }
         }
         // A live object is already in hand, so only the member's own effects count.
         let effects = candidate.signature
@@ -230,8 +233,13 @@ struct CodeGenerator {
             let arguments = slots.filter { $0.variable.map(present.contains) ?? true }.map(\.text)
             return prefix + "\(target)(\(arguments.joined(separator: ", ")))"
         }
+        let writesBack = live.map { $0.isValue && $0.mutates } ?? false
         func result(_ expression: String) -> [String] {
-            output.statements(expression, completed: literal(action.name + " completed."))
+            let completed = literal(action.name + " completed.")
+            guard writesBack else { return output.statements(expression, completed: completed) }
+            // The changed value goes back through the binding before the result is returned.
+            if output.isVoid { return [expression, "box.value = receiver", "return \(completed)"] }
+            return ["let returned = \(expression)", "box.value = receiver"] + output.statements("returned", completed: completed)
         }
         if defaulted.isEmpty {
             body += result(call([]))
@@ -252,18 +260,43 @@ struct CodeGenerator {
             body.append("}")
         }
 
+        // The same call as statements, for `--show-changes` to try before the prompt.
+        var dry: [String] = []
+        if action.showChanges == true, live != nil {
+            dry += plans.flatMap(decode)
+            if defaulted.isEmpty {
+                dry.append("_ = \(call([]))")
+            } else {
+                let subjects = defaulted.map(\.variable)
+                dry.append("switch (\(subjects.joined(separator: ", "))\(subjects.count == 1 ? ", ()" : "")) {")
+                for mask in 0..<(1 << defaulted.count) {
+                    var present = Set<String>()
+                    var patterns: [String] = []
+                    for (index, plan) in defaulted.enumerated() {
+                        if mask & (1 << index) != 0 { present.insert(plan.variable); patterns.append("let \(plan.variable)?") }
+                        else { patterns.append(".none") }
+                    }
+                    if subjects.count == 1 { patterns.append("_") }
+                    dry.append("case (\(patterns.joined(separator: ", "))):")
+                    dry.append("    _ = \(call(present))")
+                }
+                dry.append("}")
+            }
+        }
+
         let all = try withLimits([receiverValue].compactMap { $0 } + plans, action: action)
         var imports: Set<String> = []
         if usesAppIntents(all, wrappers) { imports.insert("AppIntents") }
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
-        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live)
+        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live, dry: dry)
         var members: [String: String] = [:]
         if let live { let accessor = liveAccessor(live); members[accessor.name] = accessor.text }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: false,
                           wrappers: wrappers, imports: imports, hooks: hooks(action, all, live: live), members: members)
     }
 
-    func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String], live: LiveReceiver? = nil) -> String {
+    func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String], live: LiveReceiver? = nil,
+              dry: [String] = []) -> String {
         var lines: [String] = []
         let schema = plans.map(schemaEntry)
         let head = action.effect == .read ? "DynamicTool.read(" : "DynamicTool.approvalRequired("
@@ -275,14 +308,14 @@ struct CodeGenerator {
             lines.append("    ],")
         }
         if action.effect == .write {
-            lines += (live.map { livePreviewClosure(action, plans, live: $0) } ?? previewClosure(action, plans, parameter: "inputs")).map { "    " + $0 }
+            lines += (live.map { livePreviewClosure(action, plans, live: $0, dry: dry) } ?? previewClosure(action, plans, parameter: "inputs")).map { "    " + $0 }
         }
         lines.append("    run: { @MainActor (inputs: ActionInputs) async throws -> \(outputType) in")
         lines += body.map { "        " + $0 }
         lines.append("    }")
         lines.append(")")
         // Pinned first, so after approval a changed context is named before the app's own check runs.
-        lines += pinnedModifier(live)
+        lines += pinnedModifier(live, effect: action.effect)
         lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
         lines += liveHookModifier(live)
