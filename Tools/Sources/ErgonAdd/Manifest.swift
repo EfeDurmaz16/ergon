@@ -40,6 +40,11 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var product: String?
         /// ergon added the target's Frameworks phase, so `remove` takes it out again. nil otherwise.
         public var addedFrameworksPhase: Bool?
+        /// For a Swift package: what `ergon add` wrote in Package.swift besides its two elements,
+        /// so `remove --all` takes exactly that back out: "package-comma", "product-comma" (a comma
+        /// after the element before its own), "package-argument", "product-argument" (a whole
+        /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
+        public var addedCommas: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }

@@ -415,8 +415,10 @@ public struct Workspace {
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
-            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon, root: root),
-                   note: "Adds the ergon package and the ErgonMCP product to \(name).")
+            let edit = try ergonDependencyEdit(text, targetName: name, dependency: manifest.ergon, root: root)
+            change("Package.swift", edit.text, note: "Adds the ergon package and the ErgonMCP product to \(name).")
+            // Recorded once, when ergon writes its lines; later plans find them and add nothing.
+            if edit.text != text, manifest.target.addedCommas == nil { manifest.target.addedCommas = edit.commas }
         }
         change(ErgonManifest.fileName, try manifest.encoded())
         return changes
@@ -451,7 +453,8 @@ public struct Workspace {
                 throw AddError("Refusing to write \(change.path): not a regular file.")
             }
             guard let new = change.new else {
-                guard let old = change.old, stampState(old) != .foreign else {
+                // ergon.json is ergon's own file; `ergon remove --all` deletes it last.
+                guard let old = change.old, change.path == ErgonManifest.fileName || stampState(old) != .foreign else {
                     throw AddError("Refusing to delete \(change.path): ergon deletes only files it generated.")
                 }
                 guard unlink(full) == 0 else { throw AddError("Could not delete \(change.path).") }

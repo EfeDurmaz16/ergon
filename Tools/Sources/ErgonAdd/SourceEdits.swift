@@ -187,6 +187,15 @@ private func appendElement(_ array: ArrayExprSyntax, _ element: String, in text:
 ///   same checkout under another spelling (`../..` for an absolute path) is seen as the one
 ///   already there, and keeps its spelling.
 func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil) throws -> String {
+    try ergonDependencyEdit(text, targetName: targetName, dependency: dependency, root: root).text
+}
+
+/// ``addErgonDependency`` and what it had to write besides its two elements: a comma after the
+/// element before its own ("package-comma", "product-comma") or a whole `dependencies:` argument
+/// ("package-argument", "product-argument"). Removal cannot read that from the result, so
+/// ergon.json keeps it.
+func ergonDependencyEdit(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil) throws -> (text: String, commas: [String]) {
+    var commas: [String] = []
     guard let source = dependency.packageExpression else {
         throw AddError("ergon.json has no ergon dependency path or url.")
     }
@@ -227,12 +236,14 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
                               ErgonManifest.Dependency.local(path: written).packageExpression ?? source))
             }
         } else {
+            if let last = array.elements.last, last.trailingComma == nil { commas.append("package-comma") }
             edits.append(appendElement(array, source, in: text))
         }
     } else if let targets = package.arguments.first(where: { $0.label?.text == "targets" }), let label = targets.label {
         let start = label.positionAfterSkippingLeadingTrivia.utf8Offset
         let indent = String(repeating: " ", count: column(text, start))
         edits.append((start, start, "dependencies: [\n\(indent)    \(source),\n\(indent)],\n\(indent)"))
+        commas.append("package-argument")
     } else {
         throw AddError("Package.swift has no `targets:` argument.")
     }
@@ -255,13 +266,15 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
                               existing.expression.endPositionBeforeTrailingTrivia.utf8Offset, product))
             }
         } else {
+            if let last = array.elements.last, last.trailingComma == nil { commas.append("product-comma") }
             edits.append(appendElement(array, product, in: text))
         }
     } else if let name = target.arguments.first(where: { $0.label?.text == "name" }) {
         let end = name.expression.endPositionBeforeTrailingTrivia.utf8Offset
         edits.append((end, end, ", dependencies: [\(product)]"))
+        commas.append("product-argument")
     }
-    return edits.isEmpty ? text : splice(text, edits.map { (start: $0.0, end: $0.1, replacement: $0.2) })
+    return (edits.isEmpty ? text : splice(text, edits.map { (start: $0.0, end: $0.1, replacement: $0.2) }), commas)
 }
 
 // MARK: Taking the ergon dependency back out
@@ -270,21 +283,31 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
 /// returned text gives `text` back byte for byte, which is what "as it was before ergon" means.
 /// When no such text is found (the lines were edited by hand since), the ergon lines are cut the
 /// plain way and `exact` is false. Returns `text` itself when there is nothing of ergon in it.
-func removeErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil) -> (text: String, exact: Bool) {
+///
+/// Several starting texts can give the same bytes once the dependency is added: with or without
+/// a comma after the element before ergon's, with an empty `dependencies: []` or none. `commas`
+/// is what ergon.json recorded when the lines were written. Without a record, a comma on the
+/// line above is kept, one on the same line is cut, and an argument that holds only ergon's
+/// element is taken out whole.
+func removeErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil,
+                           commas: [String]? = nil) -> (text: String, exact: Bool) {
     let finder = CallFinder()
     finder.walk(Parser.parse(source: text))
     let bytes = Array(text.utf8)
     typealias Cut = (start: Int, end: Int)
     func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x0A || byte == 0x09 || byte == 0x0D }
 
-    /// Ways to cut one array element, the plain one first.
-    func cuts(_ element: ArrayElementSyntax) -> [Cut] {
+    /// Ways to cut one array element, the likeliest first. `comma` is whether ergon put the comma before it.
+    func cuts(_ element: ArrayElementSyntax, comma: Bool?) -> [Cut] {
         let start = element.expression.positionAfterSkippingLeadingTrivia.utf8Offset
         let end = element.expression.endPositionBeforeTrailingTrivia.utf8Offset
         var gap = start
         while gap > 0, isSpace(bytes[gap - 1]) { gap -= 1 }
         var lefts = [gap, start]
-        if gap > 0, bytes[gap - 1] == UInt8(ascii: ",") { lefts.append(gap - 1) }
+        if gap > 0, bytes[gap - 1] == UInt8(ascii: ",") {
+            let ownLine = bytes[gap..<start].contains(0x0A)
+            if comma ?? !ownLine { lefts.insert(gap - 1, at: 0) } else { lefts.append(gap - 1) }
+        }
         var afterComma = end
         if afterComma < bytes.count, bytes[afterComma] == UInt8(ascii: ",") { afterComma += 1 }
         var afterSpace = afterComma
@@ -311,10 +334,11 @@ func removeErgonDependency(_ text: String, targetName: String, dependency: Ergon
                 return folder(written) == folder(wanted)
             }
             if let mine {
-                packageCuts = cuts(mine)
+                packageCuts = cuts(mine, comma: commas.map { $0.contains("package-comma") })
                 // The whole argument, as ergon writes it in front of the next one.
                 if array.elements.count == 1, index + 1 < arguments.count, let label = arguments[index].label, let next = arguments[index + 1].label {
-                    packageCuts.append((label.positionAfterSkippingLeadingTrivia.utf8Offset, next.positionAfterSkippingLeadingTrivia.utf8Offset))
+                    packageCuts.insert((label.positionAfterSkippingLeadingTrivia.utf8Offset, next.positionAfterSkippingLeadingTrivia.utf8Offset),
+                                       at: commas?.contains("package-argument") ?? true ? 0 : packageCuts.count)
                 }
             }
         }
@@ -328,11 +352,12 @@ func removeErgonDependency(_ text: String, targetName: String, dependency: Ergon
         if let index = arguments.firstIndex(where: { $0.label?.text == "dependencies" }),
            let array = arguments[index].expression.as(ArrayExprSyntax.self),
            let mine = array.elements.first(where: { $0.trimmedDescription.contains("\"ErgonMCP\"") }) {
-            productCuts = cuts(mine)
+            productCuts = cuts(mine, comma: commas.map { $0.contains("product-comma") })
             // `, dependencies: [product]` after the argument before it.
             if array.elements.count == 1, index > 0 {
-                productCuts.append((arguments[index - 1].expression.endPositionBeforeTrailingTrivia.utf8Offset,
-                                    array.endPositionBeforeTrailingTrivia.utf8Offset))
+                productCuts.insert((arguments[index - 1].expression.endPositionBeforeTrailingTrivia.utf8Offset,
+                                    array.endPositionBeforeTrailingTrivia.utf8Offset),
+                                   at: commas?.contains("product-argument") ?? true ? 0 : productCuts.count)
             }
         }
     }

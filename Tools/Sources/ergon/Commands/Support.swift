@@ -19,6 +19,7 @@ usage:
             [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
             [--context selection|none] [--show-changes | --no-show-changes] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
+  ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
   ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
@@ -100,6 +101,13 @@ usage:
             write, an assignment to state, a save). Add it with --write, or pass --accept-effect
             after reading the code; ergon.json records which hints you accepted.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
+            --all takes Ergon out of the project: every tool, the generated files, the entry
+            point change, the package dependency and ergon.json, then the app's catalog entry and
+            its grants (--keep-catalog leaves those). It lists every file first and asks
+            (--yes skips the question). Package.swift and the Xcode project go back byte for byte
+            to what they were before the first `ergon add`; if their ergon lines were edited since,
+            it says so. Your own code, hooks and marker comments are not touched, and client
+            config is not either: `ergon connect <client> --remove` does that.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an

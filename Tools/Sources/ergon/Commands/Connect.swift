@@ -150,7 +150,7 @@ func runConnect(_ arguments: [String]) {
                 fail(error.description)
             } catch { fail("connect failed: \(error)", code: 70) }
             if !json {
-                print("Wrote \(plan.file.path(percentEncoded: false)).")
+                print("\(plan.deletesFile ? "Deleted" : "Wrote") \(plan.file.path(percentEncoded: false)).")
                 if let backup { print("  Backup: \(backup.path(percentEncoded: false))") }
                 print("  \(plan.client.reloadHint)")
             }

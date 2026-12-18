@@ -342,6 +342,17 @@ public struct CatalogStore: Sendable {
         return grant
     }
 
+    /// Deletes the app's entry and every grant for it, for an app that no longer has Ergon in
+    /// it. Returns false when there was neither.
+    @discardableResult
+    public func unregister(_ id: String) throws -> Bool {
+        try validateID(id)
+        let file = appsDirectory.appending(path: id + ".json")
+        let existed = FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+        if existed { try FileManager.default.removeItem(at: file) }
+        return try deny(id) || existed
+    }
+
     /// Removes the app's grant for one client, or every grant for it when `client` is nil. Its
     /// entry stays, so it can be allowed again. Returns false when nothing was removed.
     @discardableResult

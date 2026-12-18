@@ -216,6 +216,24 @@ When the catalog would not serve the tool, it says which of these is the case an
 that fixes it: not registered, not allowed, registered again from another path, no such tool, or
 allowed for another client only. `--direct` speaks to the catalog without Codex.
 
+## Taking Ergon out of a project
+
+```sh
+ergon remove --all --dry-run   # every file it would change, as a diff
+ergon remove --all             # lists them, asks, then does it
+```
+
+It removes every tool, the two generated files, the entry point change, the package dependency
+and `ergon.json`, then the app's catalog entry and its grants (`--keep-catalog` leaves those).
+`Package.swift` and the Xcode project file go back byte for byte to what they were before the
+first `ergon add`. If their Ergon lines were edited by hand since, they are cut as they are and
+the command says so. A generated file edited by hand stops it before anything is written, unless
+you pass `--force`.
+
+Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
+build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
+build folder, and client config (`ergon connect <client> --remove`).
+
 ## `ergon bundle`
 
 Writes an `.mcpb` file (MCP Bundle, manifest version 0.3) that Claude Desktop installs on double-click.
