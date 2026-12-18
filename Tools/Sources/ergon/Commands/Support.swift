@@ -33,7 +33,7 @@ usage:
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
-  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when]
@@ -162,7 +162,10 @@ usage:
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it
-            runs in an empty folder with its tools off. The draft is printed next to the
+            runs in an empty folder with its tools off. The exact text is printed first and
+            nothing is sent until you answer yes or pass --send; --dry-run prints it and sends
+            nothing. String literals that read as credentials are replaced before sending.
+            The draft is printed next to the
             description built from the declaration alone. It is stored in ergon.json only when
             you answer yes, or pass --accept; your source is never changed. For a candidate that
             is not a tool yet, it prints the `ergon add` line with the draft. It never runs on

@@ -190,7 +190,7 @@ Two commands help, and both are opt-in. They ask a model through your own `codex
 ergon describe hoursLogged --with codex
 ```
 
-The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
+The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The exact text is printed first, and nothing is sent until you answer yes (or pass `--send`); `--dry-run` prints it and sends nothing. String literals that read as credentials are replaced with `<redacted>` before sending. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
 
 ```sh
 ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read \

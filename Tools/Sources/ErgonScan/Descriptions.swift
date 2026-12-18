@@ -159,7 +159,7 @@ public enum Descriptions {
 
     /// True when a string default should not be published: it reads as a credential, not as a
     /// value a caller would type.
-    static func looksSecret(_ value: String) -> Bool {
+    public static func looksSecret(_ value: String) -> Bool {
         let lower = value.lowercased()
         let marks = ["sk-", "sk_", "pk_", "rk_", "ghp_", "gho_", "ghs_", "github_pat_", "xoxb-", "xoxp-", "akia", "aiza",
                      "bearer ", "basic ", "token", "secret", "password", "passwd", "apikey", "api_key", "api-key", "-----begin", "eyj"]
