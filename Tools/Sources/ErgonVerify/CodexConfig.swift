@@ -33,7 +33,8 @@ public func tomlArray(_ values: [String]) -> String {
 /// The config.toml for an isolated Codex home: no model provider that can answer (it points
 /// at 127.0.0.1:1), no update checks, analytics, shell, plugins, apps, hooks or browser, and
 /// exactly one stdio MCP server, the one under test. Mirrors Connect/src/verify.ts.
-public func renderCodexConfig(command: [String]) -> String {
+public func renderCodexConfig(command: [String], passing extra: [String] = []) -> String {
+    let variables = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"] + extra.sorted()
     precondition(!command.isEmpty, "command needs an executable")
     return """
         check_for_update_on_startup = false
@@ -61,7 +62,7 @@ public func renderCodexConfig(command: [String]) -> String {
         [mcp_servers.\(codexServerName)]
         command = \(tomlString(command[0]))
         args = \(tomlArray(Array(command.dropFirst())))
-        env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
+        env_vars = \(tomlArray(variables))
 
         """
 }
@@ -69,6 +70,9 @@ public func renderCodexConfig(command: [String]) -> String {
 /// A temporary home for one verification run. `codex` is the CODEX_HOME inside it.
 struct IsolatedHome {
     let root: URL
+    /// Variables the server under test gets on top of the isolated ones, such as the catalog
+    /// folder for `ergon catalog mcp`. The caller names each one; nothing else passes through.
+    var extra: [String: String] = [:]
     var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
 
     static func create() throws -> IsolatedHome {
@@ -85,7 +89,7 @@ struct IsolatedHome {
         let file = codex.appending(path: "config.toml")
         guard
             FileManager.default.createFile(
-                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command).utf8),
+                atPath: file.path(percentEncoded: false), contents: Data(renderCodexConfig(command: command, passing: Array(extra.keys)).utf8),
                 attributes: [.posixPermissions: 0o600])
         else {
             throw CocoaError(.fileWriteUnknown)
@@ -96,12 +100,12 @@ struct IsolatedHome {
     /// that go nowhere, so no request can leave the machine.
     func codexEnvironment(path: String) -> [String: String] {
         let home = plain(root)
-        return [
+        return extra.merging([
             "HOME": home, "CODEX_HOME": plain(codex), "CFFIXED_USER_HOME": home,
             "TMPDIR": home, "GIT_CEILING_DIRECTORIES": plain(root.deletingLastPathComponent()),
             "PATH": path, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
             "NO_PROXY": "127.0.0.1", "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1",
-        ]
+        ]) { $1 }
     }
 
     /// Where the server under test writes receipts. Without it an Ergon app would append to its
@@ -113,8 +117,8 @@ struct IsolatedHome {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
         // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
-        return ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
-                "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]
+        return extra.merging(["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": home, "PATH": path,
+                              "ERGON_RECEIPTS_DIR": plain(receipts), "ERGON_LOCAL": "1"]) { $1 }
     }
 
     /// A filesystem path without a trailing slash.

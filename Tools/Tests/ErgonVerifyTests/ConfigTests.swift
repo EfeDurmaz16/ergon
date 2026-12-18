@@ -61,3 +61,29 @@ struct ConfigTests {
         }
     }
 }
+
+@Suite("Catalog pass-through")
+struct CatalogPassThroughTests {
+    @Test func theServerGetsOnlyTheVariablesTheCallerNames() throws {
+        var home = try IsolatedHome.create()
+        defer { try? home.remove() }
+        // Without it the catalog server looks in the temporary home and finds no app.
+        #expect(home.serverEnvironment(path: "/usr/bin")["ERGON_CATALOG_DIR"] == nil)
+        #expect(!renderCodexConfig(command: ["/bin/server"]).contains("ERGON_CATALOG_DIR"))
+        home.extra = ["ERGON_CATALOG_DIR": "/Users/me/Catalog", "HOME": "/Users/me"]
+        for environment in [home.serverEnvironment(path: "/usr/bin"), home.codexEnvironment(path: "/usr/bin")] {
+            #expect(environment["ERGON_CATALOG_DIR"] == "/Users/me/Catalog")
+            // The isolated home always wins: a caller cannot point the app at the real one.
+            #expect(environment["HOME"] == home.plain(home.root))
+            #expect(environment["ERGON_LOCAL"] == "1")
+        }
+        // Codex hands a server only the variables its config lists.
+        #expect(renderCodexConfig(command: ["/bin/server"], passing: ["ERGON_CATALOG_DIR"]).contains(#""ERGON_LOCAL", "ERGON_CATALOG_DIR"]"#))
+    }
+
+    @Test func aMissingCatalogToolSaysWhereToLook() {
+        #expect(catalogHint(["hoursLogged"], wanted: "x") == "")
+        #expect(catalogHint(["ergon_apps"], wanted: "timesheet__invoiceTotal").contains("ergon verify --catalog"))
+        #expect(catalogHint(["ergon_apps", "maccy__shortened"], wanted: "timesheet__invoiceTotal").contains("ergon catalog allow timesheet"))
+    }
+}
