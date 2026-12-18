@@ -130,12 +130,11 @@ public struct CatalogReport: Equatable, Sendable {
         let flag = client == AppStatus.anyClient ? "" : " --client \(client)"
         var found: [Finding] = []
         if grant.command != entry.command {
-            let writes = grant.tools.values.contains(.write) && entry.tools.contains { $0.effect == .write }
             found.append(Finding(
                 severity: .problem, kind: "command_changed", app: entry.id, client: client, tool: nil,
                 code: CatalogServer.ErrorCode.commandChanged,
                 message: "The grant for \(who) is for \(grant.command.joined(separator: " ")), but \(entry.name) now registers as \(entry.command.joined(separator: " ")). Nothing is served to \(who).",
-                fix: "ergon catalog allow \(entry.id)\(flag)\(writes ? " --writes" : "")"))
+                fix: "ergon catalog accept \(entry.id)\(flag)"))
             return found
         }
         if grant.isPaused {

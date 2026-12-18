@@ -161,7 +161,8 @@ Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
 | `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
 | `chmod 700 <folder>` | `socket_folder_unsafe` |
 | `ergon catalog register <binary>` | `catalog_not_registered` |
-| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed` |
+| `ergon catalog accept <app>` (keeps every grant as it was) | `catalog_command_changed` |
 | `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
 
 `--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,

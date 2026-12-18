@@ -325,7 +325,7 @@ public actor CatalogServer {
             let command = entries.first { $0.id == appID }?.command.joined(separator: " ") ?? ""
             return Self.refused(
                 id, ErrorCode.commandChanged,
-                "\(appID) registered again from another place (\(command)), so its grant no longer applies. Nothing ran. Run `ergon catalog allow \(appID)` to allow this copy.")
+                "\(appID) registered again from another place (\(command)), so its grant no longer applies. Nothing ran. Run `ergon catalog accept \(appID)` to allow this copy with the same grants.")
         case .effectChanged:
             let now = entries.first { $0.id == appID }?.tools.first { $0.name == tool }?.effect.rawValue ?? "write"
             return Self.refused(

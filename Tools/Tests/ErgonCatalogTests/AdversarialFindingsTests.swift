@@ -86,4 +86,44 @@ struct CatalogReviewFindings {
         #expect(otherLines.filter { $0.hasPrefix("#") }.map { String($0.prefix(3)) } == ["# N", "## "])
         #expect(!otherLines.contains { $0.hasPrefix("- `mail__send`") })
     }
+
+    /// An app that registers again from another place needs the user to accept the new command.
+    /// Accepting it keeps each grant as it was: per client, `--only`, writes, pause and launch.
+    @Test func acceptingANewCommandKeepsEveryGrantsShape() throws {
+        let catalog = TempCatalog()
+        defer { catalog.remove() }
+        let store = catalog.store
+        func notes(_ command: String) -> AppEntry {
+            AppEntry(id: "notes", name: "Notes", command: [command, "mcp"],
+                     tools: [.init(name: "list", effect: .read), .init(name: "find", effect: .read), .init(name: "add", effect: .write)])
+        }
+        try catalog.register(notes("/Apps/Old"))
+        try store.allow("notes", only: ["list"])
+        try store.allow("notes", writes: true, client: "codex")
+        try store.setPaused(true, app: "notes", client: "codex")
+        try store.allow("notes", only: ["find"], client: "cursor")
+        let before = try store.allowList()
+
+        try catalog.register(notes("/Apps/New"))
+        #expect(try store.acceptCommand("notes") == 3)
+        let after = try store.allowList()
+        func shape(_ grant: Grant?) -> String {
+            guard let grant else { return "none" }
+            return "\(grant.tools.sorted { $0.key < $1.key }) paused:\(grant.isPaused) launch:\(grant.launch != nil)"
+        }
+        #expect(shape(after.apps["notes"]) == shape(before.apps["notes"]))
+        for client in ["codex", "cursor"] {
+            #expect(shape(after.clients[client]?["notes"]) == shape(before.clients[client]?["notes"]), "\(client)")
+            #expect(after.clients[client]?["notes"]?.command == ["/Apps/New", "mcp"])
+        }
+        #expect(after.apps["notes"]?.command == ["/Apps/New", "mcp"])
+        #expect(CatalogPolicy.allowed(entries: store.entries().apps, list: after, client: "codex-mcp-client").isEmpty, "still paused")
+
+        // One client only, and nothing to accept twice.
+        try catalog.register(notes("/Apps/Third"))
+        #expect(try store.acceptCommand("notes", client: "cursor") == 1)
+        #expect(try store.allowList().apps["notes"]?.command == ["/Apps/New", "mcp"])
+        #expect(try store.acceptCommand("notes", client: "cursor") == 0)
+        #expect(throws: CatalogError.self) { try store.acceptCommand("nobody") }
+    }
 }

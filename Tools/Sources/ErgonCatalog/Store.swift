@@ -390,6 +390,44 @@ public struct CatalogStore: Sendable {
         return grant
     }
 
+    /// Accepts the command an app registers now for its grants that name another command: every
+    /// grant, or the one for `client` (`*` for the every-client one). Only the command changes,
+    /// and a grant that opens the app for a write gets the entry's current launch target. Tools,
+    /// `--only`, writes, client and pause stay as they were. Returns how many grants changed.
+    @discardableResult
+    public func acceptCommand(_ id: String, client: String? = nil) throws -> Int {
+        guard let entry = entries().apps.first(where: { $0.id == id }) else {
+            throw CatalogError("No registered app \"\(id)\". Run `ergon catalog list`.")
+        }
+        return try withAllowListLock {
+            var list = try allowList()
+            func accept(_ grant: inout Grant) throws -> Bool {
+                guard grant.command != entry.command else { return false }
+                if grant.launch != nil {
+                    guard let target = entry.launchTarget else {
+                        throw CatalogError(
+                            "\(id) no longer registers an app bundle and a live socket, so a grant that opens it for a write cannot follow it. Allow it again.")
+                    }
+                    grant.launch = target
+                }
+                grant.command = entry.command
+                return true
+            }
+            var changed = 0
+            if client == nil || client == AppStatus.anyClient, var grant = list.apps[id] {
+                if try accept(&grant) { list.apps[id] = grant; changed += 1 }
+            }
+            for key in list.clients.keys.sorted() where client == nil || client == key {
+                guard var grant = list.clients[key]?[id] else { continue }
+                if try accept(&grant) { list.clients[key]?[id] = grant; changed += 1 }
+            }
+            let any = list.apps[id] != nil || list.clients.values.contains { $0[id] != nil }
+            guard any else { throw CatalogError("\(id) has no grant. Allow it with `ergon catalog allow \(id)`.") }
+            if changed > 0 { try save(list) }
+            return changed
+        }
+    }
+
     /// Pauses or resumes the app's grant for one client, or its every-client grant when `client` is
     /// nil. A paused grant is kept as it is and serves nothing. Returns false when it was already so.
     @discardableResult

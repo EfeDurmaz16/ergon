@@ -324,6 +324,7 @@ struct DoctorTests {
         try store.setPaused(false, app: "timesheet")
         try site.register(command: ["/Applications/Other/Timesheet", "mcp"])
         #expect(site.findings()["catalog_command_changed"]?.status == .warning)
+        #expect(site.findings()["catalog_command_changed"]?.fix == "ergon catalog accept timesheet")
         try "nope".write(to: site.catalog.appending(path: "apps/broken.json"), atomically: true, encoding: .utf8)
         #expect(site.findings()["catalog_entry_invalid"]?.status == .warning)
         try "{ nope".write(to: site.catalog.appending(path: "allowed.json"), atomically: true, encoding: .utf8)

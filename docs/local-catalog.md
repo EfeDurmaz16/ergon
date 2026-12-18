@@ -238,7 +238,7 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 | --- | --- | --- | --- |
 | `allowlist_unreadable` | problem | `allowlist_unreadable` | `mv <allowed.json> <allowed.json>.damaged && ergon catalog allow <app-id>` |
 | `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm <entry file>` |
-| `command_changed` | problem | `command_changed` | `ergon catalog allow <id> [--client c] [--writes]` (`--writes` when the old grant had one) |
+| `command_changed` | problem | `command_changed` | `ergon catalog accept <id> [--client c]` |
 | `effect_changed` | problem | `effect_changed` | `ergon catalog allow <id> [--client c] --only <tool>` |
 | `app_missing` | problem | `app_missing` | open the app from its new place, or `ergon catalog deny <id>` |
 | `unregistered_grant` | problem | `unknown_tool` | `ergon catalog deny <id>` |
@@ -333,9 +333,9 @@ Each case has a test in `LifecycleTests` (`Tools/Tests/ErgonCatalogTests/Lifecyc
 
 **The app is updated in place.** Nothing changes for the user. The grant still applies. The catalog sees that the executable file changed and starts a new `mcp` process on the next call. If the update changed a tool's effect, see the last case.
 
-**The app is moved.** When the app launches from its new place, it registers again with the new path. `ergon catalog list` shows `registered from another place, not allowed until you run ergon catalog allow <app-id> again` and a line `allowed before as: <old command>`. The app's tools leave `tools/list` and `ergon_apps`. A call gets `command_changed`. Until the moved app launches, the entry still names the old path; see "the app is deleted".
+**The app is moved.** When the app launches from its new place, it registers again with the new path. `ergon catalog list` shows `registered from another place, not allowed until you run ergon catalog accept <app-id>` and a line `allowed before as: <old command>`. The app's tools leave `tools/list` and `ergon_apps`. A call gets `command_changed`. Until the moved app launches, the entry still names the old path; see "the app is deleted".
 
-**Two copies of one app are installed.** They share one app id and one entry file, so the copy that launched last is the one the catalog sees. A grant pins one copy. While the other copy is the registered one, `list` shows `registered from another place` with the allowed copy's path, and calls get `command_changed`. When the allowed copy launches again, its grant applies again. `ergon catalog allow` moves the grant to the copy registered now; one client never has both.
+**Two copies of one app are installed.** They share one app id and one entry file, so the copy that launched last is the one the catalog sees. A grant pins one copy. While the other copy is the registered one, `list` shows `registered from another place` with the allowed copy's path, and calls get `command_changed`. When the allowed copy launches again, its grant applies again. `ergon catalog accept <id>` moves every grant to the copy registered now and keeps each one as it was: per client, `--only`, writes, pause and launch. The Ergon Bar's "Allow this copy" and `ergon doctor --fix` do the same for one client or every grant. `ergon catalog allow` instead writes a fresh grant from its flags. One client never has both copies.
 
 **The app is deleted while it has grants.** While its entry is still there: `list` shows `allowed, missing (moved or deleted; ...)`, `ergon_apps` shows `"installed": false`, its tools leave `tools/list`, and a call gets `app_missing` with nothing started. If the entry is removed too: `list` ends with `Allowed but not registered: <app-id>`, `list --json` has it in `unregisteredGrants`, and a call gets `unknown_tool`. The grant stays until `ergon catalog deny <app-id>`; an app that registers again with the same command and tools gets it back.
 
