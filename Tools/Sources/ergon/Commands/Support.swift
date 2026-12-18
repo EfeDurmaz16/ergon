@@ -35,6 +35,8 @@ usage:
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
+                [--dry-run] [--force]
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
@@ -109,6 +111,11 @@ usage:
             installs ergon, checks the generated files match ergon.json, builds the app and runs
             `ergon verify --direct`. --ergon-ref pins the ergon version CI builds (default: main).
             A workflow that ergon did not write is left alone unless you pass --force.
+  upgrade   Bring a project to this ergon: ergon.json to the format it reads, and every generated
+            file rebuilt. With --ergon-url (and --ergon-from or --ergon-branch) or --ergon-path it
+            also moves the app from one source of the Ergon package to another, in ergon.json and
+            in the one .package line of Package.swift. A local checkout cannot be resolved in CI
+            or on another Mac; the URL can. SwiftPM projects only for now.
 
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.

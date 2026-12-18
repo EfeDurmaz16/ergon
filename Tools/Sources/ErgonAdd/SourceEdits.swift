@@ -183,12 +183,7 @@ private func appendElement(_ array: ArrayExprSyntax, _ element: String, in text:
 /// Adds the ergon package and the ErgonMCP product to `targetName`. Returns the text unchanged
 /// when both are already present.
 func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency) throws -> String {
-    let source: String
-    if let path = dependency.path {
-        source = ".package(name: \(literal(ErgonManifest.Dependency.localName)), path: \(literal(path)))"
-    } else if let url = dependency.url {
-        source = ".package(url: \(literal(url)), from: \(literal(dependency.from ?? "0.1.0")))"
-    } else {
+    guard let source = dependency.packageExpression else {
         throw AddError("ergon.json has no ergon dependency path or url.")
     }
     let product = ".product(name: \"ErgonMCP\", package: \(literal(dependency.identity)))"
