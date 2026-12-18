@@ -77,7 +77,7 @@ private func repair(_ first: [Finding], project: String, options: Options, check
     var declined: Set<[String]> = []
     var ran = 0
     for _ in 0..<4 {
-        let plan = DoctorFix.plan(findings, project: project, clients: options.flags.contains("--clients"))
+        let plan = DoctorFix.plan(findings, project: project, clients: options.flags.contains("--clients"), binary: options.values["--binary"])
         let todo = plan.repairs.filter { !declined.contains($0.command) }
         if todo.isEmpty {
             for skipped in plan.skipped {
