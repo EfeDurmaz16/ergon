@@ -289,7 +289,19 @@ public struct CatalogStore: Sendable {
     }
 
     public func allowList() throws -> AllowList {
-        guard let data = try? Data(contentsOf: allowFile) else { return AllowList() }
+        // Only a file that is not there means no grants. Anything else that stops the read
+        // (permissions, a folder in its place, an I/O error) fails closed, so a writer never
+        // saves a fresh list over grants it could not read.
+        let data: Data
+        do {
+            data = try Data(contentsOf: allowFile)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return AllowList()
+        } catch {
+            let reason = (error as NSError).localizedFailureReason ?? (error as NSError).localizedDescription
+            throw CatalogError(
+                "\(allowFile.path(percentEncoded: false)) cannot be read (\(reason)). Nothing was changed. Fix its permissions or remove it.")
+        }
         do {
             let list = try JSONDecoder().decode(AllowList.self, from: data)
             guard list.format == 1 else { throw CatalogError("allowed.json has format \(list.format).") }

@@ -170,7 +170,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
 | `unknown_app` | `_meta`, with `isError` | Lazy mode: `ergon_activate` named an app this client may not use | No |
 | `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
-| `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
+| `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged, cannot be read (permissions, a folder in its place, an I/O error) or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
 | `unknown_resource` | JSON-RPC error `-32002` on 2025-11-25, `-32602` on 2026-07-28, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
 | `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
@@ -340,7 +340,7 @@ Each case has a test in `LifecycleTests` (`Tools/Tests/ErgonCatalogTests/Lifecyc
 
 **A registration file is stale or damaged.** A file that is not JSON, is truncated or empty, has another format number, has an id that does not match its name, or has a bad effect is skipped on its own: `list` prints `warning: <file>: ...` and `list --json` puts it in `problems`. Every other app keeps working. A stale binary is the deleted case above. A stale socket, a socket file nobody listens on, counts as closed: without `--launch` the app's own `app_not_running` comes back, with `--launch` the catalog opens the app and waits (`launch_timeout` if it never listens).
 
-**`allowed.json` is damaged or has another format.** This is the one file everything depends on, so the catalog fails closed and serves nothing. `list`, `allow` and `deny` stop with `... is not a valid allowlist. Fix or remove it.` (or `allowed.json has format N.`). `tools/list` lists only `ergon_apps`, `ergon_apps` fails with `allowlist_unreadable`, and an app call gets `allowlist_unreadable`. Once the file is fixed or removed, the next call works.
+**`allowed.json` is damaged, cannot be read, or has another format.** This is the one file everything depends on, so the catalog fails closed and serves nothing. Only a missing file means no grants. `list`, `allow`, `deny`, `pause`, `resume` and the Ergon Bar stop with `... is not a valid allowlist. Fix or remove it.`, `... cannot be read (...). Nothing was changed.` or `allowed.json has format N.`, and write nothing, so the other grants are never saved over. `tools/list` lists only `ergon_apps`, `ergon_apps` fails with `allowlist_unreadable`, and an app call gets `allowlist_unreadable`. Once the file is fixed or removed, the next call works.
 
 **Two `allow` or `deny` runs happen at once.** They take turns on `allowed.json.lock`. Both changes are kept and no reader sees a half-written file.
 

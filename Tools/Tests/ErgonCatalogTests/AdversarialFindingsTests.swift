@@ -34,8 +34,8 @@ struct CatalogReviewFindings {
         #expect(resumed.first { $0.id == "notes" }?.tools == ["list": .read])
     }
 
-    /// An allowlist that is there but cannot be read is not an empty one. Today `allow` reads it as
-    /// empty and saves over it, so every other grant is gone.
+    /// An allowlist that is there but cannot be read is not an empty one: `allow` must not save a
+    /// fresh list over it. Only a missing file means no grants.
     @Test func anAllowlistThatCannotBeReadIsNotWrittenOver() throws {
         let catalog = TempCatalog()
         defer { catalog.remove() }
@@ -43,16 +43,25 @@ struct CatalogReviewFindings {
         try catalog.register(entry("a", tools: [("x", .read)]))
         try catalog.register(entry("b", tools: [("y", .read)]))
         try store.allow("a")
-        let file = catalog.root.appending(path: "allowed.json").path
-        chmod(file, 0)
-        withKnownIssue("Store.swift allowList() treats an unreadable file as missing") {
-            #expect(throws: CatalogError.self) { try store.allow("b") }
-        }
-        chmod(file, 0o600)
-        let kept = (try? store.allowList())?.apps["a"] != nil
-        withKnownIssue("the grant for a was erased by the allow above") {
-            #expect(kept)
-        }
+        let file = catalog.root.appending(path: "allowed.json")
+        let before = try Data(contentsOf: file)
+        chmod(file.path, 0)
+        #expect(throws: CatalogError.self) { try store.allowList() }
+        #expect(throws: CatalogError.self) { try store.allow("b") }
+        #expect(throws: CatalogError.self) { try store.deny("a") }
+        #expect(throws: CatalogError.self) { try store.setPaused(true, app: "a", client: nil) }
+        chmod(file.path, 0o600)
+        #expect(try Data(contentsOf: file) == before, "nothing was written")
+        #expect(try store.allowList().apps["a"] != nil)
+        // A folder where the file should be is not "missing" either.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        #expect(throws: CatalogError.self) { try store.allow("b") }
+        try FileManager.default.removeItem(at: file)
+        // Missing: empty, and `allow` creates it.
+        #expect(try store.allowList().apps.isEmpty)
+        try store.allow("b")
+        #expect(try store.allowList().apps.keys.sorted() == ["b"])
     }
 
     /// The about page is text the catalog writes in its own voice. A tool description from the app
