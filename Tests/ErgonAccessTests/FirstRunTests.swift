@@ -35,8 +35,10 @@ import Testing
         let view = ErgonFirstRunView(name: "Timesheet", reads: ["a", "b"], writes: ["c"], openSettings: {}) {}
         let png = try #require(PaneSnapshot.png(view))
         #expect(png.count > 10_000)
-        if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
+        if let folder = ProcessInfo.processInfo.environment["ERGON_DOC_IMAGES"] {
             try png.write(to: URL(filePath: folder).appending(path: "first-run.png"))
+        }
+        if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
             try ErgonLocalization.$scoped.withValue("tr") {
                 try PaneSnapshot.png(ErgonFirstRunView(name: "Timesheet", reads: ["a", "b"], writes: ["c"], openSettings: {}) {})?
                     .write(to: URL(filePath: folder).appending(path: "first-run-tr.png"))

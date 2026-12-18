@@ -60,6 +60,12 @@ For Claude Code, and in apps from the Mac App Store, the pane cannot change the 
 
 "Added" means the entry is in the AI app's settings. It does not mean that AI app is running right now.
 
+## When an AI app asks to change something
+
+![The approval prompt: who asks, what will change line by line, and Approve and Deny](images/approval-changes.png)
+
+The prompt appears in the app itself, on the window the change is for. It names the AI app as that app named itself, shows what will change when the app can tell, and does nothing until you choose. Approve is not available for the first moment, so a key you were already pressing cannot approve by accident.
+
 ## Recent Activity
 
 | Word | Meaning |
