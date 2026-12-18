@@ -1,0 +1,129 @@
+{
+  "kind": "protocol fixture apps, real Codex client",
+  "codexVersion": "codex-cli 0.172.0",
+  "node": "v22.23.2",
+  "macOS": "27.2.1",
+  "date": "2026-12-17T22:45:39.409Z",
+  "doctor": [
+    {
+      "app": "fixture-notes",
+      "ok": true,
+      "checks": [
+        {
+          "name": "executable",
+          "ok": true,
+          "detail": "$APPS/Fixture Notes.app/Contents/MacOS/Fixture Notes"
+        },
+        {
+          "name": "permissions",
+          "ok": true,
+          "detail": "executable bit set"
+        },
+        {
+          "name": "connection",
+          "ok": true,
+          "detail": "110 ms to initialize"
+        },
+        {
+          "name": "protocol",
+          "ok": true,
+          "detail": "2025-11-25"
+        },
+        {
+          "name": "server",
+          "ok": true,
+          "detail": "fixture-notes, Ergon fixture"
+        },
+        {
+          "name": "tools",
+          "ok": true,
+          "detail": "1 tools"
+        }
+      ],
+      "tools": [
+        "search"
+      ]
+    },
+    {
+      "app": "fixture-clips",
+      "ok": true,
+      "checks": [
+        {
+          "name": "executable",
+          "ok": true,
+          "detail": "$APPS/Fixture Clips.app/Contents/MacOS/Fixture Clips"
+        },
+        {
+          "name": "permissions",
+          "ok": true,
+          "detail": "executable bit set"
+        },
+        {
+          "name": "connection",
+          "ok": true,
+          "detail": "109 ms to initialize"
+        },
+        {
+          "name": "protocol",
+          "ok": true,
+          "detail": "2025-11-25"
+        },
+        {
+          "name": "server",
+          "ok": true,
+          "detail": "fixture-clips, Ergon fixture"
+        },
+        {
+          "name": "tools",
+          "ok": true,
+          "detail": "1 tools"
+        }
+      ],
+      "tools": [
+        "search"
+      ]
+    }
+  ],
+  "codex": {
+    "codex": "ergon_apps/0.172.0 (Mac OS 27.2.1; arm64) unknown (ergon_apps; 1)",
+    "servers": {
+      "fixture-notes": {
+        "status": "connected",
+        "tools": [
+          "search"
+        ]
+      },
+      "fixture-clips": {
+        "status": "connected",
+        "tools": [
+          "search"
+        ]
+      }
+    },
+    "calls": [
+      {
+        "server": "fixture-notes",
+        "tool": "search",
+        "arguments": {
+          "query": "Swift"
+        },
+        "expected": "fixture-notes: Swift",
+        "ok": true,
+        "value": "fixture-notes: Swift",
+        "ms": 1
+      },
+      {
+        "server": "fixture-clips",
+        "tool": "search",
+        "arguments": {
+          "query": "Swift"
+        },
+        "expected": "fixture-clips: Swift",
+        "ok": true,
+        "value": "fixture-clips: Swift",
+        "ms": 1
+      }
+    ],
+    "startupMs": 9666
+  }
+}

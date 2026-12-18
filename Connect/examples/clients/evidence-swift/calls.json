@@ -1,0 +1,2 @@
+[{"server":"notes-demo","tool":"countNotes","arguments":{"query":"Swift"},"expected":2},
+ {"server":"clips-demo","tool":"latestClip","arguments":{"text":"swift"},"expected":"swift test"}]

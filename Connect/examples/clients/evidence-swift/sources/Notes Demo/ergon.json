@@ -1,0 +1,31 @@
+{
+  "actions" : [
+    {
+      "description" : "Count notes whose title contains the query.",
+      "effect" : "read",
+      "id" : "Sources/NotesDemo/main.swift#NoteStore.countNotes(matching:)",
+      "name" : "countNotes",
+      "snapshot" : "sha256:fc8d9c1388782ad7474fe13910ac32c11b8dd061295e096279f0d8825888d328",
+      "verify" : {
+        "arguments" : {
+          "query" : "Swift"
+        },
+        "expected" : 2
+      }
+    }
+  ],
+  "app" : "NotesDemo",
+  "entry" : {
+    "file" : "Sources/NotesDemo/main.swift",
+    "style" : "mainSwift"
+  },
+  "ergon" : {
+    "path" : "$ERGON"
+  },
+  "target" : {
+    "kind" : "swiftpm",
+    "name" : "NotesDemo",
+    "path" : "Sources/NotesDemo"
+  },
+  "version" : 1
+}

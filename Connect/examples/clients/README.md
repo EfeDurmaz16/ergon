@@ -1,3 +1,68 @@
+# Connect Mac apps to Codex and Claude Desktop
+
+An app built with Ergon serves MCP from its own binary when launched as
+`MyApp.app/Contents/MacOS/MyApp mcp`. Each app is one stdio entry in the client
+settings. Connecting another app adds one entry and changes no client code.
+
+## Generate and check
+
+Run in `Connect/` with Node 22.18 or later. Nothing touches `~/.codex` or
+Claude's settings. Files go to a new directory for review.
+
+```sh
+node --experimental-strip-types examples/clients/apps.ts doctor /Applications/MyApp.app
+node --experimental-strip-types examples/clients/apps.ts settings ./client-settings /Applications/MyApp.app other=/path/Other.app
+```
+
+`doctor` launches each binary the way a client does and reports one line per
+check: executable, permissions, connection, protocol, server, sdk, tools. It names
+the usual failures: missing binary, no executable bit, logs on stdout, a crash
+before replying (with the tail of stderr), no reply in time, an unsupported
+protocol version, an Ergon SDK line Connect was not tested with and an empty
+tool list. It exits 1 when any app fails.
+
+`settings` writes `codex.toml`, `claude_desktop_config.json` and `README.txt`.
+Ids come from the bundle name (`Fixture Notes.app` becomes `fixture-notes`).
+Pass `id=path` to choose one. Paths with spaces are fine.
+
+- **Codex.** Add the tables to `~/.codex/config.toml`. Each sets
+  `startup_timeout_sec = 30` because app binaries start slower than scripts.
+- **Claude Desktop.** Add each `mcpServers` entry to
+  `~/Library/Application Support/Claude/claude_desktop_config.json`, then quit
+  with Cmd+Q and reopen. Server stderr goes to
+  `~/Library/Logs/Claude/mcp-server-<id>.log`.
+
+## One app to two apps
+
+`two-apps.ts` writes settings for the first app, then for both, and records the
+diff, the doctor reports and a real Codex run that calls one tool per app.
+
+```sh
+node --experimental-strip-types examples/clients/two-apps.ts ./evidence First.app Second.app
+```
+
+With no apps it uses protocol fixtures. [evidence-fixture](evidence-fixture/)
+is such a run: fixture servers, real Codex 0.172.0 loading the generated file
+unchanged in a throwaway offline home. The [client diff](evidence-fixture/client-diff.patch)
+only appends lines. Fixture results prove the settings and the client wiring.
+They do not prove a real Ergon app.
+
+| Client | Status |
+|---|---|
+| Codex 0.172.0 (app-server, no model) | tested with fixtures, two apps |
+| Claude Desktop 19.39161.1 | untested, see below |
+| Claude Code | see below |
+
+### Claude Desktop needs a manual run
+
+There is no safe isolated run yet. Launching a second Claude Desktop with
+`CLAUDE_USER_DATA_DIR` set, while the main one was open, still opened the
+default profile folder (`LOCK: Access denied` on its IndexedDB) and never
+started the configured server before sign-in. Do not repeat that. To test by
+hand, quit Claude Desktop, back up its config, add the generated entry, reopen,
+check Settings > Developer and `~/Library/Logs/Claude/mcp-server-<id>.log`,
+call one read tool, then restore the backup.
+
 # Codex and Claude Code with a local npm install
 
 Run the read-only MCP adapter from a trusted copy of the Ergon Connect package.

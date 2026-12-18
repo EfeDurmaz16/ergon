@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "fixture-notes": {
+      "command": "$APPS/Fixture Notes.app/Contents/MacOS/Fixture Notes",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}
