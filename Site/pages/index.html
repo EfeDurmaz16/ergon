@@ -34,12 +34,12 @@
 <p>For a Mac app developer. Open the line that describes your app.</p>
 <details name="path">
 <summary>My app is a Swift package (<code>Package.swift</code>)</summary>
-<p>Follow the <a href="quickstart.html">quickstart</a> as written. <code>ergon add</code> adds the dependency to <code>Package.swift</code>, writes two generated files and one line in your <code>App</code>, and <code>ergon remove</code> takes all of it out again.</p>
+<p>Follow the <a href="quickstart.html">quickstart</a> as written: <code>ergon init</code> runs every step. <code>ergon add</code> adds the dependency to <code>Package.swift</code>, writes two generated files and one line in your <code>App</code>, and <code>ergon remove</code> takes all of it out again.</p>
 <p class="more">A full app to read: <a href="notebook.html">Notebook</a>.</p>
 </details>
 <details name="path">
 <summary>My app is an Xcode project (<code>.xcodeproj</code>)</summary>
-<p>The same commands. <code>ergon add</code> edits <code>project.pbxproj</code> only: it adds the package, links <code>ErgonMCP</code> to the app target and puts the generated files in its Sources phase. Schemes and user data are left alone. Signing, embedded frameworks and the App Sandbox each need one more step.</p>
+<p>The same commands, <code>ergon init</code> included. <code>ergon add</code> edits <code>project.pbxproj</code> only: it adds the package, links <code>ErgonMCP</code> to the app target and puts the generated files in its Sources phase. Schemes and user data are left alone. Signing, embedded frameworks and the App Sandbox each need one more step.</p>
 <p class="more">Read <a href="quickstart.html#an-xcode-app">An Xcode app</a> in the quickstart, which runs on an unmodified clone of Maccy.</p>
 </details>
 <details name="path">

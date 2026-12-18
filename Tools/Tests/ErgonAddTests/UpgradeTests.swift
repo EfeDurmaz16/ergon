@@ -192,6 +192,14 @@ struct UpgradeTests {
         #expect(after.components(separatedBy: ".package(").count == 2, "one package line, not two")
         #expect(after.contains(#".package(name: "ergon", path: "../ergon")"#))
         #expect(after.contains(#".product(name: "ErgonMCP", package: "ergon")"#))
+
+        // ergon.json holds the absolute spelling; upgrade must still find the relative line.
+        let workspace = try fixture.workspace
+        let plan = try workspace.upgrade(to: .remote(url: repository, branch: "main"))
+        try workspace.apply(plan.changes, manifest: plan.manifest)
+        let moved = try #require(fixture.read("Package.swift"))
+        #expect(moved.contains(repository) && !moved.contains("../ergon"))
+        #expect(moved.components(separatedBy: ".package(").count == 2)
     }
 
     @Test func aRelativeCheckoutPathStaysRelativeToThePackage() throws {

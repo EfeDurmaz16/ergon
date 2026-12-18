@@ -17,10 +17,14 @@ startup_timeout_sec = 30
 | `ergon catalog register --server <app-id> <binary> [args]` | For a stdio MCP server that cannot register itself: lists its tools and writes the entry. A tool without `readOnlyHint: true` is a write. |
 | `ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...` | Allows the app's reads, plus writes with `--writes`, or only the named tools. `--launch`: a write while the app is closed opens it first. |
 | `ergon catalog deny <app-id> [--client name]` | Removes every grant for the app, or one client's. The next call fails. |
+| `ergon catalog pause <app-id> [--client name]` | Keeps the grant but serves nothing from it: the app leaves that client's lists and a call gets `app_paused`. Without `--client`, the every-client grant. |
+| `ergon catalog resume <app-id> [--client name]` | Serves a paused grant again. `allow` also resumes, because it replaces the grant. |
+| `ergon catalog status [--json]` | One short view: each app (open, closed or missing), each client's grant (`1 read, 1 write`, `paused`, `allowed for another copy`), and a count of problems. |
+| `ergon catalog doctor [--json]` | Every grant that no longer does what the user set, with the code a client gets and one command that fixes it. Exits 1 when it finds a problem. |
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
 | `ergon catalog mcp` | The stdio MCP server the client starts. |
 
-Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow` and `deny`.
+Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow`, `deny`, `pause` and `resume` (and the [menu bar app](#ergon-bar-the-menu-bar-app), which calls the same code).
 
 ## Tests, self-tests and CI
 
@@ -145,10 +149,13 @@ Readers outside `ergon`, such as the in-app access pane, read both files with th
 | grant `command` | array of strings | yes | The command the user allowed; a different registered command voids the grant |
 | grant `tools` | object | yes | Tool name to `read` or `write` |
 | grant `launch` | object | no | `{bundleID?, appPath?, socket}` from `--launch`. Missing means a write never opens the app |
+| grant `paused` | boolean | no | `true` from `pause`: the grant is kept and serves nothing. Written only when true; `resume` removes the key. Missing means not paused |
 
-Writers (`allow` and `deny`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
+Writers (`allow`, `deny`, `pause` and `resume`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
 
-Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`.
+Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`. `aPausedGrantIsByteForByteStableAndAdditive` pins a paused grant's bytes and checks the same for `paused`.
+
+`paused` is additive under the compatibility rule, so the format stays `1`. Known cost: it fails open for an old reader. A reader that predates it ignores the key and treats the grant as active, so this is acceptable only because every reader of `allowed.json` is in this repository, and each one knows the key: `ergon catalog mcp` serves nothing from a paused grant and refuses calls with `app_paused`; the in-app access pane (`ErgonAccess.CatalogAccess`) shows it as Paused; `ergon doctor` warns `catalog_paused`; `ergon catalog list`, `status`, `doctor` and Ergon Bar show it. ErgonClient reads no file; it gets `app_paused` from the catalog. A new reader must handle `paused` before it ships. Pausing is a visibility preference like per-client grants: each write still asks in the app.
 
 ## Error codes
 
@@ -159,6 +166,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, or not allowed for this client | No |
 | `command_changed` | JSON-RPC error `-32602`, in `error.data` | This client's grant is for another command: the app moved, or another copy registered | No |
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
+| `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
 | `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
 | `unknown_resource` | JSON-RPC error `-32002`, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
@@ -184,6 +192,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
       "appPath": "/Applications/Timesheet.app",
       "socket": "/var/folders/.../T/ergon-501/Timesheet.sock",
       "launchFor": [],
+      "pausedFor": [],
       "tools": [
         {
           "name": "hoursLogged",
@@ -206,6 +215,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `apps[].running` | As in `ergon_apps`. |
 | `apps[].bundleID`, `appPath`, `socket` | From the app's entry, or `null`. |
 | `apps[].launchFor` | `*` or client keys whose grant opens the closed app for a write. |
+| `apps[].pausedFor` | `*` or client keys whose grant is paused. Their tools stay in `allowedFor` but are not served. |
 | `apps[].installed` | False when the registered executable is gone. |
 | `apps[].staleCommands` | Commands of grants that no longer match the registered one, such as the old path of a moved app. |
 | `tools[].effectChangedFor` | `*` or client keys whose grant names this tool with the other effect. Not served to them. |
@@ -215,6 +225,44 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `problems` | Entry files that were ignored, with the reason. One bad file never hides the others. |
 
 The test `listJSONFollowsTheDocumentedShape` checks these keys.
+
+## `ergon catalog status` and `doctor`
+
+`status` answers "who may use what"; `doctor` answers "what stopped working, and how do I fix it". Both read the files and change nothing. `doctor` exits 1 when it finds a problem, so a script can check it.
+
+| Kind | Severity | Clients get | Fix `doctor` prints |
+| --- | --- | --- | --- |
+| `allowlist_unreadable` | problem | `allowlist_unreadable` | `mv <allowed.json> <allowed.json>.damaged && ergon catalog allow <app-id>` |
+| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm <entry file>` |
+| `command_changed` | problem | `command_changed` | `ergon catalog allow <id> [--client c] [--writes]` (`--writes` when the old grant had one) |
+| `effect_changed` | problem | `effect_changed` | `ergon catalog allow <id> [--client c] --only <tool>` |
+| `app_missing` | problem | `app_missing` | open the app from its new place, or `ergon catalog deny <id>` |
+| `unregistered_grant` | problem | `unknown_tool` | `ergon catalog deny <id>` |
+| `launch_changed` | problem | (a write to the closed app is refused, `app_not_running`) | `ergon catalog allow <id> [--client c] --writes --launch` |
+| `paused` | note | `app_paused` | `ergon catalog resume <id> [--client c]` |
+| `not_allowed` | note | `unknown_tool` | `ergon catalog allow <id>` (`--writes` when it has only writes) |
+
+`status --json`:
+
+```json
+{
+  "format": 1, "catalog": "/Users/me/Library/Application Support/Ergon/Catalog",
+  "apps": [{"id": "notes", "name": "Notes", "installed": true, "running": false, "tools": 2,
+            "grants": [{"client": "codex", "reads": ["look"], "writes": [], "paused": true, "current": true, "opensApp": false}]}],
+  "clients": ["codex"], "problems": 0, "notes": 1
+}
+```
+
+`doctor --json` is `{"format": 1, "catalog", "ok", "findings": [{"severity", "kind", "app", "client", "tool", "code", "message", "fix"}]}`; `app`, `client`, `tool` and `code` may be `null`, and `client` is `*` for the every-client grant. Kinds, codes and keys are stable; messages and fix text may change. `DiagnosisTests` in `Tools` builds a catalog with every kind and pins the codes, the fixes and both JSON shapes.
+
+## Ergon Bar, the menu bar app
+
+`ergon-bar` (in `Tools`, `swift build --product ergon-bar`) is a small menu bar window over the same files. It shows each registered app (open, closed or missing), which AI clients hold which grants (`2 reads, 1 write`, `Paused`, or `Allowed for an older copy`), and the latest receipts of every app. It can allow reads, or reads and writes, for a client; revoke one client's grant; and pause or resume one. Every write still asks in the app.
+
+- **Same files, same lock.** It changes `allowed.json` only through `CatalogStore` (`allow`, `deny`, `setPaused`), under `allowed.json.lock`, so it and `ergon catalog` never lose each other's changes. It never writes `apps/`. It re-reads the files every 2 s while its window is open, so changes from the CLI show up. A running `ergon catalog mcp` sees its changes within a second and sends `list_changed`.
+- **Revoke.** Removes that one grant. Revoking "Any client" removes `apps.<id>` only and keeps client grants (`ergon catalog deny <id>` without `--client` removes them all).
+- **Receipts.** Each app's folder by the `ergon log` rule (`<app>/Ergon` under Application Support, inside the container for a sandboxed app, or `$ERGON_RECEIPTS_DIR`). When several apps share one folder, as with `ERGON_RECEIPTS_DIR`, it is read once and its rows carry no app name.
+- **Code.** All logic is in `ErgonBarKit` (`Bar`, Foundation only) and the views in `ErgonBarUI`; the executable is one `MenuBarExtra`. `ErgonBarTests` covers the model against temporary folders and renders the view offscreen (an `NSHostingView` that is never put in a window) to `/tmp/ergon-bar-render-<pid>/bar.png`.
 
 ## Codex and `tools/list_changed`
 

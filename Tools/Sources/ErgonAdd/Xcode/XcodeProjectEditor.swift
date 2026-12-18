@@ -92,6 +92,39 @@ enum XcodeProjectEditor {
         }
     }
 
+    /// The Swift module of each Swift file that a framework or library target of the project
+    /// compiles, by path relative to `projectFolder`. App targets are left out: their files are
+    /// in the app's own module.
+    static func libraryModules(_ text: String, projectFolder: String) throws -> [String: String] {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        let sourceRoot = Path(projectFolder)
+        let libraries: Set<PBXProductType> = [.framework, .staticFramework, .staticLibrary, .dynamicLibrary]
+        var modules: [String: String] = [:]
+        for case let native as PBXNativeTarget in root.targets {
+            guard let type = native.productType, libraries.contains(type) else { continue }
+            func setting(_ key: String) -> String? {
+                (native.buildConfigurationList?.buildConfigurations ?? []).lazy
+                    .compactMap { $0.buildSettings[key]?.stringValue }.first { !$0.isEmpty && !$0.contains("$") }
+            }
+            let name = setting("PRODUCT_MODULE_NAME") ?? setting("PRODUCT_NAME") ?? native.name
+            let module = String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
+            for file in try native.sourcesBuildPhase()?.files ?? [] {
+                guard let element = file.file, let full = try element.fullPath(sourceRoot: sourceRoot),
+                      full.extension == "swift" else { continue }
+                modules[relative(full.string, to: projectFolder)] = module
+            }
+        }
+        return modules
+    }
+
+    /// The build configurations of the project, such as Debug and Release, sorted.
+    static func configurations(_ text: String) throws -> [String] {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        return root.buildConfigurationList.buildConfigurations.map(\.name).sorted()
+    }
+
     /// Whether the target links the ErgonMCP product in its Frameworks phase. nil: no such app target.
     static func linksErgon(_ text: String, target name: String) throws -> Bool? {
         let project = try parse(text)
@@ -138,6 +171,8 @@ enum XcodeProjectEditor {
         for phase in target.buildPhases {
             guard let copy = phase as? PBXCopyFilesBuildPhase, copy.dstSubfolderSpec == .frameworks else { continue }
             for file in copy.files ?? [] {
+                // A framework this project or workspace builds is signed with the app, so it loads.
+                if file.file?.sourceTree == .buildProductsDir { continue }
                 if let product = file.product { embedded.append(product.productName) }
                 if let path = file.file?.path ?? file.file?.name { embedded.append((path as NSString).lastPathComponent) }
             }

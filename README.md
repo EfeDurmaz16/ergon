@@ -12,6 +12,8 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 ## In one command
 
+No project at hand? In an empty folder, `ergon init --example --yes --ergon-path <checkout>` writes Pantry, a small Mac app, and takes it to a Codex-verified read and a catalog call. It took 46 s on our Mac after install.
+
 From the package root of a SwiftPM or Xcode Mac app that has no Ergon code, after [installing](#install) the CLI:
 
 ```sh

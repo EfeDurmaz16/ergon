@@ -37,7 +37,7 @@ A failed call has a stable code. Read the code, not the text: the text is writte
 - The catalog adds its own codes, listed in [the local catalog](local-catalog.md#error-codes):
   - `launch_failed`, `launch_timeout` and `app_missing` (the app was moved or deleted): nothing ran.
   - `app_unreachable`: for a write, the outcome is unknown.
-- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served).
+- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served), `app_paused` (the user paused this client's grant; it comes back when they resume it).
 
 ## Discovery: `ergon_apps`
 

@@ -91,7 +91,7 @@ public enum Doctor {
         "hook_missing", "mcp_check_failed", "tools_mismatch", "socket_folder_unsafe", "app_not_running",
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
-        "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
+        "catalog_not_allowed", "catalog_command_changed", "catalog_paused", "catalog_empty",
     ] + xcodeIDs + policyIDs + markIDs + shippingIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
@@ -326,6 +326,12 @@ public enum Doctor {
             let allowed = status.tools.filter { !$0.allowedFor.isEmpty }.count
             findings.append(Finding("catalog", .ok, "catalog", "\(status.entry.id) allowed: \(allowed) of \(status.tools.count) tool(s)"))
             findings += checkGrants(status, manifest: manifest)
+            for client in status.pausedFor {
+                let who = client == AppStatus.anyClient ? "" : " --client \(client)"
+                findings.append(Finding("catalog_paused", .warning, "catalog",
+                                        "\(status.entry.id) is paused for \(client == AppStatus.anyClient ? "any client" : client): its grant serves nothing.",
+                                        fix: "ergon catalog resume \(status.entry.id)\(who)"))
+            }
         case .notAllowed:
             findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
                                     fix: "ergon catalog allow \(status.entry.id)"))

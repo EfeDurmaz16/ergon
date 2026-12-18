@@ -169,6 +169,14 @@ final class TypeIndex {
         return entry.container.attributes.contains { $0 == "@Observable" || $0.hasPrefix("@Observable(") } ? "Observable" : nil
     }
 
+    /// `PersistentModel` or `NSManagedObject` when `entry` is a stored record: a SwiftData `@Model`
+    /// class or a Core Data entity class. No window "shows" one record, and a new instance is
+    /// never the one the user means, so only the app can say which one a call is about.
+    func liveRecordBase(of entry: TypeEntry) -> String? {
+        if entry.container.attributes.contains(where: { $0 == "@Model" || $0.hasPrefix("@Model(") }) { return "PersistentModel" }
+        return conformances(of: entry, in: ["NSManagedObject", "PersistentModel"]).first
+    }
+
     /// Whether `name` is itself a live framework class, for extensions of one.
     /// `FileDocument` when `entry` is a value type document. A struct cannot be found again, but
     /// the window that edits it can hand out a binding to it.
@@ -580,15 +588,19 @@ struct TypeMapper {
             receiver.valueType = valueType
         }
 
-        let liveBase = entry.kind == .class ? index.liveObjectBase(of: entry) : nil
+        let recordBase = entry.kind == .class ? index.liveRecordBase(of: entry) : nil
+        let liveBase = entry.kind == .class ? recordBase ?? index.liveObjectBase(of: entry) : nil
         // A model class keeps its other ways in, such as `init()`, and they stay first, so what
         // bound before binds the same way. Only AppKit objects rule them out.
-        let isModel = liveBase != nil && index.liveModelBase(of: entry) == liveBase
+        let isModel = liveBase != nil && recordBase == nil && index.liveModelBase(of: entry) == liveBase
         let liveObject = liveBase != nil && !isModel
         if let liveBase, !isModel {
             receiver.strategies.append(.liveObject)
             receiver.liveBase = liveBase
-            if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
+            if receiver.strategies == [.liveObject] {
+                receiver.caveat = recordBase == nil ? Self.liveCaveat(simple)
+                    : "runs on a stored \(simple), so `ergon add` needs `--receiver hook`: your code returns the one a call means, usually the selected row"
+            }
         }
         if !liveObject, entry.kind != .enum {
             let explicit = entry.container.inits

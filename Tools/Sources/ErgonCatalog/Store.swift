@@ -96,12 +96,18 @@ public struct Grant: Codable, Equatable, Sendable {
     public var tools: [String: Effect]
     /// Set by `allow --writes --launch`: a write to the closed app opens it first.
     public var launch: LaunchTarget?
+    /// Set by `ergon catalog pause`: the grant is kept but serves nothing until `resume`. Written
+    /// only when true. Additive: a reader that predates it ignores it and serves the grant.
+    public var paused: Bool?
 
-    public init(command: [String], tools: [String: Effect], launch: LaunchTarget? = nil) {
+    public init(command: [String], tools: [String: Effect], launch: LaunchTarget? = nil, paused: Bool? = nil) {
         self.command = command
         self.tools = tools
         self.launch = launch
+        self.paused = paused == true ? true : nil
     }
+
+    public var isPaused: Bool { paused == true }
 }
 
 /// The user's allowlist, `allowed.json`. Only `ergon catalog allow` and `deny` write it.
@@ -342,11 +348,52 @@ public struct CatalogStore: Sendable {
         return grant
     }
 
+    /// Pauses or resumes the app's grant for one client, or its every-client grant when `client` is
+    /// nil. A paused grant is kept as it is and serves nothing. Returns false when it was already so.
+    @discardableResult
+    public func setPaused(_ paused: Bool, app id: String, client: String? = nil) throws -> Bool {
+        try withAllowListLock {
+            var list = try allowList()
+            let current = client.map { list.clients[$0]?[id] } ?? list.apps[id]
+            guard var grant = current else {
+                let whose = client.map { " for \($0)" } ?? " for every client"
+                throw CatalogError("\(id) has no grant\(whose). Run `ergon catalog list` to see its grants.")
+            }
+            guard grant.isPaused != paused else { return false }
+            grant.paused = paused ? true : nil
+            if let client { list.clients[client]?[id] = grant } else { list.apps[id] = grant }
+            try save(list)
+            return true
+        }
+    }
+
+    /// Deletes the app's entry and every grant for it, for an app that no longer has Ergon in
+    /// it. Returns false when there was neither.
+    @discardableResult
+    public func unregister(_ id: String) throws -> Bool {
+        try validateID(id)
+        let file = appsDirectory.appending(path: id + ".json")
+        let existed = FileManager.default.fileExists(atPath: file.path(percentEncoded: false))
+        if existed { try FileManager.default.removeItem(at: file) }
+        return try deny(id) || existed
+    }
+
     /// Removes the app's grant for one client, or every grant for it when `client` is nil. Its
     /// entry stays, so it can be allowed again. Returns false when nothing was removed.
     @discardableResult
     public func deny(_ id: String, client: String? = nil) throws -> Bool {
         try withAllowListLock { try denyLocked(id, client: client) }
+    }
+
+    /// Removes only the every-client grant (`apps.<id>`), keeping per-client grants.
+    @discardableResult
+    public func denyAnyClientGrant(_ id: String) throws -> Bool {
+        try withAllowListLock {
+            var list = try allowList()
+            guard list.apps.removeValue(forKey: id) != nil else { return false }
+            try save(list)
+            return true
+        }
     }
 
     private func denyLocked(_ id: String, client: String?) throws -> Bool {
@@ -500,6 +547,8 @@ public struct AppStatus: Equatable, Sendable {
     public var staleCommands: [[String]] = []
     /// False when the registered executable is gone. See `AppEntry.isInstalled`.
     public var installed = true
+    /// `*` or client keys whose grant is paused. Their tools stay in `allowedFor`.
+    public var pausedFor: [String] = []
 }
 
 public enum CatalogPolicy {
@@ -508,7 +557,9 @@ public enum CatalogPolicy {
     /// `client` is the connected client's `clientInfo.name`; nil means grants for any client only.
     public static func allowed(entries: [AppEntry], list: AllowList, client: String? = nil) -> [AllowedApp] {
         entries.compactMap { entry in
-            guard let grant = list.grant(for: entry.id, client: client), grant.command == entry.command else { return nil }
+            guard let grant = list.grant(for: entry.id, client: client), grant.command == entry.command,
+                !grant.isPaused
+            else { return nil }
             var tools: [String: Effect] = [:]
             for tool in entry.tools where grant.tools[tool.name] == tool.effect { tools[tool.name] = tool.effect }
             guard !tools.isEmpty else { return nil }
@@ -538,7 +589,7 @@ public enum CatalogPolicy {
                 .sorted { $0.joined(separator: " ") < $1.joined(separator: " ") }
             return AppStatus(
                 entry: entry, state: state, tools: tools, launchFor: launchFor, staleCommands: stale,
-                installed: entry.isInstalled)
+                installed: entry.isInstalled, pausedFor: current.filter { $0.1.isPaused }.map(\.0))
         }
     }
 
@@ -559,6 +610,8 @@ public enum CatalogPolicy {
         case commandChanged
         /// This client's grant names the tool with the other effect.
         case effectChanged
+        /// This client's grant is paused.
+        case paused
     }
 
     public static func refusal(app id: String, tool: String, entries: [AppEntry], list: AllowList, client: String?)
@@ -567,6 +620,7 @@ public enum CatalogPolicy {
         guard let entry = entries.first(where: { $0.id == id }), let grant = list.grant(for: id, client: client),
             let granted = grant.tools[tool]
         else { return .unknownTool }
+        if grant.isPaused { return .paused }
         guard grant.command == entry.command else { return .commandChanged }
         guard let registered = entry.tools.first(where: { $0.name == tool }) else { return .unknownTool }
         return registered.effect == granted ? .unknownTool : .effectChanged

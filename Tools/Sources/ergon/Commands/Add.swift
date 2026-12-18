@@ -141,11 +141,27 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
     return lines
 }
 
+/// A candidate id as `ergon scan` printed it in the current folder, made relative to the root.
+/// With `--project Mail/Mail.xcodeproj` the root is Mail, so `Mail/Mail/Inbox.swift#...` from a
+/// scan of the workspace folder is `Mail/Inbox.swift#...` there.
+func idUnderRoot(_ id: String, _ workspace: Workspace) -> String {
+    guard let resolved = realpath(FileManager.default.currentDirectoryPath, nil) else { return id }
+    defer { free(resolved) }
+    return idUnderRoot(id, root: workspace.root, here: String(cString: resolved))
+}
+
+func idUnderRoot(_ id: String, root: String, here: String) -> String {
+    guard root.hasPrefix(here + "/") else { return id }
+    let prefix = String(root.dropFirst(here.count + 1)) + "/"
+    return id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : id
+}
+
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff"],
-                        values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
+                                           "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
+                                           "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
+                        values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
@@ -170,21 +186,37 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             }
             let rules = writeRules(options)
             var request = AddRequest(
-                candidateID: options.positional[0], name: options.values["--name"], effect: effect,
-                description: options.values["--description"], target: options.values["--target"],
+                candidateID: idUnderRoot(options.positional[0], workspace), name: options.values["--name"], effect: effect,
+                description: options.values["--describe"] ?? options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
                 receiver: options.values["--receiver"], context: options.values["--context"],
-                showChanges: toggle("--show-changes", "--no-show-changes"))
+                showChanges: toggle("--show-changes", "--no-show-changes"),
+                readContext: toggle("--read-context", "--no-read-context"))
+            request.scheme = options.values["--scheme"]
+            request.configuration = options.values["--configuration"]
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
-            let manifest = try workspace.add(request)
+            let (manifest, proposed) = try workspace.addReporting(request)
+            if let proposed {
+                // Shown so the developer can accept it by doing nothing, or replace it.
+                print("description  \(proposed)")
+                print("             Built from the declaration, because the source has no text a model could choose this tool by.")
+                print("             It is stored in ergon.json; your source is not changed. To write your own:")
+                print("             ergon add \(ReportRenderer.shellQuoted(request.candidateID)) \(effect == .write ? "--write" : "--read") --describe \"...\"")
+                print("")
+            }
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
         case "remove":
+            if options.flags.contains("--all") {
+                guard options.positional.isEmpty else { fail("ergon remove --all takes no tool name: it removes every tool and Ergon itself.", code: 64) }
+                try removeAll(workspace, options: options)
+                return
+            }
             guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
             _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
         case "generate":
@@ -206,6 +238,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 if action.showChanges == true { print("\tpreview: shows what would change") }
+                if action.readContext == true { print("\tread: \(action.name)Context returns what it is pinned to") }
                 for line in writeRuleLines(action) { print("\t" + line) }
                 if let accepted = action.acceptedEffects, action.effect == .read {
                     print("\taccepted effect hints: " + accepted.joined(separator: ", "))

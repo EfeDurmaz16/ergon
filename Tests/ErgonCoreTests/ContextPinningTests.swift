@@ -161,6 +161,8 @@ struct ContextPinningTests {
         #expect(ErgonContextChanged.between(base, and: nil)?.cause == .closed)
         var other = base
         other.object = "p"
+        #expect(ErgonContextChanged.between(base, and: other)?.cause == .object)
+        other.document = "e"
         #expect(ErgonContextChanged.between(base, and: other)?.cause == .document)
         other = base
         other.window = nil

@@ -43,13 +43,23 @@ extension DynamicTool {
         let prepare = self.prepare
         let previous = self.check
         let pins = PinBoard()
+        // A full pin can also be held to what the client read earlier. See `liveContext`.
+        let takesReference = aRunEndsTheContext && !arguments.contains { $0.name == ErgonLiveContext.argument }
+        let reference = SchemaProperty(
+            name: ErgonLiveContext.argument,
+            description: "Optional. The `context` value a read of the same selection returned. If the document, its content or the selection is no longer that one, nothing is written and the error code is context_changed.",
+            schema: .string(oneOf: []), isOptional: true)
         return DynamicTool(
-            copying: self, arguments: arguments,
+            copying: self, arguments: takesReference ? arguments + [reference] : arguments,
             prepare: { arguments in
-                let call = try prepare(arguments)
+                var own = arguments.fields
+                let expected = takesReference ? own.removeValue(forKey: ErgonLiveContext.argument)?.stringValue : nil
+                let call = try prepare(takesReference ? ToolArguments(own) : arguments)
                 guard let token = try onMain(current) else {
                     throw InputRejected("\(name) needs a current document or selection, and there is none.")
                 }
+                // Refused before anyone is asked: the client is about to describe something else.
+                if let expected, expected != token.digest { throw ErgonContextChanged(.read) }
                 pins.set(token, for: arguments)
                 let pin = ErgonPinnedContext.Pin(token: token, current: current)
                 var pinnedCall = Call(

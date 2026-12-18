@@ -1,4 +1,5 @@
 @testable import ErgonAdd
+import ErgonMark
 import ErgonScan
 import Foundation
 import Testing
@@ -85,5 +86,35 @@ struct InitPlanTests {
         let tries = InitPlan.unattended(InitPlan.ranked(report, existing: []))
         #expect(tries.map(\.signature.name).first == "projects")
         #expect(tries.last.map(InitPlan.likelyUnstable) == true)
+    }
+
+    @Test func writesOfferTheMarkedOnesFirstWithTheFlagsTheScanPrints() throws {
+        // Sheaf: an AppKit document app whose text view has three writes on the selection.
+        let sheaf = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appending(path: "Examples/Sheaf").path
+        let report = try ErgonScanner.scan(root: sheaf, options: ScanOptions())
+        let uppercase = try #require(report.candidates.first { $0.id.hasSuffix("#SheafTextView.uppercaseSelection(_:)") })
+        let live = InitPlan.write(uppercase)
+        // A member of a live view: Ergon finds the one in front, and the approval is pinned to its selection.
+        #expect(live.flags == ["--write", "--receiver", "current", "--context", "selection"])
+        #expect(live.request.effect == .write && live.request.receiver == "current" && live.request.context == "selection")
+        #expect(InitPlan.approvalExplained(app: "Sheaf", write: live).contains { $0.hasPrefix("--context selection:") })
+        // The mark's own choice wins over the default.
+        #expect(InitPlan.write(uppercase, mark: Mark(effect: .write, context: "none")).context == "none")
+
+        // The sample app: one marked write, no live object, so no receiver and no context.
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ergon-example-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: folder) }
+        try ExampleApp.create(in: folder)
+        #expect(throws: ExampleError.self) { try ExampleApp.create(in: folder) }
+        let pantry = try ErgonScanner.scan(root: folder, options: ScanOptions())
+        let marks = MarkedCandidates.find(in: pantry, files: MarkedCandidates.swiftFiles(under: folder)) { try? String(contentsOfFile: folder + "/" + $0, encoding: .utf8) }
+        #expect(marks.problems.isEmpty)
+        let offered = InitPlan.writes(pantry, marks: marks.matches, existing: [])
+        #expect(offered.map(\.candidate.signature.name) == ["add"])
+        #expect(offered[0].mark != nil && offered[0].flags == ["--write"])
+        #expect(InitPlan.writes(pantry, marks: marks.matches, existing: [offered[0].candidate.id]).isEmpty)
+        // --yes picks a read of the sample, never its write.
+        #expect(InitPlan.unattended(InitPlan.ranked(pantry, existing: [])).map(\.signature.name).first == "items")
     }
 }

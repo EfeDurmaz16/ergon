@@ -14,7 +14,7 @@ public struct ToolText: Codable, Sendable, Equatable {
 
 public enum Descriptions {
     /// What to do about a thin description, printed under the reason.
-    public static let fix = "add a /// comment that says what it returns and when to call it, or pass --description to ergon add"
+    public static let fix = "add a /// comment that says what it returns and when to call it, or pass --describe to ergon add"
 
     public static func text(for candidate: Candidate) -> ToolText {
         var notes: [String: String] = [:]
@@ -73,6 +73,97 @@ public enum Descriptions {
         let count = description.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).count
         if count < 3 { return "the description is \(count == 1 ? "one word" : "\(count) words") (\"\(description.prefix(60))\"), which does not say when to call it" }
         return nil
+    }
+
+    // MARK: Proposal
+
+    /// A description for a candidate whose own would be thin, made only of what the
+    /// declaration shows: the call read as a phrase, the type it belongs to, what it takes and
+    /// what it returns, and the first sentence of the owning type's doc comment. It says
+    /// nothing about what the code does beyond that.
+    public static func proposal(for candidate: Candidate, ownerDoc: String? = nil) -> String {
+        let path = candidate.qualifiedName.split(separator: ".").map(String.init)
+        let owner = candidate.kind == .appIntent ? nil : path.dropLast().last
+        let ownerWords = owner.map { words($0).joined(separator: " ") }
+        var sentences: [String] = []
+
+        // What the source already says, however short, comes first.
+        let own = text(for: candidate).description
+        if let own {
+            sentences.append(sentence(own))
+        } else if candidate.kind == .computedProperty, let ownerWords {
+            sentences.append(sentence(capitalized("\(ownerWords)'s " + words(candidate.signature.name).joined(separator: " "))))
+        } else {
+            var phrase = words(candidate.signature.name)
+            for parameter in candidate.signature.parameters where !candidate.binding.omittedParameters.contains(parameter.name) {
+                if let label = parameter.label, label != parameter.name { phrase += words(label) }
+                phrase += words(parameter.name)
+            }
+            let call = phrase.joined(separator: " ")
+            sentences.append(sentence(capitalized(ownerWords.map { "\(call), on \($0)" } ?? call)))
+        }
+
+        let inputs = candidate.binding.inputs.filter { $0.name != "self" }
+        if !inputs.isEmpty {
+            let listed = inputs.map { input in
+                "\(input.name) (\(typeWords(input.type))\(input.required ? "" : ", optional"))"
+            }
+            sentences.append("Takes " + listed.joined(separator: ", ") + ".")
+        }
+        if let output = candidate.binding.output {
+            sentences.append(output == .void ? "Returns nothing." : "Returns \(typeWords(output)).")
+        }
+        if let ownerDoc, let owner, let first = DocComment(ownerDoc).summary {
+            let line = first.split(separator: ". ").first.map(String.init) ?? first
+            sentences.append("\(owner): " + sentence(String(line.prefix(120))))
+        }
+        return String(sentences.joined(separator: " ").prefix(300))
+    }
+
+    /// A JSON-facing type in words a model reads as a value, not as Swift.
+    static func typeWords(_ type: ErgonType) -> String {
+        switch type {
+        case .string(swift: "Data", format: _): return "bytes as base64"
+        case let .string(_, format):
+            switch format {
+            case "date-time": return "a date and time"
+            case "uri": return "a URL"
+            case "uuid": return "a UUID"
+            default: return "text"
+            }
+        case .boolean: return "true or false"
+        case .integer: return "a whole number"
+        case .number: return "a number"
+        case let .array(items): return "a list of " + plural(items)
+        case let .map(values): return "named " + plural(values)
+        case let .optional(wrapped): return typeWords(wrapped) + " or nothing"
+        case let .enumeration(name, _, cases):
+            return cases.count <= 6 && !cases.isEmpty ? "one of " + cases.map(\.rawValue).joined(separator: ", ") : "a \(name) value"
+        case let .object(name, _): return "a \(name)"
+        case let .entity(name, _): return "a \(name)"
+        case let .reference(name): return "a \(name)"
+        case .void: return "nothing"
+        }
+    }
+
+    private static func plural(_ type: ErgonType) -> String {
+        switch type {
+        case .string(swift: "Data", format: _): return "base64 byte strings"
+        case let .string(_, format): return format == "date-time" ? "dates" : format == "uri" ? "URLs" : format == "uuid" ? "UUIDs" : "texts"
+        case .boolean: return "true or false values"
+        case .integer: return "whole numbers"
+        case .number: return "numbers"
+        case let .object(name, _), let .entity(name, _), let .reference(name), let .enumeration(name, _, _): return "\(name) items"
+        default: return "items"
+        }
+    }
+
+    private static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+
+    /// Sets `proposedDescription` on a candidate already marked thin.
+    static func propose(for candidate: inout Candidate, ownerDoc: String?) {
+        guard candidate.thinDescription != nil else { return }
+        candidate.proposedDescription = proposal(for: candidate, ownerDoc: ownerDoc)
     }
 
     // MARK: Text

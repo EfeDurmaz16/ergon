@@ -27,7 +27,7 @@ public enum DoctorFix {
 
     /// The repairs for `findings`, in the order they must run: sources, build, catalog, clients.
     /// Client repairs are left out unless `clients` is true. `skipped` holds the ones left out.
-    public static func plan(_ findings: [Finding], project: String, clients: Bool) -> (repairs: [Repair], skipped: [Repair]) {
+    public static func plan(_ findings: [Finding], project: String, clients: Bool, binary: String? = nil) -> (repairs: [Repair], skipped: [Repair]) {
         var ordered: [(rank: Int, repair: Repair)] = []
         func add(_ rank: Int, _ finding: Finding, _ command: [String], client: Bool = false) {
             if let index = ordered.firstIndex(where: { $0.repair.command == command }) {
@@ -64,7 +64,9 @@ public enum DoctorFix {
                 if let fix = finding.fix, fix.hasPrefix("ergon connect ") {
                     // Only the per-app entry is about this project; the catalog entry takes no project.
                     let words = fix.split(separator: " ").map(String.init)
-                    add(6, finding, words + (words.contains("--per-app") ? ["--project", project] : []), client: true)
+                    // The entry must start the build that was checked, not the default one.
+                    let perApp = words.contains("--per-app") ? ["--project", project] + (binary.map { ["--binary", $0] } ?? []) : []
+                    add(6, finding, words + perApp, client: true)
                 }
             default:
                 break

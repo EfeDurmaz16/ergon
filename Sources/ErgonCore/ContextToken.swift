@@ -1,5 +1,11 @@
 import CryptoKit
 import Foundation
+#if canImport(CoreData)
+import CoreData
+#endif
+#if canImport(SwiftData)
+import SwiftData
+#endif
 
 /// What a write was approved against: which object, which document and window, which version of
 /// the content, and which selection.
@@ -59,7 +65,9 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
             return ErgonContextToken(object: name, document: name, window: nil, version: "", selection: [])
         }
         let identity = String(UInt(bitPattern: ObjectIdentifier(object as AnyObject).hashValue), radix: 16)
-        return ErgonContextToken(object: identity, document: identity, window: nil, version: "", selection: [])
+        // Another document, view or model in front is "another document". Another stored record
+        // is not: the user selected another row of the same window.
+        return ErgonContextToken(object: identity, document: isStoredRecord(object) ? "" : identity, window: nil, version: "", selection: [])
     }
 
     /// The token of a model object that keeps its own selection, for ``ErgonContextProviding``.
@@ -110,6 +118,17 @@ public protocol ErgonContextProviding {
     @MainActor func contextToken() -> ErgonContextToken?
 }
 
+/// A SwiftData model or a Core Data object.
+private func isStoredRecord(_ object: Any) -> Bool {
+    #if canImport(CoreData)
+    if object is NSManagedObject { return true }
+    #endif
+    #if canImport(SwiftData)
+    if object is any PersistentModel { return true }
+    #endif
+    return false
+}
+
 /// The context a write was approved for is not the current one. Nothing was written.
 public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertible {
     public enum Cause: String, Sendable, Equatable {
@@ -123,6 +142,10 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
         case content
         /// The selection moved.
         case selection
+        /// What the client read before the call is not what is there now.
+        case read
+        /// It would run on another object, such as another selected record.
+        case object
     }
 
     /// The code a client can match on.
@@ -138,7 +161,8 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
     /// Why `current` is not the context `pinned` describes, or nil when it is.
     public static func between(_ pinned: ErgonContextToken, and current: ErgonContextToken?) -> ErgonContextChanged? {
         guard let current else { return ErgonContextChanged(.closed) }
-        if current.document != pinned.document || current.object != pinned.object { return ErgonContextChanged(.document) }
+        if current.document != pinned.document { return ErgonContextChanged(.document) }
+        if current.object != pinned.object { return ErgonContextChanged(.object) }
         if current.window != pinned.window { return ErgonContextChanged(.window) }
         if current.version != pinned.version { return ErgonContextChanged(.content) }
         if current.selection != pinned.selection || current.items != pinned.items { return ErgonContextChanged(.selection) }
@@ -154,6 +178,8 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
             case .window: "Another window is in front than the one it was approved for."
             case .content: "The content was edited after the request was shown."
             case .selection: "The selection changed after the request was shown."
+            case .read: "The document, its content or the selection is not what was read."
+            case .object: "It would now run on something else than what it was approved for."
             }
         return "\(what) Nothing was written. Read the current state and ask again."
     }
