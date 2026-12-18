@@ -76,6 +76,54 @@ enum XcodeProjectEditor {
         }
     }
 
+    /// Whether the target links the ErgonMCP product in its Frameworks phase. nil: no such app target.
+    static func linksErgon(_ text: String, target name: String) throws -> Bool? {
+        let project = try parse(text)
+        guard let root = try project.rootProject(),
+              let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else { return nil }
+        let linked = try target.frameworksBuildPhase()?.files ?? []
+        return linked.contains { $0.product?.productName == product }
+    }
+
+    /// What decides how an app target signs: its team, the frameworks it embeds, its bundle id.
+    struct Signing: Equatable {
+        var team: String?
+        var embeddedFrameworks: [String]
+        var bundleID: String?
+        /// `ENABLE_APP_SANDBOX`, as written.
+        var sandboxSetting: String?
+        /// `CODE_SIGN_ENTITLEMENTS`, relative to the project's folder.
+        var entitlements: String?
+    }
+
+    static func signing(_ text: String, target name: String) throws -> Signing {
+        let project = try parse(text)
+        guard let root = try project.rootProject(),
+              let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else {
+            throw AddError("The Xcode project has no app target named \(name).")
+        }
+        func setting(_ key: String) -> String? {
+            let configurations = [target.buildConfigurationList?.buildConfigurations ?? [], root.buildConfigurationList.buildConfigurations]
+            for list in configurations {
+                // Debug first: that is the configuration ergon builds.
+                let sorted = list.sorted { ($0.name == "Debug" ? 0 : 1) < ($1.name == "Debug" ? 0 : 1) }
+                if let value = sorted.lazy.compactMap({ $0.buildSettings[key]?.stringValue }).first(where: { !$0.isEmpty }) { return value }
+            }
+            return nil
+        }
+        var embedded: [String] = []
+        for phase in target.buildPhases {
+            guard let copy = phase as? PBXCopyFilesBuildPhase, copy.dstSubfolderSpec == .frameworks else { continue }
+            for file in copy.files ?? [] {
+                if let product = file.product { embedded.append(product.productName) }
+                if let path = file.file?.path ?? file.file?.name { embedded.append((path as NSString).lastPathComponent) }
+            }
+        }
+        let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
+        return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"),
+                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"))
+    }
+
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
     /// returns the same text.
     static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> String {
@@ -161,7 +209,8 @@ enum XcodeProjectEditor {
         for file in edit.allGenerated {
             let full = (sourceRoot + Path(file)).string
             let inSync = synchronized.contains { full.hasPrefix($0 + "/") }
-            let reference = try project.fileReferences.first { try $0.fullPath(sourceRoot: sourceRoot)?.string == full }
+            // A reference outside every group has no full path; it cannot be one of ergon's.
+            let reference = project.fileReferences.first { (try? $0.fullPath(sourceRoot: sourceRoot))??.string == full }
             let wanted = edit.files.contains(file)
             if wanted, !inSync {
                 let fileReference: PBXFileReference
@@ -216,13 +265,23 @@ enum XcodeProjectEditor {
         }
     }
 
-    /// Whether a local package is the ergon checkout: the recorded path, or, after the project or
-    /// the checkout moved, any folder that holds `Sources/ErgonMCP`.
+    /// Whether a local package is the ergon checkout: the recorded path; after the project or the
+    /// checkout moved, any folder that holds `Sources/ErgonMCP`; and when the reference points
+    /// nowhere any more, its package identity (the folder name, as SwiftPM sees it), which is
+    /// all that is left to go by.
     private static func isErgonCheckout(_ reference: XCLocalSwiftPackageReference, path: String, projectFolder: String) -> Bool {
         if reference.relativePath == relative(path, to: projectFolder) { return true }
         let resolved = reference.relativePath.hasPrefix("/") ? reference.relativePath
             : (projectFolder as NSString).appendingPathComponent(reference.relativePath)
-        return FileManager.default.fileExists(atPath: (resolved as NSString).standardizingPath + "/Sources/ErgonMCP")
+        let folder = (resolved as NSString).standardizingPath
+        if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
+        guard !FileManager.default.fileExists(atPath: folder) else { return false }
+        return packageIdentity(reference.relativePath) == packageIdentity(path)
+    }
+
+    /// SwiftPM's identity for a local package: its folder name, lowercased.
+    static func packageIdentity(_ path: String) -> String {
+        ((path as NSString).standardizingPath as NSString).lastPathComponent.lowercased()
     }
 
     /// The group whose folder is `folder`, preferring the deepest match.
@@ -245,9 +304,18 @@ func versionLess(_ a: String, _ b: String) -> Bool {
 }
 
 /// `path` relative to the folder `base`. Both must be absolute or both relative to the same folder.
+/// Works on the text only: `.` and `..` are folded, links are not followed (standardizingPath
+/// would drop /private from a path that exists and keep it on one that does not).
 func relative(_ path: String, to base: String) -> String {
-    let target = (path as NSString).standardizingPath.split(separator: "/")
-    let from = (base as NSString).standardizingPath.split(separator: "/")
+    func components(_ path: String) -> [Substring] {
+        var parts: [Substring] = []
+        for part in path.split(separator: "/") where part != "." {
+            if part == "..", let last = parts.last, last != ".." { parts.removeLast() } else { parts.append(part) }
+        }
+        return parts
+    }
+    let target = components(path)
+    let from = components(base)
     var common = 0
     while common < target.count, common < from.count, target[common] == from[common] { common += 1 }
     let up = Array(repeating: "..", count: from.count - common)

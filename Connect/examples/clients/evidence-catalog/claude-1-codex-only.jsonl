@@ -1,0 +1,5 @@
+{"claude_code_version": "2.1.340", "cwd": "$PROOF/claude-cwd", "mcp_servers": [{"name": "ergon", "source": "dynamic", "status": "connected"}], "model": "claude-haiku-5-5", "note": "init trimmed to the ergon tools; the rest is the local Claude Code setup", "permissionMode": "default", "subtype": "init", "tools": ["mcp__ergon__ergon_apps", "mcp__ergon__timesheet__hoursLogged"], "type": "system"}
+{"message": {"content": [{"caller": {"type": "direct"}, "id": "toolu_01T9RPC5SQnaWtyazqSoYSog", "input": {}, "name": "mcp__ergon__ergon_apps", "type": "tool_use"}], "role": "assistant"}, "type": "assistant"}
+{"message": {"content": [{"content": "{\"value\":[{\"id\":\"timesheet\",\"name\":\"Timesheet\",\"running\":false,\"tools\":1,\"writes\":[],\"writesWhenClosed\":\"none\"}]}", "tool_use_id": "toolu_01T9RPC5SQnaWtyazqSoYSog", "type": "tool_result"}], "role": "user"}, "type": "user"}
+{"message": {"content": [{"text": "timesheet", "type": "text"}], "role": "assistant"}, "type": "assistant"}
+{"is_error": false, "num_turns": 2, "permission_denials": [], "result": "timesheet", "subtype": "success", "type": "result"}

@@ -30,10 +30,10 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     if manifest.target.kind == .swiftpm, let name = manifest.target.name {
         binary = workspace.root + "/.build/debug/" + name
         print("  swift build --package-path \(workspace.root)")
-    } else if let command = workspace.xcodeBuildCommand(manifest), let built = workspace.xcodeBinary(manifest) {
+    } else if let build = workspace.xcodeBuild(manifest), let built = workspace.xcodeBinary(manifest) {
         binary = built
-        print("  \(command)")
-        print("  (Add your usual signing flags if the target signs with a team.)")
+        print("  \(build.command)")
+        for note in build.notes { print("  (\(note))") }
     } else {
         binary = "<path to \(manifest.app).app>/Contents/MacOS/\(manifest.app)"
         print("  One time in Xcode: File > Add Package Dependencies..., enter \(manifest.ergon.url ?? manifest.ergon.path ?? "https://github.com/EfeDurmaz16/ergon.git"),")

@@ -16,6 +16,7 @@ usage:
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
+  ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
@@ -24,7 +25,7 @@ usage:
   ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
-  ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...
+  ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
   ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
   ergon doctor [--project path] [--binary path] [--json]
@@ -76,6 +77,7 @@ usage:
                       or only the named tools. New apps are not allowed until you run this.
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
+                      --launch: a write while the app is closed opens it and waits for it first.
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its
@@ -190,7 +192,7 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
+        fail("No built app at \(binary). Build it first: ergon build (runs \(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }

@@ -4,40 +4,206 @@ import Foundation
 // `ergon add` for an Xcode app: the target comes from the .xcodeproj, and the project file gets the
 // package, the ErgonMCP product and the generated files. See XcodeProjectEditor.
 
+/// The command that builds an Xcode app for `ergon call` and `ergon verify`, and what to know about it.
+public struct XcodeBuildPlan: Equatable, Sendable {
+    public var command: String
+    public var notes: [String]
+}
+
 extension Workspace {
     // MARK: Xcode projects
 
-    /// Where `xcodeBuildCommand` puts the app, inside the project so nothing is shared with Xcode's own builds.
+    /// Where `xcodeBuild` puts the app, inside the project so nothing is shared with Xcode's own builds.
     public static let xcodeBuildFolder = ".build/xcode"
 
     /// The command that builds an Xcode app target where `xcodeBinary` finds it.
-    public func xcodeBuildCommand(_ manifest: ErgonManifest) -> String? {
+    public func xcodeBuildCommand(_ manifest: ErgonManifest) -> String? { xcodeBuild(manifest)?.command }
+
+    /// How to build an Xcode app target where `xcodeBinary` finds it: with its shared scheme
+    /// (inside the workspace that holds the project, when there is one), else with `-target`.
+    /// A target that signs with a team, or embeds signed frameworks such as Sparkle, does not
+    /// launch from an ad hoc build, so the command builds it unsigned under a test bundle id.
+    public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
-        return "xcodebuild -project \(ReportRenderer.shellQuoted(root + "/" + project)) -target \(ReportRenderer.shellQuoted(name)) -configuration Debug COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=\(ReportRenderer.shellQuoted(root + "/" + Self.xcodeBuildFolder)) build"
+        let quote = ReportRenderer.shellQuoted
+        let output = root + "/" + Self.xcodeBuildFolder
+        var notes: [String] = []
+        var parts = ["xcodebuild"]
+        let scheme = xcodeScheme(project: project, target: name)
+        let workspace = xcodeWorkspace(project: project)
+        if let scheme {
+            if let workspace {
+                parts += ["-workspace", quote(root + "/" + workspace)]
+            } else {
+                parts += ["-project", quote(root + "/" + project)]
+            }
+            parts += ["-scheme", quote(scheme), "-configuration", "Debug", "-derivedDataPath", quote(output + "/DerivedData")]
+        } else {
+            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", "Debug"]
+            if let workspace {
+                notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
+            }
+        }
+        if let signing = xcodeSigning(project: project, target: name) {
+            let bundle = signing.bundleID.map { $0 + ".ergon-test" } ?? "dev.ergon.test.\(manifest.target.product ?? name)"
+            parts += ["PRODUCT_BUNDLE_IDENTIFIER=" + quote(bundle), "CODE_SIGNING_ALLOWED=NO"]
+            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
+        }
+        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(output), "build"]
+        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
     }
 
-    /// The executable `xcodeBuildCommand` produces.
+    /// The executable `xcodeBuild` produces.
     public func xcodeBinary(_ manifest: ErgonManifest) -> String? {
         guard manifest.target.project != nil, let product = manifest.target.product else { return nil }
         return root + "/" + Self.xcodeBuildFolder + "/Debug/\(product).app/Contents/MacOS/\(product)"
     }
 
-    /// The one `.xcodeproj` at the root, if there is one.
+    /// The `.xcodeproj` to edit, relative to the root: the one `--project` names, the one at the
+    /// root, or else the one a single folder below the root holds.
     func xcodeProject() throws -> String? {
-        let items = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
-        let projects = items.filter { $0.hasSuffix(".xcodeproj") }.sorted()
-        guard projects.count <= 1 else {
-            throw AddError("Found \(projects.joined(separator: ", ")). ergon edits one project; run it from a folder with one .xcodeproj.")
-        }
-        guard let project = projects.first else { return nil }
+        guard let project = try discoverXcodeProject() else { return nil }
         guard read(project + "/project.pbxproj") != nil else {
             throw AddError("\(project) has no project.pbxproj. ergon edits the pbxproj format only.")
         }
         return project
     }
 
+    private func discoverXcodeProject() throws -> String? {
+        let manager = FileManager.default
+        func projects(in folder: String) -> [String] {
+            ((try? manager.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasSuffix(".xcodeproj") }.sorted()
+        }
+        let project: String
+        if let projectHint {
+            project = projectHint
+        } else {
+            let atRoot = projects(in: root)
+            guard atRoot.count <= 1 else {
+                throw AddError("Found \(atRoot.joined(separator: ", ")). Pass --project <path to the .xcodeproj> to pick one.")
+            }
+            if let found = atRoot.first {
+                project = found
+            } else {
+                var below: [String] = []
+                for folder in ((try? manager.contentsOfDirectory(atPath: root)) ?? []).sorted()
+                where !folder.hasPrefix(".") && !folder.hasSuffix(".xcodeproj") && !folder.hasSuffix(".xcworkspace") {
+                    var isFolder: ObjCBool = false
+                    guard manager.fileExists(atPath: root + "/" + folder, isDirectory: &isFolder), isFolder.boolValue else { continue }
+                    below += projects(in: root + "/" + folder).map { folder + "/" + $0 }
+                }
+                guard below.count <= 1 else {
+                    throw AddError("Found \(below.joined(separator: ", ")). Pass --project <path to the .xcodeproj> to pick one.")
+                }
+                guard let found = below.first else { return nil }
+                project = found
+            }
+        }
+        return project
+    }
+
+    /// The folder that holds `project`, absolute. Paths in the project are relative to it.
+    func xcodeProjectFolder(_ project: String) -> String {
+        ((root + "/" + project) as NSString).deletingLastPathComponent
+    }
+
+    /// App targets, with their files relative to the root.
     func xcodeTargets(_ project: String) throws -> [XcodeAppTarget] {
-        try XcodeProjectEditor.appTargets(read(project + "/project.pbxproj") ?? "", projectFolder: root)
+        let folder = xcodeProjectFolder(project)
+        let toRoot = { (path: String) in relative(folder + "/" + path, to: root) }
+        return try XcodeProjectEditor.appTargets(read(project + "/project.pbxproj") ?? "", projectFolder: folder).map {
+            var target = $0
+            target.sourceFiles = target.sourceFiles.map(toRoot)
+            target.synchronizedFolders = target.synchronizedFolders.map(toRoot)
+            return target
+        }
+    }
+
+    /// A shared scheme that builds and runs `target` of `project`: the one named after the target
+    /// first. Schemes live in the project, or in a workspace that holds it.
+    func xcodeScheme(project: String, target: String) -> String? {
+        var folders = [project + "/xcshareddata/xcschemes"]
+        if let workspace = xcodeWorkspace(project: project) { folders.append(workspace + "/xcshareddata/xcschemes") }
+        let container = (project as NSString).lastPathComponent
+        var matches: [String] = []
+        for folder in folders {
+            let files = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/" + folder)) ?? []).sorted()
+            for file in files where file.hasSuffix(".xcscheme") {
+                guard let text = read(folder + "/" + file),
+                      XcodeSchemes.runs(text, target: target, container: container) else { continue }
+                matches.append((file as NSString).deletingPathExtension)
+            }
+        }
+        return matches.first { $0 == target } ?? matches.first
+    }
+
+    /// The `.xcworkspace` next to the project or at the root that lists the project, such as the
+    /// one CocoaPods writes. The project's own `project.xcworkspace` does not count.
+    func xcodeWorkspace(project: String) -> String? {
+        let projectPath = ((root + "/" + project) as NSString).standardizingPath
+        var candidates = [""]
+        let folder = (project as NSString).deletingLastPathComponent
+        if !folder.isEmpty { candidates.append(folder + "/") }
+        for prefix in candidates {
+            let items = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/" + prefix)) ?? []).sorted()
+            for item in items where item.hasSuffix(".xcworkspace") {
+                let workspace = prefix + item
+                guard let text = read(workspace + "/contents.xcworkspacedata") else { continue }
+                let base = ((root + "/" + workspace) as NSString).deletingLastPathComponent
+                if XcodeSchemes.workspaceProjects(text, base: base).contains(projectPath) { return workspace }
+            }
+        }
+        return nil
+    }
+
+    /// Why the app target does not build and run with the default signing, and its bundle id,
+    /// or nil when it does.
+    func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?)? {
+        guard let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
+        var reasons: [String] = []
+        if let team = info.team { reasons.append("signs with team \(team) (DEVELOPMENT_TEAM), which needs that team's certificate") }
+        if let framework = info.embeddedFrameworks.first {
+            reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
+        }
+        if let sandbox = xcodeSandbox(info, project: project) {
+            reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
+        }
+        guard !reasons.isEmpty else { return nil }
+        return (reasons.joined(separator: ", and "), info.bundleID)
+    }
+
+    /// Where the App Sandbox is turned on for the target, or nil when it is off.
+    private func xcodeSandbox(_ info: XcodeProjectEditor.Signing, project: String) -> String? {
+        if info.sandboxSetting == "YES" { return "ENABLE_APP_SANDBOX" }
+        guard let file = info.entitlements, !file.contains("$") else { return nil }
+        let folder = (project as NSString).deletingLastPathComponent
+        let path = folder.isEmpty ? file : folder + "/" + file
+        guard let text = read(path), let key = text.range(of: "<key>com.apple.security.app-sandbox</key>") else { return nil }
+        let rest = text[key.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.hasPrefix("<true/>") ? (file as NSString).lastPathComponent : nil
+    }
+
+    /// The `.xcodeproj` `ergon add` would edit here, or nil (none, or several), for `ergon doctor`.
+    public func findXcodeProject() -> String? { (try? discoverXcodeProject()) ?? nil }
+
+    /// What `ergon doctor` checks in an Xcode app's project.
+    public enum XcodeLink: Equatable, Sendable {
+        case linked
+        /// The app target links no ErgonMCP: removed by hand, or the project was reset.
+        case notLinked
+        case missingProject(String)
+        case missingTarget(String)
+    }
+
+    public func xcodeLink(_ manifest: ErgonManifest) -> XcodeLink? {
+        guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
+        guard let text = read(project + "/project.pbxproj") else { return .missingProject(project) }
+        switch try? XcodeProjectEditor.linksErgon(text, target: name) {
+        case true?: return .linked
+        case false?: return .notLinked
+        default: return .missingTarget(name)
+        }
     }
 
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
@@ -100,12 +266,15 @@ extension Workspace {
         guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let pbxproj = project + "/project.pbxproj"
         guard let text = read(pbxproj) else { throw AddError("\(pbxproj), recorded in ergon.json, is missing.") }
+        // The editor works in the project's folder; ergon.json paths are relative to the root.
+        let folder = xcodeProjectFolder(project)
+        let inProject = { (path: String) in relative(root + "/" + path, to: folder) }
         var generated = [actionsPath]
         if manifest.entry?.style == .attribute { generated.append(entryPath) }
         let edit = XcodeProjectEdit(targetName: name, dependency: manifest.ergon,
-                                    files: active ? generated : [], allGenerated: [actionsPath, entryPath])
+                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject))
         let projectName = ((project as NSString).lastPathComponent as NSString).deletingPathExtension
-        let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: root, projectName: projectName)
+        let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: folder, projectName: projectName)
         return (pbxproj, edited, active
             ? "Adds the ergon package, links ErgonMCP to \(name), and puts the generated files in its Sources phase."
             : "Takes the ergon package and the generated files out of \(name) because no actions are left.")

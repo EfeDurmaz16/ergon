@@ -1,0 +1,181 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A7E49E3A110D8A4DEBDABE7B /* PodKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B8D288E9DB6B672BA9F629F /* PodKit.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		9B8D288E9DB6B672BA9F629F /* PodKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PodKit.swift; sourceTree = "<group>"; };
+		B63AF5605A2EF4888560A7D4 /* PodKit.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = PodKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		63D5F72699E27D3CFFB5DFF4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3A1021488C814DF0B14AC06F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B63AF5605A2EF4888560A7D4 /* PodKit.framework */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B8E69B335BFE113026B5BD96 /* PodKit */ = {
+			isa = PBXGroup;
+			children = (
+				9B8D288E9DB6B672BA9F629F /* PodKit.swift */,
+			);
+			path = PodKit;
+			sourceTree = "<group>";
+		};
+		D8AED3AF0BAFBFB53BEE46D7 = {
+			isa = PBXGroup;
+			children = (
+				B8E69B335BFE113026B5BD96 /* PodKit */,
+				3A1021488C814DF0B14AC06F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E799481FE7E4CCC1130CFC2B /* PodKit */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DE090B7972A1B96515E8D80C /* Build configuration list for PBXNativeTarget "PodKit" */;
+			buildPhases = (
+				05324D5B26F3953CBCC57CBF /* Sources */,
+				63D5F72699E27D3CFFB5DFF4 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PodKit;
+			packageProductDependencies = (
+			);
+			productName = PodKit;
+			productReference = B63AF5605A2EF4888560A7D4 /* PodKit.framework */;
+			productType = "com.apple.product-type.framework";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		78354C12450DCB4287EDC0E2 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = A3D48DF1D10FF8E3DE7D5D5F /* Build configuration list for PBXProject "Pods" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = D8AED3AF0BAFBFB53BEE46D7;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 3A1021488C814DF0B14AC06F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E799481FE7E4CCC1130CFC2B /* PodKit */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		05324D5B26F3953CBCC57CBF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7E49E3A110D8A4DEBDABE7B /* PodKit.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		178D688815692EA9E7B4276C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		70B8626AB9731F3102712462 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		D43E26667DF34E2781D1D05F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.PodKit;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		ED8B642D13501E93E65FD711 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.PodKit;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A3D48DF1D10FF8E3DE7D5D5F /* Build configuration list for PBXProject "Pods" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				178D688815692EA9E7B4276C /* Debug */,
+				70B8626AB9731F3102712462 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DE090B7972A1B96515E8D80C /* Build configuration list for PBXNativeTarget "PodKit" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D43E26667DF34E2781D1D05F /* Debug */,
+				ED8B642D13501E93E65FD711 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 78354C12450DCB4287EDC0E2 /* Project object */;
+}
