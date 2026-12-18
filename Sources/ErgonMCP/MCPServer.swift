@@ -248,8 +248,9 @@ public final class MCPServer {
             let text: String
             var problem: Problem?
             if let refusal = accessRefusal(name, access) {
-                // The user turned this off in the app's settings: the same answer as a refused prompt.
-                problem = Problem(.denied)
+                // The user turned this off in the app's settings. Its own code, so a client does not
+                // ask again as it might after a refused prompt.
+                problem = Problem(.accessOff)
                 text = refusal
             } else if let unavailableMessage {
                 problem = Problem(.appNotRunning)

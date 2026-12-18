@@ -60,6 +60,8 @@ struct AccessGateTests {
         let write = await call(server, "log")
         #expect(read.contains(#""isError":true"#) && read.contains("AI access is turned off in Timesheet"))
         #expect(write.contains(#""isError":true"#))
+        // Its own code, so a client can tell "the user switched this off" from a refused prompt.
+        #expect(read.contains(#""code":"access_off""#) && write.contains(#""code":"access_off""#))
         #expect(counter.reads == 0 && counter.writes == 0 && counter.asked == 0)
 
         try AccessSettings(enabled: true).save(to: directory)
