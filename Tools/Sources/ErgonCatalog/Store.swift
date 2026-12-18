@@ -120,19 +120,36 @@ public struct AllowList: Codable, Equatable, Sendable {
     public var format = 1
     public var apps: [String: Grant] = [:]
     public var clients: [String: [String: Grant]] = [:]
+    /// How `ergon catalog mcp` lists tools, by client key or `*` for every client. Written by
+    /// `ergon catalog expose`; nil when never set. Additive: an older reader ignores it and lists eagerly.
+    public var exposure: [String: Exposure]?
 
-    public init(apps: [String: Grant] = [:], clients: [String: [String: Grant]] = [:]) {
+    public init(apps: [String: Grant] = [:], clients: [String: [String: Grant]] = [:], exposure: [String: Exposure]? = nil) {
         self.apps = apps
         self.clients = clients
+        self.exposure = exposure
     }
 
-    private enum CodingKeys: String, CodingKey { case format, apps, clients }
+    private enum CodingKeys: String, CodingKey { case format, apps, clients, exposure }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try c.decode(Int.self, forKey: .format)
         apps = try c.decodeIfPresent([String: Grant].self, forKey: .apps) ?? [:]
         clients = try c.decodeIfPresent([String: [String: Grant]].self, forKey: .clients) ?? [:]
+        // A mode this version does not know is ignored, not a damaged file: it only changes how tools are listed.
+        exposure = try c.decodeIfPresent([String: String].self, forKey: .exposure)?.compactMapValues(Exposure.init(rawValue:))
+    }
+
+    /// The mode set for a client, by the longest matching client key, then `*`. Nil when unset.
+    public func exposure(for client: String?) -> Exposure? {
+        guard let exposure else { return nil }
+        if let client, let key = exposure.keys.filter({ $0 != AppStatus.anyClient }).sorted(by: { $0.count > $1.count })
+            .first(where: { ClientKey.matches(key: $0, clientName: client) })
+        {
+            return exposure[key]
+        }
+        return exposure[AppStatus.anyClient]
     }
 
     /// The grant that applies to `id` for a client, or for any client when `client` is nil.
@@ -144,6 +161,13 @@ public struct AllowList: Codable, Equatable, Sendable {
         }
         return apps[id]
     }
+}
+
+/// How the catalog lists tools. `eager`: every allowed tool, as before. `lazy`: only `ergon_apps`,
+/// `ergon_search` and `ergon_activate`, plus the tools of apps this session activated.
+public enum Exposure: String, Codable, Sendable, CaseIterable {
+    case eager
+    case lazy
 }
 
 /// Client keys are lowercase letters, digits and hyphens, such as `codex` or `claude`. A key
@@ -372,6 +396,25 @@ public struct CatalogStore: Sendable {
     @discardableResult
     public func deny(_ id: String, client: String? = nil) throws -> Bool {
         try withAllowListLock { try denyLocked(id, client: client) }
+    }
+
+    /// Sets how `ergon catalog mcp` lists tools for one client, or for every client when `client`
+    /// is nil. `nil` removes the setting. Returns false when nothing changed.
+    @discardableResult
+    public func setExposure(_ mode: Exposure?, client: String? = nil) throws -> Bool {
+        if let client, !ClientKey.isValid(client) {
+            throw CatalogError("Client \"\(client)\" must be lowercase letters, digits and hyphens, such as codex.")
+        }
+        return try withAllowListLock {
+            var list = try allowList()
+            let key = client ?? AppStatus.anyClient
+            guard list.exposure?[key] != mode else { return false }
+            var modes = list.exposure ?? [:]
+            modes[key] = mode
+            list.exposure = modes.isEmpty ? nil : modes
+            try save(list)
+            return true
+        }
     }
 
     /// Removes only the every-client grant (`apps.<id>`), keeping per-client grants.

@@ -41,7 +41,8 @@ usage:
   ergon catalog deny <app-id> [--client name]
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
-  ergon catalog mcp
+  ergon catalog expose lazy|eager|default [--client name]
+  ergon catalog mcp [--lazy | --eager]
   ergon doctor [--project path] [--binary path] [--json]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]

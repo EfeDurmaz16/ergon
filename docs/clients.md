@@ -84,6 +84,10 @@ The catalog also sends `notifications/resources/list_changed` at the same moment
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 
+## Lazy exposure
+
+If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
+
 ## Per-client visibility
 
 A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai`, `cursor-vscode` and `Cursor` (Cursor CLI) ([table](local-catalog.md#per-client-grants)).

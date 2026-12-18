@@ -22,7 +22,8 @@ startup_timeout_sec = 30
 | `ergon catalog status [--json]` | One short view: each app (open, closed or missing), each client's grant (`1 read, 1 write`, `paused`, `allowed for another copy`), and a count of problems. |
 | `ergon catalog doctor [--json]` | Every grant that no longer does what the user set, with the code a client gets and one command that fixes it. Exits 1 when it finds a problem. |
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
-| `ergon catalog mcp` | The stdio MCP server the client starts. |
+| `ergon catalog mcp [--lazy \| --eager]` | The stdio MCP server the client starts. The flag fixes how it lists tools ([Lazy exposure](#lazy-exposure)). |
+| `ergon catalog expose lazy\|eager\|default [--client name]` | Sets how `ergon catalog mcp` lists tools for one client, or for every client. `default` removes the setting. |
 
 Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow`, `deny`, `pause` and `resume` (and the [menu bar app](#ergon-bar-the-menu-bar-app), which calls the same code).
 
@@ -149,6 +150,7 @@ Readers outside `ergon`, such as the in-app access pane, read both files with th
 | grant `command` | array of strings | yes | The command the user allowed; a different registered command voids the grant |
 | grant `tools` | object | yes | Tool name to `read` or `write` |
 | grant `launch` | object | no | `{bundleID?, appPath?, socket}` from `--launch`. Missing means a write never opens the app |
+| `exposure` | object | no | Client key, or `*` for every client, to `lazy` or `eager`, from `ergon catalog expose`. Missing means eager. A value this version does not know is ignored, not an error |
 | grant `paused` | boolean | no | `true` from `pause`: the grant is kept and serves nothing. Written only when true; `resume` removes the key. Missing means not paused |
 
 Writers (`allow`, `deny`, `pause` and `resume`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
@@ -166,6 +168,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, or not allowed for this client | No |
 | `command_changed` | JSON-RPC error `-32602`, in `error.data` | This client's grant is for another command: the app moved, or another copy registered | No |
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
+| `unknown_app` | `_meta`, with `isError` | Lazy mode: `ergon_activate` named an app this client may not use | No |
 | `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
 | `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
@@ -263,6 +266,28 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 - **Revoke.** Removes that one grant. Revoking "Any client" removes `apps.<id>` only and keeps client grants (`ergon catalog deny <id>` without `--client` removes them all).
 - **Receipts.** Each app's folder by the `ergon log` rule (`<app>/Ergon` under Application Support, inside the container for a sandboxed app, or `$ERGON_RECEIPTS_DIR`). When several apps share one folder, as with `ERGON_RECEIPTS_DIR`, it is read once and its rows carry no app name.
 - **Code.** All logic is in `ErgonBarKit` (`Bar`, Foundation only) and the views in `ErgonBarUI`; the executable is one `MenuBarExtra`. `ErgonBarTests` covers the model against temporary folders and renders the view offscreen (an `NSHostingView` that is never put in a window) to `/tmp/ergon-bar-render-<pid>/bar.png`.
+
+## Lazy exposure
+
+With many apps, listing every tool floods a client's context. In lazy mode `tools/list` holds three tools, plus the tools of the apps this session activated:
+
+- `ergon_apps`, as in eager mode, with an `active` field per app.
+- `ergon_search {query, limit?}` matches the query's words against the app names, action names and descriptions in the registrations (camelCase and snake_case are split, and a word matches the start of a name word, so `invoice` finds `invoiceTotal`). It returns `{app, appName, tool, effect, description, active}`, best first, 10 by default and at most 50. It reads only the catalog files, so it starts no app.
+- `ergon_activate {apps: [id]}` adds apps to this session's active set, returns their tool names, and sends `notifications/tools/list_changed` when the set grew. An app this client may not use gets `unknown_app`.
+
+**Rules do not change.** Search and activate see only what this client's grants serve now: a paused, moved, deleted or ungranted app, and a tool whose effect changed, are never found. Lazy mode lists less and refuses nothing more: a granted tool called by name runs (and activates its app), so a client that never re-lists can still use search results. An ungranted call is refused exactly as in eager mode. The active set lives as long as the session; there is no deactivate.
+
+**Default: eager.** Lazy mode only works when a client re-lists after `tools/list_changed`, or lets the model call a tool by a name it was not listed. No client is known by observation to re-list in every mode: Codex does only with `features.mcp_tool_list_changed = true` (off by default, marked under development); Claude Code documents re-listing, but this repo has not observed it; Cursor is assumed not to. A default that silently hides tools from those clients would look like a broken install, so eager stays the default for everyone.
+
+**Picking the mode.** The `--lazy` or `--eager` flag on `ergon catalog mcp` wins (add it to the client's entry; `ergon connect` and `ergon doctor` still treat the entry as the catalog). Without a flag, `exposure` in `allowed.json` decides, by the longest matching client key, then `*`: `ergon catalog expose lazy --client codex`. A running session follows a changed setting on its next `tools/list`; the catalog sends `list_changed` when `allowed.json` changes. Without either, eager.
+
+| Client | Eager | Lazy |
+| --- | --- | --- |
+| Codex 0.172 | Works. An open session keeps its first list unless the feature below is on | Needs `features.mcp_tool_list_changed = true` ([live check](#codex-and-toolslist_changed)) |
+| Claude Code 2.1.340 | Works | Documented to re-list tools on `list_changed`, in interactive and `-p` sessions; not observed here |
+| Cursor | Works | Assumed not to re-list; use eager |
+
+Tests: `LazyTests` and `ExposureFileTests` in `Tools`.
 
 ## Clients
 
