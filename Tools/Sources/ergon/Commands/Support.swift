@@ -21,7 +21,7 @@ usage:
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
-            [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
+            [--read-context | --no-read-context] [--needs-app | --no-needs-app] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
   ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
   ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]

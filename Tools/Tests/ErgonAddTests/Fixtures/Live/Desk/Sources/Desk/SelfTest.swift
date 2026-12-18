@@ -140,6 +140,11 @@ enum SelfTest {
 
     // The app delegate: the app's own object, not one made for the call.
     private static func delegate() async {
+        // A facade over a global, marked --needs-app: inside the running app it is served.
+        deskSessionNotes = ["one"]
+        let notes = await call("sessionNotes")
+        check("needs the app: served inside the running app", notes.code == nil && notes.text.contains("one"), notes.text)
+        deskSessionNotes = []
         var result = await call("openedFileCount")
         check("app delegate: without one a read says so", result.code != nil && result.text.contains("as its app delegate"), result.text)
         let own = DeskDelegate()
