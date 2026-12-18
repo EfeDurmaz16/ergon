@@ -57,9 +57,11 @@ rm -rf "$stage" "$output/$name.tar.gz"
 mkdir -p "$stage/bin"
 install -m 0755 "$built" "$stage/bin/ergon"
 install -m 0644 "$root/LICENSE" "$stage/LICENSE"
-# The linker signs each slice ad hoc. A release that people download in a browser needs a
-# Developer ID signature and notarization on top; that is a separate, later step.
-codesign --verify --strict "$stage/bin/ergon"
+# The linker signs only the arm64 slice. Sign both ad hoc, so the file verifies as a whole.
+# A release that people download in a browser needs a Developer ID signature and notarization
+# on top; that is a separate, later step.
+codesign --force --sign - --identifier dev.ergon.cli "$stage/bin/ergon" 2>/dev/null
+codesign --verify --strict --all-architectures "$stage/bin/ergon"
 
 # Fixed owner and times, so the same commit and toolchain give the same archive bytes.
 stamp="$(git -C "$root" log -1 --format=%cd --date=format:%Y%m%d%H%M.%S HEAD)"
