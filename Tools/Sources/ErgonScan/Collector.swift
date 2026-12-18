@@ -117,6 +117,11 @@ struct MemberRaw: Sendable {
     var parametersRead: Set<String>? = nil
     /// The calls the body makes, for following effects through the module.
     var calls: [CallRaw] = []
+    /// `Type.shared` style accesses and names the body does not declare, for finding what it
+    /// reads from the running app.
+    var outsideReads: Set<String> = []
+    /// What the body reads that only the running app has, set after every file is parsed.
+    var liveState: [String] = []
 }
 
 /// One call in a body.
@@ -139,6 +144,21 @@ struct FileRecords: Sendable {
     /// Qualified alias name to target.
     var typeAliases: [String: TypeRef] = [:]
     var skipped: [String: Int] = [:]
+    /// Stored variables at file scope: objects the app keeps for its whole run.
+    var globals: [GlobalRaw] = []
+    /// Modules the file imports, in source order.
+    var imports: [String] = []
+}
+
+/// `let modules: [Module] = [...]` at file scope.
+struct GlobalRaw: Sendable {
+    var name: String
+    var typeText: String?
+    var initializerText: String?
+    var file: String
+    var moduleHint: String?
+    var line: Int
+    var isPrivate: Bool
 }
 
 private struct Scope {
@@ -184,6 +204,11 @@ final class Collector: SyntaxVisitor {
     }
 
     private func skip(_ reason: String) { records.skipped[reason, default: 0] += 1 }
+
+    override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
+        records.imports.append(collapse(node.path.trimmedDescription))
+        return .skipChildren
+    }
 
     // MARK: Conditional compilation
 
@@ -402,7 +427,7 @@ final class Collector: SyntaxVisitor {
                 }
                 return read
             },
-            calls: facts.calls))
+            calls: facts.calls, outsideReads: facts.reads))
         return .skipChildren
     }
 
@@ -452,7 +477,15 @@ final class Collector: SyntaxVisitor {
             }
 
             if !isComputed {
-                guard let scope else { continue }
+                guard let scope else {
+                    records.globals.append(GlobalRaw(
+                        name: name, typeText: annotation.map { collapse($0.trimmedDescription) },
+                        initializerText: binding.initializer.map { String(collapse($0.value.trimmedDescription).prefix(80)) },
+                        file: file, moduleHint: moduleHint,
+                        line: converter.location(for: pattern.identifier.positionAfterSkippingLeadingTrivia).line,
+                        isPrivate: isPrivateModifier(node.modifiers)))
+                    continue
+                }
                 if isStatic {
                     if intentStaticNames.contains(name), let value = binding.initializer?.value {
                         records.containers[scope.containerIndex].intentStatics[name] = literalText(value) ?? collapse(value.trimmedDescription)
@@ -519,7 +552,7 @@ final class Collector: SyntaxVisitor {
                 enclosingHasWhereClause: scope?.hasWhereClause ?? false,
                 parameters: [], returnType: TypeRef.from(annotation), signature: signature,
                 isUnavailable: isUnavailable(attributes), hints: dedupe(hints),
-                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls))
+                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls, outsideReads: facts.reads))
         }
         return .skipChildren
     }

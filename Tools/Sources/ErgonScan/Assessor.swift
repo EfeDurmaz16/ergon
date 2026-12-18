@@ -173,7 +173,7 @@ struct Assessor {
 
         let qualified = (member.enclosingPath + [member.name]).joined(separator: ".")
         let labels = member.kind == .function ? "(" + member.parameters.map { ($0.model.label ?? "_") + ":" }.joined() + ")" : ""
-        return Candidate(
+        var candidate = Candidate(
             id: "\(member.file)#\(qualified)\(labels)", kind: kind, file: member.file,
             line: member.line, column: member.column, moduleHint: member.moduleHint,
             qualifiedName: qualified, conditions: member.conditions, signature: signature, appIntent: nil,
@@ -181,6 +181,8 @@ struct Assessor {
                              omittedParameters: omitted, output: output, receiver: receiver, issues: issues),
             effect: "unknown", effectHints: member.hints,
             docComment: member.docComment.map(UntrustedText.init))
+        if !member.liveState.isEmpty { candidate.readsLiveState = member.liveState }
+        return candidate
     }
 
     // MARK: App Intents

@@ -86,6 +86,10 @@ public struct Candidate: Codable, Sendable, Equatable {
     /// Bindable candidates only: why the description a tool would get is too thin for a model
     /// to choose the tool by, nil when it is good enough. See ``Descriptions``.
     public var thinDescription: String? = nil
+    /// What the body reads that exists only in the running app: a shared instance, a file-scope
+    /// object or the app's delegate. A tool bound to it answers from a second, empty copy when
+    /// it runs in its own process, so `ergon add` proposes `--needs-app`.
+    public var readsLiveState: [String]? = nil
     /// Set with `thinDescription`: a description built only from what the declaration shows
     /// (its name, labels, types, owner and the owner's doc comment). `ergon add` uses it when
     /// the developer gives no text. See ``Descriptions/proposal(for:ownerDoc:)``.

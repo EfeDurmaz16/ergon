@@ -9,6 +9,7 @@ final class HintScanner: SyntaxVisitor {
     private var assignments: [(root: String, text: String, line: Int)] = []
     private var calls: [CallRaw] = []
     private var system: (evidence: String, line: Int)?
+    private var reads: Set<String> = []
     private var bodyID: SyntaxIdentifier?
     private var returnsValue = false
 
@@ -24,8 +25,8 @@ final class HintScanner: SyntaxVisitor {
 
     /// The hints, plus the calls the body makes, for the pass that follows calls inside the module.
     static func facts(body: Syntax?, parameterNames: [String], converter: SourceLocationConverter,
-                      returnsValue: Bool = true) -> (hints: [EffectHint], calls: [CallRaw]) {
-        guard let body else { return ([], []) }
+                      returnsValue: Bool = true) -> (hints: [EffectHint], calls: [CallRaw], reads: Set<String>) {
+        guard let body else { return ([], [], []) }
         let scanner = HintScanner(parameterNames: parameterNames, converter: converter)
         scanner.bodyID = body.id
         scanner.returnsValue = returnsValue
@@ -48,7 +49,7 @@ final class HintScanner: SyntaxVisitor {
             var call = call
             if let root = call.root, locals.contains(root) { call.receiver = .local }
             return call
-        })
+        }, scanner.reads.filter { !locals.contains($0) })
     }
 
     /// Names that reach outside the process's own data: the running app, other apps, windows,
@@ -72,6 +73,16 @@ final class HintScanner: SyntaxVisitor {
     override func visit(_ node: DeclReferenceExprSyntax) -> SyntaxVisitorContinueKind {
         let name = node.baseName.text
         if system == nil, Self.isSystemName(name) { system = (name, line(node)) }
+        // A bare name, when it is not the called function or a member name: `modules` in `modules.count`.
+        if node.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id != node.id { reads.insert(stripTicks(name)) }
+        return .visitChildren
+    }
+
+    override func visit(_ node: MemberAccessExprSyntax) -> SyntaxVisitorContinueKind {
+        // `Store.shared`, `NSApp.delegate`.
+        if let base = node.base?.as(DeclReferenceExprSyntax.self), base.baseName.text.first?.isUppercase == true {
+            reads.insert(base.baseName.text + "." + node.declName.baseName.text)
+        }
         return .visitChildren
     }
 

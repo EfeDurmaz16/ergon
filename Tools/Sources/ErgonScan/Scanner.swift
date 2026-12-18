@@ -85,6 +85,7 @@ public enum ErgonScanner {
 
         var records = parseAll(kept)
         CallEffects.follow(&records)
+        AppSurfaces.markLiveState(&records)
         let assessor = Assessor(files: records, targetModule: options.targetModule)
         var (candidates, skipped) = assessor.assess(files: records)
         for (reason, count) in skipped.sorted(by: { $0.key < $1.key }) {
@@ -152,6 +153,8 @@ public enum ErgonScanner {
         guard let index = components.lastIndex(of: "Sources"), index + 1 < components.count - 1 else { return nil }
         return components[index + 1]
     }
+
+    static func parseRecords(_ sources: [SourceFile]) -> [FileRecords] { parseAll(sources) }
 
     private static func parseAll(_ sources: [SourceFile]) -> [FileRecords] {
         let results = ResultBox(count: sources.count)
