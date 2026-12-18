@@ -24,6 +24,17 @@ struct CatalogEntryTests {
         #expect(CatalogEntry.id(for: "___") == "app")
     }
 
+    /// The contract `ergon catalog` relies on: kebab case, a letter first, at most 32 characters,
+    /// never `_`, so `<id>__<tool>` splits at its first `__`.
+    @Test func idsMeetTheCatalogNamingContract() {
+        let names = ["Timesheet", "MaccyTesting", String(repeating: "Very Long App Name ", count: 5), "9 Lives", "Ünïcode App", "a__b"]
+        for name in names {
+            let id = CatalogEntry.id(for: name)
+            #expect(id.count <= 32, "\(id)")
+            #expect(id.wholeMatch(of: /[a-z][a-z0-9]*(-[a-z0-9]+)*/) != nil, "\(id)")
+        }
+    }
+
     @Test func entryListsOnlySelectedToolsWithEffects() throws {
         let entry = try MCPServer.catalogEntry(
             name: "Timesheet", actions: actions(), reads: ["hoursLogged"], writes: ["logTime"],

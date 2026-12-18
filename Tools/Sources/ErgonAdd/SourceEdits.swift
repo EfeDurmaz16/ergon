@@ -25,12 +25,16 @@ private func column(_ text: String, _ offset: Int) -> Int {
 
 // MARK: - @main
 
+/// Attributes that mark the app's entry type. `@NSApplicationMain` and `@UIApplicationMain` come from
+/// Xcode templates before Swift 5.10; `@main` on the same delegate class starts the app the same way.
+let entryAttributes: Set<String> = ["main", "NSApplicationMain", "UIApplicationMain"]
+
 private final class MainFinder: SyntaxVisitor {
     var found: [(name: String, attribute: AttributeSyntax?, decl: DeclSyntax)] = []
     init() { super.init(viewMode: .sourceAccurate) }
 
     private func check(_ name: TokenSyntax, _ attributes: AttributeListSyntax, _ decl: DeclSyntax) {
-        let main = attributes.compactMap { $0.as(AttributeSyntax.self) }.first { $0.attributeName.trimmedDescription == "main" }
+        let main = attributes.compactMap { $0.as(AttributeSyntax.self) }.first { entryAttributes.contains($0.attributeName.trimmedDescription) }
         found.append((name.text, main, decl))
     }
     override func visit(_ node: StructDeclSyntax) -> SyntaxVisitorContinueKind { check(node.name, node.attributes, DeclSyntax(node)); return .skipChildren }
@@ -51,6 +55,11 @@ func mainType(in text: String) -> String? {
     topLevelTypes(text).first { $0.attribute != nil }?.name
 }
 
+/// The entry attribute's name in this file, such as `main` or `NSApplicationMain`, if any.
+func mainAttribute(in text: String) -> String? {
+    topLevelTypes(text).first { $0.attribute != nil }?.attribute?.attributeName.trimmedDescription
+}
+
 /// Removes `@main` from `typeName`. When the attribute is alone on its line, the line goes.
 func removeMainAttribute(_ text: String, typeName: String) -> String {
     guard let attribute = topLevelTypes(text).first(where: { $0.name == typeName })?.attribute else { return text }
@@ -68,12 +77,12 @@ func removeMainAttribute(_ text: String, typeName: String) -> String {
     return splice(text, [(start, end, "")])
 }
 
-/// Puts `@main` back on its own line above `typeName`.
-func restoreMainAttribute(_ text: String, typeName: String) -> String {
+/// Puts `@main` (or the attribute the app had, such as `@NSApplicationMain`) back on its own line above `typeName`.
+func restoreMainAttribute(_ text: String, typeName: String, attribute: String = "main") -> String {
     guard let type = topLevelTypes(text).first(where: { $0.name == typeName }), type.attribute == nil else { return text }
     let start = type.decl.positionAfterSkippingLeadingTrivia.utf8Offset
     let indent = String(repeating: " ", count: column(text, start))
-    return splice(text, [(start, start, "@main\n" + indent)])
+    return splice(text, [(start, start, "@\(attribute)\n" + indent)])
 }
 
 // MARK: - main.swift

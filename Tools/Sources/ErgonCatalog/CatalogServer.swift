@@ -25,6 +25,11 @@ public actor CatalogServer {
     private var starting: [String: Task<AppProcess, Error>] = [:]
     private var initialized = false
     private var fingerprint: Data
+    /// `clientInfo.name` from `initialize`, which selects per-client grants.
+    private(set) var clientName: String?
+    /// Executables of allowed apps that are open, from the last check.
+    private var open: Set<String> = []
+    private let openExecutables: @Sendable () -> Set<String>
 
     /// - Parameters:
     ///   - environment: passed to every app process. The catalog's own caller decides it.
@@ -33,14 +38,21 @@ public actor CatalogServer {
     public init(
         store: CatalogStore, environment: [String: String], callTimeout: Duration = .seconds(600),
         notify: @escaping @Sendable (String) -> Void,
-        log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+        log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
+        openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables
     ) {
+        self.openExecutables = openExecutables
         self.store = store
         self.environment = environment
         self.callTimeout = callTimeout
         self.notify = notify
         self.log = log
         fingerprint = store.fingerprint()
+        let executables = Set(
+            ((try? CatalogPolicy.allowed(entries: store.entries().apps, list: store.allowList())) ?? []).map {
+                RunningApps.resolved($0.command[0])
+            })
+        open = openExecutables().intersection(executables)
     }
 
     /// One JSON-RPC line in, at most one line out.
@@ -59,16 +71,18 @@ public actor CatalogServer {
         switch method {
         case "initialize":
             let requested = params["protocolVersion"]?.stringValue ?? ""
+            clientName = params["clientInfo"]?["name"]?.stringValue
             return Self.success(
                 id,
                 [
                     "protocolVersion": .string(Self.versions.contains(requested) ? requested : Self.versions[0]),
                     "capabilities": ["tools": ["listChanged": true]],
                     "serverInfo": ["name": .string(Self.serverName), "version": "0.1.0"],
-                    "instructions": """
+                    "instructions": .string("""
                         Actions of local Mac apps the user allowed with `ergon catalog allow`. Each tool is named \
-                        <app>__<tool>. Each app checks its own inputs and asks the user in the app before any write.
-                        """,
+                        <app>__<tool>. Each app checks its own inputs and asks the user in the app before any write. \
+                        `\(Self.appsTool)` lists the apps and whether each is open.
+                        """),
                 ])
         case "ping":
             return Self.success(id, [:])
@@ -85,7 +99,7 @@ public actor CatalogServer {
 
     private func allowedApps() -> [AllowedApp] {
         do {
-            return CatalogPolicy.allowed(entries: store.entries().apps, list: try store.allowList())
+            return CatalogPolicy.allowed(entries: store.entries().apps, list: try store.allowList(), client: clientName)
         } catch {
             log("ergon catalog: \(error). Serving no apps.")
             return []
@@ -95,7 +109,7 @@ public actor CatalogServer {
     /// Each allowed app's allowed tools, renamed. An app that fails to start is left out and
     /// logged, so one broken app does not hide the others.
     private func listTools() async -> [JSON] {
-        var listed: [JSON] = []
+        var listed: [JSON] = [Self.appsDescriptor]
         for app in allowedApps() {
             do {
                 let tools = try await process(for: app).listTools()
@@ -123,6 +137,7 @@ public actor CatalogServer {
     // MARK: - Calling
 
     private func call(id: JSON, params: [String: JSON]) async -> String {
+        if params["name"]?.stringValue == Self.appsTool { return Self.success(id, await appsResult()) }
         guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed),
             let app = allowedApps().first(where: { $0.id == appID }), let effect = app.tools[tool]
         else {
@@ -174,16 +189,68 @@ public actor CatalogServer {
         return process
     }
 
+    // MARK: - The catalog's own tool
+
+    /// Not `<app>__<tool>`: app ids never contain `_`, so no app tool can take this name.
+    public static let appsTool = "ergon_apps"
+
+    static let appsDescriptor: JSON = [
+        "name": .string(appsTool),
+        "description": "List the Mac apps this client may use through Ergon: id, name, how many tools each exposes, and whether the app is open.",
+        "inputSchema": ["type": "object", "properties": [:], "additionalProperties": false],
+        "annotations": ["readOnlyHint": true],
+        "outputSchema": [
+            "type": "object", "required": ["value"], "additionalProperties": false,
+            "properties": [
+                "value": [
+                    "type": "array",
+                    "items": [
+                        "type": "object", "additionalProperties": false,
+                        "required": ["id", "name", "tools", "running"],
+                        "properties": [
+                            "id": ["type": "string"], "name": ["type": "string"],
+                            "tools": ["type": "integer"], "running": ["type": "boolean"],
+                        ],
+                    ],
+                ]
+            ],
+        ],
+    ]
+
+    /// Counts come from the grant, not from starting each app, so this call launches nothing.
+    private func appsResult() async -> [String: JSON] {
+        let openNow = openExecutables()
+        let apps: [JSON] = allowedApps().map { app in
+            [
+                "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
+                "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
+            ]
+        }
+        let value = JSON.array(apps)
+        return ["structuredContent": ["value": value], "content": [["type": "text", "text": .string(value.compactText)]]]
+    }
+
     // MARK: - Changes
 
     /// Call periodically. When what is exposed may have changed, stops processes of apps that are
     /// no longer allowed and tells the client to list again.
+    ///
+    /// An allowed app opening or quitting also counts: its `mcp` process is restarted on next use,
+    /// because an app's `mcp` decides once at launch whether to relay to the open app (writes
+    /// with in-app approval) or serve reads itself.
     public func checkForChanges() async {
         let current = store.fingerprint()
-        guard current != fingerprint else { return }
+        let apps = allowedApps()
+        let openNow = openExecutables()
+        let executables = Set(apps.map { RunningApps.resolved($0.command[0]) })
+        let opened = openNow.intersection(executables)
+        guard current != fingerprint || opened != open else { return }
+        let toggled = opened.symmetricDifference(open)
         fingerprint = current
-        let allowed = Dictionary(uniqueKeysWithValues: allowedApps().map { ($0.id, $0) })
-        for (id, process) in processes where allowed[id] != process.app {
+        open = opened
+        let allowed = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+        for (id, process) in processes
+        where allowed[id] != process.app || toggled.contains(RunningApps.resolved(process.app.command[0])) {
             processes[id] = nil
             await process.stop()
         }

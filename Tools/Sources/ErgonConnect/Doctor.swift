@@ -1,0 +1,361 @@
+import ErgonAdd
+import ErgonCatalog
+import Foundation
+
+/// One line of `ergon doctor`. `id` is a stable name for the state, so a script, an issue
+/// report or a support answer can refer to it.
+public struct Finding: Codable, Sendable, Equatable {
+    public enum Status: String, Codable, Sendable {
+        case ok
+        /// Works, but something the developer probably wants is not set up.
+        case warning
+        /// A tool call would fail.
+        case failure
+        /// Not checked, with the reason in `detail`.
+        case skipped
+    }
+
+    public var id: String
+    public var status: Status
+    /// What was checked, a few words.
+    public var subject: String
+    public var detail: String
+    /// One command or one sentence that resolves it.
+    public var fix: String?
+
+    public init(_ id: String, _ status: Status, _ subject: String, _ detail: String, fix: String? = nil) {
+        self.id = id
+        self.status = status
+        self.subject = subject
+        self.detail = detail
+        self.fix = fix
+    }
+}
+
+/// What a child process did. nil from the runner means it could not start or timed out.
+public struct ProcessOutput: Sendable, Equatable {
+    public var status: Int32
+    public var stdout: String
+    public var stderr: String
+
+    public init(status: Int32, stdout: String = "", stderr: String = "") {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
+public struct DoctorInputs: Sendable {
+    /// The app's project folder.
+    public var project: String
+    public var environment: ClientEnvironment
+    /// The path of the running `ergon`, which a catalog entry points at.
+    public var ergon: String
+    public var ergonVersion: String
+    /// The built app executable, when the caller knows it (`--binary`).
+    public var binary: String?
+    public var catalog: URL
+    /// Where apps put their live socket folder: the process temporary directory.
+    public var temporaryDirectory: String
+    public var userID: UInt32
+    /// Runs a program with a hard timeout. Injected so tests never start real tools.
+    public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) -> ProcessOutput?
+
+    public init(project: String, environment: ClientEnvironment, ergon: String, ergonVersion: String, binary: String? = nil,
+                catalog: URL, temporaryDirectory: String, userID: UInt32,
+                run: @escaping @Sendable (String, [String], [String: String]) -> ProcessOutput?) {
+        self.project = project
+        self.environment = environment
+        self.ergon = ergon
+        self.ergonVersion = ergonVersion
+        self.binary = binary
+        self.catalog = catalog
+        self.temporaryDirectory = temporaryDirectory
+        self.userID = userID
+        self.run = run
+    }
+}
+
+/// The checks behind `ergon doctor`, in the order a first call depends on them. Nothing here
+/// writes anywhere or changes a client.
+public enum Doctor {
+    /// Every state `ergon doctor` can name, for the documentation and its test.
+    public static let knownIDs = [
+        "swift_missing", "ergon_in_build_folder", "no_project", "no_manifest", "manifest_invalid",
+        "generated_stale", "generated_refused", "app_binary_unknown", "app_not_built", "mcp_check_timeout",
+        "hook_missing", "mcp_check_failed", "tools_mismatch", "socket_folder_unsafe", "app_not_running",
+        "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
+        "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
+        "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
+    ]
+
+    public static func run(_ inputs: DoctorInputs) -> [Finding] {
+        var findings: [Finding] = []
+        let files = FileManager.default
+
+        // Toolchain.
+        if let swift = inputs.run("/usr/bin/env", ["swift", "--version"], [:]), swift.status == 0 {
+            let line = (swift.stdout + swift.stderr).split(separator: "\n").first.map(String.init) ?? "swift"
+            findings.append(Finding("swift", .ok, "swift", line))
+        } else {
+            findings.append(Finding("swift_missing", .failure, "swift", "No Swift toolchain answers `swift --version`.",
+                                    fix: "Install Xcode, or run: xcode-select --install"))
+        }
+
+        // The CLI itself.
+        if inputs.ergon.contains("/.build/") {
+            findings.append(Finding("ergon_in_build_folder", .warning, "ergon",
+                                    "\(inputs.ergonVersion) runs from a build folder: \(inputs.ergon). A client entry would break at the next clean.",
+                                    fix: "Install it: ./scripts/install.sh"))
+        } else {
+            findings.append(Finding("ergon", .ok, "ergon", "\(inputs.ergonVersion) at \(inputs.ergon)"))
+        }
+
+        // Project and manifest.
+        var manifest: ErgonManifest?
+        var binary = inputs.binary
+        let workspace = try? Workspace(root: inputs.project)
+        if let workspace {
+            let names = (try? files.contentsOfDirectory(atPath: workspace.root)) ?? []
+            let xcode = names.filter { $0.hasSuffix(".xcodeproj") }.sorted()
+            let isPackage = names.contains("Package.swift")
+            if !isPackage, xcode.isEmpty {
+                findings.append(Finding("no_project", .failure, "project", "No Package.swift or .xcodeproj in \(workspace.root).",
+                                        fix: "Run this in the app's project folder, or pass --project <path>."))
+            } else {
+                findings.append(Finding("project", .ok, "project",
+                                        (isPackage ? "Swift package" : "Xcode project \(xcode[0])") + " in \(workspace.root)"))
+                do {
+                    manifest = try workspace.loadManifest()
+                    if let manifest {
+                        let reads = manifest.actions.filter { $0.effect == .read }.count
+                        findings.append(Finding("manifest", .ok, "ergon.json",
+                                                "\(manifest.app): \(reads) read(s), \(manifest.actions.count - reads) write(s)"))
+                    } else {
+                        findings.append(Finding("no_manifest", .warning, "ergon.json", "None yet, so no tool is selected.",
+                                                fix: "ergon scan, then ergon add <candidate-id> --read"))
+                    }
+                } catch {
+                    findings.append(Finding("manifest_invalid", .failure, "ergon.json", describe(error),
+                                            fix: "Fix ergon.json, or restore it from git."))
+                }
+            }
+        } else {
+            findings.append(Finding("no_project", .failure, "project", "No such folder: \(inputs.project).",
+                                    fix: "Pass --project <path to the app's project>."))
+        }
+
+        if let workspace, let manifest {
+            // Generated files.
+            do {
+                let changes = try workspace.plan(manifest)
+                if changes.isEmpty {
+                    findings.append(Finding("generated", .ok, "generated files", "Match ergon.json and the current sources."))
+                } else {
+                    findings.append(Finding("generated_stale", .failure, "generated files",
+                                            "Out of date: " + changes.map(\.path).joined(separator: ", "), fix: "ergon generate"))
+                }
+            } catch {
+                findings.append(Finding("generated_refused", .failure, "generated files", describe(error),
+                                        fix: "ergon generate shows the details; ergon add <id> confirms a changed function again."))
+            }
+
+            // Built app.
+            if binary == nil, manifest.target.kind == .swiftpm, let name = manifest.target.name,
+               let bin = inputs.run("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root], [:]),
+               bin.status == 0 {
+                binary = bin.stdout.trimmingCharacters(in: .whitespacesAndNewlines) + "/" + name
+            }
+            if let binary {
+                if files.isExecutableFile(atPath: binary) {
+                    findings.append(Finding("app", .ok, "built app", binary))
+                    findings += checkBuiltApp(binary, manifest: manifest, inputs: inputs)
+                } else {
+                    let build = manifest.target.kind == .swiftpm ? "swift build --package-path \(workspace.root)" : "Build the app in Xcode."
+                    findings.append(Finding("app_not_built", .failure, "built app", "No executable at \(binary).", fix: build))
+                }
+            } else {
+                findings.append(Finding("app_binary_unknown", .skipped, "built app",
+                                        "An Xcode build can be anywhere, so the app was not checked.",
+                                        fix: "Pass --binary <\(manifest.app).app/Contents/MacOS/\(manifest.app)>"))
+            }
+            findings += checkSocket(manifest: manifest, inputs: inputs)
+        }
+
+        findings += checkCatalog(manifest: manifest, binary: binary, inputs: inputs)
+        findings += checkClients(manifest: manifest, binary: binary, inputs: inputs)
+        return findings
+    }
+
+    /// `<binary> mcp --check` prints one `tool<TAB>read|write` line per tool and exits 65 when
+    /// a check the manifest asks for is missing from the app.
+    private static func checkBuiltApp(_ binary: String, manifest: ErgonManifest, inputs: DoctorInputs) -> [Finding] {
+        guard let output = inputs.run(binary, ["mcp", "--check"], ["ERGON_LOCAL": "1"]) else {
+            return [Finding("mcp_check_timeout", .failure, "mcp --check", "\(binary) mcp --check did not finish.",
+                            fix: "The app must call the generated entry before it opens any window. Run ergon generate and rebuild.")]
+        }
+        let warnings = output.stderr.split(separator: "\n").map(String.init).filter { $0.hasPrefix("warning: ") }
+        if output.status == 65 {
+            return [Finding("hook_missing", .failure, "mcp --check",
+                            warnings.first ?? "A check ergon.json asks for is not in the app.",
+                            fix: "Conform ErgonActions to the named ErgonCheck protocol, or run ergon add <id> --no-check.")]
+        }
+        guard output.status == 0 else {
+            let reason = output.stderr.split(separator: "\n").last.map(String.init) ?? "exit \(output.status)"
+            return [Finding("mcp_check_failed", .failure, "mcp --check", reason, fix: "Run ergon generate, rebuild, then try again.")]
+        }
+        var built: [String: String] = [:]
+        for line in output.stdout.split(separator: "\n") {
+            let parts = line.split(separator: "\t").map(String.init)
+            if parts.count == 2 { built[parts[0]] = parts[1] }
+        }
+        let wanted = Dictionary(manifest.actions.map { ($0.name, $0.effect.rawValue) }, uniquingKeysWith: { $1 })
+        if built != wanted {
+            let missing = wanted.keys.filter { built[$0] == nil }.sorted()
+            let extra = built.keys.filter { wanted[$0] == nil }.sorted()
+            let changed = wanted.keys.filter { built[$0] != nil && built[$0] != wanted[$0] }.sorted()
+            var parts: [String] = []
+            if !missing.isEmpty { parts.append("not in the build: " + missing.joined(separator: ", ")) }
+            if !extra.isEmpty { parts.append("only in the build: " + extra.joined(separator: ", ")) }
+            if !changed.isEmpty { parts.append("read/write differs: " + changed.joined(separator: ", ")) }
+            return [Finding("tools_mismatch", .failure, "mcp --check", "The built app is older than ergon.json (" + parts.joined(separator: "; ") + ").",
+                            fix: "Rebuild the app.")]
+        }
+        var findings = [Finding("mcp_check", .ok, "mcp --check", "\(built.count) tool(s), same as ergon.json")]
+        // A missing preview is not fatal: the sheet falls back to the tool name and arguments.
+        findings += warnings.map {
+            Finding("hook_missing", .warning, "mcp --check", String($0.dropFirst("warning: ".count)),
+                    fix: "Add the conformance it names, or turn the hook off with ergon add <id> --no-preview.")
+        }
+        return findings
+    }
+
+    /// Writes run in the open app, reached over a socket in a private folder.
+    private static func checkSocket(manifest: ErgonManifest, inputs: DoctorInputs) -> [Finding] {
+        guard manifest.actions.contains(where: { $0.effect == .write }) else { return [] }
+        var base = inputs.temporaryDirectory
+        while base.count > 1, base.hasSuffix("/") { base.removeLast() }
+        let folder = base + "/ergon-\(inputs.userID)"
+        var info = stat()
+        guard lstat(folder, &info) == 0 else {
+            return [Finding("app_not_running", .warning, "live app", "\(manifest.app) has not been opened yet, so writes are refused.",
+                            fix: "Open \(manifest.app). Reads work while it is closed.")]
+        }
+        guard info.st_mode & S_IFMT == S_IFDIR, info.st_uid == inputs.userID, info.st_mode & 0o077 == 0 else {
+            return [Finding("socket_folder_unsafe", .failure, "live app",
+                            "\(folder) must be a folder only you can open (mode 700). The app refuses to listen there.",
+                            fix: "chmod 700 \(folder)")]
+        }
+        let safe = manifest.app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        let socket = folder + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        if lstat(socket, &info) == 0 {
+            return [Finding("live_app", .ok, "live app", "\(manifest.app) listens at \(socket). Writes ask in the app.")]
+        }
+        return [Finding("app_not_running", .warning, "live app", "\(manifest.app) is not open, so writes are refused.",
+                        fix: "Open \(manifest.app). Reads work while it is closed.")]
+    }
+
+    private static func checkCatalog(manifest: ErgonManifest?, binary: String?, inputs: DoctorInputs) -> [Finding] {
+        let store = CatalogStore(directory: inputs.catalog)
+        let (apps, problems) = store.entries()
+        var findings = problems.map { Finding("catalog_entry_invalid", .warning, "catalog", $0, fix: "Open the app again, or delete the file.") }
+        let list: AllowList
+        do { list = try store.allowList() } catch {
+            return findings + [Finding("catalog_unreadable", .failure, "catalog", describe(error),
+                                       fix: "Fix or delete \(inputs.catalog.path(percentEncoded: false))/allowed.json")]
+        }
+        let statuses = CatalogPolicy.status(entries: apps, list: list)
+        guard let manifest else {
+            let allowed = statuses.filter { $0.state == .allowed }.count
+            if apps.isEmpty {
+                findings.append(Finding("catalog_empty", .warning, "catalog", "No app has registered yet.",
+                                        fix: "Open an app built with Ergon, or run ergon catalog register <binary>."))
+            } else {
+                findings.append(Finding("catalog", .ok, "catalog", "\(apps.count) app(s) registered, \(allowed) allowed"))
+            }
+            return findings
+        }
+        let id = clientConfigName(manifest.app)
+        guard let status = statuses.first(where: { $0.entry.id == id || $0.entry.name == manifest.app }) else {
+            let register = binary.map { "ergon catalog register \($0)" } ?? "Open \(manifest.app) once, or run ergon catalog register <binary>."
+            return findings + [Finding("catalog_not_registered", .warning, "catalog",
+                                       "\(manifest.app) is not in the catalog, so the single `ergon` entry does not serve it.", fix: register)]
+        }
+        switch status.state {
+        case .allowed:
+            let allowed = status.tools.filter { !$0.allowedFor.isEmpty }.count
+            findings.append(Finding("catalog", .ok, "catalog", "\(status.entry.id) allowed: \(allowed) of \(status.tools.count) tool(s)"))
+        case .notAllowed:
+            findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
+                                    fix: "ergon catalog allow \(status.entry.id)"))
+        case .commandChanged:
+            findings.append(Finding("catalog_command_changed", .warning, "catalog",
+                                    "\(status.entry.id) registered again from another path, so its grant no longer applies.",
+                                    fix: "ergon catalog allow \(status.entry.id)"))
+        }
+        return findings
+    }
+
+    private static func checkClients(manifest: ErgonManifest?, binary: String?, inputs: DoctorInputs) -> [Finding] {
+        let appName = manifest.map { clientConfigName($0.app) }
+        return Client.allCases.map { client in
+            let subject = client.displayName
+            guard inputs.environment.isInstalled(client) else {
+                return Finding("client_not_installed", .skipped, subject, "Not found on this Mac.")
+            }
+            let servers: [String: ServerEntry]
+            do { servers = try Connector.servers(client, environment: inputs.environment) } catch {
+                return Finding("client_config_invalid", .failure, subject, describe(error),
+                               fix: "Fix the file by hand. ergon connect will not edit a file it cannot read.")
+            }
+            let mine = servers.values.filter { $0.isCatalog || $0.name == appName || (binary != nil && $0.command == binary) }
+                .sorted { $0.name < $1.name }
+            guard !mine.isEmpty else {
+                return Finding("client_entry_missing", .warning, subject, "No Ergon entry.", fix: "ergon connect \(client.rawValue)")
+            }
+            if let broken = mine.first(where: { !FileManager.default.isExecutableFile(atPath: $0.command) }) {
+                return Finding("client_entry_broken", .failure, subject,
+                               "Entry \"\(broken.name)\" starts \(broken.command), which is not there.",
+                               fix: "ergon connect \(client.rawValue)" + (broken.isCatalog ? "" : " --per-app"))
+            }
+            if let binary, let other = mine.first(where: { !$0.isCatalog && $0.command != binary }) {
+                return Finding("client_entry_other_build", .warning, subject,
+                               "Entry \"\(other.name)\" starts \(other.command), not the build checked here.",
+                               fix: "ergon connect \(client.rawValue) --per-app")
+            }
+            let names = mine.map { $0.isCatalog ? "\"\($0.name)\" (catalog)" : "\"\($0.name)\"" }.joined(separator: ", ")
+            var note = ""
+            if client == .codex, mine.contains(where: \.isCatalog),
+               let text = try? String(contentsOf: inputs.environment.configFile(for: client), encoding: .utf8),
+               !TOMLConfig.isFeatureOn(TOMLConfig.liveListFeature, in: text) {
+                // Not a fault: Codex ships this feature off.
+                note = ". An open session does not see a newly allowed app: start a new one, or run ergon connect codex --live-list"
+            }
+            return Finding("client", .ok, subject, "Entry \(names)\(note)")
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        String(describing: error)
+    }
+
+    /// Aligned text, one finding per line, with its fix under it.
+    public static func render(_ findings: [Finding]) -> String {
+        let width = findings.map(\.subject.count).max() ?? 0
+        var lines: [String] = []
+        for finding in findings {
+            let mark = switch finding.status { case .ok: "ok  "; case .warning: "warn"; case .failure: "FAIL"; case .skipped: "skip" }
+            let subject = finding.subject.padding(toLength: width, withPad: " ", startingAt: 0)
+            let named = finding.status == .ok ? "" : "  [\(finding.id)]"
+            lines.append("\(mark)  \(subject)  \(finding.detail)\(named)")
+            if let fix = finding.fix, finding.status != .ok {
+                lines.append("      " + String(repeating: " ", count: width) + "  Fix: \(fix)")
+            }
+        }
+        let failures = findings.filter { $0.status == .failure }.count
+        let warnings = findings.filter { $0.status == .warning }.count
+        lines.append("")
+        lines.append(failures == 0 && warnings == 0 ? "Everything checked is fine." : "\(failures) failure(s), \(warnings) warning(s).")
+        return lines.joined(separator: "\n")
+    }
+}

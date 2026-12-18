@@ -260,6 +260,41 @@ struct GeneratorTests {
         }
     }
 
+    @Test func legacyAppKitEntryIsFoundAndRestored() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let legacy = "import Cocoa\n\n@NSApplicationMain\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n"
+        try fixture.write("Sources/Timesheet/App.swift", legacy)
+        try fixture.add(hoursID, .read)
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.entry == .init(style: .attribute, appType: "AppDelegate", file: "Sources/Timesheet/App.swift",
+                                        attribute: "NSApplicationMain"))
+        #expect(fixture.read("Sources/Timesheet/App.swift") == "import Cocoa\n\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n")
+        #expect(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift")?.contains("AppDelegate.main()") == true)
+        let workspace = try fixture.workspace
+        let removed = try workspace.remove(name: "hoursLogged")
+        try workspace.apply(try workspace.plan(removed), manifest: removed)
+        #expect(fixture.read("Sources/Timesheet/App.swift") == legacy)
+    }
+
+    @Test func optionalResultsAreNullable() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Lookup.swift", """
+        /// The project code for a client, if there is one.
+        func projectCode(for client: String) -> String? { client == "Acme" ? "AC-1" : nil }
+
+        /// Row of a project, if it is listed.
+        func row(of project: String) -> Int? { nil }
+
+        """)
+        try fixture.add("Sources/Timesheet/Lookup.swift#projectCode(for:)", .read)
+        try fixture.add("Sources/Timesheet/Lookup.swift#row(of:)", .read)
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains("async throws -> String? in\n                    let client: String = try inputs.required(\"client\")\n                    return projectCode(for: client)"))
+        #expect(actions.contains("async throws -> Int? in"))
+    }
+
     @Test func removingTheLastActionRestoresTheApp() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -288,6 +323,16 @@ struct SourceEditTests {
         let text = "@main @MainActor struct A: App {}\n"
         #expect(removeMainAttribute(text, typeName: "A") == "@MainActor struct A: App {}\n")
         #expect(mainType(in: text) == "A")
+    }
+
+    @Test func legacyAppKitMainAttribute() {
+        // Xcode's AppKit template before Swift 5.10. `@main` on the same delegate class is equivalent.
+        let text = "import Cocoa\n\n@NSApplicationMain\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n"
+        #expect(mainType(in: text) == "AppDelegate")
+        #expect(mainAttribute(in: text) == "NSApplicationMain")
+        let removed = removeMainAttribute(text, typeName: "AppDelegate")
+        #expect(removed == "import Cocoa\n\nclass AppDelegate: NSObject, NSApplicationDelegate {}\n")
+        #expect(restoreMainAttribute(removed, typeName: "AppDelegate", attribute: "NSApplicationMain") == text)
     }
 
     @Test func mainSwiftInsertionIsIdempotent() {

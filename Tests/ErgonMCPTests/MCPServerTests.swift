@@ -217,3 +217,33 @@ extension MCPServerTests {
         #expect(large["isError"] == .bool(true) && large["structuredContent"] == nil)
     }
 }
+
+extension MCPServerTests {
+    @Test func optionalReadsReturnTheValueOrNull() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let reads: [DynamicTool] = [
+            .read("found", description: "A key") { Optional("greeting") },
+            .read("quoted", description: "A string that looks like null") { Optional("null") },
+            .read("missing", description: "No key") { String?.none },
+            .read("row", description: "A row") { Optional(3) },
+        ]
+        let server = try MCPServer(
+            actions: reads,
+            exposing: Set(reads.map(\.name)), receiptsURL: directory.appending(path: "test.jsonl"))
+        let list = try #require(
+            await server.handle(#"{"jsonrpc":"2.0","id":0,"method":"tools/list","params":{\#(metadata)}}"#))
+        #expect(list.contains(#""value":{"type":["string","null"]}"#))
+
+        func call(_ name: String) async throws -> [String: JSONValue] {
+            let line = #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{\#(metadata),"name":"\#(name)"}}"#
+            let reply = try #require(await server.handle(line))
+            let body = try JSONDecoder().decode([String: JSONValue].self, from: Data(reply.utf8))
+            guard case .object(let result) = body["result"] else { throw MCPServer.ConfigurationError.invalidSelection }
+            return result
+        }
+        #expect(try await call("found")["structuredContent"] == .object(["value": .string("greeting")]))
+        #expect(try await call("quoted")["structuredContent"] == .object(["value": .string("null")]))
+        #expect(try await call("missing")["structuredContent"] == .object(["value": .null]))
+        #expect(try await call("row")["structuredContent"] == .object(["value": .number(3)]))
+    }
+}

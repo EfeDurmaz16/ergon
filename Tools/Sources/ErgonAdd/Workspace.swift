@@ -124,9 +124,11 @@ public struct Workspace {
                 chosen = executables[0]
             }
             target = .init(kind: .swiftpm, name: chosen.name, path: chosen.path ?? "Sources/\(chosen.name)")
+        } else if let project = try xcodeProject() {
+            return try newXcodeManifest(request, project: project, dependency: dependency)
         } else {
             guard let folder = request.target else {
-                throw AddError("This is not a SwiftPM package. Pass --target <folder of the app's sources>, for example --target MyApp.")
+                throw AddError("This is neither a SwiftPM package nor a folder with an .xcodeproj. Pass --target <folder of the app's sources>, for example --target MyApp.")
             }
             target = .init(kind: .xcode, name: nil, path: folder.hasSuffix("/") ? String(folder.dropLast()) : folder)
         }
@@ -146,12 +148,13 @@ public struct Workspace {
         }
         for file in files {
             guard let text = read(file), stampState(text) == .foreign, let type = mainType(in: text) else { continue }
-            return .init(style: .attribute, appType: type, file: file)
+            let attribute = mainAttribute(in: text)
+            return .init(style: .attribute, appType: type, file: file, attribute: attribute == "main" ? nil : attribute)
         }
-        throw AddError("No @main type or main.swift found in \(manifest.target.path).")
+        throw AddError("No @main, @NSApplicationMain or @UIApplicationMain type, and no main.swift, found in \(manifest.target.path).")
     }
 
-    private func swiftFiles(in folder: String) -> [String] {
+    func swiftFiles(in folder: String) -> [String] {
         guard let enumerator = FileManager.default.enumerator(atPath: root + "/" + folder) else { return [] }
         var files: [String] = []
         while let item = enumerator.nextObject() as? String {
@@ -161,7 +164,7 @@ public struct Workspace {
         return files.sorted()
     }
 
-    private func checkInside(_ relative: String) throws {
+    func checkInside(_ relative: String) throws {
         let parts = relative.split(separator: "/")
         guard !relative.hasPrefix("/"), !parts.isEmpty, !parts.contains(".."), !parts.contains(".") else {
             throw AddError("\(relative) must be a folder inside the project, without .. or a leading /.")
@@ -171,7 +174,7 @@ public struct Workspace {
     // MARK: Scan
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
-        try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.name))
+        try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
     }
 
     // MARK: Add and remove
@@ -223,7 +226,7 @@ public struct Workspace {
                                           preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
@@ -303,7 +306,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.name).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.module).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -313,12 +316,14 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
-                let edited = active ? removeMainAttribute(text, typeName: appType) : restoreMainAttribute(text, typeName: appType)
+                let attribute = entry.attribute ?? "main"
+                let edited = active ? removeMainAttribute(text, typeName: appType)
+                    : restoreMainAttribute(text, typeName: appType, attribute: attribute)
                 change(entry.file, edited, note: active
-                    ? "@main moves from \(appType) to the generated ErgonEntry, which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
-                    : "@main goes back to \(appType) because no actions are left.")
+                    ? "@\(attribute) moves from \(appType) to the generated ErgonEntry\(attribute == "main" ? "" : " as @main"), which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
+                    : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
                 change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live), note: active
@@ -326,6 +331,10 @@ public struct Workspace {
                         : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")
             }
+        }
+
+        if let edit = try xcodeProjectChange(manifest, active: active, actionsPath: actionsPath, entryPath: entryPath) {
+            change(edit.path, edit.text, note: edit.note)
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
@@ -350,6 +359,7 @@ public struct Workspace {
             let full = root + "/" + change.path
             let allowed = full == root + "/" + ErgonManifest.fileName
                 || (manifest.target.kind == .swiftpm && full == root + "/Package.swift")
+                || (manifest.target.project.map { full == root + "/" + $0 + "/project.pbxproj" } ?? false)
                 || full.hasPrefix(targetRoot + "/")
             guard allowed else { throw AddError("Refusing to write \(change.path): outside the target folder.") }
             let directory = (full as NSString).deletingLastPathComponent
