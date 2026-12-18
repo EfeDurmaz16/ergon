@@ -1,0 +1,337 @@
+import Dispatch
+import Foundation
+
+#if canImport(Darwin)
+import Darwin
+
+/// The local channel between a running app and its own `<binary> mcp` relay.
+///
+/// The app listens on a Unix-domain socket in a private directory. The `mcp` process an AI client
+/// launches connects to it and copies bytes both ways. Authority stays in the app: the tools, the
+/// approval prompt and the receipt log all live there. The relay never decides anything.
+///
+/// Only a peer with the same user id is served, checked with `getpeereid`. A dropped connection
+/// cancels any write waiting for approval, so it is denied and receipted, never run.
+public enum LiveSocket {
+    public enum Failure: Error, Equatable, CustomStringConvertible {
+        /// `sun_path` holds 104 bytes including the terminator.
+        case pathTooLong(String)
+        /// The directory is not a private directory owned by this user.
+        case unsafeDirectory(String)
+        /// Another process already serves this socket.
+        case alreadyServing(String)
+        /// The peer runs as another user.
+        case foreignPeer(uid_t)
+        case system(String, Int32)
+
+        public var description: String {
+            switch self {
+            case .pathTooLong(let path): "Socket path is longer than 103 bytes: \(path)"
+            case .unsafeDirectory(let path): "Socket directory must be a 0700 directory owned by this user: \(path)"
+            case .alreadyServing(let path): "Another process already serves \(path)"
+            case .foreignPeer(let uid): "Refused a peer running as uid \(uid)"
+            case .system(let call, let code): "\(call) failed: \(String(cString: strerror(code)))"
+            }
+        }
+    }
+
+    /// `<base>/ergon-<uid>/<name>.sock`, where `base` defaults to the process temporary directory.
+    ///
+    /// A sandboxed app and its own binary launched as `mcp` share one container, so both ends
+    /// compute the same path. The directory is created with mode 0700 and checked on every call.
+    public static func path(for name: String, in base: URL? = nil) throws -> String {
+        let root = base ?? URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
+        let directory = root.appending(path: "ergon-\(getuid())", directoryHint: .isDirectory).path
+        let safe = name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        let path = directory + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        guard path.utf8.count < socketPathCapacity else { throw Failure.pathTooLong(path) }
+        if mkdir(directory, 0o700) != 0, errno != EEXIST { throw Failure.system("mkdir", errno) }
+        var info = stat()
+        guard lstat(directory, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
+            info.st_mode & 0o077 == 0
+        else { throw Failure.unsafeDirectory(directory) }
+        return path
+    }
+
+    /// Connect to a listening app. Throws if nothing listens there.
+    public static func connect(to path: String) throws -> Int32 {
+        var address = try address(path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw Failure.system("socket", errno) }
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard result == 0 else {
+            let code = errno
+            close(fd)
+            throw Failure.system("connect", code)
+        }
+        noSigPipe(fd)
+        return fd
+    }
+
+    /// The effective user id of the process on the other end.
+    public static func peerUID(_ fd: Int32) -> uid_t? {
+        var uid = uid_t()
+        var gid = gid_t()
+        return getpeereid(fd, &uid, &gid) == 0 ? uid : nil
+    }
+
+    /// Copy `input` to `socket` and `socket` to `output` until the app closes the connection or
+    /// `output` fails. Closing `input` half-closes the socket, which the app treats as a dropped
+    /// peer. Refuses a socket owned by another user. Blocks the calling thread.
+    public static func relay(socket fd: Int32, input: Int32, output: Int32) throws {
+        defer { close(fd) }
+        guard let uid = peerUID(fd) else { throw Failure.system("getpeereid", errno) }
+        guard uid == getuid() else { throw Failure.foreignPeer(uid) }
+        let upstream = Thread {
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while true {
+                let count = read(input, &buffer, buffer.count)
+                if count < 0, errno == EINTR { continue }
+                guard count > 0, writeAll(fd, buffer, count) else { break }
+            }
+            shutdown(fd, SHUT_WR)
+        }
+        upstream.start()
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0, writeAll(output, buffer, count) else { return }
+        }
+    }
+
+    // MARK: Internals
+
+    static let socketPathCapacity = MemoryLayout.size(ofValue: sockaddr_un().sun_path)
+
+    static func address(_ path: String) throws -> sockaddr_un {
+        var address = sockaddr_un()
+        let bytes = Array(path.utf8)
+        guard bytes.count < socketPathCapacity else { throw Failure.pathTooLong(path) }
+        address.sun_family = sa_family_t(AF_UNIX)
+        address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            raw.copyBytes(from: bytes)
+            raw[bytes.count] = 0
+        }
+        return address
+    }
+
+    static func noSigPipe(_ fd: Int32) {
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+    }
+
+    @discardableResult
+    static func writeAll(_ fd: Int32, _ bytes: [UInt8], _ count: Int) -> Bool {
+        var offset = 0
+        while offset < count {
+            let written = bytes.withUnsafeBytes { write(fd, $0.baseAddress! + offset, count - offset) }
+            if written < 0, errno == EINTR { continue }
+            guard written > 0 else { return false }
+            offset += written
+        }
+        return true
+    }
+}
+
+/// The app side of ``LiveSocket``. Serves one client at a time on the main actor.
+///
+/// Reads come off a dispatch source on the main queue and never block, and writes go out on a
+/// private serial queue, so the UI keeps running while a client waits for an answer.
+@MainActor
+public final class LiveSocketServer {
+    public let path: String
+    public private(set) var isStopped = false
+
+    private let server: MCPServer
+    private let listener: Int32
+    private let source: DispatchSourceRead
+    private let acceptPeer: @Sendable (uid_t) -> Bool
+    private var connection: LiveConnection?
+
+    init(server: MCPServer, path: String, acceptPeer: @escaping @Sendable (uid_t) -> Bool) throws {
+        self.server = server
+        self.path = path
+        self.acceptPeer = acceptPeer
+        var address = try LiveSocket.address(path)
+        // A live listener means another copy of the app is running. Never steal its socket.
+        if let fd = try? LiveSocket.connect(to: path) {
+            close(fd)
+            throw LiveSocket.Failure.alreadyServing(path)
+        }
+        unlink(path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw LiveSocket.Failure.system("socket", errno) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0, chmod(path, 0o600) == 0, listen(fd, 8) == 0,
+            fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) == 0
+        else {
+            let code = errno
+            close(fd)
+            unlink(path)
+            throw LiveSocket.Failure.system("listen", code)
+        }
+        listener = fd
+        source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.acceptPending() } }
+        source.setCancelHandler { close(fd) }
+        source.resume()
+    }
+
+    /// Stop listening, drop the current client and remove the socket file.
+    /// A write waiting for approval is cancelled, so it is denied.
+    public func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        source.cancel()
+        unlink(path)
+        connection?.drop()
+    }
+
+    deinit {
+        source.cancel()
+        unlink(path)
+    }
+
+    /// True while a client is connected.
+    public var hasClient: Bool { connection != nil }
+
+    private func acceptPending() {
+        while true {
+            let fd = accept(listener, nil, nil)
+            guard fd >= 0 else { return }
+            // The accepted socket must block: reads only run when the source says data is ready.
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK)
+            LiveSocket.noSigPipe(fd)
+            guard let uid = LiveSocket.peerUID(fd), acceptPeer(uid) else {
+                close(fd)
+                continue
+            }
+            guard connection == nil, !isStopped else {
+                let busy = #"{"jsonrpc":"2.0","id":null,"error":{"code":-32001,"message":"Another client is connected."}}"#
+                let bytes = Array((busy + "\n").utf8)
+                DispatchQueue.global().async {
+                    LiveSocket.writeAll(fd, bytes, bytes.count)
+                    close(fd)
+                }
+                continue
+            }
+            server.resetSession()
+            connection = LiveConnection(fd: fd, server: server) { [weak self] in self?.connection = nil }
+        }
+    }
+}
+
+/// One client. Lines in, responses out, and cancellation when the peer goes away.
+@MainActor
+private final class LiveConnection {
+    private let fd: Int32
+    private let source: DispatchSourceRead
+    private let output = DispatchQueue(label: "dev.ergon.live-socket.output")
+    private let continuation: AsyncStream<String>.Continuation
+    private var buffer: [UInt8] = []
+    private var task: Task<Void, Never>?
+    private var closed = false
+    /// Larger lines are a broken or hostile peer, not a request.
+    private let maximumLine = 8 << 20
+
+    init(fd: Int32, server: MCPServer, ended: @escaping @MainActor () -> Void) {
+        self.fd = fd
+        let (lines, continuation) = AsyncStream.makeStream(of: String.self)
+        self.continuation = continuation
+        source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
+        let output = output
+        // Close only after queued responses are written, so a reused descriptor is never written to.
+        source.setCancelHandler { output.async { close(fd) } }
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.readable() } }
+        source.resume()
+        task = Task { @MainActor [weak self] in
+            for await line in lines {
+                guard let response = await server.handle(line) else { continue }
+                self?.send(response)
+            }
+            self?.source.cancel()
+            ended()
+        }
+    }
+
+    /// End the session. A pending approval sees a cancelled task and denies.
+    func drop() {
+        guard !closed else { return }
+        closed = true
+        continuation.finish()
+        task?.cancel()
+        shutdown(fd, SHUT_RDWR)
+        // Stop reading now. An EOF stays readable and would spin the main queue.
+        source.cancel()
+    }
+
+    private func readable() {
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        let count = read(fd, &chunk, chunk.count)
+        if count < 0, errno == EINTR || errno == EAGAIN { return }
+        guard count > 0, !closed else { return drop() }
+        buffer.append(contentsOf: chunk[0..<count])
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            let line = String(decoding: buffer[..<newline], as: UTF8.self)
+            buffer.removeSubrange(...newline)
+            continuation.yield(line.hasSuffix("\r") ? String(line.dropLast()) : line)
+        }
+        if buffer.count > maximumLine { drop() }
+    }
+
+    private func send(_ response: String) {
+        guard !closed else { return }
+        let bytes = Array((response + "\n").utf8)
+        let fd = fd
+        output.async { LiveSocket.writeAll(fd, bytes, bytes.count) }
+    }
+}
+
+extension MCPServer {
+    /// Serve this server to the app's own `mcp` relay over a Unix-domain socket.
+    ///
+    /// Call it on the main actor once the app has launched, and keep the returned value. Pair it
+    /// with `serveIfRequested(..., liveSocket:)` using the same `socketName`. The default path is
+    /// `<TMPDIR>/ergon-<uid>/<socketName>.sock`; pass `directory` to choose another base.
+    public func serveOverSocket(named socketName: String, in directory: URL? = nil) throws -> LiveSocketServer {
+        try serveOverSocket(named: socketName, in: directory) { $0 == getuid() }
+    }
+
+    func serveOverSocket(
+        named socketName: String, in directory: URL?, acceptPeer: @escaping @Sendable (uid_t) -> Bool
+    ) throws -> LiveSocketServer {
+        try LiveSocketServer(
+            server: self, path: LiveSocket.path(for: socketName, in: directory), acceptPeer: acceptPeer)
+    }
+
+    /// Build a server with the same rules as `serveIfRequested` and serve it on the socket.
+    /// The receipt log is the app's own, so receipts from the live socket and from a fallback
+    /// `mcp` process land in the same directory.
+    public static func serveOverSocket(
+        name: String,
+        socketName: String? = nil,
+        actions: [DynamicTool],
+        reads: Set<String>,
+        writes: Set<String> = [],
+        receiptContent: ReceiptContent = .digests,
+        receiptsDirectory: URL? = nil,
+        confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
+    ) throws -> LiveSocketServer {
+        let server = try MCPServer(
+            name: name, actions: actions, exposing: reads, allowingWrites: writes,
+            receiptsURL: receiptsURL(for: name, in: receiptsDirectory), receiptContent: receiptContent,
+            confirmWrite: confirmWrite)
+        return try server.serveOverSocket(named: socketName ?? name)
+    }
+}
+#endif

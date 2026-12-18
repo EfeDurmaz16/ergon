@@ -15,6 +15,9 @@ public final class MCPServer {
     private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
     private var writing = false
+    /// When set, every tool call fails with this text before anything runs. The `mcp` relay
+    /// uses it when the app it fronts is not running.
+    package var unavailableMessage: String?
     private let modern = "2026-07-28"
     private let legacy = "2025-11-25"
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
@@ -57,6 +60,11 @@ public final class MCPServer {
         }
         runtime = try ActionRuntime(
             actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL, content: receiptContent)
+    }
+
+    /// Forget the legacy handshake, for a new peer on the same server.
+    func resetSession() {
+        handshake = .new
     }
 
     /// Pass one JSON-RPC line at a time. Notifications do not produce responses.
@@ -134,7 +142,10 @@ public final class MCPServer {
                 return failure(id, -32602, "Expected an arguments object")
             }
             let text: String
-            if !Self.accepts(arguments, schema: tool.inputSchema) {
+            if let unavailableMessage {
+                result["isError"] = .bool(true)
+                text = unavailableMessage
+            } else if !Self.accepts(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
                 text = "Arguments do not match the tool schema."
             } else if tool.effect == .irreversible {

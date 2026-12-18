@@ -1,6 +1,14 @@
 import Foundation
 
 extension MCPServer {
+    /// What the `mcp` relay does when the app behind `liveSocket` is not running.
+    public enum LiveFallback: Sendable, Equatable {
+        /// List every tool, and fail each call with a message that says to open the app.
+        case refuse
+        /// Serve the reads from this process. Writes are not listed.
+        case readsOnly
+    }
+
     /// Serve the selected actions over stdio when the app binary is launched as `<binary> mcp`.
     ///
     /// Call this first in a custom entry point, before any AppKit or SwiftUI setup:
@@ -26,6 +34,11 @@ extension MCPServer {
     ///
     /// `prepare` runs once on the main actor before the first request, for async setup such as
     /// loading the app's store. If it throws, the server exits with the error on stderr.
+    ///
+    /// With `liveSocket`, the process first connects to the running app, which serves the same
+    /// name with `serveOverSocket`, and only relays bytes. The app then owns the tools, the
+    /// approval prompt and the receipts, and `actions` is never evaluated here. If the app is not
+    /// running, `whenAppIsClosed` decides what this process serves, and stderr says which.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
@@ -34,6 +47,8 @@ extension MCPServer {
         arguments: [String] = CommandLine.arguments,
         receiptContent: ReceiptContent = .digests,
         receiptsDirectory: URL? = nil,
+        liveSocket: String? = nil,
+        whenAppIsClosed: LiveFallback = .refuse,
         prepare: @escaping @MainActor @Sendable () async throws -> Void = {},
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
@@ -43,6 +58,30 @@ extension MCPServer {
             fail("Usage: \(name) mcp [--check]. Unexpected: \(options.joined(separator: " "))")
         }
         guard Thread.isMainThread else { fail("Call serveIfRequested from the main thread.") }
+        var writes = writes
+        var unavailable: String?
+        #if canImport(Darwin)
+        if let liveSocket, options.isEmpty {
+            do {
+                let path = try LiveSocket.path(for: liveSocket)
+                if let fd = try? LiveSocket.connect(to: path) {
+                    note("Relaying to the running \(name) app at \(path).")
+                    try LiveSocket.relay(socket: fd, input: STDIN_FILENO, output: STDOUT_FILENO)
+                    exit(0)
+                }
+            } catch {
+                fail("Cannot reach the running \(name) app. \(error)")
+            }
+            switch whenAppIsClosed {
+            case .refuse:
+                unavailable = "\(name) is not running. Open it and try again."
+                note("\(name) is not running. Listing its tools; every call fails until it is open.")
+            case .readsOnly:
+                writes = []
+                note("\(name) is not running. Serving reads only from this process.")
+            }
+        }
+        #endif
         let actions = actions()
         let names = MainActor.assumeIsolated { validate(actions, reads: reads, writes: writes) }
         if options == ["--check"] {
@@ -62,6 +101,7 @@ extension MCPServer {
                 server = try MCPServer(
                     name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts,
                     receiptContent: receiptContent, confirmWrite: confirmWrite)
+                server.unavailableMessage = unavailable
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
             }
@@ -129,6 +169,10 @@ extension MCPServer {
             }
         }
         return catalog.map(\.name).filter(selected.contains)
+    }
+
+    private nonisolated static func note(_ message: String) {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
     }
 
     private nonisolated static func fail(_ message: String) -> Never {
