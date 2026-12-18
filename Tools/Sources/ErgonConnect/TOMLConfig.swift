@@ -58,6 +58,29 @@ public enum TOMLConfig {
         return lines.joined(separator: "\n")
     }
 
+    /// The text without the table of `name`, or nil when there is none. `exact` and a nil
+    /// `text` mean what they mean in ``JSONConfig/remove(_:in:type:)``. A feature flag that
+    /// `enableFeature` turned on is a Codex setting and stays.
+    public static func remove(_ name: String, in text: String) -> (text: String?, exact: Bool)? {
+        let lines = split(text)
+        guard let table = tables(lines).last(where: { $0.path == [serversKey, name] }) else { return nil }
+        let body = Body(lines: lines, table: table)
+        let entry = body.command?.value.map { ServerEntry(name: name, command: $0, args: body.args?.value ?? []) }
+        func proves(_ candidate: String?) -> Bool {
+            guard let entry else { return false }
+            return (try? upsert(entry, in: candidate)) == text
+        }
+        if proves(nil) { return (nil, true) }
+        let head = lines[..<table.header].joined(separator: "\n")
+        let tail = table.end < lines.count ? lines[table.end...].joined(separator: "\n") : ""
+        // `upsert` pads the end of the file with up to two line breaks before its table.
+        var heads = [head]
+        for _ in 0..<2 where heads.last!.hasSuffix("\n") { heads.append(String(heads.last!.dropLast())) }
+        for candidate in heads.map({ $0 + tail }) where proves(candidate) { return (candidate, true) }
+        let joined = head.isEmpty || tail.isEmpty ? head + tail : head + "\n" + tail
+        return (joined, false)
+    }
+
     // MARK: Feature flags
 
     /// Codex re-lists an open session's tools on `tools/list_changed` only with this feature

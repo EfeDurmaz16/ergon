@@ -176,6 +176,21 @@ To undo, copy the backup over the file, or delete the entry.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
 
+### Taking the entry out again
+
+```sh
+ergon connect codex --remove            # the catalog entry
+ergon connect cursor --remove --per-app # this project's own entry
+```
+
+The diff is shown and the file is backed up first, as when adding. When the file is otherwise as
+`ergon connect` left it, it goes back byte for byte to what it was, and a file that connect
+created is deleted. This holds after an update too. Two things cannot be known afterwards, and the
+simpler start is restored: a file that held only `{}` or an empty `mcpServers` object reads the
+same as no file, and a Codex file gets one final line break. An entry you changed by hand, or one
+with other entries added after it, is cut on its own and the command says so. A Codex feature
+flag set by `--live-list` stays.
+
 ### Check the catalog entry without a model
 
 `ergon connect` adds one entry that starts `ergon catalog mcp`. To see that a client would get

@@ -263,3 +263,90 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
     }
     return edits.isEmpty ? text : splice(text, edits.map { (start: $0.0, end: $0.1, replacement: $0.2) })
 }
+
+// MARK: Taking the ergon dependency back out
+
+/// The inverse of ``addErgonDependency``. `exact` is true when adding the dependency to the
+/// returned text gives `text` back byte for byte, which is what "as it was before ergon" means.
+/// When no such text is found (the lines were edited by hand since), the ergon lines are cut the
+/// plain way and `exact` is false. Returns `text` itself when there is nothing of ergon in it.
+func removeErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil) -> (text: String, exact: Bool) {
+    let finder = CallFinder()
+    finder.walk(Parser.parse(source: text))
+    let bytes = Array(text.utf8)
+    typealias Cut = (start: Int, end: Int)
+    func isSpace(_ byte: UInt8) -> Bool { byte == 0x20 || byte == 0x0A || byte == 0x09 || byte == 0x0D }
+
+    /// Ways to cut one array element, the plain one first.
+    func cuts(_ element: ArrayElementSyntax) -> [Cut] {
+        let start = element.expression.positionAfterSkippingLeadingTrivia.utf8Offset
+        let end = element.expression.endPositionBeforeTrailingTrivia.utf8Offset
+        var gap = start
+        while gap > 0, isSpace(bytes[gap - 1]) { gap -= 1 }
+        var lefts = [gap, start]
+        if gap > 0, bytes[gap - 1] == UInt8(ascii: ",") { lefts.append(gap - 1) }
+        var afterComma = end
+        if afterComma < bytes.count, bytes[afterComma] == UInt8(ascii: ",") { afterComma += 1 }
+        var afterSpace = afterComma
+        while afterSpace < bytes.count, isSpace(bytes[afterSpace]) { afterSpace += 1 }
+        var result: [Cut] = []
+        for right in [afterComma, end, afterSpace] { for left in lefts where !result.contains(where: { $0 == (left, right) }) { result.append((left, right)) } }
+        return result
+    }
+    func folder(_ path: String) -> String {
+        URL(fileURLWithPath: path.hasPrefix("/") || root == nil ? path : root! + "/" + path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    var packageCuts: [Cut] = []
+    if let package = finder.calls.first(where: { functionName($0) == "Package" }) {
+        let arguments = Array(package.arguments)
+        if let index = arguments.firstIndex(where: { $0.label?.text == "dependencies" }),
+           let array = arguments[index].expression.as(ArrayExprSyntax.self) {
+            let key = dependency.path ?? dependency.url ?? ""
+            let mine = array.elements.first { element in
+                guard let call = element.expression.as(FunctionCallExprSyntax.self), functionName(call) == "package" else { return false }
+                if !key.isEmpty, element.trimmedDescription.contains(literal(key)) { return true }
+                guard let wanted = dependency.path, root != nil,
+                      let written = call.arguments.first(where: { $0.label?.text == "path" }).flatMap({ stringValue($0.expression) }) else { return false }
+                return folder(written) == folder(wanted)
+            }
+            if let mine {
+                packageCuts = cuts(mine)
+                // The whole argument, as ergon writes it in front of the next one.
+                if array.elements.count == 1, index + 1 < arguments.count, let label = arguments[index].label, let next = arguments[index + 1].label {
+                    packageCuts.append((label.positionAfterSkippingLeadingTrivia.utf8Offset, next.positionAfterSkippingLeadingTrivia.utf8Offset))
+                }
+            }
+        }
+    }
+    var productCuts: [Cut] = []
+    if let target = finder.calls.first(where: { call in
+        ["target", "executableTarget"].contains(functionName(call))
+            && call.arguments.first(where: { $0.label?.text == "name" }).flatMap({ stringValue($0.expression) }) == targetName
+    }) {
+        let arguments = Array(target.arguments)
+        if let index = arguments.firstIndex(where: { $0.label?.text == "dependencies" }),
+           let array = arguments[index].expression.as(ArrayExprSyntax.self),
+           let mine = array.elements.first(where: { $0.trimmedDescription.contains("\"ErgonMCP\"") }) {
+            productCuts = cuts(mine)
+            // `, dependencies: [product]` after the argument before it.
+            if array.elements.count == 1, index > 0 {
+                productCuts.append((arguments[index - 1].expression.endPositionBeforeTrailingTrivia.utf8Offset,
+                                    array.endPositionBeforeTrailingTrivia.utf8Offset))
+            }
+        }
+    }
+    guard !packageCuts.isEmpty || !productCuts.isEmpty else { return (text, true) }
+    func without(_ package: Cut?, _ product: Cut?) -> String {
+        splice(text, [package, product].compactMap { $0 }.map { (start: $0.start, end: $0.end, replacement: "") })
+    }
+    let packages: [Cut?] = packageCuts.isEmpty ? [nil] : packageCuts
+    let products: [Cut?] = productCuts.isEmpty ? [nil] : productCuts
+    for package in packages {
+        for product in products {
+            let candidate = without(package, product)
+            if (try? addErgonDependency(candidate, targetName: targetName, dependency: dependency, root: root)) == text { return (candidate, true) }
+        }
+    }
+    return (without(packages[0], products[0]), false)
+}

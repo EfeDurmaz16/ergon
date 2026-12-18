@@ -41,6 +41,7 @@ usage:
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
+  ergon connect <client>... --remove [--per-app] [--project path] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
@@ -161,6 +162,9 @@ usage:
             are left byte for byte; a second run changes nothing. With no client, shows each one.
             --live-list also sets Codex's features.mcp_tool_list_changed, so an open Codex session
             sees an app you allow later. Codex ships it off and marks it as in development.
+            --remove takes the entry out again (the catalog entry, or with --per-app this
+            project's). When the file is otherwise as connect left it, it goes back byte for byte
+            to what it was, and a file connect created is deleted. A Codex feature flag stays.
   bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
             and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
             (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).
