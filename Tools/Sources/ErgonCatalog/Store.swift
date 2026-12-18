@@ -48,8 +48,8 @@ public struct AppEntry: Codable, Equatable, Sendable {
     }
 }
 
-/// What `--launch` pins: how to open the app (`open -b <bundleID>`, else `open <appPath>`) and the
-/// socket that shows it is ready. A registration that changes any of these loses the launch grant.
+/// What `--launch` pins: how to open the app (`open <appPath>` while it is there, else
+/// `open -b <bundleID>`) and the socket that shows it is ready. A registration that changes any of these loses the launch grant.
 public struct LaunchTarget: Codable, Equatable, Sendable {
     public var bundleID: String?
     public var appPath: String?
@@ -62,7 +62,15 @@ public struct LaunchTarget: Codable, Equatable, Sendable {
     }
 
     /// Arguments for `/usr/bin/open`.
+    /// The pinned app path while a bundle is there, else the bundle id. The path opens the exact
+    /// copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and
+    /// every `ergon build` copy of an app shares one `.ergon-test` id.
     public var openArguments: [String] {
+        var isFolder: ObjCBool = false
+        if let appPath, appPath.hasPrefix("/"),
+           FileManager.default.fileExists(atPath: appPath, isDirectory: &isFolder), isFolder.boolValue {
+            return [appPath]
+        }
         if let bundleID { return ["-b", bundleID] }
         return [appPath ?? ""]
     }

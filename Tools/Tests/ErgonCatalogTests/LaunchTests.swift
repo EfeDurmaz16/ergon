@@ -195,6 +195,19 @@ struct LaunchTests {
         #expect(!AppLauncher.socketAccepts(socketPath))
     }
 
+    /// The exact copy the grant pinned opens. LaunchServices does not resolve a bundle id for an
+    /// app under /tmp, and several test builds share one `.ergon-test` id, so `open -b` could
+    /// fail or pick another copy. The bundle id is the fallback once the app was moved.
+    @Test func theRegisteredCopyOpensByItsPathWhileItIsThere() throws {
+        let app = "/tmp/ergon-open-\(UInt32.random(in: 0...UInt32.max))/Fake.app"
+        try FileManager.default.createDirectory(atPath: app, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: (app as NSString).deletingLastPathComponent) }
+        #expect(LaunchTarget(bundleID: "dev.ergon.fake", appPath: app, socket: "/s").openArguments == [app])
+        try FileManager.default.removeItem(atPath: app)
+        #expect(LaunchTarget(bundleID: "dev.ergon.fake", appPath: app, socket: "/s").openArguments == ["-b", "dev.ergon.fake"])
+        #expect(LaunchTarget(bundleID: nil, appPath: app, socket: "/s").openArguments == [app])
+    }
+
     /// A sandboxed app listens in its container, `~/Library/Containers/<bundle id>/Data/tmp`,
     /// which is often longer than the 104 bytes of `sun_path`.
     @Test func aSocketPathLongerThanSunPathIsProbed() throws {

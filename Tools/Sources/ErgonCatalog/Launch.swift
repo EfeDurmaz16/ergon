@@ -3,7 +3,7 @@ import Foundation
 
 /// How `ergon catalog mcp` opens a closed app for a write allowed with `--launch`.
 public enum AppLauncher {
-    /// `/usr/bin/open -b <bundle id>`, or `open <app path>`. Returns when `open` exits.
+    /// `/usr/bin/open` with ``LaunchTarget/openArguments``. Returns when `open` exits.
     ///
     /// Not `open -g`: the approval prompt is a sheet on the app's window, and the sheet does not
     /// bring the app forward by itself (only the standalone panel, for an app without a visible
