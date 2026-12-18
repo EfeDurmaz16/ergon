@@ -98,12 +98,27 @@ extension CodeGenerator {
     /// The `SchemaProperty` expression for one input. Objects list their properties on their own lines.
     func schemaEntry(_ plan: InputPlan) -> String {
         let optional = plan.mode == .required ? "" : ", optional: true"
-        let limits = plan.limit.map { ", limits: " + limitsLiteral($0) } ?? ""
+        let limits = publishedLimit(plan).map { ", limits: " + limitsLiteral($0) } ?? ""
         if let choices = plan.choices {
             return ".choice(\(literal(plan.json)), [\(choices.map(literal).joined(separator: ", "))]\(optional)\(limits))"
         }
         return (try? property(plan.json, plan.type, optional: plan.mode != .required, limits: limits, depth: 0))
             ?? ".input(\(literal(plan.json)), \(plan.swiftType).self\(optional)\(limits))"
+    }
+
+    /// The range of an integer type narrower than `Int`, so the schema says what the conversion takes.
+    private static let integerBounds: [String: (Double, Double?)] = [
+        "Int8": (-128, 127), "Int16": (-32768, 32767), "Int32": (-2_147_483_648, 2_147_483_647),
+        "UInt8": (0, 255), "UInt16": (0, 65535), "UInt32": (0, 4_294_967_295), "UInt": (0, nil), "UInt64": (0, nil),
+    ]
+
+    /// The developer's limit, narrowed to what the Swift type can hold.
+    private func publishedLimit(_ plan: InputPlan) -> ErgonManifest.Limit? {
+        guard !plan.isArray, let (low, high) = Self.integerBounds[plan.valueType] else { return plan.limit }
+        var limit = plan.limit ?? .init()
+        limit.minimum = max(limit.minimum ?? low, low)
+        if let high { limit.maximum = min(limit.maximum ?? high, high) }
+        return limit
     }
 
     /// The types `.input(name, T.self)` describes by itself.
@@ -216,7 +231,7 @@ extension CodeGenerator {
         let method = required ? "required" : "optional"
         let mark = required ? "" : "?"
         let name = literal(plan.json)
-        let invalid = "throw ErgonError.generation(\(literal("Invalid argument: " + plan.json + ".")))"
+        let invalid = "throw InputRejected(\(literal(plan.json + " is not a value \(plan.valueType) can hold.")))"
         let raw = plan.variable + "Raw"
         switch plan.conversion {
         case .none:

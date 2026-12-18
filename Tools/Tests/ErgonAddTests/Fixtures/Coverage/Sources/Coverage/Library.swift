@@ -1,0 +1,101 @@
+import Foundation
+
+struct Address: Codable, Sendable {
+    var city: String
+    var zip: String?
+}
+
+enum Priority: String, Codable, Sendable, CaseIterable {
+    case low, high
+}
+
+struct Entry: Codable, Sendable {
+    var project: String
+    var minutes: Int
+    var start: Date
+    var link: URL?
+    var id: UUID
+    var tags: [String]
+    var priority: Priority
+    var address: Address?
+
+    enum CodingKeys: String, CodingKey {
+        case project, minutes, start = "started_at", link, id, tags, priority, address
+    }
+}
+
+struct Summary: Codable, Sendable {
+    var project: String
+    var hours: Double
+    var finished: Date
+    var entry: Entry
+    var notes: [String]?
+}
+
+struct Library: Sendable {
+    init() {}
+
+    /// The same time on the next day.
+    func dayAfter(_ date: Date) -> Date { date.addingTimeInterval(86_400) }
+
+    func host(of url: URL) -> String { url.host ?? "none" }
+
+    func folder(of file: URL) -> URL { file.deletingLastPathComponent() }
+
+    func echo(id: UUID) -> UUID { id }
+
+    func greet(name: String?, times: Int?) -> String {
+        Array(repeating: "hi \(name ?? "you")", count: times ?? 1).joined(separator: ", ")
+    }
+
+    func summarize(entry: Entry) -> Summary {
+        Summary(
+            project: entry.project, hours: Double(entry.minutes) / 60,
+            finished: entry.start.addingTimeInterval(Double(entry.minutes) * 60), entry: entry,
+            notes: entry.address.map { [$0.city] })
+    }
+
+    func total(entries: [Entry]) -> Int { entries.reduce(0) { $0 + $1.minutes } }
+
+    func find(project: String) -> Entry? {
+        guard project == "Acme" else { return nil }
+        return Entry(
+            project: "Acme", minutes: 90, start: Date(timeIntervalSince1970: 0), link: URL(string: "https://acme.test/a"),
+            id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!, tags: ["x"], priority: .high, address: nil)
+    }
+
+    func slow(_ count: Int) async throws -> Int {
+        try await Task.sleep(for: .milliseconds(1))
+        return count * 2
+    }
+
+    @MainActor func onMain(_ text: String) -> String { text.uppercased() }
+
+    func small(_ value: Int32, ratio: Float) -> Double { Double(value) * Double(ratio) }
+
+    func latest(_ dates: [Date]) -> Date? { dates.max() }
+
+    func rank(_ levels: [Priority]) -> Priority { levels.contains(.high) ? .high : .low }
+}
+
+actor Counter {
+    private var value = 0
+    init() {}
+
+    func bump(by amount: Int) -> Int {
+        value += amount
+        return value
+    }
+}
+
+final class Remote: Sendable {
+    init() async throws {}
+
+    func ping() async throws -> String { "pong" }
+}
+
+@MainActor final class Board {
+    init() {}
+
+    func title() -> String { "Board" }
+}
