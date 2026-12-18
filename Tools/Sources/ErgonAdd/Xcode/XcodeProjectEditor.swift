@@ -148,6 +148,10 @@ enum XcodeProjectEditor {
         var remotePackages: [String] = []
         /// `PRODUCT_BUNDLE_IDENTIFIER` of every other target, as written, by target name.
         var otherBundleIDs: [String: String] = [:]
+        /// `CODE_SIGN_IDENTITY` (or its `[sdk=macosx*]` form), as written.
+        var identity: String?
+        /// `PROVISIONING_PROFILE_SPECIFIER` or `PROVISIONING_PROFILE`, as written.
+        var profile: String?
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -189,7 +193,9 @@ enum XcodeProjectEditor {
                        remotePackages: remote,
                        otherBundleIDs: Dictionary(root.targets.filter { $0 !== target }.compactMap { other in
                            setting("PRODUCT_BUNDLE_IDENTIFIER", of: other).map { (other.name, $0) }
-                       }, uniquingKeysWith: { first, _ in first }))
+                       }, uniquingKeysWith: { first, _ in first }),
+                       identity: setting("CODE_SIGN_IDENTITY[sdk=macosx*]") ?? setting("CODE_SIGN_IDENTITY"),
+                       profile: setting("PROVISIONING_PROFILE_SPECIFIER") ?? setting("PROVISIONING_PROFILE"))
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output

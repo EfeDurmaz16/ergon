@@ -40,6 +40,7 @@ extension Workspace {
             parts.append("CODE_SIGNING_ALLOWED=NO")
             let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
             notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
+            if let dropped = xcodeDroppedEntitlements(project: project, target: name) { notes.append(dropped) }
         }
         parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(root + "/" + Self.xcodeBuildFolder), "build"]
         return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
@@ -240,6 +241,16 @@ extension Workspace {
               let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
         var reasons: [String] = []
         if let team = info.team { reasons.append("signs with team \(team) (DEVELOPMENT_TEAM), which needs that team's certificate") }
+        if let identity = info.identity, !Self.localIdentities.contains(identity), !identity.contains("$") {
+            reasons.append("signs as \"\(identity)\" (CODE_SIGN_IDENTITY), which needs that certificate in your keychain")
+        }
+        if let profile = info.profile, !profile.contains("$") {
+            reasons.append("uses the provisioning profile \(profile), which is installed only on its author's Macs")
+        }
+        let restricted = xcodeEntitlements(info, project: project).filter(Self.needsProfile)
+        if info.team == nil, !restricted.isEmpty {
+            reasons.append("has entitlements that need a team's provisioning profile (\(restricted.joined(separator: ", ")))")
+        }
         if let framework = info.embeddedFrameworks.first {
             reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
@@ -253,6 +264,43 @@ extension Workspace {
         }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID, info.otherBundleIDs)
+    }
+
+    /// Identities that sign without a certificate from Apple.
+    static let localIdentities: Set<String> = ["", "-", "Sign to Run Locally"]
+
+    /// Whether macOS lets only a binary signed with a team's provisioning profile carry `key`:
+    /// iCloud, push, associated domains, keychain sharing and the other `com.apple.developer` ones.
+    static func needsProfile(_ key: String) -> Bool {
+        key.hasPrefix("com.apple.developer.") || key == "keychain-access-groups" || key == "com.apple.application-identifier"
+    }
+
+    /// The keys of the target's entitlements file, sorted. Empty when it has none or it is missing.
+    func xcodeEntitlements(_ info: XcodeProjectEditor.Signing, project: String) -> [String] {
+        guard let file = info.entitlements, !file.contains("$") else { return [] }
+        let folder = (project as NSString).deletingLastPathComponent
+        guard let text = read(folder.isEmpty ? file : folder + "/" + file),
+              let plist = try? PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { return [] }
+        return plist.keys.sorted()
+    }
+
+    /// What an unsigned test build of the target leaves out of its entitlements file, and why.
+    func xcodeDroppedEntitlements(project: String, target: String) -> String? {
+        guard let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: target), let file = info.entitlements else { return nil }
+        let keys = xcodeEntitlements(info, project: project)
+        guard !keys.isEmpty else { return nil }
+        let restricted = keys.filter(Self.needsProfile)
+        let sandbox = keys.filter { $0 == "com.apple.security.app-sandbox" }
+        let runtime = keys.filter { $0.hasPrefix("com.apple.security.cs.") }
+        let rest = keys.filter { !restricted.contains($0) && !sandbox.contains($0) && !runtime.contains($0) }
+        var parts: [String] = []
+        func list(_ keys: [String]) -> String { keys.joined(separator: ", ") + (keys.count == 1 ? " is" : " are") }
+        if !restricted.isEmpty { parts.append("\(restricted.joined(separator: ", ")) need\(restricted.count == 1 ? "s" : "") your team's provisioning profile, so the app cannot use them in this build") }
+        if !sandbox.isEmpty { parts.append("the App Sandbox is off, so receipts go where `ergon call` and `ergon log` look") }
+        if !runtime.isEmpty { parts.append("\(list(runtime))\(runtime.count == 1 ? " a" : "") hardened runtime exception\(runtime.count == 1 ? "" : "s"), and the build has no hardened runtime") }
+        if !rest.isEmpty { parts.append("\(rest.joined(separator: ", ")) only open\(rest.count == 1 ? "s" : "") the sandbox, which is off") }
+        return "Unsigned, the build has none of the entitlements in \((file as NSString).lastPathComponent): " + parts.joined(separator: "; ") + ". The project's signing settings stay as they are; only the command line differs."
     }
 
     /// Inside `xcodeBuildFolder`: where the build line resolves Swift packages.

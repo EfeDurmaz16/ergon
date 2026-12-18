@@ -161,6 +161,7 @@ let shapes: [(name: String, id: String, tool: String)] = [
     ("Helpers", "Helpers/Lines.swift#lineCount(of:)", "lineCount"),          // a share extension and a login item app
     ("Tuisted", "App/Sources/Initials.swift#initials(of:)", "initials"),     // Tuist shape: App/Sources, Derived/, Info.plist file
     ("Reader", "ReaderKit/Summary.swift#summary(of:)", "summary"),           // the action is in a framework target the app embeds
+    ("Signed", "Signed/Totals.swift#total(of:)", "total"),                   // a team, Developer ID, a profile, paid entitlements
 ]
 
 /// Every Xcode fixture, with what the first `ergon add` needs for it. Suite is a workspace of two
@@ -356,6 +357,50 @@ struct XcodeProjectTests {
         #expect { try workspace.add(AddRequest(candidateID: greetingID, effect: .read, ergonURL: ergonRepository, ergonFrom: "0.1.0", ergonBranch: "main")) } throws: {
             ($0 as? AddError)?.description == "Pass --ergon-from <version> or --ergon-branch <name>, not both."
         }
+    }
+
+    @Test func aTeamProfileAndPaidEntitlementsBuildUnsignedAndSayWhatIsDropped() throws {
+        let fixture = try XcodeFixture("Signed")
+        defer { fixture.cleanUp() }
+        let path = "Signed.xcodeproj/project.pbxproj"
+        let original = try #require(fixture.read(path))
+        try fixture.add("Signed/Totals.swift#total(of:)")
+        let workspace = try fixture.workspace
+        let plan = try #require(workspace.xcodeBuild(try workspace.loadManifest()!))
+        #expect(plan.command.contains("CODE_SIGNING_ALLOWED=NO"))
+        let reason = try #require(plan.notes.first)
+        for part in ["signs with team ABCDE12345 (DEVELOPMENT_TEAM)", "signs as \"Developer ID Application\" (CODE_SIGN_IDENTITY)",
+                     "uses the provisioning profile Signed Developer ID", "runs in the App Sandbox (Signed.entitlements)"] {
+            #expect(reason.contains(part), "\(part)")
+        }
+        #expect(plan.notes.dropFirst().first == "Unsigned, the build has none of the entitlements in Signed.entitlements: com.apple.developer.aps-environment, com.apple.developer.icloud-container-identifiers, keychain-access-groups need your team's provisioning profile, so the app cannot use them in this build; the App Sandbox is off, so receipts go where `ergon call` and `ergon log` look; com.apple.security.cs.allow-jit is a hardened runtime exception, and the build has no hardened runtime; com.apple.security.application-groups, com.apple.security.files.user-selected.read-write, com.apple.security.network.client only open the sandbox, which is off. The project's signing settings stay as they are; only the command line differs.")
+        // The signing settings on disk are the developer's: add changes none of them.
+        let added = try #require(fixture.read(path))
+        for line in original.split(separator: "\n") where line.contains("CODE_SIGN") || line.contains("DEVELOPMENT_TEAM") || line.contains("PROVISIONING") {
+            #expect(added.contains(String(line)))
+        }
+    }
+
+    @Test func noTeamButAnIdentityOrPaidEntitlementsStillBuildsUnsigned() throws {
+        let fixture = try XcodeFixture("Signed")
+        defer { fixture.cleanUp() }
+        let path = "Signed.xcodeproj/project.pbxproj"
+        // Automatic signing, no team, no sandbox: Xcode refuses iCloud without a development certificate.
+        let lines = try #require(fixture.read(path)).split(separator: "\n", omittingEmptySubsequences: false)
+        let noTeam = lines.filter { !$0.contains("DEVELOPMENT_TEAM") && !$0.contains("PROVISIONING_PROFILE") && !$0.contains("CODE_SIGN_IDENTITY") }
+        try fixture.write(path, noTeam.joined(separator: "\n"))
+        let entitlements = try #require(fixture.read("Signed/Signed.entitlements"))
+        try fixture.write("Signed/Signed.entitlements", entitlements.replacingOccurrences(of: "<key>com.apple.security.app-sandbox</key>\n\t<true/>\n", with: ""))
+        try fixture.add("Signed/Totals.swift#total(of:)")
+        let workspace = try fixture.workspace
+        let plan = try #require(workspace.xcodeBuild(try workspace.loadManifest()!))
+        #expect(plan.command.contains("CODE_SIGNING_ALLOWED=NO"))
+        #expect(plan.notes.first?.contains("has entitlements that need a team's provisioning profile (com.apple.developer.aps-environment, com.apple.developer.icloud-container-identifiers, keychain-access-groups)") == true, "\(plan.notes)")
+        // A Developer ID identity alone, with nothing else, needs the certificate too.
+        try fixture.write("Signed/Signed.entitlements", "<plist version=\"1.0\"><dict/></plist>")
+        try fixture.write(path, noTeam.joined(separator: "\n").replacingOccurrences(of: "CODE_SIGN_STYLE = Manual;", with: "CODE_SIGN_STYLE = Manual;\n\t\t\t\tCODE_SIGN_IDENTITY = \"Developer ID Application\";"))
+        let identity = try #require(workspace.xcodeBuild(try workspace.loadManifest()!))
+        #expect(identity.notes.first?.hasPrefix("Signed signs as \"Developer ID Application\" (CODE_SIGN_IDENTITY), which needs that certificate in your keychain.") == true, "\(identity.notes)")
     }
 
     @Test func severalSchemesForTheTargetNeedScheme() throws {
@@ -647,7 +692,8 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
         #expect(plan.command.contains( " 'ERGON_BUNDLE_ID_Plain=dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
-        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), so a signed build keeps its receipts in its container, where `ergon call` and `ergon log` do not look. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+        #expect(plan.notes == ["Plain runs in the App Sandbox (Plain.entitlements), so a signed build keeps its receipts in its container, where `ergon call` and `ergon log` do not look. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app.",
+                              "Unsigned, the build has none of the entitlements in Plain.entitlements: the App Sandbox is off, so receipts go where `ergon call` and `ergon log` look. The project's signing settings stay as they are; only the command line differs."])
         // Sandbox off: the plain line again.
         try fixture.write("Plain/Plain.entitlements", "<plist><dict><key>com.apple.security.app-sandbox</key><false/></dict></plist>\n")
         #expect(workspace.xcodeBuild(manifest)?.notes == [])
