@@ -46,6 +46,29 @@ struct CatalogEntryTests {
         #expect(entry.sdk == MCPServer.sdkVersion)
     }
 
+    /// What `ergon catalog allow --launch` needs: how to open the app and the socket it listens on.
+    @Test func anAppBundleRecordsHowToOpenItAndItsSocket() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = directory.appending(path: "Fake.app/Contents")
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let info: [String: String] = ["CFBundleIdentifier": "dev.ergon.fake", "CFBundleExecutable": "Fake"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: app.appending(path: "Info.plist"))
+        let bundle = try #require(Bundle(url: directory.appending(path: "Fake.app")))
+        let entry = try MCPServer.catalogEntry(
+            name: "Fake", actions: actions(), reads: ["hoursLogged"], writes: ["logTime"], command: ["/a", "mcp"],
+            liveSocket: "Fake", bundle: bundle)
+        #expect(entry.bundleID == "dev.ergon.fake")
+        #expect(entry.appPath?.hasSuffix("/Fake.app") == true)
+        #expect(entry.socket == (try LiveSocket.path(for: "Fake")))
+
+        // A bare binary has neither, and an app without a live socket records none.
+        let bare = try MCPServer.catalogEntry(
+            name: "Fake", actions: actions(), reads: ["hoursLogged"], writes: [], command: ["/a", "mcp"],
+            bundle: Bundle(path: "/usr/bin")!)
+        #expect(bare.bundleID == nil && bare.appPath == nil && bare.socket == nil)
+    }
+
     @Test func registerWritesOnceAndRewritesOnChange() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         var entry = try MCPServer.catalogEntry(

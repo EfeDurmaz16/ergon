@@ -74,7 +74,7 @@ extension MCPServer {
                 do {
                     let actions = actions()
                     let entry = try MainActor.assumeIsolated {
-                        try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: [executable, "mcp"])
+                        try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: [executable, "mcp"], liveSocket: liveSocket)
                     }
                     try entry.register(in: CatalogEntry.directory())
                 } catch {
@@ -96,7 +96,7 @@ extension MCPServer {
                 let actions = actions()
                 let entry = try MainActor.assumeIsolated {
                     _ = validate(actions, reads: reads, writes: writes)
-                    return try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: command)
+                    return try catalogEntry(name: name, actions: actions, reads: reads, writes: writes, command: command, liveSocket: liveSocket)
                 }
                 let directory = try CatalogEntry.directory()
                 let wrote = try entry.register(in: directory)

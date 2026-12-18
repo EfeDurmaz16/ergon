@@ -1,0 +1,228 @@
+{
+  "1_claude": {
+    "ergonTools": [
+      "mcp__ergon__ergon_apps",
+      "mcp__ergon__timesheet__hoursLogged"
+    ],
+    "isError": false,
+    "mcpServers": [
+      {
+        "name": "ergon",
+        "source": "dynamic",
+        "status": "connected"
+      }
+    ],
+    "result": "timesheet",
+    "status": 0,
+    "toolCalls": [
+      {
+        "input": {},
+        "name": "mcp__ergon__ergon_apps"
+      }
+    ],
+    "toolResults": [
+      {
+        "isError": false,
+        "text": [
+          "{\"value\":[{\"id\":\"timesheet\",\"name\":\"Timesheet\",\"running\":false,\"tools\":1,\"writes\":[],\"writesWhenClosed\":\"none\"}]}"
+        ]
+      }
+    ]
+  },
+  "1_codex_countWords": {
+    "isError": false,
+    "text": [
+      "Words: 4"
+    ],
+    "value": "Words: 4"
+  },
+  "1_codex_tools": [
+    "coteditor__countWords",
+    "coteditor__inspectLineEndings",
+    "ergon_apps",
+    "timesheet__hoursLogged"
+  ],
+  "2_claude": {
+    "ergonTools": [
+      "mcp__ergon__coteditor__countWords",
+      "mcp__ergon__coteditor__inspectLineEndings",
+      "mcp__ergon__ergon_apps",
+      "mcp__ergon__timesheet__hoursLogged"
+    ],
+    "isError": false,
+    "mcpServers": [
+      {
+        "name": "ergon",
+        "source": "dynamic",
+        "status": "connected"
+      }
+    ],
+    "result": "Words: 4",
+    "status": 0,
+    "toolCalls": [
+      {
+        "input": {
+          "query": "select:mcp__ergon__coteditor__countWords"
+        },
+        "name": "ToolSearch"
+      },
+      {
+        "input": {
+          "text": "Bir iki üç dört"
+        },
+        "name": "mcp__ergon__coteditor__countWords"
+      }
+    ],
+    "toolResults": [
+      {
+        "isError": false,
+        "text": [
+          null
+        ]
+      },
+      {
+        "isError": false,
+        "text": [
+          "{\"value\":\"Words: 4\"}"
+        ]
+      }
+    ]
+  },
+  "2_codex_tools": [
+    "coteditor__countWords",
+    "coteditor__inspectLineEndings",
+    "ergon_apps",
+    "timesheet__hoursLogged"
+  ],
+  "3_codex_countWords": {
+    "error": {
+      "code": -32602,
+      "data": {
+        "dev.ergon/error": {
+          "code": "unknown_tool"
+        }
+      },
+      "message": "Unknown tool"
+    }
+  },
+  "3_codex_tools": [
+    "ergon_apps",
+    "timesheet__hoursLogged"
+  ],
+  "4_catalog_list_json": {
+    "apps": [
+      {
+        "appPath": null,
+        "bundleID": null,
+        "command": [
+          "$APPS/CotEditor/.build/out/Products/Debug/CotEditorTools"
+        ],
+        "id": "coteditor",
+        "launchFor": [],
+        "name": "coteditor",
+        "running": false,
+        "sdk": "0.1.0",
+        "socket": null,
+        "state": "allowed",
+        "tools": [
+          {
+            "allowedFor": [
+              "claude-code"
+            ],
+            "description": "Count words using CotEditor’s localized word boundaries. Accepts up to 64 KiB of UTF-8.",
+            "effect": "read",
+            "exposedName": "coteditor__countWords",
+            "name": "countWords"
+          },
+          {
+            "allowedFor": [
+              "claude-code"
+            ],
+            "description": "Count each kind of line ending, including LF and CRLF. Accepts up to 64 KiB of UTF-8.",
+            "effect": "read",
+            "exposedName": "coteditor__inspectLineEndings",
+            "name": "inspectLineEndings"
+          }
+        ]
+      },
+      {
+        "appPath": null,
+        "bundleID": null,
+        "command": [
+          "$APPS/Timesheet/.build/out/Products/Debug/Timesheet",
+          "mcp"
+        ],
+        "id": "timesheet",
+        "launchFor": [],
+        "name": "Timesheet",
+        "running": false,
+        "sdk": "0.1.0",
+        "socket": null,
+        "state": "allowed",
+        "tools": [
+          {
+            "allowedFor": [
+              "*"
+            ],
+            "description": "Hours logged on a project, rounded to a quarter hour.",
+            "effect": "read",
+            "exposedName": "timesheet__hoursLogged",
+            "name": "hoursLogged"
+          },
+          {
+            "allowedFor": [],
+            "description": "Logs minutes on a project and returns the project's new total in minutes.",
+            "effect": "write",
+            "exposedName": "timesheet__logMinutes",
+            "name": "logMinutes"
+          }
+        ]
+      }
+    ],
+    "catalog": "$PROOF/catalog/",
+    "format": 1,
+    "problems": []
+  },
+  "claude": "2.1.340 (Claude Code)",
+  "claudeJsonAfter": {
+    "ergonServerAnywhere": false,
+    "present": true,
+    "projectMcpServers": "81d36079edcbe3ad8435447cb8f38343fbdb6b94f6a7f25aade95c34942be397",
+    "userMcpServers": "e0d4e92f31bea72868d5f8cd4576e0ee56fe70f749d681fe6b3f6314638e2413"
+  },
+  "claudeJsonBefore": {
+    "ergonServerAnywhere": false,
+    "present": true,
+    "projectMcpServers": "81d36079edcbe3ad8435447cb8f38343fbdb6b94f6a7f25aade95c34942be397",
+    "userMcpServers": "e0d4e92f31bea72868d5f8cd4576e0ee56fe70f749d681fe6b3f6314638e2413"
+  },
+  "claudeJsonMcpUnchanged": true,
+  "cli": [
+    "ergon catalog register $APPS/Timesheet/.build/debug/Timesheet",
+    "ergon catalog allow timesheet",
+    "ergon catalog register --server coteditor $APPS/CotEditor/.build/out/Products/Debug/CotEditorTools",
+    "ergon catalog allow coteditor --client codex",
+    "ergon catalog allow coteditor --client claude-code",
+    "ergon catalog deny coteditor --client codex",
+    "ergon catalog list --json"
+  ],
+  "clientNames": [
+    {
+      "name": "codex-mcp-client",
+      "version": "0.172.0"
+    },
+    {
+      "name": "claude-code",
+      "version": "2.1.340"
+    },
+    {
+      "name": "claude-code",
+      "version": "2.1.340"
+    }
+  ],
+  "codex": "codex-cli 0.172.0",
+  "codexConfigBefore": "c12656a830386abc1785de00e00a003e0a81cd0fbdd72d710b6a7cf76531e335",
+  "codexConfigUnchanged": true,
+  "realCodexConfigBefore": "4f2fc80eddf304e2e8ce124622595850d48e97caeaeb0d798e51dda1c066aa72",
+  "realCodexConfigUnchanged": true
+}

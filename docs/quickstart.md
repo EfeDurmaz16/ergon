@@ -297,7 +297,7 @@ ergon catalog allow pantry                    # reads only; add --writes, or --o
 ergon catalog deny pantry
 ```
 
-A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app only with `features.mcp_tool_list_changed = true` in its config; otherwise in a new session. Per-client grants, `ergon_apps`, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
+A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `pantry__expiringSoon`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
 
 ## When the source changes
 
