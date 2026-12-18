@@ -72,8 +72,11 @@ struct LogFixtureTests {
             let runtime = try ActionRuntime(actions: actions, receiptsURL: log, content: .full)
             _ = try await runtime.invoke(named: "lookupNote", argumentsJSON: #"{"query":"\#(secretArgument)"}"#)
             _ = try? await runtime.invoke(named: "lookupNote", argumentsJSON: #"{"query":"missing \#(secretArgument)"}"#)
-            let approved = try await runtime.stage(named: "saveNote", argumentsJSON: arguments)
-            try await runtime.approve(approved.id)
+            // One call comes from a named client, so the fixture also holds the optional `client` field.
+            try await ReceiptClient.$name.withValue("Codex") {
+                let approved = try await runtime.stage(named: "saveNote", argumentsJSON: arguments)
+                try await runtime.approve(approved.id)
+            }
             let denied = try await runtime.stage(named: "saveNote", argumentsJSON: #"{"text":"other \#(secretArgument)"}"#)
             try await runtime.deny(denied.id)
         }
