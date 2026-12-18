@@ -264,14 +264,16 @@ ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --w
     --receiver current --context selection
 ```
 
-- `--receiver current` finds the object again on every call: the front document, the front window or its controller, or the view with focus in the front window. It is AppKit only. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
+- `--receiver current` finds the object again on every call: the front document, the front window or its controller, the view with focus in the front window, or the model a SwiftUI view attached with `.ergonLive(model)`. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
 - `--receiver hook` generates an `ErgonReceiver<Type>` protocol instead. Conform `ErgonActions` to it and return the object yourself, or nil when there is none. Use it for UIKit and for objects the front window does not lead to.
 - An `@IBAction` parameter such as `sender: Any?` is not an input. The generated call passes nil.
 - `--check` and `--preview` hooks of such an action get the object as their first parameter, `receiver:`.
 
 `--context selection` pins a write to what the user approved. When the write is staged, Ergon records the document, the window, a hash of the text and the selected ranges. After Approve it reads them again, and once more on the main actor inside the handler, right before your method runs. If anything differs, nothing is written and the client gets the code `context_changed` with the reason: the selection moved, the text was edited, another document or window is in front, or it was closed. The client should read the state again and ask again. The same call on another selection is a new write, not a duplicate.
 
-Without `--preview`, the sheet of a pinned write shows the document name and the selected text.
+Without `--preview`, the sheet of a pinned write shows the document name and the selected text or rows.
+
+A table, a SwiftUI `List` or `TextEditor`, and a model class that a SwiftUI window shows work the same way. [Live writes](live-writes.md) says what each one needs and what the user sees.
 
 ### Approve writes in a hand-written entry
 

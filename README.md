@@ -76,7 +76,7 @@ Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>
 
 ## Get started
 
-Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes.
+Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes. For actions on the open document, a selection or a SwiftUI window's model, read [live writes](docs/live-writes.md).
 
 ## Use it from a client
 

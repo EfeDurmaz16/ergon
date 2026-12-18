@@ -1,0 +1,195 @@
+import AppKit
+import ErgonMCP
+import SwiftUI
+
+/// `Desk --self-test`: calls every generated tool the way a client does, approves each write, and
+/// changes the app while the approval is open. The windows sit far off screen and are invisible,
+/// the app has no Dock icon, and the process exits with the number of failed checks.
+@MainActor
+enum SelfTest {
+    private static var failures = 0
+    /// What "the user" does while the approval prompt is up.
+    private static var whileAsking: @MainActor () -> Void = {}
+    private static var server: MCPServer!
+    private static var nextID = 1
+
+    nonisolated static func start() -> Never {
+        MainActor.assumeIsolated {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            Task { @MainActor in
+                await run()
+                print(failures == 0 ? "self-test passed" : "self-test failed: \(failures)")
+                exit(failures == 0 ? 0 : 1)
+            }
+            app.run()
+        }
+        exit(2)
+    }
+
+    private static func window(_ content: NSView? = nil, controller: NSViewController? = nil) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -30000, y: -30000, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        if let controller { window.contentViewController = controller }
+        if let content { window.contentView = content }
+        window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        window.orderFrontRegardless()
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private static func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
+        print((passed ? "ok   " : "FAIL ") + name + (passed ? "" : "  " + detail()))
+        if !passed { failures += 1 }
+    }
+
+    /// One `tools/call`. Returns the text and the error code, if any.
+    private static func call(_ tool: String) async -> (text: String, code: String?) {
+        nextID += 1
+        let line = await server.handle(#"{"jsonrpc":"2.0","id":\#(nextID),"method":"tools/call","params":{"name":"\#(tool)","arguments":{}}}"#)
+        guard case .object(let response)? = line.flatMap(JSONValue.init(jsonString:)), case .object(let result)? = response["result"],
+            case .array(let content)? = result["content"], case .object(let first)? = content.first
+        else { return (line ?? "", "no_result") }
+        var code: String?
+        if case .object(let meta)? = result["_meta"], case .object(let error)? = meta["dev.ergon/error"] { code = error["code"]?.stringValue }
+        return (first["text"]?.stringValue ?? "", code)
+    }
+
+    /// A write that is approved, after `change` happened while the prompt was open.
+    private static func write(_ tool: String, whileAsking change: @escaping @MainActor () -> Void = {}) async -> (text: String, code: String?) {
+        whileAsking = change
+        defer { whileAsking = {} }
+        return await call(tool)
+    }
+
+    private static func run() async {
+        do {
+            server = try MCPServer(
+                name: "Desk", actions: ErgonActions.all, exposing: ErgonActions.reads, allowingWrites: ErgonActions.writes,
+                receiptsURL: URL.temporaryDirectory.appending(path: "desk-self-test-\(UUID()).jsonl")
+            ) { _ in
+                whileAsking()
+                return true
+            }
+        } catch {
+            return check("server starts", false, "\(error)")
+        }
+        _ = await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"self-test","version":"1"}}}"#)
+        _ = await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+
+        // With no window at all, nothing runs and nobody is asked.
+        var result = await call("wordCount")
+        check("nothing open: a read says so", result.code != nil && result.text.contains("Open one first"), result.text)
+        result = await write("completeSelectedTasks")
+        check("nothing open: a write says so", result.code != nil && result.text.contains("Open"), result.text)
+
+        await document()
+        await tasks()
+        await library()
+        await draft()
+    }
+
+    // An NSDocument and the NSTextView subclass in its window.
+    private static func document() async {
+        let paper = PaperDocument()
+        paper.textView.string = "hello world from desk"
+        let window = window(paper.textView)
+        paper.addWindowController(NSWindowController(window: window))
+        window.makeFirstResponder(paper.textView)
+        defer { window.orderOut(nil) }
+
+        var result = await call("wordCount")
+        check("NSDocument: read on the open document", result.text == "4", result.text)
+        result = await write("appendSignature")
+        check("NSDocument: approved write", result.code == nil && paper.textView.string.hasSuffix("-- Sent from Desk"), result.text)
+
+        paper.textView.string = "hello world"
+        paper.textView.setSelectedRange(NSRange(location: 0, length: 5))
+        result = await write("uppercaseSelection")
+        check("NSTextView: approved write on the selection", result.code == nil && paper.textView.string == "HELLO world", result.text)
+
+        paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
+        result = await write("uppercaseSelection") { paper.textView.setSelectedRange(NSRange(location: 0, length: 5)) }
+        check("NSTextView: selection moved while asking", result.code == "context_changed" && paper.textView.string == "HELLO world", result.text)
+
+        paper.textView.setSelectedRange(NSRange(location: 6, length: 5))
+        result = await write("uppercaseSelection") { paper.textView.string = "HELLO there" }
+        check("NSTextView: text edited while asking", result.code == "context_changed" && paper.textView.string == "HELLO there", result.text)
+    }
+
+    // A table in a view controller: the selected rows.
+    private static func tasks() async {
+        let controller = TasksViewController()
+        let window = window(controller: controller)
+        controller.table.reloadData()
+        window.makeFirstResponder(controller.table)
+        defer { window.orderOut(nil) }
+
+        controller.table.selectRowIndexes([0, 2], byExtendingSelection: false)
+        var result = await call("selectedTaskTitles")
+        check("table: read of the selected rows", result.text.contains("Buy milk") && result.text.contains("Ship it") && !result.text.contains("Call Ada"), result.text)
+        result = await write("completeSelectedTasks")
+        check("table: approved write on the selected rows", result.code == nil && controller.tasks.map(\.done) == [true, false, true], result.text)
+
+        controller.table.selectRowIndexes([1], byExtendingSelection: false)
+        result = await write("completeSelectedTasks") { controller.table.selectRowIndexes([0], byExtendingSelection: false) }
+        check("table: another row selected while asking", result.code == "context_changed" && !controller.tasks[1].done, result.text)
+
+        controller.table.selectRowIndexes([1], byExtendingSelection: false)
+        result = await write("completeSelectedTasks") {
+            controller.tasks.append(TaskItem(title: "New"))
+            controller.table.reloadData()
+            controller.table.selectRowIndexes([1], byExtendingSelection: false)
+        }
+        check("table: a row added while asking", result.code == "context_changed" && !controller.tasks[1].done, result.text)
+    }
+
+    // A SwiftUI window whose model keeps the selection.
+    private static func library() async {
+        let library = Library()
+        let window = window(NSHostingView(rootView: LibraryView(library: library)))
+        defer { window.orderOut(nil) }
+
+        var result = await call("noteTitles")
+        check("SwiftUI model: read finds the window's model", result.text.contains("Groceries"), result.text)
+
+        library.selection = ["n2"]
+        result = await write("deleteSelectedNotes")
+        check("SwiftUI model: approved write", result.code == nil && library.notes.map(\.id) == ["n1", "n3"], result.text)
+
+        library.selection = ["n1"]
+        result = await write("deleteSelectedNotes") { library.selection = ["n3"] }
+        check("SwiftUI model: selection changed while asking", result.code == "context_changed" && library.notes.count == 2, result.text)
+
+        library.selection = ["n1"]
+        let other = Library()
+        var second: NSWindow?
+        result = await write("deleteSelectedNotes") {
+            other.selection = ["n1"]
+            second = self.window(NSHostingView(rootView: LibraryView(library: other)))
+        }
+        check("SwiftUI model: another window in front while asking", result.code == "context_changed" && library.notes.count == 2 && other.notes.count == 3, result.text)
+        second?.orderOut(nil)
+    }
+
+    // A SwiftUI TextEditor: the selection is in the text view under it.
+    private static func draft() async {
+        let draft = Draft()
+        let window = window(NSHostingView(rootView: DraftView(draft: draft)))
+        defer { window.orderOut(nil) }
+        guard let editor = ErgonLiveObject.textView(for: draft) else {
+            return check("SwiftUI TextEditor: its text view is found", false, "no text view under the TextEditor")
+        }
+        window.makeFirstResponder(editor)
+
+        editor.setSelectedRange(NSRange(location: 6, length: 4))
+        var result = await write("quoteSelection")
+        check("SwiftUI TextEditor: approved write on the selection", result.code == nil && editor.string == "alpha \"beta\" gamma", result.text + " / " + editor.string)
+
+        editor.setSelectedRange(NSRange(location: 0, length: 5))
+        result = await write("quoteSelection") { editor.setSelectedRange(NSRange(location: 13, length: 5)) }
+        check("SwiftUI TextEditor: selection moved while asking", result.code == "context_changed" && editor.string == "alpha \"beta\" gamma", result.text)
+    }
+}

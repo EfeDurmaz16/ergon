@@ -54,6 +54,7 @@ struct LiveReceiver {
 
 private let documentBases: Set<String> = ["NSDocument", "NSPersistentDocument", "NSDocumentController", "NSTextView", "NSText"]
 private let windowBases: Set<String> = ["NSWindow", "NSWindowController", "NSPanel"]
+private let modelBases: Set<String> = ["ObservableObject", "ReferenceFileDocument", "Observable"]
 private let appKitOnly = "--receiver current knows AppKit objects only"
 
 extension CodeGenerator {
@@ -87,6 +88,7 @@ extension CodeGenerator {
         let simple = live.type.split(separator: ".").last.map(String.init) ?? live.type
         if let base = live.base, documentBases.contains(base) { return "No document is open in \(appName). Open one first." }
         if let base = live.base, windowBases.contains(base) { return "\(appName) has no open window. Open one first." }
+        if let base = live.base, modelBases.contains(base) { return "\(appName) has no open window that shows a \(simple). Open one first." }
         return "\(appName) has no open \(simple) to act on. Open a document or window first."
     }
 
@@ -95,9 +97,19 @@ extension CodeGenerator {
         var lines: [String] = []
         switch live.mode {
         case .current:
+            if let base = live.base, modelBases.contains(base) {
+                lines += [
+                    "/// The \(live.type) of the window the user is working in, found again on every call. A window",
+                    "/// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with",
+                    "/// `ErgonLiveObject.attach(model, to: window)`. Throws when no window shows one.",
+                ]
+            } else {
+                lines += [
+                    "/// The \(live.type) the user is working in, found again on every call: the front one, or the one",
+                    "/// with focus in the front window. Throws when there is none.",
+                ]
+            }
             lines += [
-                "/// The \(live.type) the user is working in, found again on every call: the front one, or the one",
-                "/// with focus in the front window. Throws when there is none.",
                 "@MainActor static func \(live.accessor)() throws -> \(live.type) {",
                 "    guard let object = ErgonLiveObject.current(\(live.type).self) else { throw InputRejected(\(literal(nothingOpen(live)))) }",
                 "    return object",
