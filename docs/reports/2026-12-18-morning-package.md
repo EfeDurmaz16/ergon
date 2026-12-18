@@ -1,0 +1,60 @@
+# Morning package, 2026-12-18
+
+Branch `claude/project-thread-298zrc`. Everything below was run on one Mac with Codex CLI 0.172.0, Xcode 27.3 and macOS 27.2.1. All data is synthetic. Every app here was built or patched by us, so none of it is adoption.
+
+## Results against the brief
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1. Clean project, real Swift function, Codex-verified typed result | Green. Timesheet and Pantry, 0 hand-written Swift lines | [quickstart](../quickstart.md), [clean-room replay](2026-12-18-clean-room-quickstart.md) |
+| 2. Second app on the same client | Green. Client code unchanged, one config entry added | [client diff](../../Connect/examples/clients/evidence-swift/client-diff.patch), [call records](../../Connect/examples/clients/evidence-swift/) |
+| 3a. App with an existing App Intent | Green. Maccy `Get` from source, by hand and through `ergon add` | [Maccy results](../../Examples/Maccy/results.md) |
+| 3b. App with no intents, from a function | Green. Same as step 1 | [quickstart](../quickstart.md) |
+| 4a. Claude Desktop | Not run. Launching it on this Mac attached to the real profile, so it is left to Efe by hand | [clients README](../../Connect/examples/clients/README.md) |
+| 4b. Live CotEditor write with in-app approval and native Undo | Green over raw JSON-RPC. Approval pressed the sheet's real button through a DEBUG-only hook, not a human click | [CotEditor live evidence](../../Examples/CotEditor/Live/evidence/) |
+
+## Compiled component or live connection
+
+| App | What the client talks to |
+| --- | --- |
+| Timesheet, Pantry | The app binary in `mcp` mode. Compiled from the app's own code, no running app |
+| Maccy | Same, all 119 Swift files of its app target |
+| CotEditor, read tools (older example) | A separate host compiled from three EditorCore targets |
+| CotEditor, live | `CotEditor mcp` relays bytes over a Unix socket to the running app, which holds the server, the approval sheet and the receipts |
+
+## Live CotEditor write
+
+```
+selectionInfo                -> {"document":"dupes.txt","duplicateLines":3,"selectedLines":6,"token":"e7706b8b..."}
+deleteDuplicateLines(token)  -> sheet in CotEditor, Deny is default -> Approve
+                             -> "Deleted 3 duplicate lines. Undo with Edit > Undo Delete Duplicate Lines."
+undo                         -> text byte-identical to the original
+deny / empty selection / stale token / dropped connection -> text unchanged, receipt "denied"
+```
+
+![Approval sheet](../../Examples/CotEditor/Live/evidence/approval-sheet.png)
+
+Not yet shown: a human clicking Approve, and Undo through the menu item rather than `undoManager.undo()`.
+
+## Install the CLI locally
+
+```sh
+swift build -c release --package-path Tools
+cp "$(swift build -c release --package-path Tools --show-bin-path)/ergon" ~/.local/bin/
+```
+
+The release binary links only system frameworks. A prebuilt archive for arm64 was produced from this branch; it is not published anywhere.
+
+## Developer effort
+
+| App | Hand-written Swift | Files Ergon edited |
+| --- | --- | --- |
+| Timesheet | 0 | `Package.swift` +4/-1, one `@main` line |
+| Maccy via `ergon add` | 0 for the binding, plus an optional `ErgonSetup` file to load history | same, plus the target folder |
+| CotEditor live | About 200 lines of bridge code and a minimal patch | `AppDelegate` `@main`, project settings |
+
+The CotEditor write is still hand-written: `ergon add --write` does not yet generate selection tokens or previews.
+
+## Open items
+
+See the [decision doc](../decisions/2026-12-18-third-app.md). In short: input policy next to the binding, generated in-app approval for writes, effect hints enforced by `add`, Xcode project editing, and a tagged release.

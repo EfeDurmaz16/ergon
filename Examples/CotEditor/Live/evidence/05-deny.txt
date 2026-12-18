@@ -1,0 +1,12 @@
+>> {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw-driver", "version": "1"}}}
+<< {"id":1,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/sdk":{"version":"0.1.0"}},"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"CotEditor","version":"0.1.0"}}}
+>> {"jsonrpc": "2.0", "method": "notifications/initialized"}
+>> {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+<< {"id":2,"jsonrpc":"2.0","result":{"tools":[{"annotations":{"destructiveHint":true,"idempotentHint":false,"readOnlyHint":false},"description":"Ask the user to delete duplicate lines in the current non-empty selection of the frontmost CotEditor document. CotEditor shows the lines before and after and runs it only if the user clicks Approve. Requires the token from selectionInfo.","inputSchema":{"additionalProperties":false,"properties":{"token":{"description":"The token selectionInfo returned for this selection","type":"string"}},"required":["token"],"title":"deleteDuplicateLines","type":"object","x-order":["token"]},"name":"deleteDuplicateLines"},{"annotations":{"readOnlyHint":true},"description":"Describe the selection in the frontmost CotEditor document: line count, duplicate line count and a token. Pass the token to deleteDuplicateLines.","inputSchema":{"additionalProperties":false,"properties":{},"required":[],"title":"selectionInfo","type":"object","x-order":[]},"name":"selectionInfo"}]}}
+>> {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "selectionInfo", "arguments": {}}}
+<< {"id":3,"jsonrpc":"2.0","result":{"content":[{"text":"{\"document\":\"dupes.txt\",\"duplicateLines\":3,\"selectedLines\":6,\"token\":\"2bcf8cad31e49bef50b54d4f\"}","type":"text"}]}}
+>> {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {"token": "2bcf8cad31e49bef50b54d4f"}}}
+<< {"id":4,"jsonrpc":"2.0","result":{"content":[{"text":"Write denied by host.","type":"text"}],"isError":true}}
+(write answered after 3.6s)
+stderr: Relaying to the running CotEditor app at ~/Library/Containers/dev.ergon.demo.CotEditor/Data/tmp/ergon-501/CotEditor.sock.
+exit: 0
