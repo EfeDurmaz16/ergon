@@ -86,7 +86,8 @@ package enum ActionCoding {
 
     /// The result as text: a string result as it is, anything else as JSON.
     package static func text<Output: ActionOutput>(_ output: Output) throws -> String {
-        if let text = output as? String { return text }
+        // Only a plain String: an optional String is JSON, so that nil can be `null`.
+        if Output.self == String.self, let text = output as? String { return text }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
             var container = encoder.singleValueContainer()

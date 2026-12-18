@@ -62,6 +62,11 @@ extension UUID: ActionInput {
     public static func decodeActionInput(_ value: JSONValue) -> Self? { value.stringValue.flatMap(UUID.init(uuidString:)) }
 }
 
+/// A result that may be missing. It is published as nullable and written as `null`.
+extension Optional: ActionOutput where Wrapped: ActionOutput {
+    public static var actionOutputSchema: JSONValue { OutputField.nullable(Wrapped.actionOutputSchema) }
+}
+
 extension Array: ActionOutput where Element: ActionOutput {
     public static var actionOutputSchema: JSONValue {
         .object(["type": .string("array"), "items": Element.actionOutputSchema])
@@ -116,7 +121,7 @@ public struct OutputField: Sendable, Equatable {
 
     // JSON Schema 2020-12 accepts a list of types, so a nullable string is
     // {"type": ["string", "null"]} and keeps every other keyword.
-    private static func nullable(_ schema: JSONValue) -> JSONValue {
+    static func nullable(_ schema: JSONValue) -> JSONValue {
         guard case .object(var fields) = schema, let type = fields["type"]?.stringValue else { return schema }
         fields["type"] = .array([.string(type), .string("null")])
         return .object(fields)
