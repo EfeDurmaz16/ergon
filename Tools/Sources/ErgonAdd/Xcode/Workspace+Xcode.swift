@@ -181,7 +181,7 @@ extension Workspace {
             break
         }
         if let sandbox = xcodeSandbox(info, project: project) {
-            reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
+            reasons.append("runs in the App Sandbox (\(sandbox)), so a signed build keeps its receipts in its container, where `ergon call` and `ergon log` do not look")
         }
         guard !reasons.isEmpty else { return nil }
         return (reasons.joined(separator: ", and "), info.bundleID, info.otherBundleIDs)
@@ -234,6 +234,26 @@ extension Workspace {
         var text = String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
         if let first = text.first, first.isNumber { text = "_" + text }
         return text
+    }
+
+    /// What a sandboxed app target needs once it is signed and shipped, or nothing when the target
+    /// is not sandboxed. Checked on a signed, sandboxed, hardened build: the live socket and the
+    /// receipt log land in the container, the app's own `mcp` reaches them with no extra
+    /// entitlement, and `mcp --register` may not write the shared catalog. See docs/shipping.md.
+    public func xcodeSandboxNotes(_ manifest: ErgonManifest) -> [String] {
+        guard let project = manifest.target.project, let name = manifest.target.name,
+              let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: name),
+              let sandbox = xcodeSandbox(info, project: project) else { return [] }
+        let product = manifest.target.product ?? name
+        let id = info.bundleID.flatMap { $0.contains("$") ? nil : $0 } ?? "<bundle id>"
+        let container = "~/Library/Containers/\(id)/Data"
+        let safe = manifest.app.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        return [
+            "\(name) runs in the App Sandbox (\(sandbox)). Signed, it keeps its receipts and live socket in its container, \(container). Ergon needs no extra entitlement: its own `mcp` runs in the same sandbox and reaches the socket there.",
+            "Read its receipts with: ergon log --dir \"$HOME/Library/Containers/\(id)/Data/Library/Application Support/\(safe.isEmpty ? "App" : safe)/Ergon\"",
+            "It cannot register itself in the shared catalog. Run `ergon catalog register <path to \(product).app>/Contents/MacOS/\(product)` after each install.",
+        ]
     }
 
     /// Where the App Sandbox is turned on for the target, or nil when it is off.
