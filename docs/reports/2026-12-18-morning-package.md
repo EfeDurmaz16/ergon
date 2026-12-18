@@ -36,7 +36,7 @@ deny / empty selection / stale token / dropped connection -> text unchanged, rec
 
 The final run used no demo hooks: the selection was made by a mouse drag, Approve was pressed in the sheet (accessibility press on the button) and Undo was "Edit > Undo Delete Duplicate Lines" from the menu bar, all driven by Claude with Efe's go-ahead. A person clicking by hand has not been recorded.
 
-Found in that run: launching the demo with `open` (no environment) left the relay reporting "not running" although the socket file existed. Launching the binary directly works. Not yet diagnosed.
+Found in that run, then fixed: launching with `open` looked like "not running". Cause: `open` passed the shell's `ERGON_RECEIPTS_DIR`, which the sandbox cannot write, so the app's live server never started and only a stale socket file was left. The error went to the app's log only. A double-click launch (clean environment) always worked. The relay now says when a socket exists but nothing listens, a refusing relay no longer needs a receipt log, and a client that closes its input after sending still gets answers to its reads (no write starts after that).
 
 ## Install the CLI locally
 
