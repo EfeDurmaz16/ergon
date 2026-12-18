@@ -110,7 +110,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 
 - The approval prompt for a menu-bar-only app is a standalone panel. It is newer than the windowed sheet and has had less testing.
 - Xcode project apps need the manual package step. `ergon add` edits SwiftPM manifests only.
-- `ergon verify` and `ergon call` check reads only. Writes have no automated check, because nothing approves a write for you.
+- `ergon verify` and `ergon call` run reads only. `ergon verify --writes` checks every write without running it: listed as a write, the rules in `ergon.json`, and refused while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with you pressing the buttons. Nothing approves a write for you.
 - After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
 - Inputs and results must map to JSON: strings, numbers, booleans, arrays, `Codable` structs and String enums.
 - One client at a time is served by a running app.

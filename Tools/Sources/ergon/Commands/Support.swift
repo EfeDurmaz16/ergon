@@ -17,6 +17,7 @@ usage:
   ergon list [--project path]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
+  ergon verify --writes [--live] [--project path] [--binary path] [--json]
                [--direct] [--repeat N] [--json]
   ergon catalog list
   ergon catalog register <app binary> [app arguments...]
@@ -46,6 +47,10 @@ usage:
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
+            --writes checks every write without running it: listed as a write, the approval and
+            repeat rules ergon.json records, and refused while the app is closed. --writes --live
+            walks each write with an example through Deny, Approve and a repeat in the open app;
+            you press the buttons, and it changes real data once per write.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
             register  runs `<binary> mcp [app arguments] --register`; the app writes its own entry.
