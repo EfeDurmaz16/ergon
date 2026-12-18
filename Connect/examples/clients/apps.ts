@@ -11,6 +11,8 @@ export type Check = { name: string, ok: boolean, detail: string }
 export type Report = { app: string, ok: boolean, checks: Check[], tools: string[] }
 
 export const protocols = ["2025-11-25", "2026-07-28"]
+// Ergon SDK lines these settings and checks were tested against (major.minor).
+export const sdkLines = ["0.1"]
 const toolName = /^[A-Za-z0-9_-]{1,64}$/
 
 // Accept MyApp.app or the executable inside it. The id names the client entry.
@@ -129,9 +131,14 @@ export async function doctor(app: App, timeoutMs = 15000): Promise<Report> {
     const version = init.result?.protocolVersion
     if (!add("protocol", protocols.includes(version),
       protocols.includes(version) ? version : "server answered " + JSON.stringify(version) + ", clients speak " + protocols.join(" or "))) return done()
-    const sdk = init.result?._meta?.["dev.ergon/sdk"]
+    const sdk = init.result?._meta?.["dev.ergon/sdk"]?.version
     add("server", typeof init.result?.serverInfo?.name === "string",
-      (init.result?.serverInfo?.name ?? "missing serverInfo") + (sdk ? ", Ergon " + sdk : ", Ergon version not reported"))
+      init.result?.serverInfo?.name ?? "missing serverInfo")
+    if (typeof sdk === "string") {
+      const line = sdk.split(".").slice(0, 2).join(".")
+      add("sdk", sdkLines.includes(line), sdkLines.includes(line) ? "Ergon " + sdk
+        : "Ergon " + sdk + " is not a tested line (" + sdkLines.join(", ") + "). Update Connect or rebuild the app.")
+    } else add("sdk", true, "Ergon version not reported, likely a non-Ergon server")
     send({ method: "notifications/initialized" })
     send({ id: 2, method: "tools/list" })
     let list: any

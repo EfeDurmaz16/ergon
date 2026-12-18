@@ -61,6 +61,7 @@ test("doctor passes a working app and names each failure", { timeout: 30000 }, a
   assert.match(failed(await run("crash")).detail, /exited with 3.*could not open store/)
   assert.match(failed(await run("noisy")).detail, /non-JSON output.*stderr only/)
   assert.match(failed(await run("old")).detail, /2024-11-05/)
+  assert.match(failed(await run("newsdk")).detail, /Ergon 9.0.0 is not a tested line/)
   assert.match(failed(await run("hang")).detail, /no reply within 3000 ms/)
   assert.equal(failed(await run("notools")).detail, "no tools exposed")
   const plain = resolveApp(fakeApp(dir, "Plain"))

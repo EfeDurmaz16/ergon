@@ -15,10 +15,11 @@ node --experimental-strip-types examples/clients/apps.ts settings ./client-setti
 ```
 
 `doctor` launches each binary the way a client does and reports one line per
-check: executable, permissions, connection, protocol, server, tools. It names
+check: executable, permissions, connection, protocol, server, sdk, tools. It names
 the usual failures: missing binary, no executable bit, logs on stdout, a crash
 before replying (with the tail of stderr), no reply in time, an unsupported
-protocol version and an empty tool list. It exits 1 when any app fails.
+protocol version, an Ergon SDK line Connect was not tested with and an empty
+tool list. It exits 1 when any app fails.
 
 `settings` writes `codex.toml`, `claude_desktop_config.json` and `README.txt`.
 Ids come from the bundle name (`Fixture Notes.app` becomes `fixture-notes`).

@@ -14,7 +14,7 @@ createInterface({ input: process.stdin }).on("line", line => {
   if (mode === "hang") return
   if (m.method === "initialize") send({ id: m.id, result: {
     protocolVersion: mode === "old" ? "2024-11-05" : m.params.protocolVersion,
-    capabilities: { tools: {} }, serverInfo: { name: app, version: "1.0" }, _meta: { "dev.ergon/sdk": "fixture" } } })
+    capabilities: { tools: {} }, serverInfo: { name: app, version: "1.0" }, _meta: { "dev.ergon/sdk": { version: mode === "newsdk" ? "9.0.0" : "0.1.0" } } } })
   else if (m.method === "tools/list") send({ id: m.id, result: { tools: mode === "notools" ? [] : [tool] } })
   else if (m.method === "tools/call") {
     const value = app + ": " + m.params.arguments.query
