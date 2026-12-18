@@ -31,7 +31,10 @@ func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
     for match in marked.matches {
         let effect: ErgonManifest.Action.Effect = match.mark.effect == .read ? .read : .write
         if let action = existing?.actions.first(where: { $0.id == match.candidate.id }), action.effect == effect,
-            match.mark.name.map({ $0 == action.name }) ?? true, match.mark.description.map({ $0 == action.description }) ?? true
+            match.mark.name.map({ $0 == action.name }) ?? true, match.mark.description.map({ $0 == action.description }) ?? true,
+            match.mark.strong.map({ $0 == (action.strong ?? false) }) ?? true,
+            match.mark.receiver.map({ $0 == action.receiver?.rawValue }) ?? true,
+            match.mark.context.map({ $0 == action.context?.rawValue }) ?? true
         {
             unchanged += 1
             continue
@@ -40,7 +43,8 @@ func runMarkedAdd(_ workspace: Workspace, options: Options) throws {
             (
                 label: match.mark.name ?? match.candidate.qualifiedName,
                 request: AddRequest(
-                    candidateID: match.candidate.id, name: match.mark.name, effect: effect, description: match.mark.description)
+                    candidateID: match.candidate.id, name: match.mark.name, effect: effect, description: match.mark.description,
+                    strong: match.mark.strong, receiver: match.mark.receiver, context: match.mark.context)
             ))
     }
     if unchanged > 0 { print("\(unchanged) marked \(unchanged == 1 ? "action is" : "actions are") already added as marked.") }

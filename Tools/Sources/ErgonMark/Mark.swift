@@ -21,11 +21,23 @@ public struct Mark: Sendable, Equatable {
     /// The tool name, when the developer chose one.
     public var name: String?
     public var description: String?
+    /// `strong: true`: the write also asks for Touch ID or the password. As `ergon add --strong`.
+    public var strong: Bool?
+    /// `receiver: .current` or `.hook`: the live object the member runs on. As `--receiver`.
+    public var receiver: String?
+    /// `context: .selection`: the write is pinned to what the prompt showed. As `--context`.
+    public var context: String?
 
-    public init(effect: Effect, name: String? = nil, description: String? = nil) {
+    public init(
+        effect: Effect, name: String? = nil, description: String? = nil, strong: Bool? = nil, receiver: String? = nil,
+        context: String? = nil
+    ) {
         self.effect = effect
         self.name = name
         self.description = description
+        self.strong = strong
+        self.receiver = receiver
+        self.context = context
     }
 
     /// The text that starts a mark, after `//` and spaces.
@@ -64,6 +76,9 @@ public struct Mark: Sendable, Equatable {
         var effect: Effect?
         var name: String?
         var description: String?
+        var strong: Bool?
+        var receiver: String?
+        var context: String?
         while true {
             reader.skipSpaces()
             if reader.take(")") { break }
@@ -86,8 +101,22 @@ public struct Mark: Sendable, Equatable {
                     guard description == nil else { return .failure(Failure(message: "description is given twice")) }
                     description = value
                 }
+            case "strong", "receiver", "context":
+                guard reader.take(":") else { return .failure(Failure(message: "\(word) needs a value")) }
+                reader.skipSpaces()
+                let value = reader.word()
+                switch (word, value) {
+                case ("strong", "true") where strong == nil: strong = true
+                case ("strong", "false") where strong == nil: strong = false
+                case ("receiver", ".current") where receiver == nil: receiver = "current"
+                case ("receiver", ".hook") where receiver == nil: receiver = "hook"
+                case ("context", ".selection") where context == nil: context = "selection"
+                default:
+                    let allowed = ["strong": "true or false", "receiver": ".current or .hook", "context": ".selection"]
+                    return .failure(Failure(message: "\(word) is given twice, or is not \(allowed[word] ?? "")"))
+                }
             default:
-                return .failure(Failure(message: "\"\(word.isEmpty ? String(reader.rest.prefix(12)) : word)\" is not understood. Use .read or .write, then name: and description: if you want them"))
+                return .failure(Failure(message: "\"\(word.isEmpty ? String(reader.rest.prefix(12)) : word)\" is not understood. Use .read or .write, then name:, description:, strong:, receiver: or context: if you want them"))
             }
             reader.skipSpaces()
             if reader.take(",") { continue }
@@ -100,7 +129,11 @@ public struct Mark: Sendable, Equatable {
             return .failure(Failure(message: "say whether it reads or writes: @ErgonAction(.read) or @ErgonAction(.write)"))
         }
         if let name, name.isEmpty { return .failure(Failure(message: "name is empty")) }
-        return .success(Mark(effect: effect, name: name, description: description))
+        if effect == .read, strong != nil || context != nil {
+            return .failure(Failure(message: "strong: and context: belong to a write. A read never asks"))
+        }
+        return .success(
+            Mark(effect: effect, name: name, description: description, strong: strong, receiver: receiver, context: context))
     }
 
     private struct Reader {
