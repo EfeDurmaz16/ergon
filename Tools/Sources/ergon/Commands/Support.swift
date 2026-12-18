@@ -76,7 +76,7 @@ usage:
             walks each write with an example through Deny, Approve and a repeat in the open app;
             you press the buttons, and it changes real data once per write.
   log       Show what AI clients did through an app: time, tool, read or write, result and
-            duration. Arguments and results are never printed. The app is the one named, else
+            duration, and the client's own name for itself when it gave one. Arguments and results are never printed. The app is the one named, else
             the one in this project's ergon.json, else the only app with a log. --dir reads a
             folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a
             log's hash chain does not verify.

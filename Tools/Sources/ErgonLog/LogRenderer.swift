@@ -1,7 +1,8 @@
 import Foundation
 
 public enum LogRenderer {
-    /// Plain text: a header, one line per call (local time, tool, read or write, result, latency),
+    /// Plain text: a header, one line per call (local time, tool, read or write, result, latency,
+    /// and the client's own name when any shown call has one),
     /// then the folder, counts by result and one chain line per file. `limit` keeps the most
     /// recent calls; the counts still cover the whole log. No color codes.
     public static func table(_ report: LogReport, limit: Int?, timeZone: TimeZone) -> String {
@@ -16,11 +17,13 @@ public enum LogRenderer {
         if shown.isEmpty {
             lines.append("No calls recorded yet.")
         } else {
+            // Logs written before clients were recorded keep the table they always had.
+            let named = shown.contains { $0.client != nil }
             let rows = shown.map { entry in
-                [formatter.string(from: entry.time), printable(entry.tool), entry.kind.rawValue, entry.result.label,
-                 latency(entry)]
+                [formatter.string(from: entry.time), printable(entry.tool)] + (named ? [entry.client.map(printable) ?? "-"] : [])
+                    + [entry.kind.rawValue, entry.result.label, latency(entry)]
             }
-            let header = ["TIME", "TOOL", "KIND", "RESULT", "LATENCY"]
+            let header = ["TIME", "TOOL"] + (named ? ["CLIENT"] : []) + ["KIND", "RESULT", "LATENCY"]
             let widths = header.indices.map { column in
                 ([header] + rows).map { $0[column].count }.max() ?? 0
             }
