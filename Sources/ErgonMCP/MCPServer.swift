@@ -59,7 +59,7 @@ public final class MCPServer {
         for tool in tools {
             guard tool.effect == (writes.contains(tool.name) ? .irreversible : .read),
                 tool.name.wholeMatch(of: /[A-Za-z0-9_.-]{1,128}/) != nil,
-                Self.supports(tool.inputSchema)
+                InputValidation.supports(tool.inputSchema)
             else { throw ConfigurationError.unsupportedTool(tool.name) }
         }
         runtime = try ActionRuntime(
@@ -150,9 +150,9 @@ public final class MCPServer {
             if let unavailableMessage {
                 result["isError"] = .bool(true)
                 text = unavailableMessage
-            } else if !Self.accepts(arguments, schema: tool.inputSchema) {
+            } else if let problem = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 result["isError"] = .bool(true)
-                text = "Arguments do not match the tool schema."
+                text = "Arguments do not match the tool schema: " + problem
             } else if tool.effect == .irreversible {
                 guard params.keys.allSatisfy({ ["name", "arguments", "_meta"].contains($0) }) else {
                     return failure(id, -32602, "Unexpected write parameters")
@@ -171,6 +171,9 @@ public final class MCPServer {
                         result["structuredContent"] = .object(["value": value])
                     }
                     text = output
+                } catch let rejected as InputRejected {
+                    result["isError"] = .bool(true)
+                    text = rejected.reason
                 } catch {
                     result["isError"] = .bool(true)
                     text = "Tool call failed."
@@ -281,12 +284,20 @@ public final class MCPServer {
                 return ("Duplicate write. Already completed, no new execution.", true)
             } catch ActionRuntime.InvocationError.unresolved {
                 return ("Previous write unresolved. No new execution.", true)
+            } catch let rejected as InputRejected {
+                return (rejected.reason, true)
             }
             guard !Task.isCancelled, await confirmWrite(action), !Task.isCancelled else {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", true)
             }
-            let (receipt, output) = try await runtime.approveReturningOutput(action.id)
+            let receipt: Receipt
+            let output: String?
+            do {
+                (receipt, output) = try await runtime.approveReturningOutput(action.id)
+            } catch let rejected as InputRejected {
+                return ("Approved, but not run: " + rejected.reason, true)
+            }
             guard case .success = receipt.outcome, let output else { return ("Write failed.", true) }
             return (output, false)
         } catch {
@@ -303,38 +314,5 @@ public final class MCPServer {
         var error: [String: JSONValue] = ["code": .number(code), "message": .string(message)]
         error["data"] = data
         return JSONValue.object(["jsonrpc": .string("2.0"), "id": id, "error": .object(error)]).jsonString
-    }
-
-    // DynamicTool receives untyped JSON, so accept only schemas we can enforce at this boundary.
-    private static func supports(_ schema: JSONValue) -> Bool {
-        guard case .object(let root) = schema, case .object(let fields) = root["properties"] else { return false }
-        return fields.values.allSatisfy {
-            guard case .object(let field) = $0, let type = field["type"]?.stringValue else { return false }
-            return ["string", "boolean", "integer", "number"].contains(type)
-                && field.keys.allSatisfy {
-                    ["type", "description", "title", "minimum", "maximum", "enum"].contains($0)
-                }
-        }
-    }
-
-    private static func accepts(_ args: [String: JSONValue], schema: JSONValue) -> Bool {
-        guard case .object(let root) = schema, case .object(let fields) = root["properties"],
-            case .array(let required) = root["required"] ?? .array([]),
-            required.allSatisfy({ args.keys.contains($0.stringValue ?? "") })
-        else { return false }
-        return args.allSatisfy { key, value in
-            guard case .object(let field) = fields[key] else { return false }
-            if case .array(let choices) = field["enum"], !choices.contains(value) { return false }
-            switch (field["type"]?.stringValue, value) {
-            case ("string", .string), ("boolean", .bool): return true
-            case ("integer", .number(let n)), ("number", .number(let n)):
-                if field["type"] == .string("integer"), n.rounded() != n || abs(n) > 9_007_199_254_740_991 {
-                    return false
-                }
-                return n.isFinite && n >= (field["minimum"]?.doubleValue ?? -.infinity)
-                    && n <= (field["maximum"]?.doubleValue ?? .infinity)
-            default: return false
-            }
-        }
     }
 }

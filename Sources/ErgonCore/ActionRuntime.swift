@@ -93,6 +93,7 @@ public final class ActionRuntime {
         let call = try tool.prepare(arguments)
         let start = ContinuousClock.now
         do {
+            try await Self.runCheck(tool, arguments)
             let output = try await call.execute()
             await record(name, json, .success(output), latencyMS(since: start))
             return output
@@ -112,6 +113,8 @@ public final class ActionRuntime {
         guard tool.effect == .irreversible else { throw InvocationError.notAWrite(name) }
         let (arguments, json) = try Self.arguments(argumentsJSON, for: tool)
         let call = try tool.prepare(arguments)
+        // Refused before anyone is asked. Nothing is staged, so nothing is receipted.
+        try await Self.runCheck(tool, arguments)
         // No natural-language intent on this path, so the intent is empty.
         // The model engine derives keys the same way for invokeTool calls.
         let approval = Approval(
@@ -144,6 +147,18 @@ public final class ActionRuntime {
     /// `.digests` receipt does not keep. `nil` when nothing ran in this call.
     public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
         let (approval, call) = try consume(id)
+        // App state can change while the user decides. Check again before anything runs.
+        if let tool = tools[approval.toolName] {
+            do {
+                try await Self.runCheck(tool, ToolArguments(jsonString: approval.argumentsJSON))
+            } catch let rejected as InputRejected {
+                _ = try? await store.append(
+                    intent: approval.intent, toolName: approval.toolName,
+                    argumentsJSON: content.arguments(approval.argumentsJSON), idempotencyKey: nil, decision: .refused,
+                    outcome: content.outcome(.failure(rejected.reason)), latencyMS: 0)
+                throw rejected
+            }
+        }
         let reservation: ReceiptStore.Reservation
         do {
             reservation = try await store.reserve(
@@ -197,6 +212,19 @@ public final class ActionRuntime {
         }
         staged[id] = nil
         return (pendingApprovals.remove(at: index), call)
+    }
+
+    /// Runs the tool's own check. Its ``InputRejected`` passes through; any other error becomes a
+    /// generic refusal, so an app's internal error text does not reach the client.
+    private static func runCheck(_ tool: DynamicTool, _ arguments: ToolArguments) async throws {
+        guard let check = tool.check else { return }
+        do {
+            try await check(ActionInputs(arguments: arguments))
+        } catch let rejected as InputRejected {
+            throw rejected
+        } catch {
+            throw InputRejected("\(tool.name) refused these arguments.")
+        }
     }
 
     private func record(_ name: String, _ json: String, _ outcome: Receipt.Outcome, _ latency: Int) async {

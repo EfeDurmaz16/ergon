@@ -130,13 +130,56 @@ public struct SchemaProperty: Sendable, Equatable {
     public let description: String
     public let schema: ErgonSchema
     public let isOptional: Bool
+    /// Bounds a client must stay within. Advertised in the JSON Schema and enforced before the
+    /// action runs, from that same document.
+    public let limits: InputLimits
 
-    public init(name: String, description: String, schema: ErgonSchema, isOptional: Bool = false) {
+    public init(
+        name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none
+    ) {
         self.name = name
         self.description = description
         self.schema = schema
         self.isOptional = isOptional
+        self.limits = limits
     }
+
+    /// The same field with other limits.
+    public func limited(_ limits: InputLimits) -> SchemaProperty {
+        SchemaProperty(name: name, description: description, schema: schema, isOptional: isOptional, limits: limits)
+    }
+}
+
+/// Static bounds for one input field, named after the JSON Schema keywords they render as.
+///
+/// Each applies to one kind of field: `minimum` and `maximum` to numbers and integers,
+/// `minLength`, `maxLength` and `allowed` (rendered as `enum`) to strings, `maxItems` to arrays.
+/// A limit on the wrong kind of field, or an empty or inverted range, makes the schema invalid,
+/// so the action is refused at registration instead of publishing a bound nobody enforces.
+/// String lengths count Unicode scalars, as JSON Schema does.
+public struct InputLimits: Sendable, Equatable {
+    public var minimum: Double?
+    public var maximum: Double?
+    public var minLength: Int?
+    public var maxLength: Int?
+    public var maxItems: Int?
+    public var allowed: [String]?
+
+    public init(
+        minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil,
+        maxItems: Int? = nil, allowed: [String]? = nil
+    ) {
+        self.minimum = minimum
+        self.maximum = maximum
+        self.minLength = minLength
+        self.maxLength = maxLength
+        self.maxItems = maxItems
+        self.allowed = allowed
+    }
+
+    public static let none = InputLimits()
+
+    public var isEmpty: Bool { self == .none }
 }
 
 // Preserve the JSON document in a Codable snapshot, without enum tags or double encoding.

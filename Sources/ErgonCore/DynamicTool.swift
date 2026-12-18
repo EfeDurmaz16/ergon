@@ -42,6 +42,9 @@ public struct DynamicTool: Sendable {
     // Freeze validated arguments once, before either preview or execution.
     package let prepare: @Sendable (ToolArguments) throws -> Call
     package let undoRun: (@Sendable (ToolArguments) async throws -> String)?
+    /// The app's own check of the arguments against its current state. Runs before a read and
+    /// before a write is staged, and again right before an approved write runs.
+    package let check: (@Sendable (ActionInputs) async throws -> Void)?
 
     /// - Parameters:
     ///   - preview: what the approval sheet or the undo bar shows. Defaults to
@@ -73,6 +76,7 @@ public struct DynamicTool: Sendable {
                 execute: { try await run(args) })
         }
         self.undoRun = undo
+        self.check = nil
     }
 
     package init(
@@ -86,6 +90,49 @@ public struct DynamicTool: Sendable {
         self.outputSchema = outputSchema
         self.prepare = prepare
         self.undoRun = nil
+        self.check = nil
+    }
+
+    private init(copying tool: DynamicTool, arguments: [SchemaProperty], prepare: @escaping @Sendable (ToolArguments) throws -> Call,
+                 check: (@Sendable (ActionInputs) async throws -> Void)?) {
+        name = tool.name
+        description = tool.description
+        self.arguments = arguments
+        effect = tool.effect
+        outputSchema = tool.outputSchema
+        self.prepare = prepare
+        undoRun = tool.undoRun
+        self.check = check
+    }
+
+    /// The same tool with a check that depends on app state, such as an index that must be
+    /// within the current item count. Throw ``InputRejected`` with a sentence for the client;
+    /// any other error is reported without its details. Nothing else of the tool runs then.
+    /// A second `checked` runs after the first.
+    public func checked(_ check: @escaping @Sendable (ActionInputs) async throws -> Void) -> DynamicTool {
+        let previous = self.check
+        return DynamicTool(copying: self, arguments: arguments, prepare: prepare) { inputs in
+            try await previous?(inputs)
+            try await check(inputs)
+        }
+    }
+
+    /// The same tool with static limits on named arguments, advertised in its schema and checked
+    /// before anything else of the tool runs. Throws if a name is not one of its arguments.
+    public func limited(_ limits: [String: InputLimits]) throws -> DynamicTool {
+        let known = Set(arguments.map(\.name))
+        if let unknown = limits.keys.sorted().first(where: { !known.contains($0) }) {
+            throw ErgonError.generation("\(name) has no argument named \(unknown).")
+        }
+        let fields = arguments.map { field in limits[field.name].map(field.limited) ?? field }
+        let schema = ErgonSchema.object(name: name, properties: fields).jsonSchema
+        let prepare = self.prepare
+        return DynamicTool(copying: self, arguments: fields, prepare: { arguments in
+            if let problem = InputValidation.violation(arguments.fields.filter { $0.value != .null }, schema: schema) {
+                throw InputRejected(problem)
+            }
+            return try prepare(arguments)
+        }, check: check)
     }
 
     /// The argument shape as one object schema, which is what a model backend
@@ -93,4 +140,16 @@ public struct DynamicTool: Sendable {
     public var schema: ErgonSchema {
         .object(name: name, properties: arguments)
     }
+}
+
+/// Thrown by an input check to refuse a call. `reason` becomes the tool error the client sees,
+/// so write it as one plain sentence that says what to change, without private data.
+public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible {
+    public let reason: String
+
+    public init(_ reason: String) {
+        self.reason = reason
+    }
+
+    public var description: String { reason }
 }

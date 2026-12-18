@@ -27,16 +27,22 @@ public struct ActionInputs: Sendable {
 extension SchemaProperty {
     /// One input field for a generated binding.
     public static func input<T: ActionInput>(
-        _ name: String, _ type: T.Type, description: String? = nil, optional: Bool = false
+        _ name: String, _ type: T.Type, description: String? = nil, optional: Bool = false,
+        limits: InputLimits = .none
     ) -> SchemaProperty {
-        SchemaProperty(name: name, description: description ?? name, schema: type.actionInputSchema, isOptional: optional)
+        SchemaProperty(
+            name: name, description: description ?? name, schema: type.actionInputSchema, isOptional: optional,
+            limits: limits)
     }
 
     /// A string field limited to a closed set, for enums with String raw values.
     public static func choice(
-        _ name: String, _ values: [String], description: String? = nil, optional: Bool = false
+        _ name: String, _ values: [String], description: String? = nil, optional: Bool = false,
+        limits: InputLimits = .none
     ) -> SchemaProperty {
-        SchemaProperty(name: name, description: description ?? name, schema: .string(oneOf: values), isOptional: optional)
+        SchemaProperty(
+            name: name, description: description ?? name, schema: .string(oneOf: values), isOptional: optional,
+            limits: limits)
     }
 }
 
@@ -65,6 +71,8 @@ extension DynamicTool {
     ) -> Self {
         let known = Set(fields.map(\.name))
         let required = Set(fields.filter { !$0.isOptional }.map(\.name))
+        let schema = ErgonSchema.object(name: name, properties: fields).jsonSchema
+        let limited = fields.contains { !$0.limits.isEmpty }
         return Self(
             name: name, description: description, arguments: fields,
             effect: preview == nil ? .read : .irreversible, outputSchema: Output.actionOutputSchema
@@ -72,6 +80,11 @@ extension DynamicTool {
             let keys = Set(arguments.fields.keys)
             guard keys.isSubset(of: known), required.isSubset(of: keys) else {
                 throw ErgonError.generation("Unexpected or missing arguments.")
+            }
+            // The same check the MCP server makes, for hosts that call the action another way.
+            // Null means "use the default" here, as in `ActionInputs.optional`.
+            if limited, let problem = InputValidation.violation(arguments.fields.filter { $0.value != .null }, schema: schema) {
+                throw InputRejected(problem)
             }
             let inputs = ActionInputs(arguments: arguments)
             return Call(

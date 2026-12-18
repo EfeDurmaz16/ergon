@@ -8,7 +8,7 @@ extension ErgonSchema {
         switch self {
         case .object(let name, let properties):
             return isValidName(name) && Set(properties.map(\.name)).count == properties.count
-                && properties.allSatisfy { isValidName($0.name) && $0.schema.isValid }
+                && properties.allSatisfy { isValidName($0.name) && $0.schema.isValid && $0.limits.fits($0.schema) }
         case .array(let item): return item.isValid
         case .integer(nil, nil), .number(nil, nil): return true
         case .integer(let low?, let high?): return low <= high
@@ -62,6 +62,7 @@ extension ErgonSchema {
             for property in properties {
                 guard case .object(var fields) = property.schema.render(&definitions, nested: true) else { continue }
                 fields["description"] = .string(property.description)
+                property.limits.render(into: &fields)
                 rendered[property.name] = .object(fields)
             }
             let body: JSONValue = .object([
@@ -75,6 +76,56 @@ extension ErgonSchema {
             definitions[name] = body
             return .object(["$ref": .string("#/$defs/" + name)])
         }
+    }
+}
+
+extension InputLimits {
+    /// Whether every limit applies to this kind of field and leaves at least one value allowed.
+    package func fits(_ schema: ErgonSchema) -> Bool {
+        if isEmpty { return true }
+        switch schema {
+        case .integer(let low, let high):
+            guard low == nil, high == nil, onlyRange else { return false }
+            return [minimum, maximum].allSatisfy { $0.map { $0.rounded() == $0 && abs($0) <= 9_007_199_254_740_991 } ?? true }
+                && ordered(minimum, maximum)
+        case .number(let low, let high):
+            guard low == nil, high == nil, onlyRange else { return false }
+            return [minimum, maximum].allSatisfy { $0?.isFinite ?? true } && ordered(minimum, maximum)
+        case .string(let choices):
+            guard minimum == nil, maximum == nil, maxItems == nil else { return false }
+            guard (minLength ?? 0) >= 0, (maxLength ?? 0) >= 0,
+                ordered(minLength.map(Double.init), maxLength.map(Double.init))
+            else { return false }
+            guard let allowed else { return true }
+            return !allowed.isEmpty && Set(allowed).count == allowed.count
+                && (choices.isEmpty || Set(allowed).isSubset(of: choices))
+                && allowed.allSatisfy { value in
+                    let length = value.unicodeScalars.count
+                    return length >= (minLength ?? 0) && length <= (maxLength ?? .max)
+                }
+        case .array:
+            return self == InputLimits(maxItems: maxItems) && (maxItems ?? 0) >= 0
+        case .boolean, .object:
+            return false
+        }
+    }
+
+    private var onlyRange: Bool { self == InputLimits(minimum: minimum, maximum: maximum) }
+
+    private func ordered(_ low: Double?, _ high: Double?) -> Bool {
+        guard let low, let high else { return true }
+        return low <= high
+    }
+
+    /// Adds the JSON Schema keywords. `allowed` replaces any `enum` the type already had: `fits`
+    /// has checked it is a subset.
+    package func render(into fields: inout [String: JSONValue]) {
+        if let minimum { fields["minimum"] = .number(minimum) }
+        if let maximum { fields["maximum"] = .number(maximum) }
+        if let minLength { fields["minLength"] = .number(Double(minLength)) }
+        if let maxLength { fields["maxLength"] = .number(Double(maxLength)) }
+        if let maxItems { fields["maxItems"] = .number(Double(maxItems)) }
+        if let allowed { fields["enum"] = .array(allowed.map(JSONValue.string)) }
     }
 }
 

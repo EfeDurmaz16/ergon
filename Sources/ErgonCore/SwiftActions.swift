@@ -47,6 +47,20 @@ extension Array: ActionOutput where Element: ActionOutput {
     }
 }
 
+/// A list of one input type, such as `[String]`. Every element must decode, or the list is rejected.
+extension Array: ActionInput where Element: ActionInput {
+    public static var actionInputSchema: ErgonSchema { .array(of: Element.actionInputSchema) }
+    public static func decodeActionInput(_ value: JSONValue) -> Self? {
+        guard case .array(let items) = value else { return nil }
+        var decoded: [Element] = []
+        for item in items {
+            guard let element = Element.decodeActionInput(item) else { return nil }
+            decoded.append(element)
+        }
+        return decoded
+    }
+}
+
 /// One property of an object result. Build fields with ``required(_:_:)``
 /// and ``optional(_:_:)`` so every schema comes from an ``ActionOutput`` type.
 public struct OutputField: Sendable, Equatable {
