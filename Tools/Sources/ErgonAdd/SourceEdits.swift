@@ -1,3 +1,4 @@
+import Foundation
 import SwiftParser
 import SwiftSyntax
 
@@ -182,7 +183,10 @@ private func appendElement(_ array: ArrayExprSyntax, _ element: String, in text:
 
 /// Adds the ergon package and the ErgonMCP product to `targetName`. Returns the text unchanged
 /// when both are already present.
-func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency) throws -> String {
+/// - Parameter root: the package's folder. With it, a `.package(path:)` line that points at the
+///   same checkout under another spelling (`../..` for an absolute path) is seen as the one
+///   already there, and keeps its spelling.
+func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency, root: String? = nil) throws -> String {
     guard let source = dependency.packageExpression else {
         throw AddError("ergon.json has no ergon dependency path or url.")
     }
@@ -200,11 +204,27 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
         guard let array = dependencies.expression.as(ArrayExprSyntax.self) else {
             throw AddError("Package.swift `dependencies:` is not an array literal; add \(source) by hand.")
         }
-        if let existing = array.elements.first(where: { $0.trimmedDescription.contains(literal(key)) }) {
-            // An earlier ergon wrote `.package(path:)`, whose identity is the folder name.
-            if dependency.path != nil, existing.expression.trimmedDescription == ".package(path: \(literal(key)))" {
+        func folder(_ path: String) -> String {
+            URL(fileURLWithPath: path.hasPrefix("/") || root == nil ? path : root! + "/" + path).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        /// The `path:` of a `.package(...)` element, as written.
+        func writtenPath(_ element: ArrayElementSyntax) -> String? {
+            guard let call = element.expression.as(FunctionCallExprSyntax.self), functionName(call) == "package" else { return nil }
+            return call.arguments.first(where: { $0.label?.text == "path" }).flatMap { stringValue($0.expression) }
+        }
+        let existing = array.elements.first(where: { $0.trimmedDescription.contains(literal(key)) })
+            ?? array.elements.first(where: { element in
+                guard let wanted = dependency.path, root != nil, let written = writtenPath(element) else { return false }
+                return folder(written) == folder(wanted)
+            })
+        if let existing {
+            // A line without `name:` takes its identity from the folder name, which the product
+            // line does not use. It gets the name and keeps the path as it was written.
+            let named = existing.expression.as(FunctionCallExprSyntax.self)?.arguments.contains { $0.label?.text == "name" } ?? false
+            if dependency.path != nil, !named, let written = writtenPath(existing) {
                 edits.append((existing.expression.positionAfterSkippingLeadingTrivia.utf8Offset,
-                              existing.expression.endPositionBeforeTrailingTrivia.utf8Offset, source))
+                              existing.expression.endPositionBeforeTrailingTrivia.utf8Offset,
+                              ErgonManifest.Dependency.local(path: written).packageExpression ?? source))
             }
         } else {
             edits.append(appendElement(array, source, in: text))

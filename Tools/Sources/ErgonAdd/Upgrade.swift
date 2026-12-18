@@ -172,7 +172,7 @@ extension Workspace {
         if let packageText, let name = manifest.target.name {
             // `plan` read Package.swift from disk, where the old line still is. Its change is replaced.
             changes.removeAll { $0.path == "Package.swift" }
-            let final = try addErgonDependency(packageText, targetName: name, dependency: manifest.ergon)
+            let final = try addErgonDependency(packageText, targetName: name, dependency: manifest.ergon, root: root)
             let old = read("Package.swift")
             if old != final {
                 let change = FileChange(path: "Package.swift", old: old, new: final, note: "The ergon package line now names \(manifest.ergon.summary).")

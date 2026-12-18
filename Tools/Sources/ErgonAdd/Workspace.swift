@@ -149,6 +149,10 @@ public struct Workspace {
             guard FileManager.default.fileExists(atPath: dependency.path! + "/Sources/ErgonMCP") else {
                 throw AddError("\(dependency.path!) does not look like an ergon checkout (no Sources/ErgonMCP).")
             }
+            // A relative path stays relative, now to the package: that is what Package.swift
+            // reads and what still works after the folder that holds both is moved or cloned.
+            // An Xcode project file needs the absolute path to work its own relative one out.
+            if !path.hasPrefix("/"), isSwiftPM { dependency.path = relative(dependency.path!, to: root) }
         }
 
         let target: ErgonManifest.TargetInfo
@@ -411,7 +415,7 @@ public struct Workspace {
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {
-            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon),
+            change("Package.swift", try addErgonDependency(text, targetName: name, dependency: manifest.ergon, root: root),
                    note: "Adds the ergon package and the ErgonMCP product to \(name).")
         }
         change(ErgonManifest.fileName, try manifest.encoded())
