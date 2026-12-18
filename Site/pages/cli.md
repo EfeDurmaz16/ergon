@@ -7,6 +7,22 @@ Two rules hold for every command that writes:
 - Every change is printed as a diff before it is written. `--dry-run` stops after the diff.
 - Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless `--force`.
 
+## Start a project
+
+### `ergon init`
+
+```usage
+ergon init [--pick <number | name | candidate-id>[=<arguments json>]]... [--yes] [--no-catalog] [--direct]
+           [--project path] [--target name-or-folder] [--dry-run]
+           [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
+```
+
+From a project folder to a verified tool in one command: scan, pick, add, build, call each read once and keep the result as its example, verify through Codex, then register and allow the app in the catalog. It ends with the one command left, `ergon connect <client>`. It adds reads only. See [the quickstart](../../docs/quickstart.md#3-run-ergon-init) and [what init does, by hand](../../docs/quickstart.md#what-init-does-by-hand).
+
+- **`--pick`:** choose without the question: a number from the list, a function name or a candidate id, with the arguments for its first call after `=`.
+- **`--yes`:** answer every question yes; with no `--pick`, take the first candidate that shows no sign of changing anything.
+- **`--no-catalog`** stops after verify. **`--direct`** verifies without Codex.
+
 ## Find and select actions
 
 ### `ergon scan`

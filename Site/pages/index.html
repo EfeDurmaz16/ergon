@@ -1,7 +1,7 @@
 <section class="hero">
 <h1>Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.</h1>
 <p class="cta"><a class="button" href="quickstart.html">Start the quickstart</a></p>
-<p class="note">Expect about 5 minutes, most of it the first build of the CLI. Ergon is an early alpha: no release is tagged yet, and APIs, generated code and the <code>ergon.json</code> format can change.</p>
+<p class="note">Install the CLI, then run <code>ergon init</code> in your project folder. Expect about 5 minutes, most of it the first build of the CLI. Ergon is an early alpha: no release is tagged yet, and APIs, generated code and the <code>ergon.json</code> format can change.</p>
 </section>
 
 <section class="paths" aria-labelledby="paths">
@@ -25,34 +25,31 @@
 </ul>
 </section>
 
-<section aria-labelledby="five-commands">
-<h2 id="five-commands">In five commands</h2>
-<p>A real run on the Timesheet example, from the package root of a SwiftPM Mac app that has no Ergon code, with the output shortened:</p>
-<pre><code class="language-console">$ ergon scan .
-Sources/Timesheet/Timesheet.swift
-  41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
-           func invoiceTotal(for project: String, hourlyRate: Int) -&gt; Int
-           bindable   (project: string, hourlyRate: integer) -&gt; integer   receiver: Timesheet.load()
-           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
-6 candidates: 5 bindable, 1 not bindable, 0 App Intents
-
-$ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
-    --ergon-path ~/src/ergon --example '{"project":"Acme","hourlyRate":120}' --expect '600'
-Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift,
-Sources/Timesheet/App.swift, Package.swift, ergon.json
-
-$ swift build
-Build complete! (9,13 sec)
-
-$ .build/debug/Timesheet mcp --check
-invoiceTotal	read
-
-$ ergon verify
-Path: Codex app-server (codex-cli 0.172.0)
-verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
+<section aria-labelledby="one-command">
+<h2 id="one-command">In one command</h2>
+<p>From the package root of a SwiftPM or Xcode Mac app that has no Ergon code, run <code>ergon init</code>. It scans, lets you pick, builds, verifies and registers, then prints the <code>ergon connect &lt;client&gt;</code> line. A real run on the Timesheet example, with <code>--yes</code> to take the first safe candidate, output shortened:</p>
+<pre><code class="language-console">$ ergon init --yes --ergon-path ~/src/ergon
+== Scan
+6 candidates, 5 can become tools, 0 already are.
+Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+== Add
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+== Build
+Build complete! (17,37 sec)
+== First call
+projects {} returned ["Acme","Northwind"]
+== Verify
+verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
 1/1 verified.
+== Catalog
+verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
+1/1 verified.
+
+Done. Timesheet answers as timesheet__projects.
+One command left, for the client you use:
+  ergon connect codex          (or claude-desktop, claude-code, cursor)
 </code></pre>
-<p>You write no Swift for this. <code>ergon verify</code> starts an isolated <code>codex app-server</code> and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config.</p>
+<p>You write no Swift for this, and the run took 31 s on our Mac. <code>ergon verify</code> starts an isolated <code>codex app-server</code> and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config. Each step is also a command of its own: see <a href="quickstart.html#what-init-does-by-hand">what init does, by hand</a>.</p>
 </section>
 
 <section aria-labelledby="reads-and-writes">

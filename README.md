@@ -6,41 +6,44 @@ Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift 
 
 | You are | Start here |
 |---|---|
-| A Mac app developer | [Quickstart](docs/quickstart.md): from a copy of the Timesheet example to a verified call. [Notebook](Examples/Notebook/README.md) (SwiftUI) and [Sheaf](Examples/Sheaf/README.md) (an AppKit document app) are finished apps with every part together. |
+| A Mac app developer | [Quickstart](docs/quickstart.md): install, then `ergon init` in your project folder. [Notebook](Examples/Notebook/README.md) (SwiftUI) and [Sheaf](Examples/Sheaf/README.md) (an AppKit document app) are finished apps with every part together. |
 | Building an AI client or agent | [Calling Mac apps through the catalog](docs/clients.md): the contract, error codes, a [Python client](Examples/CatalogClient/catalog_client.py) and a [Swift client](docs/clients.md#swift-client). |
 | Using an app built with Ergon | [For the person using the app](docs/end-users.md): what an AI app can do, what you see, what you control. |
 
-## In five commands
+## In one command
 
-From the package root of a SwiftPM Mac app that has no Ergon code. This is a real run on the [Timesheet example](Examples/Timesheet), with the output shortened:
+From the package root of a SwiftPM or Xcode Mac app that has no Ergon code, after [installing](#install) the CLI:
 
-```console
-$ ergon scan .
-Sources/Timesheet/Timesheet.swift
-  41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
-           func invoiceTotal(for project: String, hourlyRate: Int) -> Int
-           bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
-           add        ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read
-6 candidates: 5 bindable, 1 not bindable, 0 App Intents
-
-$ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
-    --ergon-path ~/src/ergon --example '{"project":"Acme","hourlyRate":120}' --expect '600'
-Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift,
-Sources/Timesheet/App.swift, Package.swift, ergon.json
-
-$ swift build
-Build complete! (9,13 sec)
-
-$ .build/debug/Timesheet mcp --check
-invoiceTotal	read
-
-$ ergon verify
-Path: Codex app-server (codex-cli 0.172.0)
-verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
-1/1 verified.
+```sh
+ergon init
 ```
 
-You write no Swift for this. `ergon verify` starts an isolated `codex app-server` and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config.
+It scans the source, shows the functions most likely to work as a first read and lets you pick, adds them, builds the app, calls each read once and keeps what it returned as the example, verifies the tool through Codex, then registers and allows the app in the local catalog. This is a real run on the [Timesheet example](Examples/Timesheet), with `--yes` to take the first safe candidate, output shortened:
+
+```console
+$ ergon init --yes --ergon-path ~/src/ergon
+== Scan
+6 candidates, 5 can become tools, 0 already are.
+Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+== Add
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+== Build
+Build complete! (17,37 sec)
+== First call
+projects {} returned ["Acme","Northwind"]
+== Verify
+verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
+1/1 verified.
+== Catalog
+verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
+1/1 verified.
+
+Done. Timesheet answers as timesheet__projects.
+One command left, for the client you use:
+  ergon connect codex          (or claude-desktop, claude-code, cursor)
+```
+
+You write no Swift for this, and the whole run took 31 s on our Mac. `ergon verify` starts an isolated `codex app-server` and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config. `init` adds reads only; add a write with `ergon add --write`. Every step it runs is a command you can also run by hand: see [what init does, by hand](docs/quickstart.md#what-init-does-by-hand).
 
 ## Who it is for
 
@@ -76,15 +79,15 @@ cd ergon
 ./scripts/install.sh
 ```
 
-The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and took 268 s on our Mac. It is the slowest step of a first run.
+The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and took 256 s on our Mac. It is the slowest step of a first run; after it, `ergon init` is one command.
 
-Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>` points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
+Keep the checkout. Until a release is tagged, `ergon init --ergon-path <checkout>` (or `ergon add --ergon-path`) points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
 
 A HEAD-only Homebrew formula is in [Formula/ergon.rb](Formula/ergon.rb). It builds from source and was tested from a local tap; `brew tap` by URL works only once it is on `main`. See [docs/release.md](docs/release.md).
 
 ## Get started
 
-Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes. For actions on the open document, a selection or a SwiftUI window's model, read [live writes](docs/live-writes.md) and [live context](docs/live-context.md).
+Follow the [quickstart](docs/quickstart.md). It runs `ergon init` on a fresh copy of the Timesheet example, shows each step `init` runs as a command of its own, then covers limits, checks, writes with approval, client setup and what to do when your source changes. For actions on the open document, a selection or a SwiftUI window's model, read [live writes](docs/live-writes.md) and [live context](docs/live-context.md).
 
 ## Use it from a client
 
