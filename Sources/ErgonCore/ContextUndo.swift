@@ -65,7 +65,9 @@ private func storeUndoManager(for object: Any?) -> UndoManager? {
     if let record = object as? NSManagedObject { return record.managedObjectContext?.undoManager }
     #endif
     #if canImport(SwiftData)
-    if let record = object as? any PersistentModel { return record.modelContext?.undoManager }
+    if #available(macOS 14, iOS 17, *), let record = object as? any PersistentModel {
+        return record.modelContext?.undoManager
+    }
     #endif
     return nil
 }
