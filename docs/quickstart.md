@@ -80,6 +80,24 @@ ergon call projects --arguments '{}'
 
 `ergon add <id> --write` exposes a write. The app denies it until you pass a `confirmWrite` handler to `MCPServer.serveIfRequested`. `ergon verify` checks reads only and skips a write with an example, saying why.
 
+### Approve writes in the running app
+
+A write that edits an open document has to run in the app the user is looking at, not in a second process. Serve the tools from the app and let `<App> mcp` relay to it:
+
+```swift
+// In the app, once it has launched. Keep the returned value.
+live = try MCPServer.serveOverSocket(
+    name: "MyApp", actions: actions, reads: ["selectionInfo"], writes: ["deleteLines"],
+    confirmWrite: { await WriteAlert.confirm($0, attachedTo: documentWindow) })
+
+// In the entry point, before AppKit starts.
+MCPServer.serveIfRequested(
+    name: "MyApp", actions: actions, reads: ["selectionInfo"], writes: ["deleteLines"],
+    liveSocket: "MyApp", whenAppIsClosed: .refuse)
+```
+
+The app listens on `<TMPDIR>/ergon-<uid>/MyApp.sock` and serves only peers with the same user id. `mcp` copies bytes both ways and decides nothing. Tools, the approval sheet and receipts stay in the app. `WriteAlert` shows the action's preview with Deny as the default button, and Escape denies. If the client disconnects while the sheet is open, the write is denied and receipted. When the app is not running, `.refuse` fails every call with a message to open it, and `.readsOnly` serves reads from the `mcp` process. stderr says which. One client is served at a time. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
+
 ## Connect a client
 
 `ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add them only when you want that client to use the app.
