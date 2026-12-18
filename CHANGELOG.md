@@ -23,6 +23,7 @@ First version meant for outside developers. Not tagged yet.
 - `ergon verify` calls every read with an example through an isolated `codex app-server` and compares the result by type and value. `--direct` skips Codex. `--repeat N --json` reports timings.
 - `ergon verify --writes` checks every write without running it: listed as a write, the approval and repeat rules from `ergon.json`, and refused with `app_not_running` while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with the developer pressing the buttons.
 - `ergon add --write` takes `--strong`, `--exactly-once` and `--repeatable`.
+- `ergon add --read` refuses a function whose body shows signs of changing something, such as a file write, a default, an assignment to state or a save. `--accept-effect` adds it anyway and records the accepted hints in `ergon.json`. `ergon doctor` (`read_with_effect`) and `ergon verify` warn when a read shows a hint nobody accepted.
 - `ergon generate`, `ergon remove` and `ergon list` keep the generated files in step with `ergon.json` and refuse to overwrite hand-edited ones without `--force`.
 - `scripts/install.sh` builds the CLI from a checkout and installs it to `~/.local/bin` or a chosen prefix.
 
@@ -31,6 +32,8 @@ First version meant for outside developers. Not tagged yet.
 - A stdio MCP server for selected reads and approved writes, running on macOS 14 and later.
 - `WriteAlert`: an approval sheet on the app's window, or a standalone panel for an app with no window. Deny is the default.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
+- The live socket holds back a client that does not read its answers instead of buffering for it, reads a long line in linear time, and no longer dies of SIGPIPE when a client resets its connection.
+- Optional `about:` text turns on one MCP resource, `ergon://<app>/about`, that describes the app and its exposed actions for a model. Off by default. `ergon add --about` and `ergon generate --about` record it in `ergon.json` and generate the argument.
 - Each receipt names the calling client in an optional `client` field. Older logs stay valid. A call refused because the user turned access off carries the code `access_off`.
 - The in-app model path uses the same 10 minute duplicate window as MCP, instead of refusing a repeated intent forever.
 - `requiringDeviceOwner()` asks for Touch ID or the password after the prompt for chosen writes.

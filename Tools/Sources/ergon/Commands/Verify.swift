@@ -26,6 +26,11 @@ func runVerify(_ arguments: [String]) async {
             guard let manifest else { fail("No ergon.json in \(workspace.root). Pass --tool, --arguments, and --expected.") }
             let plan = VerifyPlan(manifest)
             for note in plan.notes { print(note) }
+            if let report = try? workspace.scan(manifest) {
+                for finding in EffectGate.findings(manifest, report: report) {
+                    FileHandle.standardError.write(Data(("warning: " + finding.summary + "\n").utf8))
+                }
+            }
             cases = plan.cases
             guard !cases.isEmpty else { fail("Nothing to verify: no read has an example.") }
         }

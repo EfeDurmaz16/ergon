@@ -22,6 +22,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     public var entry: EntryInfo?
     /// Sorted by name.
     public var actions: [Action]
+    /// A sentence or two on what the app is, set with `--about`. When present, the generated
+    /// server calls pass it as `about:`, which turns on the `ergon://<app>/about` resource.
+    public var about: String?
 
     public struct TargetInfo: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case swiftpm, xcode }
@@ -144,6 +147,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
 
         /// A write that also needs Touch ID or the account password after the app's prompt.
         public var strong: Bool?
+        /// Effect hint codes the developer saw on this read and accepted with `--accept-effect`,
+        /// sorted. A hint outside this list means the function gained a side effect since.
+        public var acceptedEffects: [String]?
         /// When the same write call counts as a duplicate. Absent means the 10 minute window.
         public var repeats: Repeats?
 
@@ -157,8 +163,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
-                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil) {
+                    strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil,
+                    acceptedEffects: [String]? = nil) {
             self.showChanges = showChanges
+            self.acceptedEffects = acceptedEffects
             self.receiver = receiver
             self.context = context
             self.id = id

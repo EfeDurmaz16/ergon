@@ -41,6 +41,11 @@ public struct AddRequest: Sendable {
     public var showChanges: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
+    /// `--accept-effect`: add a read although the scan found signs that it changes something.
+    public var acceptEffect = false
+    /// `--about <text>`: what the app is, for the about resource. Empty removes it. nil keeps
+    /// what ergon.json has.
+    public var about: String?
 
     public enum RepeatRule: Sendable {
         /// The default: the same call within 10 minutes of a success is a duplicate.
@@ -218,6 +223,19 @@ public struct Workspace {
 
     // MARK: Add and remove
 
+    /// The text to record for `--about`, or nil when it is empty. The server cuts and cleans
+    /// the text again; refusing here tells the developer instead of cutting silently.
+    public static func aboutText(_ text: String) throws -> String? {
+        let trimmed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard trimmed.count <= 2000 else {
+            throw AddError("--about takes at most 2000 characters, a sentence or two on what the app is. This text has \(trimmed.count).")
+        }
+        guard !trimmed.unicodeScalars.contains(where: { [.control, .format].contains($0.properties.generalCategory) }) else {
+            throw AddError("--about must be plain text, without control or invisible format characters.")
+        }
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     public func add(_ request: AddRequest) throws -> ErgonManifest {
         guard let effect = request.effect else {
             throw AddError("Say what this action does: pass --read if it only reads, or --write if it changes anything. Ergon does not guess.")
@@ -259,6 +277,8 @@ public struct Workspace {
         if let rule = request.repeats, rule != .window, effect != .write {
             throw AddError("--exactly-once and --repeatable are for writes: they say when the same call is a duplicate. Reads always run.")
         }
+        let accepted = try EffectGate.accepted(
+            candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
         let repeats: ErgonManifest.Action.Repeats?
         switch request.repeats {
         case .window?: repeats = nil
@@ -273,11 +293,13 @@ public struct Workspace {
                                           preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil,
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
-                                          repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
+                                          repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
+                                          acceptedEffects: accepted)
+        let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
+        if let about = request.about { manifest.about = try Self.aboutText(about) }
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
@@ -355,7 +377,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.module).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -365,7 +387,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.module, about: manifest.about)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)
@@ -375,7 +397,7 @@ public struct Workspace {
                     : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
-                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live), note: active
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about), note: active
                     ? (live ? "Three marked lines start the MCP server for `\(manifest.app) mcp` and, once the app has launched, serve its writes for approval."
                         : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")
