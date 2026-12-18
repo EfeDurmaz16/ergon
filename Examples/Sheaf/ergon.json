@@ -1,0 +1,66 @@
+{
+  "actions" : [
+    {
+      "context" : "selection",
+      "description" : "Remove repeated lines from the selected lines of the front document. The first of each stays.",
+      "effect" : "write",
+      "id" : "Sources/Sheaf/SheafTextView.swift#SheafTextView.removeDuplicateLines(_:)",
+      "name" : "removeDuplicateLines",
+      "receiver" : "current",
+      "showChanges" : true,
+      "snapshot" : "sha256:9f0bd66ffa9d1b31e1cc04b97f31b3f813433eae4e134bb262fc27d9a87577f3"
+    },
+    {
+      "description" : "The text selected in the front document. Empty when nothing is selected.",
+      "effect" : "read",
+      "id" : "Sources/Sheaf/SheafTextView.swift#SheafTextView.selectedText",
+      "name" : "selectedText",
+      "receiver" : "current",
+      "snapshot" : "sha256:a6821e13c020013b4308c829185e1500bd5b5495bac2e97bd03e56504e3619c8"
+    },
+    {
+      "context" : "selection",
+      "description" : "Sort the selected lines of the front document from A to Z.",
+      "effect" : "write",
+      "id" : "Sources/Sheaf/SheafTextView.swift#SheafTextView.sortSelectedLines(_:)",
+      "name" : "sortSelectedLines",
+      "receiver" : "current",
+      "showChanges" : true,
+      "snapshot" : "sha256:48dd0304efa7e4cf7d247caf00317575931bc827ba8cdcf69d96d7f6b0de517b"
+    },
+    {
+      "context" : "selection",
+      "description" : "Make the selected text of the front document uppercase.",
+      "effect" : "write",
+      "id" : "Sources/Sheaf/SheafTextView.swift#SheafTextView.uppercaseSelection(_:)",
+      "name" : "uppercaseSelection",
+      "receiver" : "current",
+      "showChanges" : true,
+      "snapshot" : "sha256:649d600b0d68ce3f81b64717d6d8f7ca45180a296b61df2c83ea0768d7023807"
+    },
+    {
+      "description" : "The number of words in the front document.",
+      "effect" : "read",
+      "id" : "Sources/Sheaf/SheafDocument.swift#SheafDocument.wordCount",
+      "name" : "wordCount",
+      "receiver" : "current",
+      "snapshot" : "sha256:0102548b83048f42308edfa49f0560628723d87b2909bc00062db64383f3bf62"
+    }
+  ],
+  "app" : "Sheaf",
+  "clientName" : "sheaf",
+  "entry" : {
+    "appType" : "SheafApp",
+    "file" : "Sources/Sheaf/SheafApp.swift",
+    "style" : "attribute"
+  },
+  "ergon" : {
+    "path" : "../.."
+  },
+  "target" : {
+    "kind" : "swiftpm",
+    "name" : "Sheaf",
+    "path" : "Sources/Sheaf"
+  },
+  "version" : 1
+}

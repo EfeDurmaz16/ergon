@@ -30,11 +30,15 @@ public struct Mark: Sendable, Equatable {
     /// `acceptEffect: true` on a read: you read the function and the signs of a change that the
     /// scan found in it are safe. As `ergon add --read --accept-effect`.
     public var acceptEffect: Bool?
+    /// `showChanges: true` on a live write: the prompt shows the lines that go and the lines that
+    /// come. As `--show-changes`; `false` is `--no-show-changes`.
+    public var showChanges: Bool?
 
     public init(
         effect: Effect, name: String? = nil, description: String? = nil, strong: Bool? = nil, receiver: String? = nil,
-        context: String? = nil, acceptEffect: Bool? = nil
+        context: String? = nil, acceptEffect: Bool? = nil, showChanges: Bool? = nil
     ) {
+        self.showChanges = showChanges
         self.acceptEffect = acceptEffect
         self.effect = effect
         self.name = name
@@ -84,6 +88,7 @@ public struct Mark: Sendable, Equatable {
         var receiver: String?
         var context: String?
         var acceptEffect: Bool?
+        var showChanges: Bool?
         while true {
             reader.skipSpaces()
             if reader.take(")") { break }
@@ -106,7 +111,7 @@ public struct Mark: Sendable, Equatable {
                     guard description == nil else { return .failure(Failure(message: "description is given twice")) }
                     description = value
                 }
-            case "strong", "receiver", "context", "acceptEffect":
+            case "strong", "receiver", "context", "acceptEffect", "showChanges":
                 guard reader.take(":") else { return .failure(Failure(message: "\(word) needs a value")) }
                 reader.skipSpaces()
                 let value = reader.word()
@@ -117,12 +122,14 @@ public struct Mark: Sendable, Equatable {
                 case ("receiver", ".hook") where receiver == nil: receiver = "hook"
                 case ("context", ".selection") where context == nil: context = "selection"
                 case ("acceptEffect", "true") where acceptEffect == nil: acceptEffect = true
+                case ("showChanges", "true") where showChanges == nil: showChanges = true
+                case ("showChanges", "false") where showChanges == nil: showChanges = false
                 default:
-                    let allowed = ["strong": "true or false", "receiver": ".current or .hook", "context": ".selection", "acceptEffect": "true"]
+                    let allowed = ["strong": "true or false", "receiver": ".current or .hook", "context": ".selection", "acceptEffect": "true", "showChanges": "true or false"]
                     return .failure(Failure(message: "\(word) is given twice, or is not \(allowed[word] ?? "")"))
                 }
             default:
-                return .failure(Failure(message: "\"\(word.isEmpty ? String(reader.rest.prefix(12)) : word)\" is not understood. Use .read or .write, then name:, description:, strong:, receiver:, context: or acceptEffect: if you want them"))
+                return .failure(Failure(message: "\"\(word.isEmpty ? String(reader.rest.prefix(12)) : word)\" is not understood. Use .read or .write, then name:, description:, strong:, receiver:, context:, showChanges: or acceptEffect: if you want them"))
             }
             reader.skipSpaces()
             if reader.take(",") { continue }
@@ -135,8 +142,8 @@ public struct Mark: Sendable, Equatable {
             return .failure(Failure(message: "say whether it reads or writes: @ErgonAction(.read) or @ErgonAction(.write)"))
         }
         if let name, name.isEmpty { return .failure(Failure(message: "name is empty")) }
-        if effect == .read, strong != nil || context != nil {
-            return .failure(Failure(message: "strong: and context: belong to a write. A read never asks"))
+        if effect == .read, strong != nil || context != nil || showChanges != nil {
+            return .failure(Failure(message: "strong:, context: and showChanges: belong to a write. A read never asks"))
         }
         if effect == .write, acceptEffect != nil {
             return .failure(Failure(message: "acceptEffect: belongs to a read. A write always asks"))
@@ -144,7 +151,7 @@ public struct Mark: Sendable, Equatable {
         return .success(
             Mark(
                 effect: effect, name: name, description: description, strong: strong, receiver: receiver, context: context,
-                acceptEffect: acceptEffect))
+                acceptEffect: acceptEffect, showChanges: showChanges))
     }
 
     private struct Reader {

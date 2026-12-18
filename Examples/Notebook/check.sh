@@ -9,6 +9,12 @@ scratch="$(mktemp -d /tmp/ergon-notebook-check.XXXXXX)"
 trap 'rm -rf "$scratch"' EXIT
 export ERGON_CATALOG_DIR="$scratch/catalog" ERGON_RECEIPTS_DIR="$scratch/receipts" ERGON_CATALOG_REGISTER=0
 
+# Nothing here may touch your real catalog or receipts: an Ergon app registers itself in the
+# catalog when it starts, and every call writes a receipt. Both go to a folder that is removed.
+SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/ergon-notebook-check.XXXXXX")"
+trap 'rm -rf "$SCRATCH"' EXIT
+export ERGON_CATALOG_DIR="$SCRATCH/catalog" ERGON_RECEIPTS_DIR="$SCRATCH/receipts" ERGON_CATALOG_REGISTER=0
+
 # The checked-in generated files are what the marks and ergon.json produce today.
 "$ERGON" generate --dry-run | grep -q "No changes"
 "$ERGON" add --marked --dry-run | grep -q "5 marked actions are already added as marked"

@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  notebook:
+  showcases:
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -25,3 +25,6 @@ jobs:
       # list and write rules still match its sources. Opens no window.
       - name: Notebook matches its sources
         run: ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" Examples/Notebook/check.sh
+      # The document showcase. Also runs every tool against a document window that is never on screen.
+      - name: Sheaf matches its sources and its writes behave
+        run: ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" Examples/Sheaf/check.sh
