@@ -223,7 +223,7 @@ public final class ActionRuntime {
     ///
     /// A ``ToolRefusal`` the tool threw while running is receipted as a failure and then
     /// rethrown, so the caller can report its code and sentence.
-    public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
+    package func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
         let result = try await run(id)
         if let refusal = result.refusal { throw refusal }
         return (result.receipt, result.output)

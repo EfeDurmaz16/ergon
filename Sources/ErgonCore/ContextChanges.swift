@@ -27,7 +27,7 @@ public final class ErgonLiveValue<Value>: ErgonAnyLiveValue {
     }
 
     /// Points the box at a newer binding to the same value.
-    public func rebind(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
+    package func rebind(get: @escaping () -> Value, set: @escaping (Value) -> Void) {
         read = get
         write = set
     }
