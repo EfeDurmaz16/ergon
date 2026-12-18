@@ -147,4 +147,28 @@ struct DoctorPolicyTests {
         #expect(found["write_repeatable"] == nil)
         #expect(found["write_rules"]?.detail.contains("the same arguments never run twice") == true)
     }
+
+    @Test func namesMarksThatAreNotAddedOrCannotBeRead() throws {
+        let site = try Site()
+        defer { site.remove() }
+        try site.select()
+        // No mark in the project: nothing is said about marks.
+        #expect(!Doctor.run(site.inputs).contains { $0.subject == "action marks" })
+
+        let file = site.project.appending(path: "Sources/Timesheet/Timesheet.swift")
+        var text = try String(contentsOf: file, encoding: .utf8)
+        text = text.replacingOccurrences(of: "    /// Hours logged", with: "    // @ErgonAction(.read)\n    /// Hours logged")
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        #expect(site.findings()["marks"]?.status == .ok)
+
+        // The mark now says write, and ergon.json still has the read.
+        try text.replacingOccurrences(of: "@ErgonAction(.read)", with: "@ErgonAction(.write)").write(to: file, atomically: true, encoding: .utf8)
+        let pending = try #require(site.findings()["mark_not_added"])
+        #expect(pending.fix == "ergon add --marked")
+        #expect(pending.detail.contains("hoursLogged"))
+
+        try text.replacingOccurrences(of: "@ErgonAction(.read)", with: "@ErgonAction(.raed)").write(to: file, atomically: true, encoding: .utf8)
+        let invalid = try #require(site.findings()["mark_invalid"])
+        #expect(invalid.detail.contains("Sources/Timesheet/Timesheet.swift:"))
+    }
 }

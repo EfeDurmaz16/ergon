@@ -123,3 +123,11 @@ That is why doctor has to name these: the project is fine and the tool is still 
 Not covered: the `// @ErgonAction` mark and `ergon add --marked`. They are on another branch that
 is not in the integration branch yet, so doctor has nothing to read. Seven tests cover the rest;
 `strong_unavailable` is tested with a stand-in for the Touch ID question and not on a Mac without a password.
+
+### Action marks
+
+After `// @ErgonAction` and `ergon add --marked` reached the integration branch, doctor got two
+more names: `mark_not_added` (a mark that is not in `ergon.json`, or says something else than it;
+fix `ergon add --marked`) and `mark_invalid`. A project without marks is not scanned for them.
+On a Timesheet copy with one mark on `invoiceTotal`: doctor warned `mark_not_added`,
+`ergon add --marked` added it, and doctor then printed `1 marked declaration(s), all in ergon.json`.

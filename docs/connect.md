@@ -71,6 +71,8 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
 | `receiver_hook_missing` | FAIL | `--receiver hook` generated an `ErgonReceiver<Type>` protocol nothing conforms to |
 | `live_object_needs_app` | warn | an action runs on an open document, window or view, and the app is closed |
+| `mark_not_added` | warn | a `// @ErgonAction` mark is not in `ergon.json`, or differs from it. Fix: `ergon add --marked` |
+| `mark_invalid` | warn | a mark cannot be read, so `ergon add --marked` adds nothing |
 
 Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
 
