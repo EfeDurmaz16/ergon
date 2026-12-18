@@ -1,9 +1,10 @@
 import Darwin
 import Foundation
 
-/// Whether an app is open: a process runs its executable and was not started as `<binary> mcp`
-/// (a stdio server, ours or another client's). Read from the process table, so it needs no
-/// cooperation from the app and sees only this user's processes in practice.
+/// Whether an app is open: a process runs its executable, was not started as `<binary> mcp`, and
+/// is not a server process that `ergon catalog mcp` started (ours or another client's). Read from
+/// the process table, so it needs no cooperation from the app. A plain stdio server that a client
+/// starts directly, not through the catalog, still counts as open.
 public enum RunningApps {
     /// The resolved executables of processes that are not `mcp` servers.
     public static func openExecutables() -> Set<String> {
@@ -17,9 +18,20 @@ public enum RunningApps {
             guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { continue }
             let path = String(cString: buffer)
             if arguments(of: pid).dropFirst().first == "mcp" { continue }
+            if parentIsCatalog(pid, buffer: &buffer) { continue }
             open.insert(resolved(path))
         }
         return open
+    }
+
+    private static func parentIsCatalog(_ pid: pid_t, buffer: inout [CChar]) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        let parent = pid_t(info.pbi_ppid)
+        guard parent > 1, proc_pidpath(parent, &buffer, UInt32(buffer.count)) > 0 else { return false }
+        guard URL(filePath: String(cString: buffer)).lastPathComponent == "ergon" else { return false }
+        return arguments(of: parent).dropFirst().prefix(2) == ["catalog", "mcp"]
     }
 
     public static func resolved(_ path: String) -> String {
