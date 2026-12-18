@@ -42,12 +42,15 @@ let package = Package(
         .target(name: "ErgonCatalog", dependencies: ["ErgonVerify"]),
         // Client config edits, `ergon doctor` checks and .mcpb bundles.
         .target(name: "ErgonConnect", dependencies: ["ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        // `ergon ci init`: the workflow that keeps an adopted app verified.
+        .target(name: "ErgonCI", dependencies: ["ErgonAdd", "ErgonScan"]),
         .executableTarget(
-            name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect"]),
+            name: "ergon", dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonConnectTests", dependencies: ["ErgonConnect", "ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        .testTarget(name: "ErgonCITests", dependencies: ["ErgonCI", "ErgonAdd"]),
         .testTarget(name: "ErgonCatalogTests", dependencies: ["ErgonCatalog", "ErgonVerify"], exclude: ["Fixtures"]),
     ]
 )
