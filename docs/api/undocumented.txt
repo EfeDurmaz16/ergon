@@ -3,30 +3,14 @@
 ErgonCore	case AppHook.Kind.check
 ErgonCore	case AppHook.Kind.preview
 ErgonCore	case AppHook.Kind.receiver
-ErgonCore	case ErgonSchema.array(of:)
-ErgonCore	case ErgonSchema.boolean
-ErgonCore	case ErgonSchema.integer(minimum:maximum:)
-ErgonCore	case ErgonSchema.number(minimum:maximum:)
-ErgonCore	case ErgonSchema.object(name:properties:)
 ErgonCore	case ErgonUnavailableReason.appleIntelligenceNotEnabled
 ErgonCore	case ErgonUnavailableReason.deviceNotEligible
 ErgonCore	case ErgonUnavailableReason.modelNotReady
 ErgonCore	case ErgonUnavailableReason.unknown
-ErgonCore	case JSONValue.array(_:)
-ErgonCore	case JSONValue.bool(_:)
-ErgonCore	case JSONValue.null
-ErgonCore	case JSONValue.number(_:)
-ErgonCore	case JSONValue.object(_:)
-ErgonCore	case JSONValue.string(_:)
-ErgonCore	case StringFormat.uuid
 ErgonCore	enum AppHook.Kind
 ErgonCore	enum ErgonContextChanged.Cause
 ErgonCore	func ActionInputs.required(_:)
 ErgonCore	func ErgonContextProviding.contextToken()
-ErgonCore	func ToolArguments.bool(_:)
-ErgonCore	func ToolArguments.integer(_:)
-ErgonCore	func ToolArguments.number(_:)
-ErgonCore	func ToolArguments.string(_:)
 ErgonCore	init AccessSettings.init(enabled:disabledActions:)
 ErgonCore	init ActionPreview.init(title:detail:)
 ErgonCore	init AppHook.init(kind:name:found:)
@@ -35,95 +19,24 @@ ErgonCore	init ErgonContextToken.Selection.init(location:length:)
 ErgonCore	init ErgonContextToken.init(object:document:window:version:selection:items:)
 ErgonCore	init ErgonLiveContext.init(document:excerpt:truncated:context:)
 ErgonCore	init ErgonLiveValue.init(get:set:)
-ErgonCore	init InputLimits.init(minimum:maximum:minLength:maxLength:maxItems:allowed:)
 ErgonCore	init InputRejected.init(_:)
 ErgonCore	init ResultPage.Recorder.init()
-ErgonCore	init SchemaProperty.init(name:description:schema:isOptional:limits:)
-ErgonCore	init ToolArguments.init(_:)
-ErgonCore	init ToolArguments.init(jsonString:)
-ErgonCore	static func ActionInput.decodeActionInput(_:)
-ErgonCore	static func Array.decodeActionInput(_:)
-ErgonCore	static func Bool.decodeActionInput(_:)
-ErgonCore	static func Date.decodeActionInput(_:)
-ErgonCore	static func Double.decodeActionInput(_:)
-ErgonCore	static func Int.decodeActionInput(_:)
 ErgonCore	static func OutputField.optional(_:_:)
 ErgonCore	static func OutputField.required(_:_:)
-ErgonCore	static func String.decodeActionInput(_:)
-ErgonCore	static func URL.decodeActionInput(_:)
-ErgonCore	static func UUID.decodeActionInput(_:)
 ErgonCore	static var AccessSettings.fileName
-ErgonCore	static var ActionInput.actionInputSchema
-ErgonCore	static var ActionOutput.actionOutputSchema
 ErgonCore	static var ActionOutputObject.actionOutputFields
 ErgonCore	static var ActionOutputObject.actionOutputSchema
-ErgonCore	static var Array.actionInputSchema
-ErgonCore	static var Array.actionOutputSchema
-ErgonCore	static var Bool.actionInputSchema
-ErgonCore	static var Bool.actionOutputSchema
-ErgonCore	static var Date.actionInputSchema
-ErgonCore	static var Date.actionOutputSchema
-ErgonCore	static var Double.actionInputSchema
-ErgonCore	static var Double.actionOutputSchema
-ErgonCore	static var ErgonLiveContext.actionOutputFields
-ErgonCore	static var InputLimits.none
-ErgonCore	static var Int.actionInputSchema
-ErgonCore	static var Int.actionOutputSchema
-ErgonCore	static var Optional.actionOutputSchema
-ErgonCore	static var String.actionInputSchema
-ErgonCore	static var String.actionOutputSchema
-ErgonCore	static var URL.actionInputSchema
-ErgonCore	static var URL.actionOutputSchema
-ErgonCore	static var UUID.actionInputSchema
-ErgonCore	static var UUID.actionOutputSchema
-ErgonCore	struct SchemaProperty
-ErgonCore	subscript ToolArguments.subscript(_:)
 ErgonCore	var ActionInputs.arguments
-ErgonCore	var ActionPoint.value
-ErgonCore	var ActionPoint.x
-ErgonCore	var ActionPoint.y
-ErgonCore	var ActionRange.length
-ErgonCore	var ActionRange.location
-ErgonCore	var ActionRange.value
-ErgonCore	var ActionRect.origin
-ErgonCore	var ActionRect.size
-ErgonCore	var ActionRect.value
-ErgonCore	var ActionSize.height
-ErgonCore	var ActionSize.value
-ErgonCore	var ActionSize.width
 ErgonCore	var AppHook.found
 ErgonCore	var AppHook.kind
-ErgonCore	var Approval.isReversible
-ErgonCore	var Approval.preview
-ErgonCore	var Approval.toolName
 ErgonCore	var ErgonContextChanged.cause
 ErgonCore	var ErgonContextChanged.code
 ErgonCore	var ErgonContextToken.Selection.length
 ErgonCore	var ErgonContextToken.Selection.location
-ErgonCore	var InputLimits.allowed
-ErgonCore	var InputLimits.isEmpty
-ErgonCore	var InputLimits.maxItems
-ErgonCore	var InputLimits.maxLength
-ErgonCore	var InputLimits.maximum
-ErgonCore	var InputLimits.minLength
-ErgonCore	var InputLimits.minimum
 ErgonCore	var InputRejected.code
 ErgonCore	var InputRejected.reason
-ErgonCore	var JSONValue.boolValue
-ErgonCore	var JSONValue.doubleValue
-ErgonCore	var JSONValue.intValue
-ErgonCore	var JSONValue.jsonString
-ErgonCore	var JSONValue.stringValue
 ErgonCore	var OutputField.schema
-ErgonCore	var ResultPage.Info.offset
-ErgonCore	var ResultPage.Info.returned
-ErgonCore	var ResultPage.Info.total
 ErgonCore	var ResultPage.Recorder.info
-ErgonCore	var SchemaProperty.isOptional
-ErgonCore	var SchemaProperty.name
-ErgonCore	var SchemaProperty.schema
-ErgonCore	var ToolArguments.fields
-ErgonCore	var ToolArguments.jsonString
 ErgonMCP	case LiveSocket.Failure.system(_:_:)
 ErgonMCP	case MCPServer.ConfigurationError.invalidSelection
 ErgonMCP	case MCPServer.ConfigurationError.unsupportedTool(_:)

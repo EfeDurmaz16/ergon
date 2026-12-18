@@ -39,6 +39,10 @@ WITNESSES = {
     "init(stringLiteral:)", "init(integerLiteral:)", "init(floatLiteral:)", "init(booleanLiteral:)",
     "init(arrayLiteral:)", "init(dictionaryLiteral:)", "init(nilLiteral:)",
 }
+# What ActionInput and ActionOutput ask for. The requirement is documented on the protocol; a type
+# that conforms, such as String or Date, repeats it without saying anything new.
+CONFORMANCES = {"actionInputSchema", "actionOutputSchema", "actionOutputFields", "decodeActionInput(_:)"}
+PROTOCOLS = {"ActionInput", "ActionOutput", "ActionOutputObject"}
 
 TYPE_KINDS = {"swift.struct", "swift.class", "swift.enum", "swift.protocol", "swift.typealias", "swift.actor"}
 KIND_NAMES = {
@@ -62,6 +66,8 @@ class Symbol:
 
     @property
     def needs_doc(self) -> bool:
+        if self.path[-1] in CONFORMANCES and self.path[0] not in PROTOCOLS:
+            return False
         return self.kind != "swift.extension" and self.path[-1] not in WITNESSES
 
     @property
