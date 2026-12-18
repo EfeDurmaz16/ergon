@@ -50,3 +50,24 @@ slices `x86_64 arm64`, the x86_64 slice ran under Rosetta, the unpacked binary p
 `ergon 0.1.0`, `shasum -c` passed for the archive and the binary. A second run at the same commit
 gave the same archive checksum. The linker signs only the arm64 slice, so the script signs both
 ad hoc; `codesign --verify --strict --all-architectures` passes. Not notarized.
+
+## `ergon upgrade`
+
+A fresh copy of `Examples/Timesheet` in a scratch git repository.
+
+| Step | Result |
+| --- | --- |
+| `ergon add ... --ergon-path <checkout>` | `Package.swift` and `ergon.json` name the local folder |
+| `ergon ci init` | note: local checkout, CI has no such folder, with the `ergon upgrade` command |
+| `ergon upgrade --ergon-branch <branch>` | diff of one `.package` line and the `ergon` entry, 2 files written |
+| second `ergon upgrade` with the same options | "No changes" |
+| `ergon ci init` again | no local-checkout note |
+| every `run:` step of the generated job, in order | job passed: the app resolved Ergon from the repository URL, built, `1/1 verified` |
+
+The URL was the real one in every file. git rewrote it to this checkout for the run, because the
+branch is not on GitHub's `main`. Five unit tests cover both directions byte for byte, a
+repository with another name, a `Package.swift` edited by hand, the format steps and the Xcode
+refusal.
+
+Not done: an `.xcodeproj` app. The package reference there is written by the Xcode editor, which
+does not replace an existing reference or know `branch` yet; `ergon upgrade` says so and stops.
