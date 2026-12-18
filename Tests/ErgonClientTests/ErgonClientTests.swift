@@ -117,15 +117,23 @@ struct ErgonCatalogClientTests {
         var changes = client.listChanges.makeAsyncIterator()
         #expect(try await client.tools().count == 2)
 
+        /// Waits for notifications until the list matches. One change can bring more than one.
+        func listAfterChanges(_ expected: [String]) async throws -> [String] {
+            var names: [String] = []
+            while await changes.next() != nil {
+                names = try await client.tools().map(\.name)
+                if names == expected { break }
+            }
+            return names
+        }
+
         try ergonCLI("deny", "fake")
-        _ = await changes.next()  // The catalog checks once a second.
-        #expect(try await client.tools().isEmpty)
+        #expect(try await listAfterChanges([]) == [])
 
         try ergonCLI("allow", "fake")
-        _ = await changes.next()
-        #expect(try await client.tools().map(\.name) == ["fake__echo", "fake__extra"])  // Reads only.
+        #expect(try await listAfterChanges(["fake__echo", "fake__extra"]) == ["fake__echo", "fake__extra"])  // Reads only.
 
         await client.close()
-        #expect(await changes.next() == nil)  // The stream ends with the client.
+        while await changes.next() != nil {}  // The stream ends with the client.
     }
 }
