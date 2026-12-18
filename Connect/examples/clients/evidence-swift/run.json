@@ -1,0 +1,139 @@
+{
+  "kind": "apps built with Ergon, real Codex client",
+  "codexVersion": "codex-cli 0.172.0",
+  "node": "v22.23.2",
+  "macOS": "27.2.1",
+  "date": "2026-12-18T06:29:38.181Z",
+  "doctor": [
+    {
+      "app": "notes-demo",
+      "ok": true,
+      "checks": [
+        {
+          "name": "executable",
+          "ok": true,
+          "detail": "$APPS/apps/Notes Demo.app/Contents/MacOS/NotesDemo"
+        },
+        {
+          "name": "permissions",
+          "ok": true,
+          "detail": "executable bit set"
+        },
+        {
+          "name": "connection",
+          "ok": true,
+          "detail": "11 ms to initialize"
+        },
+        {
+          "name": "protocol",
+          "ok": true,
+          "detail": "2025-11-25"
+        },
+        {
+          "name": "server",
+          "ok": true,
+          "detail": "ergon"
+        },
+        {
+          "name": "sdk",
+          "ok": true,
+          "detail": "Ergon 0.1.0"
+        },
+        {
+          "name": "tools",
+          "ok": true,
+          "detail": "1 tools"
+        }
+      ],
+      "tools": [
+        "countNotes"
+      ]
+    },
+    {
+      "app": "clips-demo",
+      "ok": true,
+      "checks": [
+        {
+          "name": "executable",
+          "ok": true,
+          "detail": "$APPS/apps/Clips Demo.app/Contents/MacOS/ClipsDemo"
+        },
+        {
+          "name": "permissions",
+          "ok": true,
+          "detail": "executable bit set"
+        },
+        {
+          "name": "connection",
+          "ok": true,
+          "detail": "11 ms to initialize"
+        },
+        {
+          "name": "protocol",
+          "ok": true,
+          "detail": "2025-11-25"
+        },
+        {
+          "name": "server",
+          "ok": true,
+          "detail": "ergon"
+        },
+        {
+          "name": "sdk",
+          "ok": true,
+          "detail": "Ergon 0.1.0"
+        },
+        {
+          "name": "tools",
+          "ok": true,
+          "detail": "1 tools"
+        }
+      ],
+      "tools": [
+        "latestClip"
+      ]
+    }
+  ],
+  "codex": {
+    "codex": "ergon_apps/0.172.0 (Mac OS 27.2.1; arm64) unknown (ergon_apps; 1)",
+    "servers": {
+      "notes-demo": {
+        "status": "connected",
+        "tools": [
+          "countNotes"
+        ]
+      },
+      "clips-demo": {
+        "status": "connected",
+        "tools": [
+          "latestClip"
+        ]
+      }
+    },
+    "calls": [
+      {
+        "server": "notes-demo",
+        "tool": "countNotes",
+        "arguments": {
+          "query": "Swift"
+        },
+        "expected": 2,
+        "ok": true,
+        "value": 2,
+        "ms": 7
+      },
+      {
+        "server": "clips-demo",
+        "tool": "latestClip",
+        "arguments": {
+          "text": "swift"
+        },
+        "expected": "swift test",
+        "ok": true,
+        "value": "swift test",
+        "ms": 1
+      }
+    ],
+    "startupMs": 758
+  }
+}

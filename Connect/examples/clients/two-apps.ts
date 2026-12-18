@@ -7,11 +7,11 @@ import { checkCodex, type Call } from "./codex-apps.ts"
 import { fakeApp } from "./fixture.ts"
 
 // Record what changes on the client side when a second app is connected.
-// Usage: two-apps.ts <evidence-dir> [first.app second.app]
+// Usage: two-apps.ts <evidence-dir> [first.app second.app calls.json]
 // Without apps it uses protocol fixtures and labels the record that way.
-const [evidence, first, second] = process.argv.slice(2)
-if (!evidence || (first && !second)) {
-  console.error("Usage: two-apps.ts <new evidence dir> [First.app Second.app]")
+const [evidence, first, second, callsFile] = process.argv.slice(2)
+if (!evidence || (first && !callsFile)) {
+  console.error("Usage: two-apps.ts <new evidence dir> [First.app Second.app calls.json]")
   process.exit(2)
 }
 const work = mkdtempSync(join(tmpdir(), "ergon two apps "))
@@ -27,11 +27,11 @@ const diff = (name: string) => spawnSync("diff", ["-u", "--label", "one-app/" + 
 const reports: Report[] = []
 for (const app of apps) reports.push(await doctor(app))
 const calls: Call[] = fixture ? apps.map(a => ({ server: a.id, tool: "search", arguments: { query: "Swift" },
-  expected: a.id + ": Swift" })) : JSON.parse(readFileSync(join(evidence, "..", "calls.json"), "utf8"))
+  expected: a.id + ": Swift" })) : JSON.parse(readFileSync(callsFile, "utf8"))
 const codex = spawnSync("codex", ["--version"], { encoding: "utf8" })
 const run = codex.status === 0 ? await checkCodex(join(evidence, "two-apps", "codex.toml"), calls) : "codex not on PATH"
 const record = {
-  kind: fixture ? "protocol fixture apps, real Codex client" : "real apps, real Codex client",
+  kind: fixture ? "protocol fixture apps, real Codex client" : "apps built with Ergon, real Codex client",
   codexVersion: codex.stdout?.trim(), node: process.version,
   macOS: execFileSync("sw_vers", ["-productVersion"], { encoding: "utf8" }).trim(),
   date: new Date().toISOString(), doctor: reports, codex: run,
