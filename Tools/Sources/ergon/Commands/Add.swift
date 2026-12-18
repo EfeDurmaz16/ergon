@@ -119,13 +119,14 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window"],
+                                           "--repeatable", "--window", "--marked"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
         case "add":
+            if options.flags.contains("--marked") { return try runMarkedAdd(workspace, options: options) }
             if options.positional.isEmpty { return try runInteractiveAdd(workspace, options: options) }
             guard options.positional.count == 1 else { fail("ergon add takes one candidate id\n\n" + usage, code: 64) }
             if options.flags.contains("--read") && options.flags.contains("--write") { fail("Pass --read or --write, not both.", code: 64) }

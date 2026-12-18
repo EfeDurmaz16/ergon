@@ -8,6 +8,7 @@ let usage = """
 usage:
   ergon scan [path] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run]
+  ergon add --marked [--project path] [--target name-or-folder] [--dry-run]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
@@ -38,6 +39,8 @@ usage:
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
   add       Without an id: list the candidates, pick by number, and answer read or write for each.
+            --marked: add every declaration with a `// @ErgonAction(.read)` or `(.write)` comment on
+            the line above it. See docs/action-marker.md.
             With an id: select that candidate in ergon.json and regenerate the binding. You must
             say --read or --write.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
