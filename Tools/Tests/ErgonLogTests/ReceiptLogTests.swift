@@ -22,6 +22,28 @@ struct ReceiptLogTests {
             "saveNote write interrupted",
         ])
         #expect(report.entries.allSatisfy { $0.file == "receipts.jsonl" })
+        // One call in the fixture came from a client that named itself.
+        #expect(Set(report.entries.compactMap(\.client)) == ["Codex"])
+        #expect(report.entries.contains { $0.client == nil })
+    }
+
+    @Test func theClientColumnAppearsOnlyWhenACallNamesItsClient() {
+        let time = Date(timeIntervalSince1970: 1_767_323_045)
+        let report = LogReport(
+            directory: "/logs", files: [],
+            entries: [
+                LogEntry(time: time, tool: "a", kind: .read, result: .ran, latencyMS: 1, file: "receipts.jsonl"),
+                LogEntry(time: time, tool: "b", kind: .read, result: .ran, latencyMS: 2, file: "receipts.jsonl", client: "Codex\u{1B}[31m"),
+            ])
+        let table = LogRenderer.table(report, limit: nil, timeZone: .gmt)
+        #expect(table.hasPrefix("""
+            TIME                 TOOL  CLIENT      KIND  RESULT  LATENCY
+            2026-01-02 03:04:05  a     -           read  ran        1 ms
+            2026-01-02 03:04:05  b     Codex?[31m  read  ran        2 ms
+            """))
+        var unnamed = report
+        unnamed.entries.removeLast()
+        #expect(!LogRenderer.table(unnamed, limit: nil, timeZone: .gmt).contains("CLIENT"))
     }
 
     @Test func aChangedByteOrDeletedLineBreaksTheChainThereAndKeepsTheLinesBefore() throws {
