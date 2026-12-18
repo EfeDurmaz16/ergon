@@ -35,7 +35,7 @@ public enum WriteAlert {
 
         init(_ approval: Approval, requester: String) {
             alert.alertStyle = .warning
-            alert.messageText = approval.preview.title
+            alert.messageText = PreviewText.visible(approval.preview.title)
             alert.informativeText = "\(requester) asked \(ProcessInfo.processInfo.processName) to do this. "
                 + "Nothing changes unless you approve."
             let deny = alert.addButton(withTitle: "Deny")
@@ -44,7 +44,7 @@ public enum WriteAlert {
             approve.keyEquivalent = ""
             approve.setAccessibilityIdentifier("ergon.approve")
             deny.setAccessibilityIdentifier("ergon.deny")
-            alert.accessoryView = Self.detailView(approval.preview.detail)
+            alert.accessoryView = Self.detailView(PreviewText.visible(approval.preview.detail))
         }
 
         func present(on window: NSWindow) async -> Bool {
