@@ -1,185 +1,135 @@
 # Ergon
 
-Ergon is a Swift SDK for giving an agent access to actions your app defines. Describe the actions once, inspect their schemas and run a selected set with the on-device model. A Mac playground and an iOS demo show how the SDK works.
+Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.
 
-**Early alpha.** This is a Swift library and demo app, not an App Store release or a production-ready assistant. APIs and behavior can change. It does not control arbitrary apps or bypass the iOS sandbox.
+**Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
-## Expose a function from your Swift app
+## In five commands
 
-[Five commands](docs/quickstart.md) take a Mac app with no Ergon code to a typed result verified through Codex: `ergon scan`, `ergon add`, `swift build`, `<App> mcp --check` and `ergon verify`. You write no Swift by hand.
+From the package root of a SwiftPM Mac app that has no Ergon code. This is a real run on the [Timesheet example](Examples/Timesheet), with long paths shortened:
 
-## Verify your first function with Codex
+```console
+$ ergon scan .
+Sources/Timesheet/Timesheet.swift
+  41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
+           func invoiceTotal(for project: String, hourlyRate: Int) -> Int
+           bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
+           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
+5 candidates: 4 bindable, 1 not bindable, 0 App Intents
 
-Run this in a trusted checkout with Node 22.23 or 24.19 and Codex CLI installed. It creates a new local JavaScript project, discovers one read and checks that two words return the integer 2. No model turn is required.
+$ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
+    --ergon-path ~/src/ergon --example '{"project":"Acme","hourlyRate":120}' --expect '600'
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift,
+Sources/Timesheet/App.swift, Package.swift, ergon.json
 
-```sh
-node --experimental-strip-types Connect/src/cli.ts init ./word-demo --verify
+$ swift build
+Build complete! (9,13 sec)
+
+$ .build/debug/Timesheet mcp --check
+invoiceTotal	read
+
+$ ergon verify
+Path: Codex app-server (codex-cli 0.172.0)
+verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
+1/1 verified.
 ```
 
-[Use a Swift or JavaScript function](Connect/first-call.md), [inspect candidate functions](Connect/inspect.md) or [repeat the ten application trials](Connect/examples/trials/results.md).
+You write no Swift for this. `ergon verify` starts an isolated `codex app-server` and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config.
 
-## Connect an assistant to another app
+## Who it is for
 
-[Ergon Connect](Connect/README.md) pairs a cooperating provider with an authorized client. Try discovery, a read, a denied write, a confirmed write and revocation on loopback with Node 22.23 or 24.19. No model or package install is needed.
+Developers of Mac apps who want an AI client to use a few chosen actions of their app, typed and checked, without writing an MCP server by hand. You pick each action, say whether it reads or writes, and give an example result. Ergon never guesses those for you.
 
-```sh
-node --experimental-strip-types Connect/src/demo.ts
-```
+There are two ways in:
 
-Open the [local playground](Connect/README.md#local-playground-and-sdk) to inspect a live read, download the SDK and try the CLI. Generate [Codex and Claude Code settings](Connect/examples/clients/README.md) or prepare an [app-branded ChatGPT draft](Connect/examples/chatgpt/README.md) with your [own OAuth infrastructure](Connect/examples/self-host/README.md). No Ergon account is required.
+- **A Swift function.** A function, method or computed property whose inputs and result map to JSON. `ergon scan` shows the receiver it will call, such as `Pantry.shared` or `Timesheet.load()`, and why a candidate cannot be bound.
+- **An App Intent.** An existing `AppIntent` in your sources becomes a tool with the same flow. See the [Maccy example](Examples/Maccy/results.md).
 
-[Build an AI client](Connect/clients.md) or follow the examples for [React Native](Connect/examples/react-native/README.md), [Flutter](Connect/examples/flutter/README.md), [Electron](Connect/examples/electron/README.md), [Tauri](Connect/examples/tauri/README.md) and [web backends](Connect/examples/web/README.md). The optional gateway runs separately from the Swift SDK. It has no automatic discovery of installed apps.
+## Reads and writes
 
-## Start with the code you have
-
-| Your starting point | What to try |
-| --- | --- |
-| An ordinary Swift function | [Register a typed closure](docs/swift-actions.md) and inspect its input and output schemas |
-| An existing App Intent | [Bind it to an Ergon tool](docs/intent-adapter.md) or [check two intents from Actions](Examples/ExistingIntent/README.md) |
-| A tool you want to offer in Shortcuts | [Generate Swift source](docs/intent-generation.md) for a reviewed read and include it in your app |
-| A large catalog | [Suggest up to five allowed names locally](docs/local.md) before creating a workflow |
-
-```swift
-import Ergon
-
-func countWords(text: String) -> Int {
-    text.split(whereSeparator: \.isWhitespace).count
-}
-
-let tool = DynamicTool.read("countWords", description: "Count words.", argument: "text", run: countWords)
-let group = Toolset(name: "editor", description: "Text analysis", dynamicTools: [tool])
-let catalog = try CapabilityCatalog(toolsets: [group])
-```
-
-The function signature supplies the field and result types. You choose the name, argument labels, effect and access policy. Use `approvalRequired` for writes that must wait for consent. The optional [macro experiment](docs/macro-feasibility.md) explores generating a read wrapper at compile time.
-
-## Try it on a Mac
-
-Start with [Shelf](docs/shelf.md), a small app that has no original App Intents. The first command verifies a search, a denial and an approved bookmark in memory. The second prints the Swift code used by the iOS demo. The last runs the search with the on-device model.
-
-```sh
-swift run ErgonShelf --demo
-swift run ErgonShelf --generate
-swift run ErgonShelf --ask
-```
-
-### Try a multi-step workflow
-
-From the package root, inspect the registered tools and run the scripted example.
-
-```sh
-swift run ErgonPlayground capabilities
-swift run ErgonPlayground demo
-```
-
-The example reads a 10:00 meeting, saves a note, sets a 09:30 reminder and undoes both changes. All three tools use synthetic data in memory. With the local model available, let it choose the calls.
-
-```sh
-swift run ErgonPlayground ask "Find my next meeting, save it in a note and remind me 30 minutes before."
-```
-
-The playground verifies the resulting state. A missing or incorrect action fails the check. See the [sample commands and limits](docs/playground.md) and [register your first action](docs/integration.md).
-
-Try the [CotEditor example](Examples/CotEditor/README.md) to expose two real editor operations through the local model and Codex.
-
-## What it explores
-
-- Typed commands for calendars, reminders, contacts, maps, weather, and notes stored inside Ergon.
-- Small tool groups selected by a router, instead of giving one model every tool at once.
-- Approval prompts for consequential actions and undo support for tools declared reversible.
-- Local execution receipts and duplicate-execution checks.
-- Native SwiftUI answers and action previews.
-- JSON service descriptors, with GitHub as a reference integration.
-- [Discovery and access metadata](docs/catalog.md) for explicitly registered tools.
-- [Local workflows](docs/local.md) across a small, host-selected set of tools.
-- [OpenAPI import](docs/openapi.md) for selected public GET operations and a [local MCP server](docs/mcp.md) with optional host-approved writes.
-- [Shortcuts actions](docs/app-intents.md) for listing registered tools, counting words and searching books.
-- [Editable follow-ups](docs/ui.md) in the iOS demo.
-
-The default model runs on device through Apple's FoundationModels. An optional Anthropic backend uses your own API key. When connected, the router can send requests spanning tool groups to that remote model. Remote models and network tools send data outside the device; this is not an offline-only system.
-
-## Packages
-
-| Product | Purpose |
-| --- | --- |
-| `Ergon` | Tool execution, routing, approvals, receipts, and model backends |
-| `ErgonTools` | Reference device tools and service descriptors |
-| `ErgonUI` | Generated SwiftUI answer screens |
-| `ErgonMCP` | MCP handler for selected reads and explicitly approved writes |
-| `ErgonShelf` | Swift function registration, generated Shortcuts action and read-only MCP example |
-| `ErgonPlayground` | Mac command-line example with a synthetic workspace |
-| `ErgonMCPServer` | Local stdio example exposing only a sample meeting lookup |
+- **Reads** run without asking. `ergon verify` and `ergon call` check them against your recorded example.
+- **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` serves reads only and lists no writes.
+- **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
+- **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
+- **Receipts** record each call in a local log with digests only, never arguments or results.
 
 ## Requirements
 
-- Package targets: iOS 26.1+ or macOS 26.0+.
-- Xcode 26 with a compatible Swift toolchain; the package manifest requires Swift tools 6.1.
-- Apple Intelligence-capable hardware with the model available for on-device flows.
-- Relevant system permissions for each tool. Alarms and device tools depend on platform availability.
+- An app that runs on macOS 14 or later. The generated code and `ErgonMCP` target macOS 14.
+- Xcode 26 or later to build, because the library uses the macOS 26 SDK. The manifests need Swift tools 6.1. Tested only with Xcode 27.3 and Swift 6.4.4 on macOS 27.2.
+- [Codex CLI](https://github.com/openai/codex) on `PATH` for `ergon verify`. Tested with 0.172.0. Without Codex, `ergon verify --direct` speaks MCP to the app itself.
+- A SwiftPM app gets every edit made for it. An Xcode project app needs one manual "Add Package Dependencies" step, which `ergon add` prints.
 
-Check `Ergon.availability` before offering on-device features. Language and model availability also depend on the device and OS. A connected remote backend does not establish support on otherwise unsupported devices.
+## Install
 
-## Try the library
-
-```swift
-import Ergon
-import ErgonTools
-
-let router = try Router(toolsets: ErgonToolkit.allToolsets())
-
-for try await event in router.run("am I free tomorrow morning?") {
-    if case .partial(let text) = event {
-        print(text)
-    }
-}
-```
-
-For write actions, integrate the approval and undo UI before using real data. The demo shows the complete interaction flow.
-
-## Demo app
+There is no release or Homebrew formula yet. Build the CLI from a checkout:
 
 ```sh
-cd Examples/ErgonDemo
-xcodegen generate
-open ErgonDemo.xcodeproj
+git clone https://github.com/EfeDurmaz16/ergon.git
+cd ergon
+./scripts/install.sh
 ```
 
-The demo uses XcodeGen. Choose your own signing team in Xcode and run on a supported device. Tool permissions are requested as needed. See [the demo guide](Examples/ErgonDemo/README.md).
+The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax and took about 2.5 minutes on our Mac.
+
+Keep the checkout. Until a release is tagged, `ergon add --ergon-path <checkout>` points your app's `Package.swift` at it.
+
+## Get started
+
+Follow the [quickstart](docs/quickstart.md). It goes from a fresh copy of the Timesheet example to a Codex-verified call, then covers limits, checks, writes with approval, client setup and what to do when your source changes.
+
+## Use it from a client
+
+`ergon add` prints both entries. Add one only when you want that client to use the app. `ergon verify` does not need them.
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.timesheet]
+command = "/path/to/Timesheet/.build/debug/Timesheet"
+args = ["mcp"]
+startup_timeout_sec = 30
+```
+
+Claude Desktop, in `claude_desktop_config.json` under `"mcpServers"`:
+
+```json
+"timesheet": { "command": "/path/to/Timesheet/.build/debug/Timesheet", "args": ["mcp"] }
+```
+
+Codex was tested this way. Claude Desktop was not run: the entry follows its documented format, but nobody has checked it end to end yet.
+
+## What it is not
+
+- Not a way to control apps you do not build. Only actions the app's developer selects are exposed.
+- Not a hosted service. There is no account, server or network part: the client starts your app binary over stdio.
+- Not a replacement for your own review. The developer decides what is a read. A function marked `--read` that changes data will run without approval.
+- Not released. Nothing is published to a package index or Homebrew yet.
+
+## Current limits
+
+- Writes need a window for the approval sheet. A menu-bar-only app denies every write.
+- Xcode project apps need the manual package step. `ergon add` edits SwiftPM manifests only.
+- `ergon verify` and `ergon call` check reads only. Writes have no automated check, because nothing approves a write for you.
+- After you change a selected function, run `ergon generate`. The old binding still builds and verifies until you do.
+- Inputs and results must map to JSON: strings, numbers, booleans, arrays, `Codable` structs and String enums.
+- One client at a time is served by a running app.
+
+## Other parts of this repository
+
+These came before the CLI and are kept as experiments. You do not need them for the steps above.
+
+- **The Swift library**: [register typed closures](docs/swift-actions.md), [bind App Intents](docs/intent-adapter.md), the [MCP handler](docs/mcp.md), a [playground](docs/playground.md) and an iOS demo that run tools with Apple's on-device model.
+- **[Connect](Connect/README.md)**: an older Node.js kit with a gateway, a JavaScript starter and client examples. It runs separately from the Swift package.
 
 ## Development
 
 ```sh
-swift build
-swift test
+swift build && swift test --skip RoutingTests      # the library
+swift build --package-path Tools && swift test --package-path Tools   # the ergon CLI
 ```
 
-Tests cover approval gating, reversible actions, receipts, routing, descriptors, discovery, local workflows and MCP. The location deadline test uses a simulated update stream. Passing unit tests does not verify live provider responses, device permissions, or the complete iOS demo flow.
-
-Run the optional [live GitHub read](docs/live-services.md) to check the public repository search path.
-
-### Local routing benchmark
-
-```sh
-swift test --filter RoutingBenchmarkTests
-ERGON_ROUTING_BENCHMARK=1 swift test --filter localRoutingBaseline
-```
-
-The first command checks fixtures and scoring offline. The opt-in run classifies 100 paired Turkish and English requests (200 commands). It reports the original 100, the 20 replay requests and 80 additional requests separately. See [scoring and subset flags](docs/benchmark.md). Each command calls `Router.classify` once with a stub backend. No tools execute. These metrics measure routing decisions only.
-
-Two more local checks exercise scope and tool selection separately. Both require a ready on-device model.
-
-```sh
-ERGON_ROUTING_SCOPE_TESTS=1 swift test --filter RoutingScopeTests
-ERGON_LOCAL_SELECTION=1 swift test --filter realLocalSelection
-```
-
-## Execution boundaries
-
-Read tools run without an action approval. Consequential tools are staged for approval; tools declared reversible can run immediately with undo support. The tool author's classification is part of the trust boundary, so an approval prompt is not guaranteed for every write.
-
-Receipts use a local hash chain and a sidecar head anchor. They can detect some edits and truncation, but cannot prevent a writer from replacing both the log and anchor. These controls are experimental, not a security certification. Review tool implementations before granting access to real accounts or data.
-
-Notes are files in Ergon's own sandbox, not Apple Notes integration. Supported app actions depend on public APIs and permissions.
+See [CHANGELOG.md](CHANGELOG.md) for what exists in 0.1.0.
 
 ## License
 

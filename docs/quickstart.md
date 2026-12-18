@@ -1,58 +1,107 @@
-# Expose a Swift function to Codex in five commands
+# Quickstart: expose a Swift function to Codex
 
-This guide takes a Mac app that has no Ergon code and makes one of its functions callable by Codex over MCP. It needs macOS 26, Xcode 26 and Codex CLI 0.172.0 on `PATH`. Codex does not need an API key for `ergon verify`: it starts an isolated `codex app-server` and calls the tool directly, without a model turn. It does not change your `~/.codex/config.toml`.
+This guide takes a Mac app with no Ergon code and makes one of its functions callable by Codex over MCP. It uses a copy of the [Timesheet example](../Examples/Timesheet), a small SwiftUI app, so every command and value below works as written. For your own app, run the same commands from its package root.
 
-## 1. Build the `ergon` command
+You need:
 
-From your Ergon checkout:
+- Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
+- [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
+
+Expect about 5 minutes. Most of it is the first build of the CLI.
+
+## 1. Install the `ergon` command
 
 ```sh
-swift build --package-path Tools --product ergon
-export PATH="$(swift build --package-path Tools --show-bin-path):$PATH"
+git clone https://github.com/EfeDurmaz16/ergon.git
+cd ergon
+./scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"
+ergon --version
 ```
 
-The rest of this guide runs from your app's package root.
+The script builds `Tools/` in release mode and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
 
-## 2. Find candidates
+Keep this checkout. Your app's `Package.swift` will point at it until a release is tagged.
+
+## 2. Copy the example app
+
+From the checkout:
+
+```sh
+ERGON="$PWD"
+cp -R Examples/Timesheet ~/Timesheet
+cd ~/Timesheet
+```
+
+`$ERGON` is used in step 4. If you open a new terminal, set it again to the absolute path of your checkout.
+
+## 3. Find candidates
 
 ```sh
 ergon scan .
 ```
 
-`scan` reads source files only. It lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on, such as `Pantry.shared`. Candidates it cannot bind say why and how to fix it.
-
-Each bindable row ends with the exact id that `ergon add` needs, already quoted for the shell:
+`scan` reads source files only. Nothing is compiled, run or uploaded. It lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on. Candidates it cannot bind say why and how to fix it:
 
 ```text
-           id         'Sources/Pantry/Pantry.swift#Pantry.expiringSoon(withinDays:)'
+  15:17    staticMethod     Timesheet.load(from:)
+           not bound  [notCodable] return type: `Timesheet` is not Encodable
+                      fix: add `Codable` conformance to `Timesheet`; its stored properties already map to JSON
+  41:10    method           Timesheet.invoiceTotal(for:hourlyRate:)
+           func invoiceTotal(for project: String, hourlyRate: Int) -> Int
+           bindable   (project: string, hourlyRate: integer) -> integer   receiver: Timesheet.load()
+           id         'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)'
 ```
 
-`ergon scan . --json` prints every candidate, including the ones that cannot be bound.
+Each bindable row ends with the exact id that `ergon add` needs, already quoted for the shell. `ergon scan . --json` prints every candidate as JSON.
 
-## 3. Select a read and give it an example
+## 4. Select a read and give it an example
 
 ```sh
-ergon add 'Sources/Pantry/Pantry.swift#Pantry.expiringSoon(withinDays:)' --read \
-  --ergon-path /absolute/path/to/ergon \
-  --example '{"days":3}' --expect '["spinach","milk"]' --dry-run
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
+  --ergon-path "$ERGON" \
+  --example '{"project":"Acme","hourlyRate":120}' --expect '600' --dry-run
 ```
 
-`--dry-run` prints every change as a diff and writes nothing. Run it again without `--dry-run` to write. `add` creates `ergon.json` and a generated `ErgonActions.generated.swift`, adds the `ErgonMCP` dependency to `Package.swift`, and adds two marked lines to `main.swift`. For an app with `@main`, it adds `ErgonEntry.generated.swift` instead, which starts the server for `<App> mcp` and otherwise launches your app. You write no Swift by hand.
+`--dry-run` prints every change as a diff and writes nothing. Run the same command again without `--dry-run` to write.
 
-`--expect` is the exact JSON the tool must return, compared by type and value: `2450` and `"2450"` are different. If you do not know the value yet, see [Find the expected value](#find-the-expected-value).
+`add` writes five files:
+
+| File | Change |
+| --- | --- |
+| `ergon.json` | The selected tools, their effect, limits and examples. This is the file you review. |
+| `Sources/Timesheet/ErgonActions.generated.swift` | The binding. Do not edit it; `ergon generate` rewrites it. |
+| `Sources/Timesheet/ErgonEntry.generated.swift` | A new `@main` that starts the MCP server for `Timesheet mcp` and otherwise launches the app as before. |
+| `Sources/Timesheet/App.swift` | Removes `@main` from `TimesheetApp`. For an app with `main.swift`, `add` inserts two marked lines there instead. |
+| `Package.swift` | Adds the dependency and the `ErgonMCP` product, as below. |
+
+```swift
+    dependencies: [
+        .package(name: "ergon", path: "/absolute/path/to/your/ergon/checkout"),
+    ],
+    targets: [
+        .executableTarget(name: "Timesheet", dependencies: [.product(name: "ErgonMCP", package: "ergon")])
+    ]
+```
+
+`--expect` is the exact JSON the tool must return, compared by type and value: `600` and `"600"` are different. If you do not know the value yet, leave out `--example` and `--expect` and see [Find the expected value](#find-the-expected-value).
 
 Pass `--ergon-path` only for the first `add`. Later `add` calls reuse it from `ergon.json`.
 
-## 4. Build and check
+## 5. Build and check
 
 ```sh
 swift build
-.build/debug/Pantry mcp --check
+.build/debug/Timesheet mcp --check
 ```
 
-`mcp --check` lists each exposed tool and its effect, such as `expiringSoon	read`. Running the app without `mcp` starts it as before.
+```text
+invoiceTotal	read
+```
 
-## 5. Verify through Codex
+`mcp --check` lists each exposed tool and its effect. Running the app without `mcp` starts it as before.
+
+## 6. Verify through Codex
 
 ```sh
 ergon verify
@@ -60,28 +109,39 @@ ergon verify
 
 ```text
 Path: Codex app-server (codex-cli 0.172.0)
-verified	expiringSoon {"days":3}	expected ["spinach","milk"]	actual ["spinach","milk"]	[codex]
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
 1/1 verified.
 ```
 
-A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
+That is your first verified call. A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
 
 ## Find the expected value
 
-`ergon verify` needs an example for every read. To see what a read returns, build and call it once:
+`ergon verify` needs an example for every read. To see what a read returns, select it without an example, build, and call it once:
 
 ```sh
-ergon call projects --arguments '{}'
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read
+swift build
+ergon call hoursLogged --arguments '{"project":"Acme"}'
 ```
 
-`call` prints the real result and the exact `ergon add <id> --read --example '{}' --expect '<value>'` line to record it. Check that the value is correct before you paste it. Only `ergon.json` changes, so no rebuild is needed. `call` refuses writes.
+```text
+5
+
+Check the value is right, then record it (only ergon.json changes):
+  ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read --example '{"project":"Acme"}' --expect '5'
+```
+
+Check that the value is correct before you run the printed line. Only `ergon.json` changes, so no rebuild is needed. Run `ergon verify` again and both tools are checked. `call` refuses writes.
 
 ## Limits
 
-Some functions trap or misbehave on inputs their types allow, such as an index past the end of a list. Put the bounds next to the binding:
+Some functions trap or misbehave on inputs their types allow, such as an index past the end of a list or a rate of zero. Put the bounds next to the binding:
 
 ```sh
-ergon add '<id>' --read --limit number=1... --limit 'unit=hours|minutes'
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
+  --limit hourlyRate=1...1000 --limit project=1...40
 ```
 
 The input's type says what a range means:
@@ -93,35 +153,93 @@ The input's type says what a range means:
 | `String`, String enum | `unit='hours\|minutes'` | the allowed values |
 | array | `tags=...10` | the most items |
 
-`number=none` removes a limit. Limits are stored in `ergon.json`, shown to the client in the tool's `inputSchema`, and checked before your code runs. The server checks with the same schema the client sees, so the two cannot disagree. A call outside a limit gets a tool error that names it, such as `number must be at least 1.`
+`number=none` removes a limit. Limits are stored in `ergon.json`, shown to the client in the tool's `inputSchema`, and checked before your code runs. The server checks with the same schema the client sees, so the two cannot disagree. A call outside a limit gets a tool error that names it, such as `hourlyRate must be at least 1.`
 
-A bound that depends on the app's data, such as "at most the number of items in the history", needs code. Add `--check`, and the generated file declares a protocol with your tool's typed arguments. Conform to it in your own file:
+### Checks that depend on app data
+
+A bound such as "the project must exist" needs code. Add `--check`:
+
+```sh
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read --check
+```
+
+The generated file now declares a protocol with the tool's typed arguments:
 
 ```swift
-extension ErgonActions: ErgonCheckGet {
-    static func checkGet(selected: Bool?, number: Int?) throws {
-        let count = AppState.shared.history.items.count
-        if let number, number > count {
-            throw InputRejected("number must be at most \(count), the number of items in the history.")
+protocol ErgonCheckInvoiceTotal {
+    @MainActor static func checkInvoiceTotal(project: String, hourlyRate: Int) async throws
+}
+```
+
+Conform to it in a file of your own, for example `Sources/Timesheet/ErgonChecks.swift`:
+
+```swift
+import ErgonMCP
+
+extension ErgonActions: ErgonCheckInvoiceTotal {
+    static func checkInvoiceTotal(project: String, hourlyRate: Int) async throws {
+        let projects = Timesheet.load().projects()
+        if !projects.contains(where: { $0.caseInsensitiveCompare(project) == .orderedSame }) {
+            throw InputRejected("project must be one of: \(projects.joined(separator: ", ")).")
         }
     }
 }
 ```
 
-The check runs before the action. For a write it runs before the approval sheet and again after approval. The `InputRejected` text becomes the tool error and nothing else of the tool runs. Any other error is reported without its text. Without the conformance, no check runs.
+Rebuild with `swift build`. The check runs before the action. For a write it runs before the approval sheet and again after approval. The `InputRejected` text becomes the tool error and nothing else of the tool runs. Any other error is reported without its text. Without the conformance, no check runs. An optional input arrives as an optional parameter, such as `number: Int?`.
+
+`ergon call` with a rejected input exits 1 but prints only "The tool returned an error result." The client sees the full message.
 
 ## Writes
 
-`ergon add <id> --write` exposes a write. The user approves each call in your app:
+A write is a function that changes something. To try one, add this file to your copy as `Sources/Timesheet/Log.swift`:
 
-- `<App> mcp` relays the client to the running app over a local socket.
+```swift
+import Foundation
+
+enum TimeLog {
+    /// Log minutes on a project for today. Returns the project's new total in minutes.
+    static func logWork(project: String, minutes: Int) throws -> Int {
+        var sheet = Timesheet.load()
+        sheet.entries.append(Entry(project: project, day: "2026-12-18", minutes: minutes, note: ""))
+        let url = Timesheet.defaultURL
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(sheet.entries).write(to: url)
+        return sheet.entries.filter { $0.project == project }.reduce(0) { $0 + $1.minutes }
+    }
+}
+```
+
+`ergon scan .` lists it with `hints fileSystemWrite(...)`. Hints are evidence only; you decide the effect. Select it as a write:
+
+```sh
+ergon add 'Sources/Timesheet/Log.swift#TimeLog.logWork(project:minutes:)' --write --limit minutes=1...600
+swift build
+.build/debug/Timesheet mcp --check
+```
+
+```text
+hoursLogged	read
+invoiceTotal	read
+logWork	write
+```
+
+This is how a write runs:
+
+- `Timesheet mcp` relays the client to the running app over a local socket, `ergon-<uid>/Timesheet.sock` in the app's temporary folder. Only processes with your user id can connect.
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
-- A denied write does not run and leaves a `denied` receipt. An approved write runs once; the same call again is refused as a duplicate.
-- When the app is closed, `<App> mcp` serves your reads itself and lists no writes. Open the app to use them.
+- A denied write does not run and leaves a `denied` receipt. An approved write runs once; the same call again is refused as a duplicate. If the client disconnects while the sheet is open, the write is denied.
+- When the app is closed, `Timesheet mcp` serves your reads itself, lists no writes, and prints `Timesheet is not running. Open it and try again. Serving reads only from this process.` on stderr.
 
-`ergon add` generates all of this for an AppKit or SwiftUI app: the entry starts the relay, and the app serves its tools once it has launched. You write no Swift. For a friendlier sheet, add `--preview` and conform to the generated `ErgonPreview<Tool>` protocol in your own file. Keep it pure: it runs before the user decides.
+To see the sheet, start the app with `.build/debug/Timesheet`, then ask your client to call `logWork`. The sample write stores data in `~/Library/Application Support/Timesheet/entries.json`. Delete that file to go back to the sample entries.
+
+For a friendlier sheet, add `--preview` and conform to the generated `ErgonPreview<Tool>` protocol in your own file. Keep it pure: it runs before the user decides.
 
 `ergon verify` and `ergon call` check reads only, and they never reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. Nothing approves a write for you.
+
+Undo is your app's own. Ergon does not generate it. If your write registers its change with the window's undo manager, Edit > Undo reverses it. The [CotEditor live example](../Examples/CotEditor/Live) does this.
+
+Writes need a window. A menu-bar-only app denies every write.
 
 ### Approve writes in a hand-written entry
 
@@ -139,12 +257,31 @@ MCPServer.serveIfRequested(
     liveSocket: "MyApp", whenAppIsClosed: .readsOnly)
 ```
 
-The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporaryDirectory()`) and serves only peers with the same user id. `mcp` copies bytes both ways and decides nothing. If the client disconnects while the sheet is open, the write is denied and receipted. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. One client is served at a time. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
+`mcp` copies bytes both ways and decides nothing. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. One client is served at a time. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
 
 ## Connect a client
 
-`ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add them only when you want that client to use the app.
+`ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
+
+Codex was tested with these entries. Claude Desktop was not run; its entry follows the documented format but is unchecked.
 
 ## When the source changes
 
 `ergon generate` rebuilds the bindings from `ergon.json`. If a selected function was renamed or its signature changed, `generate` names it and stops. Run `ergon remove <tool>` and `ergon add` it again with its new id. The previously generated binding can still build and pass `verify` until you regenerate, so run `ergon generate` after editing a selected function.
+
+`ergon list` shows the selected tools. `ergon remove <tool>` drops one; removing the last one restores your original entry point.
+
+## An Xcode project app
+
+`ergon add --project path/to/App` works on an Xcode app's sources too, but it does not edit `.xcodeproj` files. It prints the one-time step: in Xcode, File > Add Package Dependencies, enter your checkout path, then add the `ErgonMCP` library to the app target. Pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
+
+## After a release is tagged
+
+This is a draft. No release exists yet, so these commands do not work today.
+
+```sh
+brew install efedurmaz16/ergon/ergon     # not published
+ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-from 0.1.0
+```
+
+With `--ergon-url`, `add` writes `.package(url: "https://github.com/EfeDurmaz16/ergon.git", from: "0.1.0")` into `Package.swift` instead of a path, so the app no longer needs a local checkout.
