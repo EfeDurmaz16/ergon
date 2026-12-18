@@ -223,10 +223,10 @@ public final class MCPServer {
         {
             session.clientName = name
         }
-        // Every receipt this request writes names the client, as the client named itself.
+        // Every receipt this request writes names the client, as the client named itself,
         // and, for a call that carries one, its correlation id.
         return await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await ReceiptCorrelation.$id.withValue(Self.correlation(in: line)) {
+            await ReceiptCorrelation.$id.withValue(Self.correlation(in: value)) {
                 await respond(value, session: session)
             }
         }
@@ -234,8 +234,9 @@ public final class MCPServer {
 
     /// A valid `_meta["dev.ergon/correlationId"]` of a `tools/call`, or nil. An invalid one is
     /// refused in ``respond(_:session:)`` before anything runs.
-    static func correlation(in line: String) -> String? {
-        guard case .object(let request)? = JSONValue(jsonString: line), request["method"] == .string("tools/call"),
+    /// Takes the request already parsed by ``handle(_:session:)``, so a line is parsed once.
+    static func correlation(in value: JSONValue?) -> String? {
+        guard case .object(let request)? = value, request["method"] == .string("tools/call"),
             case .object(let params)? = request["params"], case .object(let meta)? = params["_meta"],
             let id = meta[correlationField]?.stringValue, ReceiptCorrelation.isValid(id)
         else { return nil }
