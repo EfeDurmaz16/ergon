@@ -36,13 +36,17 @@ extension DynamicTool {
                     preview: call.preview,
                     execute: {
                         defer { pins.clear(arguments) }
-                        return try await ErgonPinnedContext.$pin.withValue(pin) {
+                        let output = try await ErgonPinnedContext.$pin.withValue(pin) {
                             try await MainActor.run { try pin.verify() }
                             return try await call.execute()
                         }
+                        pins.ran()
+                        return output
                     })
-                // The same arguments in another context are another write, not a duplicate.
-                pinnedCall.idempotencyScope = token.digest
+                // The same arguments in another context are another write, not a duplicate. Neither
+                // is the same call after a run: a write changes what it was pinned to, so the app
+                // can only be back in the same state because the user undid it and asked again.
+                pinnedCall.idempotencyScope = "\(token.digest):\(pins.runs)"
                 return pinnedCall
             },
             check: { inputs in
@@ -86,6 +90,12 @@ public enum ErgonPinnedContext {
 private final class PinBoard: @unchecked Sendable {
     private let lock = NSLock()
     private var tokens: [String: ErgonContextToken] = [:]
+    private var count = 0
+
+    /// How many pinned writes of this tool have run in this process.
+    var runs: Int { lock.withLock { count } }
+
+    func ran() { lock.withLock { count += 1 } }
 
     func set(_ token: ErgonContextToken, for arguments: ToolArguments) {
         lock.withLock {

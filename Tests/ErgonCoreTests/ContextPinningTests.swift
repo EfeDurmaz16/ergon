@@ -146,6 +146,15 @@ struct ContextPinningTests {
         #expect(editor.writes == 2 && editor.asked == 2)
     }
 
+    /// After Edit > Undo the text and selection are what they were, and the user may ask again.
+    @Test func theSameCallAfterAnUndoIsANewWrite() async throws {
+        let server = try server()
+        #expect(await call(server).text == "done")
+        let line = await server.handle(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"dedupe","arguments":{}}}"#)
+        #expect(line?.contains("done") == true)
+        #expect(editor.writes == 2 && editor.asked == 2)
+    }
+
     @Test func tokensDifferInEveryFieldAndNameTheCause() {
         let base = ErgonContextToken(object: "o", document: "d", window: "w", version: "1", selection: [.init(location: 0, length: 1)])
         #expect(ErgonContextChanged.between(base, and: base) == nil)
