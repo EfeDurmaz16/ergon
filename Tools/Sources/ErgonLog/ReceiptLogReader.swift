@@ -149,9 +149,10 @@ public enum ReceiptLogReader {
             guard name == "receipts.jsonl" || (name.hasPrefix("receipts-") && name.hasSuffix(".jsonl")) else {
                 return false
             }
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: directory.appending(path: name).path, isDirectory: &isDirectory)
-                && !isDirectory.boolValue
+            // Not followed: a link, a pipe or a folder under a log's name is not a log. The app
+            // writes this folder, and the store ignores the same things.
+            var info = stat()
+            return lstat(directory.appending(path: name).path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
         }
         return logs
             .sorted { lhs, rhs in
