@@ -277,6 +277,24 @@ struct GeneratorTests {
         #expect(fixture.read("Sources/Timesheet/App.swift") == legacy)
     }
 
+    @Test func optionalResultsAreNullable() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Lookup.swift", """
+        /// The project code for a client, if there is one.
+        func projectCode(for client: String) -> String? { client == "Acme" ? "AC-1" : nil }
+
+        /// Row of a project, if it is listed.
+        func row(of project: String) -> Int? { nil }
+
+        """)
+        try fixture.add("Sources/Timesheet/Lookup.swift#projectCode(for:)", .read)
+        try fixture.add("Sources/Timesheet/Lookup.swift#row(of:)", .read)
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains("async throws -> String? in\n                    let client: String = try inputs.required(\"client\")\n                    return projectCode(for: client)"))
+        #expect(actions.contains("async throws -> Int? in"))
+    }
+
     @Test func removingTheLastActionRestoresTheApp() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
