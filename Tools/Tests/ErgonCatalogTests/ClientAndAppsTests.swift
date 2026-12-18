@@ -25,7 +25,7 @@ struct NamingContractTests {
     }
 }
 
-@Suite("Per-client grants")
+@Suite("Per-client grants", .realFoldersUntouched)
 struct ClientGrantTests {
     @Test func clientKeysFoldAndMatchByPrefix() {
         #expect(ClientKey.fold("Codex MCP Client") == "codex-mcp-client")
@@ -83,7 +83,7 @@ struct ClientGrantTests {
     }
 }
 
-@Suite("Apps tool, open apps and plain servers", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Apps tool, open apps and plain servers", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct AppsToolTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()

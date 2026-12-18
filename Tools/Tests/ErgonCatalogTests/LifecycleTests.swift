@@ -11,7 +11,7 @@ private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 /// is damaged, and when grants change at the same time. Headless: the app is `fake_app.py` behind a
 /// small shell script that stands in for the app's binary, in a per-test folder under /tmp.
 /// docs/local-catalog.md, "What you see when...", lists the same cases.
-@Suite("Catalog lifecycle", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Catalog lifecycle", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct LifecycleTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()

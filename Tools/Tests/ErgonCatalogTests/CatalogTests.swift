@@ -45,7 +45,7 @@ struct NameTests {
     }
 }
 
-@Suite("Registry and allowlist")
+@Suite("Registry and allowlist", .realFoldersUntouched)
 struct StoreTests {
     @Test func readsRegisteredAppsAndSkipsBadFiles() throws {
         let catalog = TempCatalog()
@@ -121,7 +121,7 @@ struct StoreTests {
     }
 }
 
-@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Aggregator forwarding", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct ServerTests {
     final class Sink: @unchecked Sendable {
         private let lock = NSLock()
