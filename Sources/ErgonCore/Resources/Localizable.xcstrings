@@ -196,7 +196,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld istek daha bekliyor. Tümünü Reddet bunu ve onların hepsini reddeder."
+            "value": "%lld istek daha bekliyor. Tümünü Reddet, bunu ve onların hepsini reddeder."
           }
         }
       }
@@ -306,7 +306,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 istek daha bekliyor. Tümünü Reddet bunu ve onu reddeder."
+            "value": "1 istek daha bekliyor. Tümünü Reddet, bunu ve onu reddeder."
           }
         }
       }

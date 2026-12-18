@@ -6,6 +6,21 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 First version meant for outside developers. Not tagged yet.
 
+### Privacy
+
+- [docs/privacy.md](docs/privacy.md) lists every file Ergon writes and every case where data leaves the Mac, each tied to a test. A source scan fails the build if network code appears in what ships inside an app or in the `ergon` tool.
+- `AnthropicBackend` keeps tool results on the device by default. `sharing: .ask` adds a consent step for each result and `.always` sends them. This changes the default: an app that relied on results reaching the remote model passes `.always`.
+- A `ServiceDescriptor` read from JSON must use HTTPS (plain HTTP only to this Mac), and gets a stored secret only for a host the credential store lists for it: `InMemoryCredentials(_:hosts:)`, `KeychainCredentials(service:hosts:)`. The name `anthropic-api-key` is only ever sent to api.anthropic.com.
+
+### Fixes found on real apps
+
+- A menu bar or agent app with no window gets the approval prompt as a panel made for that case: it comes to the space the person is on, also over a full screen app, takes the keyboard without the app having to activate, is titled with the app's name, and hands the keyboard back to the app the person was in once answered. The prompt names the app by its display name, not its executable.
+- A write with no arguments, such as "move the front window left", is repeatable by default: `ergon add` records it and says so, and `--window` or `--exactly-once` changes it. The 10 minute duplicate rule stays for writes with arguments, and its refusal now names `--repeatable`. Every write still asks for approval.
+- `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
+- `<App> mcp` runs the main run loop on the main thread, so a main actor tool body that touches AppKit no longer crashes.
+- A receipt log has one writer across processes: a second process that opens the same file is refused instead of writing over the first one's lines.
+- `ergon log --export` writes a file only the user can read, and `ergon log` ignores a link, pipe or folder named like a log.
+
 ### The `ergon` CLI (`Tools/`)
 
 - `ergon scan` reads Swift sources only and lists functions, methods, computed properties and App Intents that can become MCP tools, with JSON types, the receiver to call, effect hints, the reason a candidate cannot be bound, and the exact id for `add`.

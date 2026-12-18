@@ -118,7 +118,7 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 
 - `duplicates: "window"`: the same tool and arguments within `windowSeconds` of a success is a `duplicate`. Later it can run again, after a new approval.
 - `duplicates: "exactlyOnce"`: the same tool and arguments never runs twice.
-- `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved.
+- `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved. `ergon add` chooses this for a write with no arguments.
 - `approval: "deviceOwner"`: after the prompt in the app, the system asks for Touch ID or the password.
 
 **Client keys.** Where `clientKey` is true, a write call may name its operation:

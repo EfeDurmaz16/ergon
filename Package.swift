@@ -44,7 +44,9 @@ let package = Package(
         .executableTarget(name: "ErgonMCPServer", dependencies: ["Ergon", "ErgonMCP", "ErgonPlaygroundKit"]),
         .testTarget(name: "ErgonCoreTests", dependencies: ["ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
-        .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
+        // Started by EntryPathTests. Not a product.
+        .executableTarget(name: "ErgonEntryFixture", dependencies: ["ErgonCore", "ErgonMCP"]),
+        .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP", "ErgonEntryFixture"]),
         .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonClientTests", dependencies: ["ErgonClient"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),

@@ -98,6 +98,9 @@ extension MCPServer {
             fail("Usage: \(name) mcp [--check | --register]. Unexpected: \(options.joined(separator: " "))")
         }
         guard Thread.isMainThread else { fail("Call serveIfRequested from the main thread.") }
+        // From here on standard output belongs to the protocol. Anything the app prints, here or
+        // in a tool body, goes to standard error instead of into the stream a client parses.
+        let out = claimStandardOutput()
         if options == ["--register"] {
             guard let executable = ownExecutable() else { fail("Cannot find this app's executable path.") }
             // The real command line, so flags the app strips before this call (such as a test mode) are kept.
@@ -111,13 +114,14 @@ extension MCPServer {
                 // `ergon catalog register` writes the entry itself: a sandboxed app cannot write
                 // outside its container, where the shared catalog is.
                 if ProcessInfo.processInfo.environment["ERGON_CATALOG_PRINT"] == "1" {
-                    try FileHandle.standardOutput.write(contentsOf: entry.encoded())
+                    try out.write(contentsOf: entry.encoded())
                     exit(0)
                 }
                 let directory = try CatalogEntry.directory()
                 let wrote = try entry.register(in: directory)
-                print("\(wrote ? "Registered" : "Already registered") \(entry.id) in \(directory.path(percentEncoded: false))")
-                for tool in entry.tools { print("\(tool.name)\t\(tool.effect)") }
+                var listing = "\(wrote ? "Registered" : "Already registered") \(entry.id) in \(directory.path(percentEncoded: false))\n"
+                for tool in entry.tools { listing += "\(tool.name)\t\(tool.effect)\n" }
+                try out.write(contentsOf: Data(listing.utf8))
                 exit(0)
             } catch {
                 fail("Cannot register \(name) in the Ergon catalog. \(error)")
@@ -137,7 +141,7 @@ extension MCPServer {
                 do {
                     let fd = try LiveSocket.connect(to: path)
                     note("Relaying to the running \(name) app at \(path).")
-                    try LiveSocket.relay(socket: fd, input: STDIN_FILENO, output: STDOUT_FILENO)
+                    try LiveSocket.relay(socket: fd, input: STDIN_FILENO, output: out.fileDescriptor)
                     exit(0)
                 } catch LiveSocket.Failure.system(_, ECONNREFUSED) {
                     // The socket file exists but nothing accepts: the app quit without cleaning up,
@@ -166,7 +170,8 @@ extension MCPServer {
         let missing = missingHooks(actions, exposed: Set(names))
         for line in missing { note("warning: " + line.message) }
         if options == ["--check"] {
-            for item in names { print("\(item)\t\(writes.contains(item) ? "write" : "read")") }
+            let listing = names.map { "\($0)\t\(writes.contains($0) ? "write" : "read")\n" }.joined()
+            try? out.write(contentsOf: Data(listing.utf8))
             // A missing check means a bound the app asked for is not enforced, so the binding fails.
             exit(missing.contains { $0.kind != .preview } ? 65 : 0)
         }
@@ -198,14 +203,29 @@ extension MCPServer {
             for await line in StandardInput.lines() {
                 guard let response = await server.handle(line) else { continue }
                 do {
-                    try FileHandle.standardOutput.write(contentsOf: Data((response + "\n").utf8))
+                    try out.write(contentsOf: Data((response + "\n").utf8))
                 } catch {
                     exit(0)
                 }
             }
             exit(0)
         }
-        dispatchMain()
+        // Not `dispatchMain()`: that ends the main thread and hands the main queue to another
+        // one, so a main actor tool body that makes a window crashes in AppKit.
+        while true { RunLoop.main.run(mode: .default, before: .distantFuture) }
+    }
+
+    /// A private copy of standard output for the protocol, with file descriptor 1 pointed at
+    /// standard error. What `print` had buffered before this call follows it there.
+    private nonisolated static func claimStandardOutput() -> FileHandle {
+        let copy = dup(STDOUT_FILENO)
+        guard copy >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
+            if copy >= 0 { close(copy) }
+            return FileHandle.standardOutput
+        }
+        _ = fcntl(copy, F_SETFD, FD_CLOEXEC)
+        setvbuf(stdout, nil, _IOLBF, 0)
+        return FileHandle(fileDescriptor: copy, closeOnDealloc: false)
     }
 
     /// Hooks the exposed tools ask for that the app never wrote, in tool order.

@@ -37,9 +37,56 @@ import Testing
     @available(macOS 26.0, iOS 26.1, *)
     private func backend(_ recorder: Recorder,
                          credentials: any CredentialStore = InMemoryCredentials(["anthropic-api-key": "sk-test"]),
-                         maximumRounds: Int = 8) -> AnthropicBackend {
-        AnthropicBackend(credentials: credentials, maximumRounds: maximumRounds,
+                         maximumRounds: Int = 8, sharing: AnthropicBackend.ResultSharing = .always) -> AnthropicBackend {
+        AnthropicBackend(credentials: credentials, maximumRounds: maximumRounds, sharing: sharing,
                          transport: recorder.transport)
+    }
+
+    private static let toolUse =
+        #"{"stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"lookUp","input":{"query":"q"}}]}"#
+
+    /// A read runs with nobody asked. What it returned is the user's data, and it does not leave
+    /// for a remote model unless the host said so or the person agreed to this one.
+    @available(macOS 26.0, iOS 26.1, *)
+    @Test func aToolResultIsNotSentToTheRemoteModelUnlessSharingIsAllowed() async throws {
+        let recorder = Recorder(replies: [Self.toolUse])
+        let silent = AnthropicBackend(
+            credentials: InMemoryCredentials(["anthropic-api-key": "sk-test"]), transport: recorder.transport)
+        _ = try await silent.respond(to: "find it", instructions: "", tools: [probe], invoke: { _, _ in "SECRET-CONTACT" })
+        let second = try #require(recorder.sent.last)
+        #expect(recorder.sent.count == 2)
+        #expect(!second.jsonString.contains("SECRET-CONTACT"))
+        // The call is still answered, or the API rejects the transcript.
+        #expect(field("messages[2].content[0].tool_use_id", of: second)?.stringValue == "t1")
+    }
+
+    @available(macOS 26.0, iOS 26.1, *)
+    @Test func theConsentStepSeesTheResultAndDecides() async throws {
+        let asked = Recorder.Calls()
+        for allow in [false, true] {
+            let recorder = Recorder(replies: [Self.toolUse])
+            let sharing = AnthropicBackend.ResultSharing.ask { share in
+                asked.append("\(share.toolName) \(share.text)")
+                return allow
+            }
+            _ = try await backend(recorder, sharing: sharing).respond(
+                to: "find it", instructions: "", tools: [probe], invoke: { _, _ in "SECRET-CONTACT" })
+            #expect(try #require(recorder.sent.last).jsonString.contains("SECRET-CONTACT") == allow)
+        }
+        #expect(asked.all == ["lookUp SECRET-CONTACT", "lookUp SECRET-CONTACT"])
+    }
+
+    /// An error can quote the data that caused it, so it passes the same step.
+    @available(macOS 26.0, iOS 26.1, *)
+    @Test func aToolErrorIsNotSentRawEither() async throws {
+        struct Failure: Error, CustomStringConvertible { var description: String { "no such contact: SECRET-CONTACT" } }
+        let recorder = Recorder(replies: [Self.toolUse])
+        let silent = AnthropicBackend(
+            credentials: InMemoryCredentials(["anthropic-api-key": "sk-test"]), transport: recorder.transport)
+        _ = try await silent.respond(to: "find it", instructions: "", tools: [probe], invoke: { _, _ in throw Failure() })
+        let second = try #require(recorder.sent.last)
+        #expect(!second.jsonString.contains("SECRET-CONTACT"))
+        #expect(field("messages[2].content[0].is_error", of: second) == .bool(true))
     }
 
     private let probe = BackendTool(

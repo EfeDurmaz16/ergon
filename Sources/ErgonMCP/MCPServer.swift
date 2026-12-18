@@ -668,7 +668,9 @@ public final class MCPServer {
                 var detail: [String: JSONValue] = [:]
                 if case .within(let seconds) = tool.duplicates, clientKey == nil { detail["windowSeconds"] = .number(seconds) }
                 return (
-                    "Duplicate write. The same call already ran recently, so it was not run again.",
+                    "Duplicate write. The same call already ran recently, so it was not run again."
+                        + (clientKey == nil && detail["windowSeconds"] != nil
+                            ? " If repeating this call is normal for \(name), its developer can mark it repeatable (ergon add --write --repeatable)." : ""),
                     Problem(.duplicate, detail)
                 )
             } catch ActionRuntime.InvocationError.unresolved {

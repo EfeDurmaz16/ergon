@@ -164,6 +164,9 @@ package actor ReceiptStore {
             // With `.full` the log holds arguments and results in plain text. Only this user reads it,
             // even in a folder others can list, and even for a log an older version created.
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            // One writer per file, across processes too: the lock is taken before the log is read,
+            // so nothing read here can be written over, and it goes when the handle closes.
+            var handle = try Self.lockedHandle(url, path: path)
             var (loaded, validLength) = try Self.loadAndVerify(url: url)
             guard Self.headConsistent(loaded, url: url) else {
                 throw ErgonError.corruptReceiptLog("log disagrees with its anchored head: trailing receipts were deleted or rewritten")
@@ -172,13 +175,18 @@ package actor ReceiptStore {
                 try Self.setAside(url, validLength: validLength)
             {
                 (loaded, validLength) = ([], 0)
+                // The handle follows the file that was set aside. Take the new one.
+                try? handle.close()
+                if !fm.fileExists(atPath: url.path) {
+                    fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+                }
+                handle = try Self.lockedHandle(url, path: path)
             }
             var success: [String: Receipt] = [:]
             var pending: Set<String> = []
             for receipt in loaded {
                 Self.applyIndex(receipt, success: &success, pending: &pending)
             }
-            let handle = try FileHandle(forWritingTo: url)
             try handle.truncate(atOffset: UInt64(validLength))
             try handle.seekToEnd()
 
@@ -233,6 +241,15 @@ package actor ReceiptStore {
             throw ErgonError.corruptReceiptLog("a new receipts.jsonl cannot be created after archiving the old one")
         }
         return true
+    }
+
+    private static func lockedHandle(_ url: URL, path: String) throws -> FileHandle {
+        let handle = try FileHandle(forWritingTo: url)
+        guard flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) == 0 else {
+            try? handle.close()
+            throw ErgonError.receiptLogInUse(path)
+        }
+        return handle
     }
 
     deinit {
