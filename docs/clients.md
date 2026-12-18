@@ -86,7 +86,7 @@ Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its co
 
 ## Per-client visibility
 
-A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai` and `cursor-vscode` ([table](local-catalog.md#per-client-grants)).
+A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai`, `cursor-vscode` and `Cursor` (Cursor CLI) ([table](local-catalog.md#per-client-grants)).
 
 **This is a visibility preference, not a security boundary.** Your client names itself, and any local process can claim any name. Do not build access control on it. The boundaries that hold are the user's allowlist, which is read on every call, and the approval in the app for every write.
 
