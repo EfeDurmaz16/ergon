@@ -127,6 +127,27 @@ struct ContextMenuTests {
         #expect(cause { try ErgonMenuCommand.find(action: "sortLines:", title: "Sort Lines", in: main, windows: [window]) } == .ambiguous)
     }
 
+    @Test func aSystemHelperWindowInFrontDoesNotTakeTheCommand() throws {
+        let (main, _) = menu()
+        let page = Page()
+        let window = window(page)
+        // Borderless, so it can be neither main nor key: what macOS floats next to a selection.
+        let helper = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 20, height: 20), styleMask: [.borderless], backing: .buffered, defer: true)
+        helper.isReleasedWhenClosed = false
+        let command = try ErgonMenuCommand.find(["Text", "Sort Lines"], in: main, windows: [helper, window])
+        #expect(command.target === page && command.isEnabled)
+    }
+
+    @Test func aSwiftUICommandWithoutFocusSaysTheAppHasToBeInFront() throws {
+        // What SwiftUI leaves in the menu for `Button("Tidy") { ... }.disabled(note == nil)`
+        // while the app is in the background, as the test process is: an item with no action.
+        let (main, _) = menu()
+        main.item(withTitle: "Text")?.submenu?.addItem(withTitle: "Tidy", action: nil, keyEquivalent: "")
+        let command = try ErgonMenuCommand.find(["Text", "Tidy"], in: main, windows: [])
+        #expect(!command.isEnabled)
+        #expect(cause { try command.perform(); return command } == .needsFocus)
+    }
+
     // MARK: The tool
 
     private final class Asked: @unchecked Sendable {

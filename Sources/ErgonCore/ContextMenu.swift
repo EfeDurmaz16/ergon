@@ -16,6 +16,9 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         /// The app says the item is disabled: its target's validation returned false, or nothing
         /// in the front window handles it.
         case disabled
+        /// A SwiftUI command that follows the focused window, asked for while the app is not
+        /// the one in front. SwiftUI turns such a command off until the app is active again.
+        case needsFocus
     }
 
     public let cause: Cause
@@ -28,7 +31,8 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         switch cause {
         case .missing: "The menu has no command \(command)."
         case .notACommand: "\(command) is a menu, not a command."
-        case .ambiguous: "Several menu items run \(command), so it is not clear which one is meant."
+        case .ambiguous: "Several menu items run \(command), so it is not clear which one is meant. Add it by its titles instead, as in `ergon add \"menu:File > Export\"`."
+        case .needsFocus: "\(command) is turned off while the app is not the one in front: it follows the focused window, and a background app has none. Bring the app to the front and try again."
         case .disabled: "\(command) is disabled in the menu right now, so it was not run. It usually needs a document, a selection or another state the app is not in."
         }
     }
@@ -76,7 +80,9 @@ public struct ErgonMenuCommand {
                 menu = submenu
             }
         }
-        guard let item = found, !item.isSeparatorItem, !item.hasSubmenu, item.action != nil else {
+        // A leaf with no action is a disabled command: SwiftUI takes the action off a button
+        // that is `.disabled`. `resolve` reports it as not enabled.
+        guard let item = found, !item.isSeparatorItem, !item.hasSubmenu else {
             throw ErgonMenuUnavailable(cause: .notACommand, command: command)
         }
         return resolve(item, windows: windows)
@@ -112,7 +118,10 @@ public struct ErgonMenuCommand {
             item.menu?.update()
             return ErgonMenuCommand(item: item, target: target, window: nil, isEnabled: item.isEnabled)
         }
-        let front = (windows ?? ErgonLiveObject.frontToBack).first
+        // The system keeps small windows of its own above a document, such as the Writing Tools
+        // button next to a selection. A menu command never goes to a window that cannot be main.
+        let ordered = windows ?? ErgonLiveObject.frontToBack
+        let front = ordered.first(where: \.canBecomeMain) ?? ordered.first(where: \.canBecomeKey) ?? ordered.first
         guard let target = responders(from: front).first(where: { $0.responds(to: action) }) else {
             return ErgonMenuCommand(item: item, target: nil, window: front, isEnabled: false)
         }
@@ -123,7 +132,7 @@ public struct ErgonMenuCommand {
     /// Sends the item's action to its target, as a click on the item would.
     public func perform() throws {
         guard isEnabled, let target, let action = item.action, let app = NSApp, app.sendAction(action, to: target, from: item) else {
-            throw ErgonMenuUnavailable(cause: .disabled, command: Self.path(of: item))
+            throw ErgonMenuUnavailable(cause: waitsForFocus ? .needsFocus : .disabled, command: Self.path(of: item))
         }
     }
 
@@ -168,6 +177,10 @@ public struct ErgonMenuCommand {
         }
         return plain(title) == plain(wanted)
     }
+
+    /// SwiftUI takes the action off a button whose `.disabled` is true, and every button that
+    /// reads a focused value is that while the app is in the background.
+    var waitsForFocus: Bool { item.action == nil && item.target == nil && NSApp?.isActive == false }
 
     /// The item's titles from the menu bar down, as the user reads them.
     public var name: String { Self.path(of: item) }
@@ -224,7 +237,8 @@ extension DynamicTool {
         )
         .checked { _ in
             try await MainActor.run {
-                guard try find().isEnabled else { throw ErgonMenuUnavailable(cause: .disabled, command: label) }
+                let command = try find()
+                guard command.isEnabled else { throw ErgonMenuUnavailable(cause: command.waitsForFocus ? .needsFocus : .disabled, command: label) }
             }
         }
         .registersUndo(as: plain) { try? find().window }
