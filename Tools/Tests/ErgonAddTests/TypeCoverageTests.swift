@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.fail(_:)", intents + "FailingIntent", library + "Library.turn(_:then:)", library + "Library.route()",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.fail(_:)", intents + "FailingIntent", library + "Library.turn(_:then:)", library + "Library.route()",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]
@@ -77,6 +77,11 @@ struct TypeCoverageTests {
             "                        return try Library().fail(how)",
             "                    } catch {",
             "                        throw ToolFailure.report(error)",
+            // A read that returns a collection takes a page size and a start.
+            "                    .input(\"limit\", Int.self, description: \"limit: most items to return, 50 unless given\", optional: true, limits: InputLimits(minimum: 1, maximum: 200)),",
+            "                    .input(\"offset\", Int.self, description: \"offset: items to skip, to get the next page\", optional: true, limits: InputLimits(minimum: 0)),",
+            "                    return ResultPage.page(Library().numbers(upTo: count), limit: pageLimit, offset: pageOffset)",
+            "                    return Library().firstNames(limit: limit)",
             // Optional inputs.
             "                    .input(\"name\", String.self, optional: true),",
             "                    let times: Int? = try inputs.optional(\"times\")",
@@ -190,6 +195,12 @@ struct TypeCoverageTests {
         Call("fail", #"{"how":"internal"}"#, rejects: "Tool call failed."),
         Call("failing", #"{"name":"ok"}"#, #""ok""#),
         Call("failing", #"{"name":""}"#, rejects: "The timesheet Intent is locked."),
+        Call("numbers", #"{"count":3}"#, "[1,2,3]"),
+        Call("numbers", #"{"count":120,"limit":2,"offset":118}"#, "[119,120]"),
+        Call("numbers", #"{"count":120,"limit":3}"#, "[1,2,3]"),
+        Call("numbers", #"{"count":120,"limit":500}"#, rejects: schema),
+        Call("numbers", #"{"count":120,"offset":-1}"#, rejects: schema),
+        Call("firstNames", #"{"limit":2}"#, #"["Ada","Bo"]"#),
         Call("end", #"{"range":{"location":3,"length":5}}"#, "8"),
         Call("end", #"{"range":{"location":-1,"length":5}}"#, rejects: schema),
         Call("end", #"{"range":[3,5]}"#, rejects: schema),

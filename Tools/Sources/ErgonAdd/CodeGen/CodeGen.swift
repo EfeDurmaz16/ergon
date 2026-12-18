@@ -208,11 +208,18 @@ struct CodeGenerator {
         }
 
         var wrappers: [String: String] = [:]
-        let output = try outputPlan(binding.output ?? .void, wrappers: &wrappers)
+        var output = try outputPlan(binding.output ?? .void, wrappers: &wrappers)
+        // A read that returns a collection hands out one page per call.
+        let paged = pages(action, output: binding.output, taken: plans.map(\.json) + (receiverValue == nil ? [] : ["self"]))
+        if paged {
+            let convert = output.convert
+            output.convert = { expression in "ResultPage.page(\(convert?(expression) ?? expression), limit: pageLimit, offset: pageOffset)" }
+        }
 
         // Body
         var body: [String] = []
         for plan in [receiverValue].compactMap({ $0 }) + plans { body += decodeForCall(plan) }
+        if paged { body += Self.pageDecoding }
         let live = try liveReceiver(candidate, action: action)
         let receiver = try live.map { _ in ReceiverExpression(text: "receiver", prefixTry: "") } ?? receiverExpression(candidate)
         if let live {
@@ -294,7 +301,7 @@ struct CodeGenerator {
         var imports: Set<String> = []
         if usesAppIntents(all, wrappers) { imports.insert("AppIntents") }
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
-        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live, dry: dry)
+        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live, dry: dry, paged: paged)
         var members: [String: String] = [:]
         if let live { let accessor = liveAccessor(live); members[accessor.name] = accessor.text }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: false,
@@ -302,9 +309,9 @@ struct CodeGenerator {
     }
 
     func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String], live: LiveReceiver? = nil,
-              dry: [String] = []) -> String {
+              dry: [String] = [], paged: Bool = false) -> String {
         var lines: [String] = []
-        let schema = plans.map(schemaEntry)
+        let schema = plans.map(schemaEntry) + (paged ? Self.pageSchema : [])
         let head = action.effect == .read ? "DynamicTool.read(" : "DynamicTool.approvalRequired("
         lines.append(head)
         lines.append("    \(literal(action.name)), description: \(literal(action.description)),")
