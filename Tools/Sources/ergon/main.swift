@@ -10,6 +10,7 @@ if arguments.first == "--version" { print("ergon \(ErgonScanner.version)"); exit
 switch arguments[0] {
 case "scan": runScan(Array(arguments.dropFirst()))
 case "add", "remove", "generate", "list": runProjectCommand(arguments[0], Array(arguments.dropFirst()))
+case "build": runBuild(Array(arguments.dropFirst()))
 case "verify": await runVerify(Array(arguments.dropFirst()))
 case "call": await runCall(Array(arguments.dropFirst()))
 case "catalog": await runCatalog(Array(arguments.dropFirst()))
