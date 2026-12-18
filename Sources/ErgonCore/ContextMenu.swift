@@ -5,6 +5,7 @@ import AppKit
 
 /// The app's menu command cannot run right now. Nothing was done and nobody was asked.
 public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConvertible {
+    /// Why the command cannot run.
     public enum Cause: String, Sendable, Equatable {
         /// The main menu has no item at that path.
         case missing
@@ -21,12 +22,15 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         case needsFocus
     }
 
+    /// Why the command cannot run.
     public let cause: Cause
     /// The path as the user reads it, such as `Text > Sort Lines`.
     public let command: String
 
+    /// `command_unavailable`, the code a client gets.
     public var code: String { "command_unavailable" }
 
+    /// One sentence for the client's user.
     public var reason: String {
         switch cause {
         case .missing: "The menu has no command \(command)."
@@ -52,11 +56,13 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
 /// command that acts on a document.
 @MainActor
 public struct ErgonMenuCommand {
+    /// The menu item, which is also what the action gets as its sender.
     public let item: NSMenuItem
     /// What the action is sent to. Nil when nothing handles it.
     public let target: AnyObject?
     /// The window the command acts in, when it goes through a window's responder chain.
     public let window: NSWindow?
+    /// What the app would show for the item right now: enabled or greyed out.
     public let isEnabled: Bool
 
     /// The titles joined the way the user reads them.
@@ -243,6 +249,8 @@ extension DynamicTool {
         }
         .registersUndo(as: plain) { try? find().window }
         .pinnedToReceiver { (try? find().window) ?? NSApp }
+        // The `mcp` process has no menu bar.
+        .runningAppOnly()
     }
 
     /// The same tool, refused before anyone is asked when the app would show the action's menu

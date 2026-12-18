@@ -133,6 +133,10 @@ public final class MCPServer {
     /// When set, writes stay listed but every write call fails with this text before anything
     /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
     package var writesUnavailableMessage: String?
+    /// When set, this process is not the running app: a tool marked
+    /// ``DynamicTool/runningAppOnly()`` stays listed, and every call to it fails with this text
+    /// before anything of the tool runs. The `mcp` relay sets it while the app is closed.
+    package var appClosedMessage: String?
     /// The app's name, for messages a client shows its user.
     let appName: String
     /// Where the user's own choices live. See ``AccessSettings``.
@@ -352,6 +356,9 @@ public final class MCPServer {
             } else if tool.effect == .irreversible, let writesUnavailableMessage {
                 problem = Problem(.appNotRunning)
                 text = writesUnavailableMessage
+            } else if tool.needsRunningApp, let appClosedMessage {
+                problem = Problem(.appNotRunning)
+                text = appClosedMessage
             } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 problem = Problem(.inputRejected)
                 text = "Arguments do not match the tool schema: " + violation
@@ -450,6 +457,9 @@ public final class MCPServer {
     public nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
     public nonisolated static let writeField = "dev.ergon/write"
+    /// `_meta` key on a listed tool that only the running app serves: `true`. With the app closed
+    /// a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
+    public nonisolated static let needsAppField = "dev.ergon/needsApp"
 
     /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
     /// against the peer and against the app's total.
@@ -511,7 +521,11 @@ public final class MCPServer {
                         "readOnlyHint": .bool(false), "destructiveHint": .bool(true), "idempotentHint": .bool(false),
                     ]),
         ]
-        if tool.effect == .irreversible { description["_meta"] = .object([writeField: writeRules(tool)]) }
+        var meta: [String: JSONValue] = [:]
+        if tool.effect == .irreversible { meta[writeField] = writeRules(tool) }
+        // Says so in the list, so a client can tell the user to open the app before it calls.
+        if tool.needsRunningApp { meta[needsAppField] = .bool(true) }
+        if !meta.isEmpty { description["_meta"] = .object(meta) }
         if tool.effect == .read, let schema = tool.outputSchema, supportsOutput(schema) {
             description["outputSchema"] = .object([
                 "type": .string("object"), "additionalProperties": .bool(false),

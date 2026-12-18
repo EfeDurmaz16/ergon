@@ -25,6 +25,8 @@ public final class ActionRuntime {
         public let effect: DynamicTool.Effect
         public let approval: DynamicTool.ApprovalPolicy
         public let duplicates: DynamicTool.DuplicatePolicy
+        /// See ``DynamicTool/runningAppOnly()``.
+        public let needsRunningApp: Bool
     }
 
     public enum ConfigurationError: Error, Equatable, Sendable {
@@ -77,7 +79,7 @@ public final class ActionRuntime {
             return Action(
                 name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
                 outputSchema: tool.outputSchema, effect: tool.effect, approval: tool.approval,
-                duplicates: tool.duplicates)
+                duplicates: tool.duplicates, needsRunningApp: tool.needsRunningApp)
         }
     }
 
