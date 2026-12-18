@@ -12,8 +12,16 @@ trap 'rm -rf "$SCRATCH"' EXIT
 export ERGON_CATALOG_DIR="$SCRATCH/catalog" ERGON_RECEIPTS_DIR="$SCRATCH/receipts" ERGON_CATALOG_REGISTER=0
 
 # The checked-in generated files are what the marks and ergon.json produce today.
-"$ERGON" generate --dry-run | grep -q "No changes"
-"$ERGON" add --marked --dry-run | grep -q "5 marked actions are already added as marked"
+# Each output is printed first, so a failure says what differs.
+expect() {
+    wanted="$1"
+    shift
+    OUT="$("$@" 2>&1)" || true
+    echo "$OUT"
+    echo "$OUT" | grep -q "$wanted" || { echo "check.sh: expected \"$wanted\" from: $*" >&2; exit 1; }
+}
+expect "No changes" "$ERGON" generate --dry-run
+expect "5 marked actions are already added as marked" "$ERGON" add --marked --dry-run
 
 "$ERGON" build
 BIN=.build/out/Products/Debug/Notebook
