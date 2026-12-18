@@ -18,38 +18,52 @@ extension MCPServer {
     /// names and exits, so tooling can confirm the binding without speaking MCP.
     ///
     /// Writes need `confirmWrite`. The default denies every write.
+    ///
+    /// Receipts keep only SHA-256 digests of arguments and results unless `receiptContent` is
+    /// `.full`, so a clipboard or document app never persists the user's data in the log. The log
+    /// lives in `~/Library/Application Support/<name>/Ergon`, or in `receiptsDirectory`, or in
+    /// `$ERGON_RECEIPTS_DIR` when that is set.
+    ///
+    /// `prepare` runs once on the main actor before the first request, for async setup such as
+    /// loading the app's store. If it throws, the server exits with the error on stderr.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
         reads: Set<String>,
         writes: Set<String> = [],
         arguments: [String] = CommandLine.arguments,
+        receiptContent: ReceiptContent = .digests,
+        receiptsDirectory: URL? = nil,
+        prepare: @escaping @MainActor @Sendable () async throws -> Void = {},
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
         guard arguments.count >= 2, arguments[1] == "mcp" else { return }
         let options = Array(arguments.dropFirst(2))
         guard options.isEmpty || options == ["--check"] else {
-            fail("Usage: \(name) mcp [--check]")
-        }
-        let actions = actions()
-        let receipts: URL
-        do {
-            receipts = try receiptsURL(for: name)
-        } catch {
-            fail("Cannot prepare the receipt log. \(error.localizedDescription)")
+            fail("Usage: \(name) mcp [--check]. Unexpected: \(options.joined(separator: " "))")
         }
         guard Thread.isMainThread else { fail("Call serveIfRequested from the main thread.") }
+        let actions = actions()
+        let names = MainActor.assumeIsolated { validate(actions, reads: reads, writes: writes) }
         if options == ["--check"] {
-            MainActor.assumeIsolated { check(actions, reads: reads, writes: writes) }
+            for item in names { print("\(item)\t\(writes.contains(item) ? "write" : "read")") }
+            exit(0)
+        }
+        let receipts: URL
+        do {
+            receipts = try receiptsURL(for: name, in: receiptsDirectory)
+        } catch {
+            fail("Cannot prepare the receipt log. \(error.localizedDescription)")
         }
         Task { @MainActor in
             let server: MCPServer
             do {
+                try await prepare()
                 server = try MCPServer(
-                    actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts,
-                    confirmWrite: confirmWrite)
+                    name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts,
+                    receiptContent: receiptContent, confirmWrite: confirmWrite)
             } catch {
-                fail("Invalid MCP selection. \(error)")
+                fail("Cannot start the MCP server for \(name). \(error)")
             }
             for await line in StandardInput.lines() {
                 guard let response = await server.handle(line) else { continue }
@@ -66,11 +80,18 @@ extension MCPServer {
 
     /// One receipt log per app. A second concurrent server (another client) gets its own file,
     /// because the hash chain has a single writer.
-    nonisolated static func receiptsURL(for name: String) throws -> URL {
-        let base = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let safe = name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        let directory = base.appending(path: safe.isEmpty ? "App" : safe).appending(path: "Ergon")
+    nonisolated static func receiptsURL(for name: String, in override: URL? = nil) throws -> URL {
+        let directory: URL
+        if let override {
+            directory = override
+        } else if let env = ProcessInfo.processInfo.environment["ERGON_RECEIPTS_DIR"], !env.isEmpty {
+            directory = URL(filePath: env, directoryHint: .isDirectory)
+        } else {
+            let base = try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let safe = name.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+            directory = base.appending(path: safe.isEmpty ? "App" : safe).appending(path: "Ergon")
+        }
         try FileManager.default.createDirectory(
             at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let lock = open(directory.appending(path: "receipts.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
@@ -82,21 +103,32 @@ extension MCPServer {
         return directory.appending(path: "receipts-\(getpid()).jsonl")
     }
 
-    private static func check(_ actions: [DynamicTool], reads: Set<String>, writes: Set<String>) -> Never {
+    /// The exposed names in order, or exit with a message that names the problem.
+    private static func validate(_ actions: [DynamicTool], reads: Set<String>, writes: Set<String>) -> [String] {
+        let catalog: [ActionRuntime.Action]
         do {
-            let catalog = try ActionRuntime.describe(actions)
-            let names = reads.union(writes)
-            let missing = names.subtracting(catalog.map(\.name))
-            guard missing.isEmpty, !names.isEmpty, reads.isDisjoint(with: writes) else {
-                fail("Unknown or invalid selection: \(missing.sorted().joined(separator: ", "))")
-            }
-            for item in catalog where names.contains(item.name) {
-                print("\(item.name)\t\(writes.contains(item.name) ? "write" : "read")")
-            }
-            exit(0)
+            catalog = try ActionRuntime.describe(actions)
         } catch {
-            fail("Invalid actions. \(error)")
+            fail("Invalid action registration: \(error)")
         }
+        let selected = reads.union(writes)
+        if selected.isEmpty { fail("No actions selected. Pass at least one name in reads or writes.") }
+        let both = reads.intersection(writes)
+        if !both.isEmpty { fail("Listed as both read and write: \(both.sorted().joined(separator: ", "))") }
+        let known = Set(catalog.map(\.name))
+        let missing = selected.subtracting(known)
+        if !missing.isEmpty {
+            fail(
+                "Not registered: \(missing.sorted().joined(separator: ", ")). "
+                    + "Registered: \(catalog.map(\.name).joined(separator: ", "))")
+        }
+        for item in catalog where selected.contains(item.name) {
+            let wantsWrite = writes.contains(item.name)
+            if wantsWrite != (item.effect == .irreversible) {
+                fail("\(item.name) is registered as \(item.effect) but listed as \(wantsWrite ? "a write" : "a read").")
+            }
+        }
+        return catalog.map(\.name).filter(selected.contains)
     }
 
     private nonisolated static func fail(_ message: String) -> Never {

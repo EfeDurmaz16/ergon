@@ -19,20 +19,29 @@ public final class MCPServer {
     private let legacy = "2025-11-25"
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
     public nonisolated static let sdkVersion = "0.1.0"
-    private let info: JSONValue = .object(["name": .string("ergon"), "version": .string(MCPServer.sdkVersion)])
+    private let info: JSONValue
     private let sdk: JSONValue = .object(["version": .string(MCPServer.sdkVersion)])
     private let features: JSONValue = .object(["tools": .object([:])])
 
     /// Publish selected reads. Nothing outside `names` can be listed or called.
-    public convenience init(actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL) throws {
-        try self.init(actions: actions, exposing: names, allowingWrites: [], receiptsURL: receiptsURL) { _ in false }
+    public convenience init(
+        name: String = "ergon", actions: [DynamicTool], exposing names: Set<String>, receiptsURL: URL,
+        receiptContent: ReceiptContent = .full
+    ) throws {
+        try self.init(
+            name: name, actions: actions, exposing: names, allowingWrites: [], receiptsURL: receiptsURL,
+            receiptContent: receiptContent
+        ) { _ in false }
     }
 
     /// Confirm each staged write out of band. Never take the decision from the MCP peer.
+    /// `name` is reported as `serverInfo.name`, so a client can tell apps apart.
     public init(
-        actions: [DynamicTool], exposing reads: Set<String>, allowingWrites writes: Set<String>, receiptsURL: URL,
+        name: String = "ergon", actions: [DynamicTool], exposing reads: Set<String>,
+        allowingWrites writes: Set<String>, receiptsURL: URL, receiptContent: ReceiptContent = .full,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
+        info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
         self.confirmWrite = confirmWrite
         guard reads.isDisjoint(with: writes) else { throw ConfigurationError.invalidSelection }
         let names = reads.union(writes)
@@ -47,7 +56,7 @@ public final class MCPServer {
             else { throw ConfigurationError.unsupportedTool(tool.name) }
         }
         runtime = try ActionRuntime(
-            actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL)
+            actions: actions.filter { names.contains($0.name) }, receiptsURL: receiptsURL, content: receiptContent)
     }
 
     /// Pass one JSON-RPC line at a time. Notifications do not produce responses.
@@ -260,9 +269,9 @@ public final class MCPServer {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", true)
             }
-            let receipt = try await runtime.approve(action.id)
-            guard case .success(let text) = receipt.outcome else { return ("Write failed.", true) }
-            return (text, false)
+            let (receipt, output) = try await runtime.approveReturningOutput(action.id)
+            guard case .success = receipt.outcome, let output else { return ("Write failed.", true) }
+            return (output, false)
         } catch {
             for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }
             return ("Write outcome could not be verified.", true)

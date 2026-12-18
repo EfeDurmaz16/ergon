@@ -53,6 +53,7 @@ public final class ActionRuntime {
 
     private let tools: [String: DynamicTool]
     private let store: ReceiptStore
+    private let content: ReceiptContent
     private var staged: [UUID: DynamicTool.Call] = [:]
 
     /// Validate actions without opening a receipt log. Names must be unique
@@ -71,7 +72,10 @@ public final class ActionRuntime {
 
     /// - Parameter receiptsURL: the JSONL receipt log. One open store per
     ///   file per process, shared with ``Ergon`` if both run.
-    public init(actions tools: [DynamicTool], receiptsURL: URL) throws {
+    /// - Parameter content: what the log keeps of arguments and results. `.digests` stores
+    ///   SHA-256 digests only, for apps whose data is private (clipboard, documents).
+    public init(actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full) throws {
+        self.content = content
         actions = try Self.describe(tools)
         if let reversible = tools.first(where: { $0.effect == .reversible }) {
             throw ConfigurationError.unsupportedEffect(reversible.name)
@@ -133,32 +137,42 @@ public final class ActionRuntime {
     /// receipt, an unresolved key throws, and a tool failure is a receipt.
     @discardableResult
     public func approve(_ id: UUID) async throws -> Receipt {
+        try await approveReturningOutput(id).receipt
+    }
+
+    /// Like ``approve(_:)``, and also hands back the handler's own result, which a
+    /// `.digests` receipt does not keep. `nil` when nothing ran in this call.
+    public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
         let (approval, call) = try consume(id)
         let reservation: ReceiptStore.Reservation
         do {
             reservation = try await store.reserve(
-                intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
                 idempotencyKey: approval.idempotencyKey)
         } catch let error as ErgonError {
             _ = try? await store.append(
-                intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
                 idempotencyKey: nil, decision: .refused, outcome: .failure(error.errorDescription ?? "refused"),
                 latencyMS: 0)
             throw error
         }
-        if case .alreadySucceeded(let prior) = reservation { return prior }
+        if case .alreadySucceeded(let prior) = reservation { return (prior, nil) }
 
         let start = ContinuousClock.now
         let outcome: Receipt.Outcome
+        var output: String?
         do {
-            outcome = .success(try await call.execute())
+            let text = try await call.execute()
+            output = text
+            outcome = content.outcome(.success(text))
         } catch {
-            outcome = .failure(String(describing: error))
+            outcome = content.outcome(.failure(String(describing: error)))
         }
-        return try await store.append(
-            intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+        let receipt = try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
             idempotencyKey: approval.idempotencyKey, decision: .approved, outcome: outcome,
             latencyMS: latencyMS(since: start))
+        return (receipt, output)
     }
 
     /// Reject a staged write. Nothing executes; the denial is receipted.
@@ -166,7 +180,7 @@ public final class ActionRuntime {
     public func deny(_ id: UUID) async throws -> Receipt {
         let (approval, _) = try consume(id)
         return try await store.append(
-            intent: approval.intent, toolName: approval.toolName, argumentsJSON: approval.argumentsJSON,
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
             idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
     }
 
@@ -188,8 +202,8 @@ public final class ActionRuntime {
     private func record(_ name: String, _ json: String, _ outcome: Receipt.Outcome, _ latency: Int) async {
         // Read receipts are observability: a full disk must not fail the read.
         _ = try? await store.append(
-            intent: "", toolName: name, argumentsJSON: json, idempotencyKey: nil, decision: .autoRead,
-            outcome: outcome, latencyMS: latency)
+            intent: "", toolName: name, argumentsJSON: content.arguments(json), idempotencyKey: nil,
+            decision: .autoRead, outcome: content.outcome(outcome), latencyMS: latency)
     }
 
     // Same rule as the model gate: an object becomes arguments, and only a
