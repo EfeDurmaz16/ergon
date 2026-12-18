@@ -231,15 +231,15 @@ struct DeclarationTests {
         #expect(c.binding.inputs.map(\.swiftLabel) == ["on"])
     }
 
-    @Test func rangesAndGeometryAreResultsOnly() throws {
+    @Test func rangesAndGeometryHaveNamedFields() throws {
         let report = scan("""
         import Foundation
+        struct Crop: Codable { var area: CGRect }
         func word(in range: NSRange) -> String { "" }
-        func selection() -> NSRange { NSRange() }
         func frame() -> NSRect { .zero }
-        func resize(to size: CGSize) {}
+        func crop(_ value: Crop) {}
         """)
-        #expect(try candidate(report, "selection").binding.output == .object(name: "NSRange", properties: [
+        #expect(try candidate(report, "word").binding.inputs.first?.type == .object(name: "NSRange", properties: [
             ObjectProperty(name: "location", type: .integer(swift: "Int")), ObjectProperty(name: "length", type: .integer(swift: "Int")),
         ]))
         let numbers = { (names: [String]) in names.map { ObjectProperty(name: $0, type: .number(swift: "CGFloat")) } }
@@ -247,12 +247,10 @@ struct DeclarationTests {
             ObjectProperty(name: "origin", type: .object(name: "CGPoint", properties: numbers(["x", "y"]))),
             ObjectProperty(name: "size", type: .object(name: "CGSize", properties: numbers(["width", "height"]))),
         ]))
-        // Both encode themselves as bare arrays, so a client could not send the named fields back.
-        for name in ["word", "resize"] {
-            let c = try candidate(report, name)
-            #expect(c.binding.status == .notBindable)
-            #expect(c.binding.issues.first?.fix.contains("separate parameters") == true)
-        }
+        // The struct's own decoder reads a CGRect as a bare array, so the named fields would not decode.
+        let crop = try candidate(report, "crop")
+        #expect(crop.binding.status == .notBindable)
+        #expect(crop.binding.issues.first?.fix.contains("its own parameter") == true)
     }
 
     @Test func untypedStoredPropertiesTakeTheTypeOfAPlainInitialValue() throws {

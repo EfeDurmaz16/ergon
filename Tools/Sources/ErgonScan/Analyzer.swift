@@ -270,10 +270,11 @@ struct TypeMapper {
                                    "add a variant of the intent or a function that takes a file path or URL string"))
             }
             if let geometry = geometry(short) {
-                // Core Graphics encodes these as bare arrays, so only results get named fields.
-                if context.direction == .output { return .ok(geometry) }
-                return .fail(issue(.unsupportedType, context, "`\(name)` is accepted as a result only",
-                                   "take its numbers as separate parameters, such as width and height, or location and length"))
+                // These encode themselves as bare arrays, so Ergon gives them named fields.
+                // A parameter gets the same fields. Inside a Codable struct the struct decodes it itself.
+                if context.direction == .output || visiting.isEmpty { return .ok(geometry) }
+                return .fail(issue(.unsupportedType, context, "`\(name)` inside a Codable input decodes as a bare array, not as named fields",
+                                   "take it as its own parameter, or store its numbers as separate properties"))
             }
             if frameworkObjects.contains(short) {
                 return .fail(issue(.unsupportedType, context, "`\(name)` is a framework object, not a JSON value",
