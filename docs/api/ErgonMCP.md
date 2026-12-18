@@ -317,6 +317,7 @@ struct DynamicTool
 - `var hooks: [AppHook] { get }`
 - `init(name: String, description: String, arguments: [SchemaProperty], effect: DynamicTool.Effect, preview: (@Sendable (ToolArguments) -> ActionPreview)? = nil, run: @escaping @Sendable (ToolArguments) async throws -> String, undo: (@Sendable (ToolArguments) async throws -> String)? = nil)`
 - `func limited(_ limits: [String : InputLimits]) throws -> DynamicTool`
+- `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`
 - `let name: String`
 - `let outputSchema: JSONValue?`
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`
@@ -325,6 +326,7 @@ struct DynamicTool
 - `static func read<A, B, Output>(_ name: String, description: String, arguments: (String, String), run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`
 - `static func read<Output>(_ name: String, description: String, inputs: [SchemaProperty], run: @escaping @Sendable (ActionInputs) async throws -> Output) -> DynamicTool where Output : ActionOutput`
 - `static func read<Output>(_ name: String, description: String, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`
+- `func registersUndo(as actionName: String, on receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`
 - `func repeatable() -> DynamicTool`
 - `func requiringDeviceOwner() -> DynamicTool`
 - `var schema: ErgonSchema { get }`
@@ -381,6 +383,8 @@ enum Cause
 - `case closed`
 - `case content`
 - `case document`
+- `case object`
+- `case read`
 - `case selection`
 - `case window`
 
@@ -437,6 +441,20 @@ enum ErgonError
 - `case unknownApproval`
 - `case unresolvedExecution(idempotencyKey: String)`
 - `case unsupportedLanguage`
+
+## ErgonLiveContext
+
+```swift
+struct ErgonLiveContext
+```
+
+- `static var actionOutputFields: [OutputField] { get }`
+- `static let argument: String`
+- `let context: String`
+- `let document: String`
+- `let excerpt: String`
+- `init(document: String, excerpt: String, truncated: Bool, context: String)`
+- `let truncated: Bool`
 
 ## ErgonLiveObject
 
@@ -508,6 +526,26 @@ enum ErgonUnavailableReason
 - `case deviceNotEligible`
 - `case modelNotReady`
 - `case unknown`
+
+## ErgonUndoStep
+
+```swift
+@MainActor final class ErgonUndoStep
+```
+
+- `@discardableResult @MainActor func finish() -> ErgonUndoStep.Outcome?`
+- `@MainActor init(_ actionName: String, tool: String, on object: Any?)`
+- `@MainActor static func note(for object: Any?, tool: String, actionName: String) -> String`
+- `@MainActor static func undoManager(for object: Any?) -> UndoManager?`
+
+## ErgonUndoStep.Outcome
+
+```swift
+enum Outcome
+```
+
+- `case nothing`
+- `case registered`
 
 ## InputLimits
 

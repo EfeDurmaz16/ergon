@@ -49,12 +49,18 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
         # Build progress: "[19 / 67] ErgonMCP", "[Planning deferred tasks]". It differs on every run.
         if re.match(r"^\[(\d+\s*/\s*\d+|[A-Z][A-Za-z-]*( [a-z]+)*( \d+\s*/\s*\d+)?)\]( \S+)?$", line) or line.startswith(("Building for", "warning: ")):
             continue
+        # Compiler warnings from the build, with their source excerpt and footnote. They belong to
+        # the toolchain in use, not to what ergon prints.
+        if re.match(r"^\S+:\d+:\d+: (warning|note): ", line) or re.match(r"^\s*\d*\s*\|", line) or re.match(r"^\[#\w+\]: <", line):
+            continue
         line = re.sub(r"Build complete! \(.*\)", "Build complete!", line)
         # SwiftPM's two build systems put the binary in different folders.
         line = re.sub(r"\.build/\S*?/?(\w+) mcp$", r".build/debug/\1 mcp", line)
         if len(line) > WIDTH:
             line = line[: WIDTH - 1] + "…"
         lines.append(line)
+    # Taking lines out can leave two blank lines in a row.
+    lines = [line for index, line in enumerate(lines) if line or (index > 0 and lines[index - 1])]
     while lines and not lines[-1]:
         lines.pop()
     return lines

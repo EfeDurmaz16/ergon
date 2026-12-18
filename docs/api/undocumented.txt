@@ -5,6 +5,7 @@ ErgonClient	case Effect.write
 ErgonClient	case ErgonErrorCode.allowlistUnreadable
 ErgonClient	case ErgonErrorCode.appMissing
 ErgonClient	case ErgonErrorCode.appNotRunning
+ErgonClient	case ErgonErrorCode.appPaused
 ErgonClient	case ErgonErrorCode.appUnreachable
 ErgonClient	case ErgonErrorCode.approvalTimeout
 ErgonClient	case ErgonErrorCode.clientClosed
@@ -110,6 +111,7 @@ ErgonCore	init AppHook.init(kind:name:found:)
 ErgonCore	init ErgonContextChanged.init(_:)
 ErgonCore	init ErgonContextToken.Selection.init(location:length:)
 ErgonCore	init ErgonContextToken.init(object:document:window:version:selection:items:)
+ErgonCore	init ErgonLiveContext.init(document:excerpt:truncated:context:)
 ErgonCore	init ErgonLiveValue.init(get:set:)
 ErgonCore	init InputLimits.init(minimum:maximum:minLength:maxLength:maxItems:allowed:)
 ErgonCore	init InputRejected.init(_:)
@@ -146,6 +148,7 @@ ErgonCore	static var Date.actionInputSchema
 ErgonCore	static var Date.actionOutputSchema
 ErgonCore	static var Double.actionInputSchema
 ErgonCore	static var Double.actionOutputSchema
+ErgonCore	static var ErgonLiveContext.actionOutputFields
 ErgonCore	static var InputLimits.none
 ErgonCore	static var Int.actionInputSchema
 ErgonCore	static var Int.actionOutputSchema
@@ -250,6 +253,8 @@ ErgonMCP	case DynamicTool.Effect.reversible
 ErgonMCP	case ErgonContextChanged.Cause.closed
 ErgonMCP	case ErgonContextChanged.Cause.content
 ErgonMCP	case ErgonContextChanged.Cause.document
+ErgonMCP	case ErgonContextChanged.Cause.object
+ErgonMCP	case ErgonContextChanged.Cause.read
 ErgonMCP	case ErgonContextChanged.Cause.selection
 ErgonMCP	case ErgonContextChanged.Cause.window
 ErgonMCP	case ErgonError.contextOverflow
@@ -273,6 +278,8 @@ ErgonMCP	case ErgonUnavailableReason.appleIntelligenceNotEnabled
 ErgonMCP	case ErgonUnavailableReason.deviceNotEligible
 ErgonMCP	case ErgonUnavailableReason.modelNotReady
 ErgonMCP	case ErgonUnavailableReason.unknown
+ErgonMCP	case ErgonUndoStep.Outcome.nothing
+ErgonMCP	case ErgonUndoStep.Outcome.registered
 ErgonMCP	case JSONValue.array(_:)
 ErgonMCP	case JSONValue.bool(_:)
 ErgonMCP	case JSONValue.null
@@ -299,6 +306,7 @@ ErgonMCP	case StringFormat.uriReference
 ErgonMCP	case StringFormat.uuid
 ErgonMCP	class ActionRuntime
 ErgonMCP	class ErgonLiveValue
+ErgonMCP	class ErgonUndoStep
 ErgonMCP	class ResultPage.Recorder
 ErgonMCP	enum ActionRuntime.ConfigurationError
 ErgonMCP	enum ActionRuntime.InvocationError
@@ -315,6 +323,7 @@ ErgonMCP	enum ErgonLocalization
 ErgonMCP	enum ErgonPinnedContext
 ErgonMCP	enum ErgonSchema
 ErgonMCP	enum ErgonUnavailableReason
+ErgonMCP	enum ErgonUndoStep.Outcome
 ErgonMCP	enum JSONValue
 ErgonMCP	enum LiveSocket.Failure
 ErgonMCP	enum MCPServer.ConfigurationError
@@ -344,10 +353,12 @@ ErgonMCP	func DynamicTool.hook(_:_:found:)
 ErgonMCP	func DynamicTool.limited(_:)
 ErgonMCP	func DynamicTool.pinned(to:)
 ErgonMCP	func DynamicTool.pinnedToReceiver(_:)
+ErgonMCP	func DynamicTool.registersUndo(as:on:)
 ErgonMCP	func DynamicTool.repeatable()
 ErgonMCP	func DynamicTool.requiringDeviceOwner()
 ErgonMCP	func ErgonContextProviding.contextToken()
 ErgonMCP	func ErgonLiveValue.rebind(get:set:)
+ErgonMCP	func ErgonUndoStep.finish()
 ErgonMCP	func SchemaProperty.limited(_:)
 ErgonMCP	func StringFormat.accepts(_:)
 ErgonMCP	func ToolArguments.bool(_:)
@@ -364,7 +375,9 @@ ErgonMCP	init DynamicTool.init(name:description:arguments:effect:preview:run:und
 ErgonMCP	init ErgonContextChanged.init(_:)
 ErgonMCP	init ErgonContextToken.Selection.init(location:length:)
 ErgonMCP	init ErgonContextToken.init(object:document:window:version:selection:items:)
+ErgonMCP	init ErgonLiveContext.init(document:excerpt:truncated:context:)
 ErgonMCP	init ErgonLiveValue.init(get:set:)
+ErgonMCP	init ErgonUndoStep.init(_:tool:on:)
 ErgonMCP	init InputLimits.init(minimum:maximum:minLength:maxLength:maxItems:allowed:)
 ErgonMCP	init InputRejected.init(_:)
 ErgonMCP	init JSONValue.init(jsonString:)
@@ -408,6 +421,7 @@ ErgonMCP	static func DynamicTool.approvalRequired(_:description:argument:preview
 ErgonMCP	static func DynamicTool.approvalRequired(_:description:arguments:preview:run:)
 ErgonMCP	static func DynamicTool.approvalRequired(_:description:inputs:preview:run:)
 ErgonMCP	static func DynamicTool.approvalRequired(_:description:preview:run:)
+ErgonMCP	static func DynamicTool.liveContext(_:description:limit:of:)
 ErgonMCP	static func DynamicTool.read(_:description:argument:run:)
 ErgonMCP	static func DynamicTool.read(_:description:arguments:run:)
 ErgonMCP	static func DynamicTool.read(_:description:inputs:run:)
@@ -425,6 +439,8 @@ ErgonMCP	static func ErgonLiveObject.replace(_:in:with:actionName:)
 ErgonMCP	static func ErgonLiveObject.tableView(for:)
 ErgonMCP	static func ErgonLiveObject.textView(for:)
 ErgonMCP	static func ErgonPinnedContext.verify()
+ErgonMCP	static func ErgonUndoStep.note(for:tool:actionName:)
+ErgonMCP	static func ErgonUndoStep.undoManager(for:)
 ErgonMCP	static func Int.decodeActionInput(_:)
 ErgonMCP	static func OutputField.optional(_:_:)
 ErgonMCP	static func OutputField.required(_:_:)
@@ -455,6 +471,8 @@ ErgonMCP	static var Double.actionInputSchema
 ErgonMCP	static var Double.actionOutputSchema
 ErgonMCP	static var DynamicTool.DuplicatePolicy.defaultWindow
 ErgonMCP	static var ErgonContextChanged.code
+ErgonMCP	static var ErgonLiveContext.actionOutputFields
+ErgonMCP	static var ErgonLiveContext.argument
 ErgonMCP	static var ErgonLocalization.$scoped
 ErgonMCP	static var ErgonLocalization.current
 ErgonMCP	static var ErgonLocalization.isLoaded
@@ -495,6 +513,7 @@ ErgonMCP	struct DynamicTool
 ErgonMCP	struct ErgonContextChanged
 ErgonMCP	struct ErgonContextToken
 ErgonMCP	struct ErgonContextToken.Selection
+ErgonMCP	struct ErgonLiveContext
 ErgonMCP	struct InputLimits
 ErgonMCP	struct InputRejected
 ErgonMCP	struct OutputField
@@ -563,6 +582,10 @@ ErgonMCP	var ErgonContextToken.object
 ErgonMCP	var ErgonContextToken.selection
 ErgonMCP	var ErgonContextToken.version
 ErgonMCP	var ErgonContextToken.window
+ErgonMCP	var ErgonLiveContext.context
+ErgonMCP	var ErgonLiveContext.document
+ErgonMCP	var ErgonLiveContext.excerpt
+ErgonMCP	var ErgonLiveContext.truncated
 ErgonMCP	var ErgonLiveValue.value
 ErgonMCP	var InputLimits.allowed
 ErgonMCP	var InputLimits.isEmpty
