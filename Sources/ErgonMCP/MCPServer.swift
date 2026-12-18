@@ -662,7 +662,9 @@ public final class MCPServer {
                     Problem(.unverified)
                 )
             } catch let refusal as any ToolRefusal {
-                return (refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail["stage"] = .string("refused")
+                return (refusal.reason, problem)
             }
             switch await decide(action, strong: tool.approval == .deviceOwner, session: session) {
             case .approved: break
@@ -683,17 +685,40 @@ public final class MCPServer {
                     Problem(.strongAuthFailed)
                 )
             }
+            // Three ways an approved write can end without its result, told apart in words and
+            // in `stage`: the app's check refused after the approval and nothing ran (`not_run`),
+            // the write refused on purpose, which by contract changes nothing (`not_run`), or the
+            // app's own code ran and failed, which may have changed something (`ran`).
+            let notRun: [String: JSONValue] = ["stage": .string("not_run")]
+            let ran: [String: JSONValue] = ["stage": .string("ran")]
             let receipt: Receipt
             let output: String?
+            let failure: (any ToolRefusal)?
             do {
-                (receipt, output) = try await runtime.approveReturningOutput(action.id)
+                (receipt, output, failure) = try await runtime.approveReportingFailure(action.id)
             } catch let rejected as InputRejected {
                 // The app's own check passed before the prompt and fails now: its state changed.
-                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged))
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
             } catch let refusal as any ToolRefusal {
-                return ("Approved, but not run: " + refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail = notRun
+                return ("Approved, but not run: " + refusal.reason, problem)
             }
-            guard case .success = receipt.outcome, let output else { return ("Write failed.", Problem(.toolFailed)) }
+            if let failure = failure as? ToolFailure {
+                // What the app's code threw, as `ToolFailure.report` allows it to be told.
+                var problem = Problem(failure)
+                problem.detail = ran
+                return ("Approved and run in \(self.name), but it failed: " + failure.reason, problem)
+            } else if let rejected = failure as? InputRejected {
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
+            } else if let failure {
+                var problem = Problem(failure)
+                problem.detail = notRun
+                return ("Approved, but not run: " + failure.reason, problem)
+            }
+            guard case .success = receipt.outcome, let output else {
+                return ("Approved and run in \(self.name), but it failed. \(self.name) gave no reason to pass on.", Problem(.toolFailed, ran))
+            }
             return (output, nil)
         } catch {
             for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }

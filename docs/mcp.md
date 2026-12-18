@@ -102,7 +102,7 @@ This is the contract for code that calls an Ergon app. The text in `content` is 
 | `write_pending` | Too many other writes are waiting for a decision. Retry after they are decided | No |
 | `client_closed` | The client closed its input before the write started | No |
 | `context_changed` | Approved, but the app's state changed meanwhile | No |
-| `tool_failed` | The tool ran and failed. By contract it changed nothing | No effect |
+| `tool_failed` | The tool's own code ran and threw. For a write, part of its change may have happened | No effect |
 | `unverified` | The outcome could not be recorded or read back | Unknown, check the app |
 | `access_off` | The user turned AI access, or this tool, off in the app's settings | No |
 | `paused` | The user paused AI access to the app | After they resume |
@@ -196,6 +196,14 @@ For [typed Swift reads](swift-actions.md) returning a scalar, an array of suppor
 A generated read that returns an array hands out one page per call, so one call cannot flood a client. The tool gains two optional inputs: `limit` (50 unless given, 200 at most) and `offset`. When items are left out, the result carries a second text block, `Truncated: showing items 1 to 50 of 120, 70 more. Call again with offset 50 for the next page.`, and `_meta["dev.ergon/page"]` with `total`, `offset`, `returned` and, when more remain, `nextOffset`. The first text block and `structuredContent.value` stay the page itself. A function that already has an input named `limit` or `offset` is left as it is. In hand-written tools, call `ResultPage.page(items, limit:offset:)`.
 
 ## Errors the app throws
+
+A write that ends without its result says how far it got, in its text and in `dev.ergon/error.stage`:
+
+| `stage` | Text starts | What happened |
+|---|---|---|
+| `refused` | the app's sentence | The app's check refused the call. Nobody was asked. |
+| `not_run` | "Approved, but not run:" | The person approved, then the app's check refused, or the write refused on purpose before changing anything. |
+| `ran` | "Approved and run in <App>, but it failed" | The write's own code ran and threw. Do not assume nothing changed. |
 
 An error from the app's own code reaches the client as a sentence and a `dev.ergon/error` code only where that is safe (`ToolFailure`): a `LocalizedError` keeps its sentence, an enum error gives its case name as the code (`projectNotFound` as `project_not_found`), common `CocoaError` and `URLError` codes get a fixed sentence with no path, and anything else stays "Tool call failed." with `tool_failed`. Associated values are never sent. An app that wants its own sentences kept in the app sets `ToolFailure.sendsErrorDescriptions = false` once at launch; codes still go out.
 

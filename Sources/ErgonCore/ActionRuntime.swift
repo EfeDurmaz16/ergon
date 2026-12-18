@@ -217,6 +217,17 @@ public final class ActionRuntime {
         return (result.receipt, result.output)
     }
 
+    /// Run an approved write and say how far it got.
+    ///
+    /// Throws when nothing ran: the app's check refused after the approval, or the log refused
+    /// the call. Returns `failure` when the write's own code ran and threw a ``ToolRefusal``,
+    /// and a receipt whose outcome is a failure with no `failure` when it threw anything else.
+    /// A caller can then tell "approved but not run" from "ran and failed".
+    public func approveReportingFailure(_ id: UUID) async throws -> (receipt: Receipt, output: String?, failure: (any ToolRefusal)?) {
+        let result = try await run(id)
+        return (result.receipt, result.output, result.refusal)
+    }
+
     private func run(_ id: UUID) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
         let (approval, entry) = try consume(id)
         let call = entry.call

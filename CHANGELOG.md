@@ -14,6 +14,7 @@ First version meant for outside developers. Not tagged yet.
 
 ### Fixes found on real apps
 
+- A write that fails says how far it got: `dev.ergon/error.stage` is `refused`, `not_run` or `ran`, and the text of a write whose own code threw reads "Approved and run in <App>, but it failed: ..." instead of "Approved, but not run". The error's sentence still follows the `ToolFailure` rules; an error with only a `description` is not sent.
 - A menu bar or agent app with no window gets the approval prompt as a panel made for that case: it comes to the space the person is on, also over a full screen app, takes the keyboard without the app having to activate, is titled with the app's name, and hands the keyboard back to the app the person was in once answered. The prompt names the app by its display name, not its executable.
 - A write with no arguments, such as "move the front window left", is repeatable by default: `ergon add` records it and says so, and `--window` or `--exactly-once` changes it. The 10 minute duplicate rule stays for writes with arguments, and its refusal now names `--repeatable`. Every write still asks for approval.
 - `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
