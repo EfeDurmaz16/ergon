@@ -7,7 +7,7 @@ You need:
 - Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
 - [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
 
-Machine time is about 5 minutes: on our Mac the CLI build took 256 s, then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
+Machine time is about 2 minutes: on our Mac the CLI install took 99 s from nothing ([measurements](reports/2026-12-19-install-time.md)), then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
 
 This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
