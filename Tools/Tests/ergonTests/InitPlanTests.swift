@@ -68,4 +68,22 @@ struct InitPlanTests {
         #expect(InitPlan.firstArguments(given, candidate: total) == given.arguments)
         #expect(InitPlan.firstArguments(nil, candidate: nil) == nil)
     }
+
+    @Test func unattendedTriesAnAnswerThatChangesPerRunLast() throws {
+        // What cost a second build on Timesheet: `defaultURL` (a path in the home folder) was tried before `projects()`.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-init-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try """
+        import Foundation
+        public struct Sheet {
+            public static var defaultURL: URL { URL(fileURLWithPath: NSHomeDirectory()) }
+            public func projects() -> [String] { [] }
+        }
+        """.write(to: folder.appendingPathComponent("Sheet.swift"), atomically: true, encoding: .utf8)
+        let report = try ErgonScanner.scan(root: folder.path, options: ScanOptions())
+        let tries = InitPlan.unattended(InitPlan.ranked(report, existing: []))
+        #expect(tries.map(\.signature.name).first == "projects")
+        #expect(tries.last.map(InitPlan.likelyUnstable) == true)
+    }
 }

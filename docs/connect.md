@@ -2,6 +2,28 @@
 
 Three commands take a built app to a first call from an AI client. None of them starts a client, and `connect` is the only one that writes outside your project.
 
+## `ergon init`
+
+One command from a project folder to a verified call. It scans, shows the most likely functions
+first, adds the ones you pick, builds, makes one real call and shows you the answer, records it as
+the example, verifies through Codex, registers the app in the catalog and asks before it allows
+its reads. It ends with the one command left, `ergon connect <client>`, which it never runs.
+
+```sh
+ergon init                                   # asks at each choice
+ergon init --yes                             # picks reads that need no guessing; says what it picked
+ergon init --yes --pick 'invoiceTotal={"project":"Acme","hourlyRate":120}'
+ergon init --dry-run                         # the scan and the picks, nothing written
+```
+
+`--pick` takes a number from the list, an id, or a name, with optional arguments for the first
+call as JSON, and repeats. A first call whose answer differs between two runs is refused as an
+example, because `ergon verify` could never match it. `--no-catalog` stops after verify. Running
+it again on a project that already has tools keeps them and goes on from where it stopped.
+
+Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
+package and for an Xcode project.
+
 ## `ergon doctor`
 
 Run it in the app's project folder when something does not work. It changes nothing.

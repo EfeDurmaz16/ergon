@@ -33,7 +33,16 @@ enum InitPlan {
     static func unattended(_ ranked: [Candidate]) -> [Candidate] {
         // Among those with no sign of writing, the easiest to call first; ties keep the ranking.
         let safe = ranked.enumerated().filter { $0.element.effectHints.isEmpty }
-        return Array(safe.sorted { (callCost($0.element), $0.offset) < (callCost($1.element), $1.offset) }.map(\.element).prefix(unattendedTries))
+        return Array(safe.sorted {
+            (likelyUnstable($0.element) ? 1 : 0, callCost($0.element), $0.offset) < (likelyUnstable($1.element) ? 1 : 0, callCost($1.element), $1.offset)
+        }.map(\.element).prefix(unattendedTries))
+    }
+
+    /// An answer that is a place, a moment or a fresh id usually differs from run to run, so it
+    /// cannot be a recorded example. Tried last: each failed try costs a build.
+    static func likelyUnstable(_ candidate: Candidate) -> Bool {
+        let type = (candidate.signature.returnType ?? "").filter { !"?! ".contains($0) }
+        return ["URL", "Date", "UUID", "Foundation.URL", "Foundation.Date", "Foundation.UUID"].contains(type)
     }
 
     /// How many candidates `--yes` tries before it gives up. Each try is an add and a build.
