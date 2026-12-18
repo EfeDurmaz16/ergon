@@ -19,8 +19,12 @@ public struct DeviceOwnerCheck: Sendable {
 
     /// Touch ID with password fallback. Denies when the device has neither, and when the task is
     /// cancelled, for example because the client disconnected.
+    ///
+    /// Inside a test run it denies without asking, unless `ERGON_UI_TESTS=1`: a test must never put
+    /// a system prompt on the developer's screen by accident. Tests pass their own check.
     public static let localAuthentication = DeviceOwnerCheck { reason in
         #if canImport(LocalAuthentication)
+        if isTestRun, ProcessInfo.processInfo.environment["ERGON_UI_TESTS"] != "1" { return false }
         let context = LAContext()
         var error: NSError?
         guard !Task.isCancelled, context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -34,6 +38,13 @@ public struct DeviceOwnerCheck: Sendable {
         #else
         return false
         #endif
+    }
+
+    /// True under XCTest or Swift Testing.
+    static var isTestRun: Bool {
+        NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || ProcessInfo.processInfo.processName.hasSuffix("PackageTests") || ProcessInfo.processInfo.processName == "xctest"
+            || ProcessInfo.processInfo.processName == "swiftpm-testing-helper"
     }
 
     /// Denies every write that needs it.

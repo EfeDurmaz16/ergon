@@ -30,8 +30,10 @@ extension MCPServer {
     ///
     /// Writes need `confirmWrite`. The default denies every write.
     ///
-    /// Receipts keep only SHA-256 digests of arguments and results unless `receiptContent` is
-    /// `.full`, so a clipboard or document app never persists the user's data in the log. The log
+    /// Receipts keep only keyed digests (HMAC-SHA256) of arguments and results unless
+    /// `receiptContent` is `.full`, so a clipboard or document app does not persist the user's
+    /// text in the log. The key is a 0600 file next to the log; whoever reads both can test a
+    /// guess of a short value, so the folder stays private to the user. The log
     /// lives in `~/Library/Application Support/<name>/Ergon`, or in `receiptsDirectory`, or in
     /// `$ERGON_RECEIPTS_DIR` when that is set.
     ///

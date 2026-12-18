@@ -1,4 +1,4 @@
-import ErgonMCP
+@testable import ErgonMCP
 import Foundation
 import Testing
 
@@ -58,5 +58,22 @@ struct DeviceOwnerApprovalTests {
         let server = try server(Record(), strong: true, hostApproves: true, ownerAnswers: true)
         let list = await server.handle(#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{\#(meta)}}"#) ?? ""
         #expect(list.contains("Touch ID or the account password"))
+    }
+}
+
+/// The real check must never reach the system prompt from a test run.
+@MainActor
+struct DeviceOwnerDefaultTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ERGON_UI_TESTS"] != "1"))
+    func theDefaultCheckDeniesWithoutAskingInsideATestRun() async {
+        // Checked first, so a wrong detection fails here and never reaches the system prompt.
+        guard DeviceOwnerCheck.isTestRun else {
+            Issue.record("the test run was not detected")
+            return
+        }
+        let start = ContinuousClock.now
+        let answer = await DeviceOwnerCheck.localAuthentication.confirm("test")
+        #expect(!answer)
+        #expect(start.duration(to: .now) < .milliseconds(500))
     }
 }

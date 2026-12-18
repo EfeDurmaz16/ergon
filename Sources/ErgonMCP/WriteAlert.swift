@@ -17,9 +17,17 @@ public enum WriteAlert {
     /// where `NSApp` is nil and reading it traps. Replaceable in tests.
     @MainActor static var applicationIsRunning: () -> Bool = { NSApp != nil }
 
+    /// Who the prompt says is asking. With several clients connected, the user should see which
+    /// one this is: the name the client gave in `initialize`, shown as its own claim, with
+    /// invisible characters escaped and at most 40 characters. "An AI client" when it gave none.
+    public static func requester(named name: String? = MCPCaller.name) -> String {
+        guard let name, !name.isEmpty else { return "An AI client" }
+        return "An AI client that calls itself \"\(PreviewText.visible(name).prefix(40))\""
+    }
+
     @MainActor
     public static func confirm(
-        _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client",
+        _ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(),
         timeout: Duration = .seconds(300)
     ) async -> Bool {
         // No application, no prompt: deny.
