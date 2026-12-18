@@ -99,6 +99,40 @@ struct LiveFixtureTests {
         #expect(main.contains("MCPServer.serveIfRequested(name: \"Desk\""))
     }
 
+    @Test func aValueDocumentIsReadAndWrittenThroughItsBinding() throws {
+        let report = try ErgonScanner.scan(root: deskSource.path, options: ScanOptions(targetModule: "Desk"))
+        func receiver(_ name: String) throws -> Receiver {
+            try #require(report.candidates.first { $0.qualifiedName == name }, "missing \(name)").binding.receiver
+        }
+        // A mutating member has no other receiver: anything else would change a copy and drop it.
+        #expect(try receiver("MemoFile.removeEmptyLines").strategies == [.liveObject])
+        #expect(try receiver("MemoFile.lineCount").strategies.last == .liveObject)
+        #expect(try receiver("MemoFile.lineCount").liveBase == "FileDocument")
+
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let code = try desk.addAll()
+        #expect(code.contains("@MainActor static func currentMemoFile() throws -> ErgonLiveValue<MemoFile> {"))
+        #expect(code.contains("var receiver = box.value\n                    try ErgonPinnedContext.verify()\n                    receiver.removeEmptyLines()\n                    box.value = receiver"))
+        // The prompt tries a value on a copy, and a text view on itself with every edit refused.
+        #expect(code.contains("ActionPreview.changes(\"removeEmptyLines\", from: receiver, to: after, name: ErgonLiveObject.name(of: box))"))
+        #expect(code.contains("return ActionPreview.changes(\"uppercaseSelection\", in: receiver) {\n                            _ = receiver.uppercaseSelection(nil)"))
+    }
+
+    @Test func showChangesAndValueHooksAreRefusedWhereTheyCannotWork() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let workspace = try Workspace(root: desk.root.path)
+        func refusal(_ request: AddRequest) -> String {
+            do { _ = try workspace.add(request); return "" } catch { return "\(error)" }
+        }
+        let memo = "Sources/Desk/MemoFile.swift#MemoFile.removeEmptyLines()"
+        #expect(refusal(AddRequest(candidateID: memo, effect: .write, ergonPath: desk.ergon.path, receiver: "hook")).contains("there is no object for a hook to return"))
+        #expect(refusal(AddRequest(candidateID: memo, effect: .write, ergonPath: desk.ergon.path)).contains("--receiver current"))
+        #expect(refusal(AddRequest(candidateID: deskTools[0].id, effect: .read, ergonPath: desk.ergon.path, receiver: "current", showChanges: true)).contains("--show-changes is for writes"))
+        #expect(refusal(AddRequest(candidateID: "Sources/Desk/Draft.swift#Draft.quoteSelection()", effect: .write, ergonPath: desk.ergon.path, showChanges: true)).contains("--show-changes needs --receiver"))
+    }
+
     @Test func aModelWithoutTheFlagKeepsItsOldBinding() throws {
         let desk = try Desk()
         defer { desk.cleanUp() }
