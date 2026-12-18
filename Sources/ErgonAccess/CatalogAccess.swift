@@ -30,6 +30,8 @@ struct CatalogAccess: Equatable, Sendable {
         /// Whether the user let the catalog open the closed app for a write (`allow --launch`).
         /// It holds only while the grant's bundle id, app path and socket are the registered ones.
         var opensApp = false
+        /// Paused with `ergon catalog pause` or the menu bar: kept, but nothing is shared this way.
+        var paused = false
         var id: String { client ?? "*" }
     }
 
@@ -70,7 +72,9 @@ struct CatalogAccess: Equatable, Sendable {
             let launch = item.grant.launch
             let opens = openable && launch != nil && launch?.bundleID == entry.bundleID && launch?.appPath == entry.appPath
                 && launch?.socket == entry.socket
-            return Grant(client: item.client, tools: served, coversAll: served.count == entry.tools.count, opensApp: opens)
+            return Grant(
+                client: item.client, tools: served, coversAll: served.count == entry.tools.count, opensApp: opens,
+                paused: item.grant.paused == true)
         }
         return CatalogAccess(state: .allowed, grants: grants)
     }
@@ -82,6 +86,7 @@ struct CatalogAccess: Equatable, Sendable {
             var command: [String]
             var tools: [String: String]
             var launch: Launch?
+            var paused: Bool?
         }
 
         struct Launch: Decodable {

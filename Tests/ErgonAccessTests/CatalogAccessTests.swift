@@ -81,6 +81,18 @@ import Testing
         #expect(read().grants.map(\.opensApp) == [false, false])
     }
 
+    /// A paused grant (`ergon catalog pause`, the menu bar) is listed as paused, not as sharing.
+    @Test func aPausedGrantIsShownAsPaused() throws {
+        try register()
+        let cmd = #"["/Applications/Timesheet.app/Contents/MacOS/Timesheet","mcp"]"#
+        try allow(
+            """
+            {"format":1,"apps":{"timesheet":{"command":\(cmd),"tools":{"hoursLogged":"read"}}},
+             "clients":{"codex":{"timesheet":{"command":\(cmd),"paused":true,"tools":{"hoursLogged":"read"}}}}}
+            """)
+        #expect(read().grants.map(\.paused) == [false, true])
+    }
+
     /// Format 1 may gain optional keys, such as a grant's `launch`. They must not hide the grant.
     @Test func keysThePaneDoesNotKnowAreIgnored() throws {
         try register()

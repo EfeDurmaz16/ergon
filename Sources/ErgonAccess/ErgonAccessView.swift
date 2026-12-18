@@ -273,6 +273,7 @@ public struct ErgonAccessView: View {
     }
 
     private func grantText(_ grant: CatalogAccess.Grant) -> String {
+        if grant.paused { return "Paused" }
         if grant.tools.isEmpty { return "Nothing" }
         if grant.coversAll { return "Everything shared above" }
         return grant.tools.map(AccessModel.title).joined(separator: ", ")

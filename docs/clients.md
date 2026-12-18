@@ -37,7 +37,7 @@ A failed call has a stable code. Read the code, not the text: the text is writte
 - The catalog adds its own codes, listed in [the local catalog](local-catalog.md#error-codes):
   - `launch_failed`, `launch_timeout` and `app_missing` (the app was moved or deleted): nothing ran.
   - `app_unreachable`: for a write, the outcome is unknown.
-- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served).
+- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served), `app_paused` (the user paused this client's grant; it comes back when they resume it).
 
 ## Discovery: `ergon_apps`
 
@@ -86,7 +86,7 @@ Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its co
 
 ## Per-client visibility
 
-A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai` and `cursor-vscode` ([table](local-catalog.md#per-client-grants)).
+A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai`, `cursor-vscode` and `Cursor` (Cursor CLI) ([table](local-catalog.md#per-client-grants)).
 
 **This is a visibility preference, not a security boundary.** Your client names itself, and any local process can claim any name. Do not build access control on it. The boundaries that hold are the user's allowlist, which is read on every call, and the approval in the app for every write.
 

@@ -127,4 +127,46 @@ struct FileContractTests {
         #expect(decoded.apps["timesheet"]?.launch == nil)
         #expect(decoded.clients.isEmpty)
     }
+
+    /// `paused` is written only when true, as the last key of its grant, and an older reader
+    /// decodes the grant as before (it ignores the key, so it would serve the grant).
+    @Test func aPausedGrantIsByteForByteStableAndAdditive() throws {
+        defer { catalog.remove() }
+        let command = ["/Apps/T", "mcp"]
+        try catalog.register(AppEntry(
+            id: "timesheet", name: "Timesheet", command: command, tools: [AppEntry.Tool(name: "hours", effect: .read)]))
+        try catalog.store.allow("timesheet", client: "codex")
+        #expect(try catalog.store.setPaused(true, app: "timesheet", client: "codex"))
+        #expect(try text("allowed.json") == #"""
+            {
+              "apps" : {
+
+              },
+              "clients" : {
+                "codex" : {
+                  "timesheet" : {
+                    "command" : [
+                      "/Apps/T",
+                      "mcp"
+                    ],
+                    "paused" : true,
+                    "tools" : {
+                      "hours" : "read"
+                    }
+                  }
+                }
+              },
+              "format" : 1
+            }
+
+            """#)
+        let old = try JSONDecoder().decode(OldAllowList.self, from: Data(text("allowed.json").utf8))
+        #expect(old.clients?["codex"]?["timesheet"] == OldGrant(command: command, tools: ["hours": "read"]))
+
+        // Resuming removes the key, so the file is what it was before the pause.
+        #expect(try catalog.store.setPaused(false, app: "timesheet", client: "codex"))
+        #expect(try !text("allowed.json").contains("paused"))
+        let decoded = try JSONDecoder().decode(AllowList.self, from: Data(text("allowed.json").utf8))
+        #expect(decoded.clients["codex"]?["timesheet"]?.paused == nil)
+    }
 }

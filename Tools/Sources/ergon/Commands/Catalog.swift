@@ -24,6 +24,16 @@ func runCatalog(_ arguments: [String]) async {
             }
             for problem in problems { FileHandle.standardError.write(Data("warning: \(problem)\n".utf8)) }
             print(catalogListText(store: store, statuses: statuses, open: open, unregisteredGrants: unregistered), terminator: "")
+        case "status", "doctor":
+            guard rest.isEmpty || rest == ["--json"] else { fail("ergon catalog \(command) takes only --json.", code: 64) }
+            let report = CatalogReport.make(store: store, open: RunningApps.openExecutables())
+            let json = rest == ["--json"]
+            if command == "status" {
+                print(json ? report.statusJSON() : report.statusText(), terminator: json ? "\n" : "")
+            } else {
+                print(json ? report.doctorJSON() : report.doctorText(), terminator: json ? "\n" : "")
+                if report.problems > 0 { exit(1) }
+            }
         case "register" where rest.first == "--server":
             guard rest.count >= 3 else {
                 fail("ergon catalog register --server <app-id> <server binary> [server arguments...]", code: 64)
@@ -95,6 +105,17 @@ func runCatalog(_ arguments: [String]) async {
             }
             let client = options.values["--client"]
             print(try store.deny(id, client: client) ? "Denied \(id)\(client.map { " for \($0)" } ?? "")." : "\(id) was not allowed.")
+        case "pause", "resume":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog \(command) takes one app id.", code: 64)
+            }
+            let client = options.values["--client"]
+            let who = client.map { " for \($0)" } ?? " for any client"
+            let changed = try store.setPaused(command == "pause", app: id, client: client)
+            print(changed
+                ? (command == "pause" ? "Paused \(id)\(who). Its grant is kept; resume it with `ergon catalog resume \(id)\(client.map { " --client \($0)" } ?? "")`." : "Resumed \(id)\(who).")
+                : "\(id) was already \(command == "pause" ? "paused" : "active")\(who).")
         case "mcp":
             guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
             await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)

@@ -74,6 +74,20 @@ struct ConnectorTests {
         #expect(try home.read(.codex).contains("[mcp_servers.ergon]\n"))
     }
 
+    /// What `claude mcp add --scope user ergon -- <ergon> catalog mcp` (Claude Code 2.1.340, fake
+    /// HOME) wrote: the same entry as `ergon connect`, plus an empty `env`. Connect reads it as
+    /// the catalog entry, so it does not add a second one. See docs/local-catalog.md, "Clients".
+    @Test func anEntryClaudeMcpAddWroteIsTheSameEntry() throws {
+        let home = try FakeHome()
+        defer { home.remove() }
+        try home.write(.claudeCode, """
+            {"firstStartTime": "2026-12-18T21:56:00.000Z", "mcpServers": {"ergon": {"type": "stdio",
+             "command": "/opt/homebrew/bin/ergon", "args": ["catalog", "mcp"], "env": {}}}}
+            """)
+        #expect(try Connector.servers(.claudeCode, environment: home.environment) == ["ergon": catalog])
+        #expect(try Connector.plan(.claudeCode, entry: catalog, environment: home.environment).action == .unchanged)
+    }
+
     @Test func backsUpTheOldFileAndKeepsItsMode() throws {
         let home = try FakeHome()
         defer { home.remove() }
