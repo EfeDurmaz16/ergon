@@ -31,7 +31,7 @@ public actor CatalogServer {
     private var open: Set<String> = []
     private let openExecutables: @Sendable () -> Set<String>
     private let launcher: @Sendable (LaunchTarget) async throws -> Void
-    private let socketReady: @Sendable (_ socket: String, _ since: Date) -> Bool
+    private let socketReady: @Sendable (_ socket: String) -> Bool
     private let launchTimeout: Duration
 
     /// - Parameters:
@@ -39,7 +39,7 @@ public actor CatalogServer {
     ///   - notify: writes one server-initiated message line.
     ///   - callTimeout: how long a call may take. A write waits for a person in the app.
     ///   - launcher: opens a closed app for a write the user allowed with `--launch`.
-    ///   - socketReady: whether the app's live socket was created since a time, so its `mcp` can relay.
+    ///   - socketReady: whether the app's live socket accepts a connection, so its `mcp` can relay.
     ///   - launchTimeout: how long to wait for that after opening the app.
     public init(
         store: CatalogStore, environment: [String: String], callTimeout: Duration = .seconds(600),
@@ -47,7 +47,7 @@ public actor CatalogServer {
         log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) },
         openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables,
         launcher: @escaping @Sendable (LaunchTarget) async throws -> Void = AppLauncher.open,
-        socketReady: @escaping @Sendable (String, Date) -> Bool = AppLauncher.socketCreated,
+        socketReady: @escaping @Sendable (String) -> Bool = AppLauncher.socketAccepts,
         launchTimeout: Duration = .seconds(30)
     ) {
         self.openExecutables = openExecutables
@@ -183,10 +183,9 @@ public actor CatalogServer {
         }
     }
 
-    /// Opens the closed app and waits until its live socket is new, then drops the app's `mcp`
+    /// Opens the closed app and waits until its live socket accepts a connection, then drops the app's `mcp`
     /// process, which decided at start that the app was closed. Nil when the app is ready.
     private func openApp(_ app: AllowedApp, _ launch: LaunchTarget, executable: String) async -> (code: String, text: String)? {
-        let since = Date()
         log("ergon catalog: opening \(app.name) for a write (open \(launch.openArguments.joined(separator: " "))).")
         do {
             try await launcher(launch)
@@ -195,7 +194,7 @@ public actor CatalogServer {
         }
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: launchTimeout)
-        while !socketReady(launch.socket, since) {
+        while !socketReady(launch.socket) {
             guard clock.now < deadline else {
                 return (
                     ErrorCode.launchTimeout,
@@ -204,8 +203,6 @@ public actor CatalogServer {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        // The socket file appears at bind; give the app a moment to start listening.
-        try? await Task.sleep(for: .milliseconds(200))
         open.insert(executable)
         if let stale = processes.removeValue(forKey: app.id) { await stale.stop() }
         return nil
