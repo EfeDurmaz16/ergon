@@ -272,6 +272,15 @@ public actor CatalogServer {
             if !meta.isEmpty {
                 forwarded["_meta"] = .object(meta)
             }
+            // Opening the app and starting its `mcp` can take most of a minute. The user may have
+            // paused, revoked or narrowed the grant meanwhile, so it is checked again right before
+            // the call leaves: the grant as it is now decides, not the one read at the start.
+            let current: [AllowedApp]
+            do { current = try allowedAppsOrError() } catch { return Self.allowlistUnreadable(id, error) }
+            guard let now = current.first(where: { $0.id == appID }), now.tools[tool] == effect, now.command == app.command else {
+                log("ergon catalog: \(exposed) was not sent. Its grant changed while \(app.name) was starting.")
+                return refusal(id, appID: appID, tool: tool)
+            }
             let reply = try await process.request("tools/call", .object(forwarded), timeout: callTimeout)
             if case .object(let result)? = reply["result"] { return Self.success(id, result) }
             if case .object(let error)? = reply["error"] {

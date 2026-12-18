@@ -115,7 +115,7 @@ Tests: `ResourceTests` in `Tools` (`anUngrantedActionIsNeverNamedInTheAbout` che
 1. runs `open <app path>` while that bundle is there, else `open -b <bundle id>`. The path opens the exact copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and every `ergon build` copy shares one `.ergon-test` id;
 2. waits, 30 s at most, until the app's live socket accepts a connection. The probe connects and closes at once; the app serves several clients, so it takes no slot. A socket file left by a crash refuses, so it does not count;
 3. restarts the app's `mcp` process, which decided at start that the app was closed, so it now relays;
-4. forwards the call. The app asks the user as usual.
+4. reads the grant again, and forwards the call only when it still allows this tool for this client with the same command. A pause, a revoke or a narrower grant made while the app was opening stops the call with the same error it would have got at the start, and nothing reaches the app (`aPauseWhileTheAppOpensStopsTheWrite`). The app asks the user as usual.
 
 The app opens in front, not with `open -g`: the approval prompt is a sheet on the app's window, and the sheet does not bring the app forward by itself (only the standalone panel of an app without a visible window does). Opened in the background, the prompt would wait behind other windows.
 
