@@ -4,6 +4,27 @@ The AI access pane and the first-run explainer, for the person using the app.
 
 This page is written by `scripts/render-api-docs.sh` from the doc comments in `Sources/ErgonAccess`. Edit those, not this file.
 
+## ErgonAccessPane
+
+```swift
+@MainActor struct ErgonAccessPane
+```
+
+The AI access pane for an app that also runs on macOS 13.
+
+    Settings {
+        ErgonAccessPane(
+            name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes)
+    }
+
+On macOS 14 and later it is `ErgonAccessView`, with the same arguments. On macOS 13 it is a
+short note: the pane, its switches and the history are not there, and it says what the user
+can still do. Nothing else about Ergon changes on macOS 13: reads answer, and a change still
+asks in the app before anything is written.
+
+- `@MainActor init(name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptsDirectory: URL? = nil)`  
+  The same arguments as `ErgonAccessView.init`.
+
 ## ErgonAccessView
 
 ```swift
@@ -26,7 +47,8 @@ for each, and what was called lately, without arguments or results. The switches
 next to the receipt log and every Ergon server for the app checks them on each request, so
 turning something off also stops a client that is already connected.
 
-It needs macOS 14 and no model. A sandboxed app cannot read or edit the client configs; the
+It needs macOS 14 and no model. In an app that also runs on macOS 13, use `ErgonAccessPane`,
+which shows this view on macOS 14 and a short note below it. A sandboxed app cannot read or edit the client configs; the
 pane then offers the setup text to copy instead.
 
 - `@MainActor init(name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptsDirectory: URL? = nil)`

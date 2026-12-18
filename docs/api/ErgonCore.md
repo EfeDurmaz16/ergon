@@ -199,8 +199,6 @@ when an undo affordance exists, and this runtime has no user interface.
   Registered actions in registration order.
 - `@discardableResult @MainActor func approve(_ id: UUID) async throws -> Receipt`  
   Execute a staged write. Exactly-once, with the same rules as `Ergon.approve(_:)`: a key that already succeeded returns the prior receipt, an unresolved key throws, and a tool failure is a receipt.
-- `@MainActor func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?)`  
-  Like ``approve(_:)``, and also hands back the handler's own result, which a `.digests` receipt does not keep. `nil` when nothing ran in this call.
 - `@discardableResult @MainActor func deny(_ id: UUID) async throws -> Receipt`  
   Reject a staged write. Nothing executes; the denial is receipted.
 - `@MainActor static func describe(_ tools: [DynamicTool]) throws -> [Action]`  
@@ -403,8 +401,6 @@ Only adapt self-contained, background-safe intents. Bind every required input.
   Register a read with no required parameters and an explicit host policy.
 - `static func read<I, Output>(_ type: I.Type, name: String, description: String, authorize: @escaping @Sendable () async -> Bool, map: @escaping @Sendable (I.PerformResult.Value) throws -> Output) throws -> DynamicTool where I : AppIntent, Output : ActionOutput, I.PerformResult : ReturnsValue`  
   Register a read whose result is not an ``ActionOutput``, such as an `AppEntity`. `map` picks the fields to publish; the entity type is not conformed or changed. `map` must be pure: it runs after `perform()`.
-- `static func runsDirectly<I>(_ type: I.Type) -> Bool where I : AppIntent`  
-  Whether this intent may be run directly: it needs no system authentication and no foreground app. Generated bindings that set several parameters check this themselves.
 
 ## Approval
 
@@ -741,8 +737,6 @@ the one the user sees, and which one that is changes with every click.
   Says that `window` shows `object`, so `current` can find a model that no AppKit object leads to. Both are held weakly. In SwiftUI, `.ergonLive(model)` on a view does this.
 - `@MainActor static func current<T>(_ type: T.Type = T.self) -> T?`  
   The current object of type `T`, or nil when there is none, for example when no document is open or the process is not the running app.
-- `@MainActor static func detach(_ object: AnyObject, from window: NSWindow? = nil)`  
-  Undoes ``attach(_:to:)`` for every window, or for one.
 - `@MainActor static func name(of object: Any?) -> String?`  
   The name of what `object` is shown in: its document's name, or its window's title.
 - `@discardableResult @MainActor static func replace(_ range: NSRange, in textView: NSTextView, with string: String, actionName: String? = nil) -> Bool`  
@@ -766,8 +760,6 @@ the one of the front window.
 
 - `@MainActor init(get: @escaping () -> Value, set: @escaping (Value) -> Void)`  
   A box that reads and writes through these two closures. `.ergonLive(_:)` makes one for you.
-- `@MainActor func rebind(get: @escaping () -> Value, set: @escaping (Value) -> Void)`  
-  Points the box at a newer binding to the same value.
 - `@MainActor var value: Value { get set }`  
   The value the window shows now. Setting it goes through the binding, so the window updates and, in a `DocumentGroup`, the change is on the undo stack.
 
@@ -791,8 +783,6 @@ English. Text your app passes in, such as a preview from your own hook, is shown
   Set to `"en"` or `"tr"` to choose the language yourself. nil, the default, follows your app: the first language of `Bundle.main.preferredLocalizations` that Ergon has, else English. So an app that is not localized into Turkish does not get a Turkish prompt.
 - `static let languages: [String]`  
   The languages Ergon has text for. The first is the one the keys are written in.
-- `static var scoped: String? { get }`  
-  The language for the current task, above `language`. For tests and snapshots that render more than one language in one process.
 
 ## ErgonMenuCommand
 
@@ -1189,8 +1179,6 @@ array the client gets is the page. How much was left out goes to the server thro
   The most items one call returns, whatever the client asks for.
 - `static func page<Item>(_ items: [Item], limit: Int?, offset: Int?) -> [Item]`  
   The items from `offset`, at most `limit` of them. `limit` defaults to ``defaultLimit`` and is never more than ``maxLimit``; a negative `offset` counts as 0.
-- `static var recorder: Recorder? { get }`  
-  Set by the server around one call. A tool run without it still pages, and says nothing.
 
 ## ResultPage.Info
 
@@ -1210,19 +1198,6 @@ What one call returned out of the whole collection.
   How many items this call returned.
 - `let total: Int`  
   How many items the whole collection has.
-
-## ResultPage.Recorder
-
-```swift
-final class Recorder
-```
-
-Collects the ``Info`` of the call running in this task.
-
-- `var info: Info? { get }`  
-  What the call recorded, or nil when it returned no page.
-- `init()`  
-  An empty recorder.
 
 ## SchemaProperty
 
@@ -1336,8 +1311,6 @@ Everything else stays as it was and reaches the client as "Tool call failed." wi
 
 - `let code: String`  
   A short stable word for programs, in lower case with underscores, such as `project_not_found`.
-- `static let fallbackCode: String`  
-  The code of an error nothing more is known about, the same one the server uses.
 - `init(code: String, reason: String)`  
   A failure with your own code and sentence. Throw it from an action to tell the client exactly this.
 - `let reason: String`  

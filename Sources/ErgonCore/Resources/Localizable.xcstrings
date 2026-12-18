@@ -321,6 +321,16 @@
         }
       }
     },
+    "AI access to %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için yapay zeka erişimi"
+          }
+        }
+      }
+    },
     "AI apps can work with %@": {
       "localizations": {
         "tr": {
@@ -791,6 +801,26 @@
         }
       }
     },
+    "On this Mac, an AI app can reach %1$@ only if you added %1$@ to it. Anything that changes your data still asks you first, here in %1$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'te bir yapay zeka uygulaması %1$@ uygulamasına yalnızca siz %1$@ uygulamasını ona eklediyseniz ulaşabilir. Verilerinizi değiştiren her işlem yine önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "On this Mac, an AI app can reach %1$@ only if you added %1$@ to it. It can only read.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'te bir yapay zeka uygulaması %1$@ uygulamasına yalnızca siz %1$@ uygulamasını ona eklediyseniz ulaşabilir. Yalnızca okuyabilir."
+          }
+        }
+      }
+    },
     "One entry in an AI app can reach every app in the Ergon catalog. It is changed in Terminal with “ergon catalog allow” and “ergon catalog deny”. The switches above apply here too.": {
       "localizations": {
         "tr": {
@@ -961,6 +991,16 @@
         }
       }
     },
+    "The switches and the history for AI apps need macOS 14 or later.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zeka uygulamaları için anahtarlar ve geçmiş, macOS 14 veya sonrasını gerektirir."
+          }
+        }
+      }
+    },
     "This adds one entry for %1$@ to %2$@. The file is copied first and nothing else in it changes. Restart %3$@ afterwards.": {
       "localizations": {
         "tr": {
@@ -977,6 +1017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu işlem hiçbir şeyi değiştirmez."
+          }
+        }
+      }
+    },
+    "To turn it off, remove %@ from the AI app's own settings.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatmak için %@ uygulamasını yapay zeka uygulamasının kendi ayarlarından kaldırın."
           }
         }
       }
