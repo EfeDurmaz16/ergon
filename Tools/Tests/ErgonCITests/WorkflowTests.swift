@@ -9,7 +9,11 @@ private struct Repo {
     let app: URL
 
     init(appFolder: String = "apps/My App", git: Bool = true) throws {
-        root = URL(fileURLWithPath: try Workspace(root: FileManager.default.temporaryDirectory.path).root)
+        // The real path of the temporary folder. Not Workspace(root:), which steps into a lone
+        // child that holds an ergon.json, such as another test's repository.
+        let temporary = realpath(FileManager.default.temporaryDirectory.path, nil)!
+        defer { free(temporary) }
+        root = URL(fileURLWithPath: String(cString: temporary), isDirectory: true)
             .appending(path: "ergon-ci-\(UUID().uuidString)", directoryHint: .isDirectory)
         app = appFolder.isEmpty ? root : root.appending(path: appFolder, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)

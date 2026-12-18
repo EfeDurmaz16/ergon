@@ -199,11 +199,15 @@ public enum CIInit {
 
     /// The nearest folder at or above `folder` that holds `.git` (a folder, or a file in a worktree).
     static func repositoryRoot(above folder: URL) -> URL? {
-        var current = folder
+        // Walk the path text. URL.deletingLastPathComponent on "/" gives "/../" and never stops,
+        // and standardizing a URL drops /private, which breaks the relative folder.
+        var current = folder.path
         while true {
-            if FileManager.default.fileExists(atPath: current.appending(path: ".git").path) { return current }
-            let parent = current.deletingLastPathComponent()
-            if parent.path == current.path { return nil }
+            if FileManager.default.fileExists(atPath: (current as NSString).appendingPathComponent(".git")) {
+                return URL(fileURLWithPath: current, isDirectory: true)
+            }
+            let parent = (current as NSString).deletingLastPathComponent
+            if parent == current || parent.isEmpty { return nil }
             current = parent
         }
     }
