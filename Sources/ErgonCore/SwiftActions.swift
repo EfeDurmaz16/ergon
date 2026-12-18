@@ -62,11 +62,6 @@ extension UUID: ActionInput {
     public static func decodeActionInput(_ value: JSONValue) -> Self? { value.stringValue.flatMap(UUID.init(uuidString:)) }
 }
 
-/// A result that may be missing. It is published as nullable and written as `null`.
-extension Optional: ActionOutput where Wrapped: ActionOutput {
-    public static var actionOutputSchema: JSONValue { OutputField.nullable(Wrapped.actionOutputSchema) }
-}
-
 extension Array: ActionOutput where Element: ActionOutput {
     public static var actionOutputSchema: JSONValue {
         .object(["type": .string("array"), "items": Element.actionOutputSchema])
