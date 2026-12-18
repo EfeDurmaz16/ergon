@@ -1,5 +1,6 @@
 import ErgonAdd
 import ErgonCatalog
+import ErgonScan
 import Foundation
 
 /// One line of `ergon doctor`. `id` is a stable name for the state, so a script, an issue
@@ -82,7 +83,7 @@ public enum Doctor {
     /// Every state `ergon doctor` can name, for the documentation and its test.
     public static let knownIDs = [
         "swift_missing", "ergon_in_build_folder", "no_project", "no_manifest", "manifest_invalid",
-        "generated_stale", "generated_refused", "app_binary_unknown", "app_not_built", "mcp_check_timeout",
+        "read_with_effect", "generated_stale", "generated_refused", "app_binary_unknown", "app_not_built", "mcp_check_timeout",
         "hook_missing", "mcp_check_failed", "tools_mismatch", "socket_folder_unsafe", "app_not_running",
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
@@ -147,6 +148,13 @@ public enum Doctor {
         }
 
         if let workspace, let manifest {
+            // Reads whose function shows signs of changing something, not accepted by the developer.
+            if let report = try? workspace.scan(manifest) {
+                for finding in EffectGate.findings(manifest, report: report) {
+                    findings.append(Finding("read_with_effect", .warning, finding.tool, finding.summary,
+                                            fix: "ergon add \(ReportRenderer.shellQuoted(finding.id)) --write"))
+                }
+            }
             // Generated files.
             do {
                 let changes = try workspace.plan(manifest)

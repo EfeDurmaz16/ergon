@@ -119,7 +119,7 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window"],
+                                           "--repeatable", "--window", "--accept-effect"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
@@ -143,14 +143,16 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 return options.flags.contains(on) ? true : options.flags.contains(off) ? false : nil
             }
             let rules = writeRules(options)
-            let manifest = try workspace.add(AddRequest(
+            var request = AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
                 ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
-                receiver: options.values["--receiver"], context: options.values["--context"]))
+                receiver: options.values["--receiver"], context: options.values["--context"])
+            request.acceptEffect = options.flags.contains("--accept-effect")
+            let manifest = try workspace.add(request)
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -174,6 +176,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 for line in writeRuleLines(action) { print("\t" + line) }
+                if let accepted = action.acceptedEffects, action.effect == .read {
+                    print("\taccepted effect hints: " + accepted.joined(separator: ", "))
+                }
             }
         default:
             fail(usage, code: 64)

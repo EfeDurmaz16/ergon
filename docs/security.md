@@ -64,4 +64,4 @@ The HMAC key is 32 random bytes in `<log>.key`, mode 0600, next to the log. What
 
 - No network listener. Transport is stdio and a per-user Unix socket.
 - No approval bypass for tests. `ergon verify --writes` checks the contract without running a write; `--live` needs a person at the prompt.
-- No sandboxing of your handlers. A read can still do anything your code does. Review each one.
+- No sandboxing of your handlers. A read can still do anything your code does. Review each one. `ergon add --read` refuses a function whose own body shows a write until you pass `--accept-effect`, but it follows no calls, so a write inside a helper is not seen.

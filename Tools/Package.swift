@@ -42,7 +42,7 @@ let package = Package(
         // The local catalog and its MCP aggregator. No swift-syntax.
         .target(name: "ErgonCatalog", dependencies: ["ErgonVerify"]),
         // Client config edits, `ergon doctor` checks and .mcpb bundles.
-        .target(name: "ErgonConnect", dependencies: ["ErgonAdd", "ErgonVerify", "ErgonCatalog"]),
+        .target(name: "ErgonConnect", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify", "ErgonCatalog"]),
         // Reads an app's receipt log for `ergon log`. Foundation and CryptoKit only.
         .target(name: "ErgonLog"),
         .executableTarget(

@@ -164,6 +164,26 @@ struct DoctorTests {
         #expect(Doctor.render(all).hasSuffix("Everything checked is fine."))
     }
 
+    @Test func namesAReadWhoseFunctionChangesSomething() throws {
+        let site = try Site()
+        defer { site.remove() }
+        try site.select()
+        #expect(site.findings()["read_with_effect"] == nil)
+
+        // The read's function now also writes a default. Its signature, and so its snapshot, is the same.
+        let file = site.project.appending(path: "Sources/Timesheet/Timesheet.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        try source.replacingOccurrences(
+            of: "{ Double(minutes[project] ?? 0) / 60 }",
+            with: "{ UserDefaults.standard.set(project, forKey: \"last\"); return Double(minutes[project] ?? 0) / 60 }"
+        ).write(to: file, atomically: true, encoding: .utf8)
+        let finding = try #require(site.findings()["read_with_effect"])
+        #expect(finding.status == .warning)
+        #expect(finding.subject == "hoursLogged")
+        #expect(finding.detail.contains("userDefaultsWrite"))
+        #expect(finding.fix?.hasSuffix("--write") == true)
+    }
+
     @Test func namesAMissingToolchainProjectAndManifest() throws {
         let site = try Site()
         defer { site.remove() }

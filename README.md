@@ -103,7 +103,7 @@ Codex was tested this way. Claude Desktop was not run: the entry follows its doc
 
 - Not a way to control apps you do not build. Only actions the app's developer selects are exposed.
 - Not a hosted service. There is no account, server or network part: the client starts your app binary over stdio.
-- Not a replacement for your own review. The developer decides what is a read. A function marked `--read` that changes data will run without approval.
+- Not a replacement for your own review. The developer decides what is a read. `ergon add --read` refuses a function in which the scan sees a write (a file, a default, an assignment to state, a save) until you pass `--accept-effect`, and `ergon doctor` and `ergon verify` warn when a read gains one later. The scan reads one function body and follows no calls, so a read that changes data through a helper still runs without approval.
 - Not released. Nothing is published to a package index or Homebrew yet.
 
 ## Current limits
