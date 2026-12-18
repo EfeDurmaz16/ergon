@@ -183,16 +183,15 @@ struct LaunchTests {
         #expect(throws: CatalogError.self) { try catalog.store.allow("fake", writes: true, launch: true) }
     }
 
-    @Test func theDefaultReadinessCheckWantsANewSocket() throws {
+    @Test func theDefaultReadinessCheckConnects() throws {
         let recorder = Recorder()
-        defer {
-            recorder.close()
-            unlink(socketPath)
-        }
-        let before = Date()
-        #expect(!AppLauncher.socketCreated(socketPath, since: before))
+        defer { unlink(socketPath) }
+        #expect(!AppLauncher.socketAccepts(socketPath))
         try recorder.listen(at: socketPath)
-        #expect(AppLauncher.socketCreated(socketPath, since: before))
-        #expect(!AppLauncher.socketCreated(socketPath, since: Date().addingTimeInterval(5)))
+        #expect(AppLauncher.socketAccepts(socketPath))
+        // The app quit without removing its socket file: nothing accepts.
+        recorder.close()
+        #expect(FileManager.default.fileExists(atPath: socketPath))
+        #expect(!AppLauncher.socketAccepts(socketPath))
     }
 }
