@@ -55,7 +55,20 @@
       "{\"text\":\"Ergon synthetic item two\"}"
     ]
   },
+  "B_maccy_after_deny": {
+    "error": {
+      "code": -32602,
+      "message": "Unknown tool"
+    }
+  },
   "B_status": {
+    "status": "connected",
+    "tools": [
+      "maccy-testing__getClipboardItem",
+      "timesheet__hoursLogged"
+    ]
+  },
+  "B_status_after_deny": {
     "status": "connected",
     "tools": [
       "maccy-testing__getClipboardItem",
@@ -87,7 +100,7 @@
     {
       "cli": "ergon catalog register $APPS/Timesheet/.build/out/Products/Debug/Timesheet",
       "status": 0,
-      "stdout": "Registered timesheet in $PROOF/catalog/\nhoursLogged\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow <app-id>`."
+      "stdout": "Registered timesheet in $PROOF/catalog/\nhoursLogged\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow timesheet`."
     },
     {
       "cli": "ergon catalog allow timesheet",
@@ -97,7 +110,7 @@
     {
       "cli": "ergon catalog register $APPS/Maccy/.build/out/Products/Debug/Maccy enable-testing",
       "status": 0,
-      "stdout": "Registered maccy-testing in $PROOF/catalog/\ngetClipboardItem\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow <app-id>`."
+      "stdout": "Registered maccy-testing in $PROOF/catalog/\ngetClipboardItem\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow maccy-testing`."
     },
     {
       "cli": "ergon catalog list",

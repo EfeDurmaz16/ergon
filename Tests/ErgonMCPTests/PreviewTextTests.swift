@@ -35,6 +35,18 @@ struct WriteAlertTextTests {
         #expect(prompt.alert.messageText == #"Send \u{202E}evil"#)
         #expect(detail == #"{"to":"\u{202E}moc.live@bob"}"#)
     }
+
+    @Test func thePromptNamesTheClientAsAClaimAndCannotBeSpoofedByItsName() {
+        #expect(WriteAlert.requester(named: nil) == "An AI client")
+        #expect(WriteAlert.requester(named: "") == "An AI client")
+        #expect(WriteAlert.requester(named: "Codex") == #"An AI client that calls itself "Codex""#)
+        let spoof = WriteAlert.requester(named: "You\u{202E}" + String(repeating: "x", count: 80))
+        #expect(!spoof.contains("\u{202E}") && spoof.count < 80)
+        // Inside a write the default is the client that asked.
+        MCPCaller.$name.withValue("Claude") {
+            #expect(WriteAlert.requester() == #"An AI client that calls itself "Claude""#)
+        }
+    }
 }
 #endif
 
@@ -53,6 +65,24 @@ struct WriteAlertArmTests {
         #expect(WriteAlert.Prompt.armDelay >= 0.5)
         prompt.arm()
         #expect(approve.isEnabled)
+    }
+}
+#endif
+
+#if canImport(AppKit)
+@MainActor
+@Suite(.serialized)
+struct WriteAlertWithoutAppKitTests {
+    /// `<App> mcp` without a live socket never starts AppKit, so NSApp is nil there. Reading it
+    /// trapped; a prompt that cannot be shown must deny instead.
+    @Test func withNoApplicationTheWriteIsDeniedWithoutTouchingNSApp() async {
+        let saved = WriteAlert.applicationIsRunning
+        WriteAlert.applicationIsRunning = { false }
+        defer { WriteAlert.applicationIsRunning = saved }
+        let approval = Approval(
+            id: UUID(), intent: "", toolName: "save", preview: ActionPreview(title: "Save", detail: "x"),
+            isReversible: false, argumentsJSON: "{}", idempotencyKey: "k")
+        #expect(await WriteAlert.confirm(approval, attachedTo: nil) == false)
     }
 }
 #endif

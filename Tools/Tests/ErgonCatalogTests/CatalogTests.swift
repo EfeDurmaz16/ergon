@@ -99,7 +99,7 @@ struct StoreTests {
         var allowed = CatalogPolicy.allowed(entries: store.entries().apps, list: try store.allowList())
         #expect(allowed.map(\.tools) == [["hoursLogged": .read]])
         let status = CatalogPolicy.status(entries: store.entries().apps, list: try store.allowList())[0]
-        #expect(status.tools.map(\.allowed) == [true, false])
+        #expect(status.tools.map(\.allowedFor) == [["*"], []])
 
         // A read turning into a write is hidden.
         try catalog.register(entry("timesheet", tools: [("hoursLogged", .write)]))
@@ -158,7 +158,8 @@ struct ServerTests {
     }
 
     func names(_ reply: JSON) -> [String] {
-        (reply["result"]?["tools"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }
+        // The catalog's own ergon_apps tool is always listed first.
+        (reply["result"]?["tools"]?.arrayValue ?? []).compactMap { $0["name"]?.stringValue }.filter { $0 != CatalogServer.appsTool }
     }
 
     @Test func listsNothingAndStartsNothingUntilAllowed() async throws {
@@ -177,7 +178,7 @@ struct ServerTests {
         let server = try await started()
         let list = try await request(server, 2, "tools/list")
         #expect(names(list) == ["fake__echo", "fake__save"])
-        #expect(list["result"]?["tools"]?[0]?["description"] == "[Fake] Echo text")
+        #expect(list["result"]?["tools"]?[1]?["description"] == "[Fake] Echo text")
 
         let echo = try await request(server, 3, "tools/call", ["name": "fake__echo", "arguments": ["text": "hi"]])
         #expect(echo["result"]?["structuredContent"]?["value"] == "hi")

@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """One Codex entry, two Ergon apps: proves the local catalog with a real `codex app-server`.
 
-usage: run.py <ergon> <Timesheet binary> <Maccy binary> <evidence dir>
+usage: run.py <ergon> <Timesheet binary> <Maccy binary> <evidence dir> [--list-changed]
+
+--list-changed turns on Codex's `features.mcp_tool_list_changed` (under development and off by
+default in 0.172), which makes Codex re-list a server after `notifications/tools/list_changed`.
 
 Everything runs in a new temporary home: CODEX_HOME, the Ergon catalog, receipts and the apps'
 Application Support. ~/.codex and ~/Library are never read or written. No model turn runs: the
@@ -24,6 +27,7 @@ import threading
 import time
 
 ergon, timesheet, maccy, evidence = sys.argv[1:5]
+list_changed = "--list-changed" in sys.argv[5:]
 os.makedirs(evidence, exist_ok=True)
 root = os.path.realpath(tempfile.mkdtemp(prefix="ergon-catalog-proof-"))
 codex_home = os.path.join(root, "codex")
@@ -43,6 +47,7 @@ def toml(value):
     return json.dumps(value)  # A JSON string is a valid TOML basic string for these paths.
 
 
+LIST_CHANGED = "features.mcp_tool_list_changed = true\n" if list_changed else ""
 CONFIG = f"""check_for_update_on_startup = false
 cli_auth_credentials_store = "file"
 mcp_oauth_credentials_store = "file"
@@ -57,7 +62,7 @@ features.shell_tool = false
 features.plugins = false
 features.hooks = false
 features.mcp_lazy_stdio_startup = false
-
+{LIST_CHANGED}
 # The only MCP entry. Adding an app never changes this file.
 [mcp_servers.ergon-catalog]
 command = {toml(ergon)}
@@ -206,9 +211,12 @@ b = AppServer("B")
 run["B_status"] = b.status()
 run["B_timesheet"] = summary(b.call("timesheet__hoursLogged", {"project": "Acme"}))
 run["B_maccy"] = summary(b.call("maccy-testing__getClipboardItem", {"number": 2}))
+cli("deny", "maccy-testing")
+time.sleep(2.5)
+run["B_status_after_deny"] = b.status()
+run["B_maccy_after_deny"] = summary(b.call("maccy-testing__getClipboardItem", {"number": 1}))
 b.close()
 
-cli("deny", "maccy-testing")
 c = AppServer("C")
 run["C_status_after_deny"] = c.status()
 run["C_maccy_after_deny"] = summary(c.call("maccy-testing__getClipboardItem", {"number": 1}))

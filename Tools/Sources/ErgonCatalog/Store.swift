@@ -51,10 +51,64 @@ public struct Grant: Codable, Equatable, Sendable {
 }
 
 /// The user's allowlist, `allowed.json`. Only `ergon catalog allow` and `deny` write it.
+///
+/// `apps` holds grants for every client. `clients` holds grants for one client, keyed by client
+/// key and then app id; for that client they replace the every-client grant. The client is the
+/// `clientInfo.name` it sends in `initialize`, which it chooses itself: a client grant is a
+/// visibility preference, not a security boundary.
 public struct AllowList: Codable, Equatable, Sendable {
     public var format = 1
     public var apps: [String: Grant] = [:]
-    public init(apps: [String: Grant] = [:]) { self.apps = apps }
+    public var clients: [String: [String: Grant]] = [:]
+
+    public init(apps: [String: Grant] = [:], clients: [String: [String: Grant]] = [:]) {
+        self.apps = apps
+        self.clients = clients
+    }
+
+    private enum CodingKeys: String, CodingKey { case format, apps, clients }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        format = try c.decode(Int.self, forKey: .format)
+        apps = try c.decodeIfPresent([String: Grant].self, forKey: .apps) ?? [:]
+        clients = try c.decodeIfPresent([String: [String: Grant]].self, forKey: .clients) ?? [:]
+    }
+
+    /// The grant that applies to `id` for a client, or for any client when `client` is nil.
+    public func grant(for id: String, client: String?) -> Grant? {
+        if let client, let key = clients.keys.sorted(by: { $0.count > $1.count }).first(where: {
+            ClientKey.matches(key: $0, clientName: client)
+        }), let grant = clients[key]?[id] {
+            return grant
+        }
+        return apps[id]
+    }
+}
+
+/// Client keys are lowercase letters, digits and hyphens, such as `codex` or `claude`. A key
+/// matches a client whose `clientInfo.name`, folded the same way, equals it or starts with it and
+/// a hyphen: `codex` matches `codex`, `Codex` and `codex-mcp-client`.
+public enum ClientKey {
+    public static func fold(_ name: String) -> String {
+        var out = ""
+        for scalar in name.lowercased().unicodeScalars {
+            if (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") {
+                out.unicodeScalars.append(scalar)
+            } else if !out.isEmpty, !out.hasSuffix("-") {
+                out.append("-")
+            }
+        }
+        while out.hasSuffix("-") { out.removeLast() }
+        return out
+    }
+
+    public static func isValid(_ key: String) -> Bool { !key.isEmpty && fold(key) == key }
+
+    public static func matches(key: String, clientName: String) -> Bool {
+        let name = fold(clientName)
+        return name == key || name.hasPrefix(key + "-")
+    }
 }
 
 public struct CatalogError: Error, CustomStringConvertible, Equatable {
@@ -105,8 +159,8 @@ public struct CatalogStore: Sendable {
                 problems.append("\(file.lastPathComponent): id \"\(entry.id)\" does not match the file name, ignored.")
                 continue
             }
-            guard let executable = entry.command.first, executable.hasPrefix("/"), entry.command.count >= 2 else {
-                problems.append("\(file.lastPathComponent): command needs an absolute executable and `mcp`, ignored.")
+            guard let executable = entry.command.first, executable.hasPrefix("/") else {
+                problems.append("\(file.lastPathComponent): command needs an absolute executable, ignored.")
                 continue
             }
             guard seen.insert(entry.id).inserted else { continue }
@@ -143,7 +197,10 @@ public struct CatalogStore: Sendable {
     /// Allows the app's registered tools: reads, plus writes when `writes` is true, or only the
     /// names in `only`. Returns the grant written.
     @discardableResult
-    public func allow(_ id: String, writes: Bool = false, only: Set<String> = []) throws -> Grant {
+    public func allow(_ id: String, writes: Bool = false, only: Set<String> = [], client: String? = nil) throws -> Grant {
+        if let client, !ClientKey.isValid(client) {
+            throw CatalogError("Client \"\(client)\" must be lowercase letters, digits and hyphens, such as codex.")
+        }
         guard let entry = entries().apps.first(where: { $0.id == id }) else {
             throw CatalogError("No registered app \"\(id)\". Run `ergon catalog list`.")
         }
@@ -162,19 +219,79 @@ public struct CatalogStore: Sendable {
         }
         var list = try allowList()
         let grant = Grant(command: entry.command, tools: tools)
-        list.apps[id] = grant
+        if let client { list.clients[client, default: [:]][id] = grant } else { list.apps[id] = grant }
         try save(list)
         return grant
     }
 
-    /// Removes the app's grant. Its entry stays, so it can be allowed again. Returns false when
-    /// the app was not allowed.
+    /// Removes the app's grant for one client, or every grant for it when `client` is nil. Its
+    /// entry stays, so it can be allowed again. Returns false when nothing was removed.
     @discardableResult
-    public func deny(_ id: String) throws -> Bool {
+    public func deny(_ id: String, client: String? = nil) throws -> Bool {
         var list = try allowList()
-        guard list.apps.removeValue(forKey: id) != nil else { return false }
+        var removed = false
+        if let client {
+            removed = list.clients[client]?.removeValue(forKey: id) != nil
+            if list.clients[client]?.isEmpty == true { list.clients[client] = nil }
+        } else {
+            removed = list.apps.removeValue(forKey: id) != nil
+            for key in list.clients.keys where list.clients[key]?.removeValue(forKey: id) != nil {
+                removed = true
+                if list.clients[key]?.isEmpty == true { list.clients[key] = nil }
+            }
+        }
+        guard removed else { return false }
         try save(list)
         return true
+    }
+
+    func validateID(_ id: String) throws {
+        guard CatalogName.isValidAppID(id) else {
+            throw CatalogError("App id \"\(id)\" must be kebab case: lowercase letters, digits and single hyphens, at most 32 characters, starting with a letter.")
+        }
+    }
+
+    /// Writes an entry on the app's behalf, for a stdio server that cannot register itself.
+    public func write(_ entry: AppEntry) throws {
+        try validateID(entry.id)
+        try FileManager.default.createDirectory(
+            at: appsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        var data = try encoder.encode(entry)
+        data.append(0x0A)
+        let file = appsDirectory.appending(path: entry.id + ".json")
+        try data.write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+
+    /// Lists a stdio MCP server's tools and writes its entry under `id`. Effects come from each
+    /// tool's `readOnlyHint`: anything not marked read-only is a write.
+    public func registerServer(id: String, command: [String], environment: [String: String]) async throws -> AppEntry {
+        try validateID(id)
+        guard let executable = command.first, executable.hasPrefix("/"),
+            FileManager.default.isExecutableFile(atPath: executable)
+        else { throw CatalogError("No executable at \(command.first ?? "")") }
+        let process = AppProcess(app: AllowedApp(id: id, name: id, command: command, tools: [:]), environment: environment)
+        do {
+            try await process.start()
+            let tools = try await process.listTools().values.compactMap { descriptor -> AppEntry.Tool? in
+                guard let name = descriptor["name"]?.stringValue else { return nil }
+                return AppEntry.Tool(
+                    name: name, effect: CatalogServer.effect(of: descriptor),
+                    description: descriptor["description"]?.stringValue ?? "")
+            }.sorted { $0.name < $1.name }
+            await process.stop()
+            // A hand-written server often keeps the default name "ergon", which says nothing.
+            let name = process.serverName.flatMap { $0 == "ergon" || $0.isEmpty ? nil : $0 } ?? id
+            let entry = AppEntry(
+                id: id, name: name, command: command, sdk: process.sdkVersion ?? "", tools: tools)
+            try write(entry)
+            return entry
+        } catch {
+            await process.stop()
+            throw CatalogError("\(command.joined(separator: " ")) did not list its tools. \(error)")
+        }
     }
 
     /// The bytes that decide what is exposed, to notice a change cheaply.
@@ -200,18 +317,21 @@ public struct AllowedApp: Equatable, Sendable {
 
 /// The state of one registered app, for `ergon catalog list`.
 public struct AppStatus: Equatable, Sendable {
-    public enum State: Equatable, Sendable {
-        case notAllowed
+    public enum State: String, Equatable, Sendable {
+        case notAllowed = "not-allowed"
         case allowed
-        /// The app re-registered with another command, so its grant no longer applies.
-        case commandChanged
+        /// The app re-registered with another command, so its grants no longer apply.
+        case commandChanged = "command-changed"
     }
 
     public struct ToolStatus: Equatable, Sendable {
         public var name: String
         public var effect: Effect
-        public var allowed: Bool
+        /// `*` for every client, or client keys, sorted. Empty when no grant covers this tool.
+        public var allowedFor: [String]
     }
+
+    public static let anyClient = "*"
 
     public var entry: AppEntry
     public var state: State
@@ -221,9 +341,10 @@ public struct AppStatus: Equatable, Sendable {
 public enum CatalogPolicy {
     /// Apps that may be served, in id order. Deny by default: an entry needs a grant with the
     /// same command, and a tool needs the same name and effect in both.
-    public static func allowed(entries: [AppEntry], list: AllowList) -> [AllowedApp] {
+    /// `client` is the connected client's `clientInfo.name`; nil means grants for any client only.
+    public static func allowed(entries: [AppEntry], list: AllowList, client: String? = nil) -> [AllowedApp] {
         entries.compactMap { entry in
-            guard let grant = list.apps[entry.id], grant.command == entry.command else { return nil }
+            guard let grant = list.grant(for: entry.id, client: client), grant.command == entry.command else { return nil }
             var tools: [String: Effect] = [:]
             for tool in entry.tools where grant.tools[tool.name] == tool.effect { tools[tool.name] = tool.effect }
             return tools.isEmpty ? nil : AllowedApp(id: entry.id, name: entry.name, command: entry.command, tools: tools)
@@ -232,12 +353,17 @@ public enum CatalogPolicy {
 
     public static func status(entries: [AppEntry], list: AllowList) -> [AppStatus] {
         entries.map { entry in
-            let grant = list.apps[entry.id]
+            var grants: [(String, Grant)] = list.apps[entry.id].map { [(AppStatus.anyClient, $0)] } ?? []
+            for (client, apps) in list.clients.sorted(by: { $0.key < $1.key }) {
+                if let grant = apps[entry.id] { grants.append((client, grant)) }
+            }
+            let current = grants.filter { $0.1.command == entry.command }
             let state: AppStatus.State =
-                grant == nil ? .notAllowed : grant!.command == entry.command ? .allowed : .commandChanged
-            let tools = entry.tools.sorted { $0.name < $1.name }.map {
+                grants.isEmpty ? .notAllowed : current.isEmpty ? .commandChanged : .allowed
+            let tools = entry.tools.sorted { $0.name < $1.name }.map { tool in
                 AppStatus.ToolStatus(
-                    name: $0.name, effect: $0.effect, allowed: state == .allowed && grant?.tools[$0.name] == $0.effect)
+                    name: tool.name, effect: tool.effect,
+                    allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0))
             }
             return AppStatus(entry: entry, state: state, tools: tools)
         }

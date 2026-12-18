@@ -36,18 +36,25 @@ All with Codex CLI 0.172.0 on this Mac, synthetic data, isolated homes. Evidence
 
 ## Not proven, only designed
 
-- **An open Codex session seeing a new app.** Codex kept its tool list in the open session after the allow. The call by name still worked, and a new session listed both. Whether Codex 0.172 ignores `tools/list_changed` or never received it was not checked. A model only sees new apps in a new session.
-- **Writes through the catalog.** Both proof tools are reads. Forwarding is the same code path, and the unit test forwards a write and relays the app's denial, but no in-app approval sheet was shown through the catalog.
+- **Writes approved through the catalog.** A write with nobody to approve it was proven refused (below). An approved write was not run, because it needs the approval sheet on screen.
 - **Self-registration on launch.** Tested in unit tests and through `mcp --register`. No GUI app was launched for the proof.
 - **Claude Desktop.** Same stdio entry shape; not run.
 - **Identity of a registered app.** An entry is trusted by path only. No code signature or team id is checked, and a same-user process can write any entry or the allowlist itself. The allowlist prevents accidental exposure, not a hostile local process.
 - **Sandboxed apps.** Their Application Support is inside their container, so they cannot write the shared catalog. They would need `ergon catalog register` or an app group.
 - **Cross-app data policy.** Nothing limits which app's output a client may pass to another app. That needs a policy the catalog does not have.
 
+## Update, second round
+
+- **Open Codex sessions.** Codex 0.172 handles `tools/list_changed` only behind `features.mcp_tool_list_changed`, under development and off by default (source links in [the local catalog](../local-catalog.md#codex-and-toolslist_changed)). Our server already sent it correctly. With the feature on, one open session saw every allow and deny. Without it, the workaround stays: calls are checked on each call, and a new session sees the change.
+- **Per-client grants.** `allow --client codex` uses the client's `clientInfo.name` (`codex-mcp-client` for Codex). Documented as a visibility preference, not a security boundary.
+- **Open and quit.** An allowed app opening or quitting sends `tools/list_changed` and restarts its `mcp` on next use, so a read-only process started while the app was closed does not keep serving after the app opens. Unit tested; no GUI app was opened for the proof.
+- **`ergon_apps`**, **`list --json`** and the naming contract are documented in [the local catalog](../local-catalog.md) and pinned by tests.
+- **Three apps, one entry, one open session:** Timesheet, Maccy and the CotEditor host (registered with `register --server`), reads only, plus a Timesheet write refused by the app because nobody could approve it. No window or panel was opened. [Evidence](../../Connect/examples/clients/evidence-catalog/README.md).
+
 ## Open questions for Efe
 
-1. Should `allow` include writes by default? Chosen: no.
-2. Should a normal launch register the app (chosen, opt out with `registerInCatalog: false`), or only `mcp --register` and `ergon catalog register`?
-3. Should the grant also pin the binary's code signature (team id) once apps are signed?
-4. Should `ergon add` stop printing per-app client entries and print only the catalog flow?
-5. A Claude Desktop check by hand, with the same single entry.
+Decided: no writes by default, registration on launch with an opt-out, signature pinning later.
+
+1. Should the docs tell Codex users to turn on `features.mcp_tool_list_changed`, an under-development Codex feature?
+2. A Claude Desktop check by hand, with the same single entry.
+3. An approved write through the catalog, run by hand with the app open.

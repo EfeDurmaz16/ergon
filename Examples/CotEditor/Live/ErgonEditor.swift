@@ -271,7 +271,10 @@ import TextEditing
                 MainActor.assumeIsolated { hook(argument) }
             }
         }
-        self.log.notice("demo hooks installed")
+        // Loud on purpose: with these hooks any local process can press Approve.
+        let warning = "ERGON_DEMO_HOOKS=1: demo hooks are installed. Any local process can now press Approve in this app. Never ship or copy this."
+        self.log.fault("\(warning, privacy: .public)")
+        FileHandle.standardError.write(Data(("warning: " + warning + "\n").utf8))
     }
     
     

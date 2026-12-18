@@ -14,5 +14,8 @@ case "build": runBuild(Array(arguments.dropFirst()))
 case "verify": await runVerify(Array(arguments.dropFirst()))
 case "call": await runCall(Array(arguments.dropFirst()))
 case "catalog": await runCatalog(Array(arguments.dropFirst()))
+case "doctor": runDoctor(Array(arguments.dropFirst()))
+case "connect": runConnect(Array(arguments.dropFirst()))
+case "bundle": runBundle(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }
