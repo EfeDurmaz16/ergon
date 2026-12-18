@@ -37,6 +37,9 @@ public struct DynamicTool: Sendable {
         case within(TimeInterval)
         /// Each distinct call runs at most once for the life of the receipt log.
         case exactlyOnce
+        /// Never a duplicate: every approved call runs, also with the same arguments a second
+        /// later. For writes whose repeat is the point, such as "add one more line".
+        case repeatable
 
         /// Ten minutes: long enough to catch a client's retries, short enough that "clear the
         /// history" works again later.
@@ -58,6 +61,10 @@ public struct DynamicTool: Sendable {
     package struct Call: Sendable {
         package let preview: @Sendable () -> ActionPreview
         package let execute: @Sendable () async throws -> String
+        /// Separates calls that share tool and arguments but act on different app state, such as
+        /// the digest of a pinned document version and selection. The same call in the same scope
+        /// is a duplicate under the tool's policy; in another scope it is a new write.
+        package var idempotencyScope: String? = nil
 
         package init(preview: @escaping @Sendable () -> ActionPreview, execute: @escaping @Sendable () async throws -> String) {
             self.preview = preview
@@ -149,6 +156,15 @@ public struct DynamicTool: Sendable {
     public func exactlyOnce() -> DynamicTool {
         var copy = self
         copy.duplicates = .exactlyOnce
+        return copy
+    }
+
+    /// The same write, never refused as a duplicate. Every call still needs its own approval.
+    /// Use it where the same arguments twice in a row is a normal request, such as appending
+    /// a line or starting a timer. A client's blind retry then runs twice if the user approves twice.
+    public func repeatable() -> DynamicTool {
+        var copy = self
+        copy.duplicates = .repeatable
         return copy
     }
 

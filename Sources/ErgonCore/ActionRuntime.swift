@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Runs registered actions without a language model.
@@ -56,7 +57,13 @@ public final class ActionRuntime {
     private let tools: [String: DynamicTool]
     private let store: ReceiptStore
     private let content: ReceiptContent
-    private var staged: [UUID: DynamicTool.Call] = [:]
+    private var staged: [UUID: Staged] = [:]
+
+    private struct Staged {
+        let call: DynamicTool.Call
+        /// Successes at or after this time make the same key a duplicate.
+        let successSince: Date
+    }
     private let now: @Sendable () -> Date
 
     /// Validate actions without opening a receipt log. Names must be unique
@@ -77,7 +84,7 @@ public final class ActionRuntime {
     /// - Parameter receiptsURL: the JSONL receipt log. One open store per
     ///   file per process, shared with ``Ergon`` if both run.
     /// - Parameter content: what the log keeps of arguments and results. `.digests` stores
-    ///   SHA-256 digests only, for apps whose data is private (clipboard, documents).
+    ///   keyed digests only, for apps whose data is private (clipboard, documents).
     public convenience init(actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full) throws {
         try self.init(actions: tools, receiptsURL: receiptsURL, content: content, now: { Date() })
     }
@@ -104,14 +111,16 @@ public final class ActionRuntime {
         guard tool.effect == .read else { throw InvocationError.notARead(name) }
         let (arguments, json) = try Self.arguments(argumentsJSON, for: tool)
         let call = try tool.prepare(arguments)
+        // Before anything runs: without the key a digest receipt cannot be written.
+        let secret = try await secret()
         let start = ContinuousClock.now
         do {
             try await Self.runCheck(tool, arguments)
             let output = try await call.execute()
-            await record(name, json, .success(output), latencyMS(since: start))
+            await record(name, json, .success(output), latencyMS(since: start), secret)
             return output
         } catch {
-            await record(name, json, .failure(String(describing: error)), latencyMS(since: start))
+            await record(name, json, .failure(String(describing: error)), latencyMS(since: start), secret)
             throw error
         }
     }
@@ -122,24 +131,51 @@ public final class ActionRuntime {
     /// recorded an outcome, is denied on the spot and throws, so the host
     /// never asks the user to confirm something that will not run.
     public func stage(named name: String, argumentsJSON: String) async throws -> Approval {
+        try await stage(named: name, argumentsJSON: argumentsJSON, clientKey: nil)
+    }
+
+    /// Stage a write under a key the caller chose for this one operation.
+    ///
+    /// Two calls with the same `clientKey`, tool and arguments are one operation: the second is a
+    /// duplicate for the life of the log, however much time passed. Calls with different keys are
+    /// different operations, so the same arguments can run again inside the tool's duplicate
+    /// window, each after its own approval. A tool marked ``DynamicTool/exactlyOnce()`` ignores the
+    /// key, because its developer said the same arguments must never run twice, and a
+    /// ``DynamicTool/repeatable()`` tool needs none.
+    public func stage(named name: String, argumentsJSON: String, clientKey: String?) async throws -> Approval {
         guard let tool = tools[name] else { throw InvocationError.unknownAction(name) }
         guard tool.effect == .irreversible else { throw InvocationError.notAWrite(name) }
         let (arguments, json) = try Self.arguments(argumentsJSON, for: tool)
         let call = try tool.prepare(arguments)
         // Refused before anyone is asked. Nothing is staged, so nothing is receipted.
         try await Self.runCheck(tool, arguments)
-        // No natural-language intent on this path, so the intent is empty.
-        // The model engine derives keys the same way for invokeTool calls.
+        var scope: [String] = []
+        let successSince: Date
+        switch (tool.duplicates, clientKey) {
+        case (.repeatable, _):
+            // A fresh key per call: nothing earlier can match it.
+            scope.append("once:" + UUID().uuidString)
+            successSince = .distantPast
+        case (.exactlyOnce, _):
+            successSince = .distantPast
+        case (.within, let clientKey?):
+            scope.append("client:" + clientKey)
+            successSince = .distantPast
+        case (.within(let seconds), nil):
+            successSince = now().addingTimeInterval(-seconds)
+        }
+        if let context = call.idempotencyScope { scope.append("context:" + context) }
+        // No natural-language intent on this path, so the intent is empty. With plain receipts
+        // and no scope the model engine derives the same key for invokeTool calls.
         let approval = Approval(
             id: UUID(), intent: "", toolName: name, preview: call.preview(), isReversible: false,
             argumentsJSON: json,
-            idempotencyKey: IdempotencyKey.derive(intent: "", toolName: name, argumentsJSON: json))
-        staged[approval.id] = call
+            idempotencyKey: IdempotencyKey.derive(
+                intent: "", toolName: name, argumentsJSON: json, scope: scope, secret: try await secret()))
+        staged[approval.id] = Staged(call: call, successSince: successSince)
         pendingApprovals.append(approval)
 
-        if let prior = await store.successReceipt(for: approval.idempotencyKey),
-            prior.timestamp >= successSince(for: tool)
-        {
+        if let prior = await store.successReceipt(for: approval.idempotencyKey), prior.timestamp >= successSince {
             try await deny(approval.id)
             throw InvocationError.alreadyCompleted(name)
         }
@@ -155,63 +191,79 @@ public final class ActionRuntime {
     /// receipt, an unresolved key throws, and a tool failure is a receipt.
     @discardableResult
     public func approve(_ id: UUID) async throws -> Receipt {
-        try await approveReturningOutput(id).receipt
+        try await run(id).receipt
     }
 
     /// Like ``approve(_:)``, and also hands back the handler's own result, which a
     /// `.digests` receipt does not keep. `nil` when nothing ran in this call.
+    ///
+    /// A ``ToolRefusal`` the tool threw while running is receipted as a failure and then
+    /// rethrown, so the caller can report its code and sentence.
     public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
-        let (approval, call) = try consume(id)
+        let result = try await run(id)
+        if let refusal = result.refusal { throw refusal }
+        return (result.receipt, result.output)
+    }
+
+    private func run(_ id: UUID) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
+        let (approval, entry) = try consume(id)
+        let call = entry.call
+        let secret = try await secret()
         // App state can change while the user decides. Check again before anything runs.
         if let tool = tools[approval.toolName] {
             do {
                 try await Self.runCheck(tool, ToolArguments(jsonString: approval.argumentsJSON))
-            } catch let rejected as InputRejected {
+            } catch let rejected as any ToolRefusal {
                 _ = try? await store.append(
                     intent: approval.intent, toolName: approval.toolName,
-                    argumentsJSON: content.arguments(approval.argumentsJSON), idempotencyKey: nil, decision: .refused,
-                    outcome: content.outcome(.failure(rejected.reason)), latencyMS: 0)
+                    argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret), idempotencyKey: nil,
+                    decision: .refused, outcome: content.outcome(.failure(rejected.reason), secret: secret), latencyMS: 0)
                 throw rejected
             }
         }
         let reservation: ReceiptStore.Reservation
         do {
             reservation = try await store.reserve(
-                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
-                idempotencyKey: approval.idempotencyKey,
-                successSince: tools[approval.toolName].map(successSince) ?? .distantPast)
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
+                idempotencyKey: approval.idempotencyKey, successSince: entry.successSince)
         } catch let error as ErgonError {
             _ = try? await store.append(
-                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
+                intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
                 idempotencyKey: nil, decision: .refused, outcome: .failure(error.errorDescription ?? "refused"),
                 latencyMS: 0)
             throw error
         }
-        if case .alreadySucceeded(let prior) = reservation { return (prior, nil) }
+        if case .alreadySucceeded(let prior) = reservation { return (prior, nil, nil) }
 
         let start = ContinuousClock.now
         let outcome: Receipt.Outcome
         var output: String?
+        var refusal: (any ToolRefusal)?
         do {
             let text = try await call.execute()
             output = text
-            outcome = content.outcome(.success(text))
+            outcome = content.outcome(.success(text), secret: secret)
+        } catch let refused as any ToolRefusal {
+            // By contract a tool that throws made no change, so the key is free again.
+            refusal = refused
+            outcome = content.outcome(.failure(refused.reason), secret: secret)
         } catch {
-            outcome = content.outcome(.failure(String(describing: error)))
+            outcome = content.outcome(.failure(String(describing: error)), secret: secret)
         }
         let receipt = try await store.append(
-            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
             idempotencyKey: approval.idempotencyKey, decision: .approved, outcome: outcome,
             latencyMS: latencyMS(since: start))
-        return (receipt, output)
+        return (receipt, output, refusal)
     }
 
     /// Reject a staged write. Nothing executes; the denial is receipted.
     @discardableResult
     public func deny(_ id: UUID) async throws -> Receipt {
         let (approval, _) = try consume(id)
+        let secret = try await secret()
         return try await store.append(
-            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON),
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
             idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
     }
 
@@ -220,17 +272,14 @@ public final class ActionRuntime {
         await store.all()
     }
 
-    /// Successes at or after this time make the same call a duplicate.
-    private func successSince(for tool: DynamicTool) -> Date {
-        switch tool.duplicates {
-        case .exactlyOnce: .distantPast
-        case .within(let seconds): now().addingTimeInterval(-seconds)
-        }
+    /// The log's sealing key when receipts keep digests, and nil when they keep plain text.
+    private func secret() async throws -> SymmetricKey? {
+        content == .digests ? try await store.digestKey() : nil
     }
 
     // Consume the token before any suspension point, so a second approve or
     // deny racing this one gets unknownApproval instead of a second run.
-    private func consume(_ id: UUID) throws -> (Approval, DynamicTool.Call) {
+    private func consume(_ id: UUID) throws -> (Approval, Staged) {
         guard let index = pendingApprovals.firstIndex(where: { $0.id == id }), let call = staged[id] else {
             throw ErgonError.unknownApproval
         }
@@ -238,24 +287,26 @@ public final class ActionRuntime {
         return (pendingApprovals.remove(at: index), call)
     }
 
-    /// Runs the tool's own check. Its ``InputRejected`` passes through; any other error becomes a
-    /// generic refusal, so an app's internal error text does not reach the client.
+    /// Runs the tool's own check. A ``ToolRefusal`` such as ``InputRejected`` passes through; any
+    /// other error becomes a generic refusal, so an app's internal error text does not reach the client.
     private static func runCheck(_ tool: DynamicTool, _ arguments: ToolArguments) async throws {
         guard let check = tool.check else { return }
         do {
             try await check(ActionInputs(arguments: arguments))
-        } catch let rejected as InputRejected {
-            throw rejected
+        } catch let refusal as any ToolRefusal {
+            throw refusal
         } catch {
             throw InputRejected("\(tool.name) refused these arguments.")
         }
     }
 
-    private func record(_ name: String, _ json: String, _ outcome: Receipt.Outcome, _ latency: Int) async {
+    private func record(
+        _ name: String, _ json: String, _ outcome: Receipt.Outcome, _ latency: Int, _ secret: SymmetricKey?
+    ) async {
         // Read receipts are observability: a full disk must not fail the read.
         _ = try? await store.append(
-            intent: "", toolName: name, argumentsJSON: content.arguments(json), idempotencyKey: nil,
-            decision: .autoRead, outcome: content.outcome(outcome), latencyMS: latency)
+            intent: "", toolName: name, argumentsJSON: content.arguments(json, secret: secret), idempotencyKey: nil,
+            decision: .autoRead, outcome: content.outcome(outcome, secret: secret), latencyMS: latency)
     }
 
     // Same rule as the model gate: an object becomes arguments, and only a
