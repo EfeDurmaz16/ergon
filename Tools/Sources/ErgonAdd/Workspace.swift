@@ -50,6 +50,8 @@ public struct AddRequest: Sendable {
     /// `--about <text>`: what the app is, for the about resource. Empty removes it. nil keeps
     /// what ergon.json has.
     public var about: String?
+    /// `--prompt`: something a person might type that this tool should be chosen for.
+    public var prompt: String? = nil
 
     public enum RepeatRule: Sendable {
         /// The default: the same call within 10 minutes of a success is a duplicate.
@@ -375,7 +377,8 @@ public struct Workspace {
                                           receiver: live.receiver, context: live.context,
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
-                                          readContext: readContext ? true : nil, acceptedEffects: accepted)
+                                          readContext: readContext ? true : nil, acceptedEffects: accepted,
+                                          prompt: Self.promptText(request.prompt) ?? existing?.prompt)
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -385,6 +388,14 @@ public struct Workspace {
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
         return (manifest, proposed)
+    }
+
+    /// One printable line, nil when empty.
+    static func promptText(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let line = text.unicodeScalars.filter { $0.properties.generalCategory != .control && $0.properties.generalCategory != .format }
+        let trimmed = String(String.UnicodeScalarView(line)).trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : String(trimmed.prefix(300))
     }
 
     public func remove(name: String) throws -> ErgonManifest {

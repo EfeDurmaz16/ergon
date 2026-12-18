@@ -18,7 +18,7 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--receiver current|hook|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|none]
             [--context selection|none] [--show-changes | --no-show-changes]
             [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
@@ -32,6 +32,8 @@ usage:
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
+  ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when]
@@ -150,6 +152,24 @@ usage:
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;
             you press the buttons, and it changes real data once per write.
+            --selection asks a model, through your own `codex` or `claude` command line login,
+            which tool it would call for each tool's own request (`ergon add ... --prompt "..."`),
+            among all the app's tools. It reports per tool and names the tool a miss went to, so
+            you see which descriptions a model confuses. The model is sent tool names,
+            descriptions, inputs and your requests. No tool is called. It never runs in CI.
+            --real is the slower, truer form: Codex is connected to the app's own MCP server
+            and the tools it calls for each request are recorded. The server runs with empty
+            home, catalog and receipts folders and never reaches the open app. Reads run in it;
+            writes are listed, cannot run there and are never approved. Each run stops when
+            the wanted tool or any write is called.
+  describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
+            command line login. Ergon holds no key. The model is sent the declaration, doc
+            comment, body and up to five callers from your source files, and nothing else: it
+            runs in an empty folder with its tools off. The draft is printed next to the
+            description built from the declaration alone. It is stored in ergon.json only when
+            you answer yes, or pass --accept; your source is never changed. For a candidate that
+            is not a tool yet, it prints the `ergon add` line with the draft. It never runs on
+            its own and never in CI.
   log       Show what AI clients did through an app: time, tool, read or write, result and
             duration, and the client's own name for itself when it gave one. Arguments and results are never printed. The app is the one named, else
             the one in this project's ergon.json, else the only app with a log. --dir reads a

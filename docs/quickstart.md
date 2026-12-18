@@ -180,6 +180,46 @@ Check the value is right, then record it (only ergon.json changes):
 
 Check that the value is correct before you run the printed line. Only `ergon.json` changes, so no rebuild is needed. Run `ergon verify` again and both tools are checked. `call` refuses writes.
 
+## Descriptions a model can choose by
+
+A model picks a tool by its description. `ergon add` uses the doc comment, or builds a sentence from the declaration when there is none. That sentence says what the tool takes and returns. It cannot say when to call it.
+
+Two commands help, and both are opt-in. They ask a model through your own `codex` or `claude` command line login, so Ergon holds no key and the calls count against your own plan. Neither runs on its own, and both refuse to run in CI.
+
+```sh
+ergon describe hoursLogged --with codex
+```
+
+The model is sent the declaration, doc comment, body and up to five callers of that one function, copied from your source files. It runs in an empty folder with its tools off, so it cannot read the rest of the project. The draft is printed next to the description built from the declaration alone. Read it against the code. It is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is not changed. A draft takes about half a minute to a minute and a half.
+
+```sh
+ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)' --read \
+  --prompt "How many hours have I put into Acme so far?"
+ergon verify --selection --with codex
+```
+
+`--prompt` stores something a person might type that this tool should be chosen for. `verify --selection` shows the model every tool's name, description and inputs, then each request, and asks which tool it would call. No tool is called, so writes are safe to check.
+
+```
+picked  hoursLogged  "How many hours have I put into Acme so far?"
+missed  projects     "What am I working on?"   0/1, the model chose hoursLogged
+```
+
+A miss names the tool the model chose instead: those two descriptions are the ones to tell apart. `--repeat 3` asks three times per tool, since a model's answer can vary. The command exits 1 when any tool is missed.
+
+That check is fast and only asks for a name. `--real` is slower and truer: Codex is connected to your app's own MCP server and the tools it actually calls are recorded.
+
+```sh
+ergon verify --selection --real --with codex
+```
+
+```
+picked  addNote      "Jot down a note called Groceries that says milk and eggs."
+picked  hoursLogged  "How many hours have I put into Acme so far?"   after calling projects
+```
+
+The server runs with empty home, catalog and receipts folders and never reaches your open app. Reads run in it. Writes are listed, cannot run there and are never approved. Each run stops when the wanted tool or any write is called, so a model that looks something up first is shown as such and not counted as a miss. Codex runs without your config and without its shell tool; only its login is used. `--real` works with `--with codex` only.
+
 ## Limits
 
 Some functions trap or misbehave on inputs their types allow, such as an index past the end of a list or a rate of zero. Put the bounds next to the binding:
