@@ -1,0 +1,137 @@
+import ErgonAdd
+import Foundation
+
+/// One planned edit of one client config. Nothing is written until `apply`.
+public struct ConnectPlan: Sendable, Equatable {
+    public enum Action: String, Sendable, Codable {
+        /// The file does not exist yet.
+        case create
+        /// The file exists and gets a new entry.
+        case add
+        /// An entry of this name exists with another command or arguments.
+        case update
+        /// The entry is already there. Nothing to write.
+        case unchanged
+    }
+
+    public var client: Client
+    public var entry: ServerEntry
+    /// The file that is written. A symlinked config resolves to its target.
+    public var file: URL
+    public var action: Action
+    /// Exact bytes read at plan time. nil when the file did not exist.
+    public var old: String?
+    public var new: String
+
+    public var diff: String {
+        // The diff header adds its own "a/" and "b/", so the leading slash is dropped.
+        action == .unchanged ? "" : unifiedDiff(old: old, new: new, path: String(file.path(percentEncoded: false).drop(while: { $0 == "/" })))
+    }
+}
+
+public struct ConnectResult: Sendable, Equatable {
+    public var plan: ConnectPlan
+    /// The copy of the file as it was. nil when nothing was written or the file was new.
+    public var backup: URL?
+}
+
+public enum Connector {
+    /// Reads the client's config and works out the edit. Throws when the file cannot be edited
+    /// safely: not valid JSON, not readable, or the server is declared in a form left to the user.
+    public static func plan(_ client: Client, entry: ServerEntry, environment: ClientEnvironment) throws -> ConnectPlan {
+        let file = environment.configFile(for: client).resolvingSymlinksInPath()
+        let path = file.path(percentEncoded: false)
+        var old: String?
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) {
+            guard !isDirectory.boolValue else { throw ConnectError("\(path) is a folder, not a file.") }
+            guard let data = FileManager.default.contents(atPath: path) else { throw ConnectError("Cannot read \(path).") }
+            guard let text = String(data: data, encoding: .utf8) else { throw ConnectError("\(path) is not UTF-8 text.") }
+            old = text
+        }
+        let new: String
+        do {
+            switch client.format {
+            case .toml: new = try TOMLConfig.upsert(entry, in: old)
+            // Claude Code writes the transport of every entry; the others leave it out.
+            case .json: new = try JSONConfig.upsert(entry, in: old, type: client == .claudeCode ? "stdio" : nil)
+            }
+        } catch let error as ConnectError {
+            throw ConnectError("\(path): \(error.description) Nothing was changed. Fix the file, or move it aside and run this again.")
+        }
+        let action: ConnectPlan.Action = old == nil ? .create : new == old ? .unchanged : existing(client, old!, entry.name) ? .update : .add
+        return ConnectPlan(client: client, entry: entry, file: file, action: action, old: old, new: new)
+    }
+
+    /// The stdio servers the client's config declares now. Empty when there is no file.
+    public static func servers(_ client: Client, environment: ClientEnvironment) throws -> [String: ServerEntry] {
+        let path = environment.configFile(for: client).path(percentEncoded: false)
+        guard let data = FileManager.default.contents(atPath: path) else { return [:] }
+        let text = String(decoding: data, as: UTF8.self)
+        switch client.format {
+        case .toml: return TOMLConfig.servers(in: text)
+        case .json:
+            do { return try JSONConfig.servers(in: text) } catch let error as ConnectError {
+                throw ConnectError("\(path): \(error.description)")
+            }
+        }
+    }
+
+    private static func existing(_ client: Client, _ text: String, _ name: String) -> Bool {
+        switch client.format {
+        case .toml: TOMLConfig.tables(TOMLConfig.split(text)).contains { $0.path == [TOMLConfig.serversKey, name] }
+        case .json: (try? JSONConfig.servers(in: text)[name]) != nil
+        }
+    }
+
+    /// Backs the file up, then replaces it in one rename. Refuses when the file changed since
+    /// `plan` read it, so an edit the client made in between is never overwritten.
+    public static func apply(_ plan: ConnectPlan, now: Date = Date()) throws -> ConnectResult {
+        guard plan.action != .unchanged else { return ConnectResult(plan: plan, backup: nil) }
+        let manager = FileManager.default
+        let path = plan.file.path(percentEncoded: false)
+        let current = manager.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
+        guard current == plan.old else {
+            throw ConnectError("\(path) changed while this was running. Nothing was written. Run the command again.")
+        }
+        let folder = plan.file.deletingLastPathComponent()
+        do {
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            var backup: URL?
+            var mode: Any = 0o600
+            if plan.old != nil {
+                mode = (try manager.attributesOfItem(atPath: path))[.posixPermissions] ?? 0o600
+                backup = try backupURL(for: plan.file, now: now)
+                try manager.copyItem(at: plan.file, to: backup!)
+            }
+            let temporary = folder.appending(path: ".\(plan.file.lastPathComponent).ergon-\(UUID().uuidString)")
+            guard manager.createFile(atPath: temporary.path(percentEncoded: false), contents: Data(plan.new.utf8),
+                                     attributes: [.posixPermissions: mode])
+            else { throw ConnectError("Cannot write in \(folder.path(percentEncoded: false)).") }
+            guard rename(temporary.path(percentEncoded: false), path) == 0 else {
+                let reason = String(cString: strerror(errno))
+                try? manager.removeItem(at: temporary)
+                throw ConnectError("Cannot replace \(path): \(reason).")
+            }
+            return ConnectResult(plan: plan, backup: backup)
+        } catch let error as ConnectError {
+            throw error
+        } catch {
+            throw ConnectError("Cannot write \(path): \(error.localizedDescription) Nothing was changed.")
+        }
+    }
+
+    /// `<file>.ergon-backup-<yyyyMMdd-HHmmss>` beside the file, with a counter when taken.
+    static func backupURL(for file: URL, now: Date) throws -> URL {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let base = file.lastPathComponent + ".ergon-backup-" + formatter.string(from: now)
+        let folder = file.deletingLastPathComponent()
+        for suffix in [""] + (2...99).map({ "-\($0)" }) {
+            let candidate = folder.appending(path: base + suffix)
+            if !FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) { return candidate }
+        }
+        throw ConnectError("Too many backups of \(file.lastPathComponent) in the same second.")
+    }
+}
