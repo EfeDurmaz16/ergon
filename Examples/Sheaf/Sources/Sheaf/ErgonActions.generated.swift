@@ -1,4 +1,4 @@
-// ergon:generated sha256:0525ec67523e0138b0d444a9df88c1124a57323e320eb15ec8f203b229fffcca. Do not edit; run `ergon generate`.
+// ergon:generated sha256:05d5bfeeeab0188ced37ba8b13b9bcf5832fd262278cee05cd3bce905afd443d. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -33,6 +33,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("removeDuplicateLines:", title: "Remove Duplicate Lines") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.read(
@@ -68,6 +69,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("sortSelectedLines:", title: "Sort Selected Lines") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -93,6 +95,7 @@ enum ErgonActions {
             )
             .registersUndo(as: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentSheafTextView()) }
+            .enabledLikeItsMenuItem("uppercaseSelection:", title: "Uppercase Selection") { try ErgonActions.currentSheafTextView() }
         )
         tools.append(
             DynamicTool.read(
