@@ -8,26 +8,26 @@ import Foundation
 /// new allowance soon runs into the app's total. A call over the limit fails with the code
 /// `rate_limited` and `retryAfterSeconds`; it does not run and, for a write, nobody is asked.
 public struct CallLimits: Sendable, Equatable {
-    /// One kind of call's allowance.
+    /// The allowance for one kind of call.
     public struct Rate: Sendable, Equatable {
-        /// Calls allowed at once. At least 1.
+        /// How many calls a client may make at once before it has to wait.
         public var burst: Int
-        /// Calls added back per minute after the burst. At least 1.
+        /// How many calls a minute a client may make after the burst is used.
         public var perMinute: Int
 
-        /// Values below 1 are raised to 1.
+        /// A value below 1 counts as 1.
         public init(burst: Int, perMinute: Int) {
             self.burst = max(1, burst)
             self.perMinute = max(1, perMinute)
         }
     }
 
-    /// nil means not limited.
+    /// The allowance for reads. nil means not limited.
     public var reads: Rate?
-    /// The allowance for writes; nil means not limited.
+    /// The allowance for writes. nil means not limited.
     public var writes: Rate?
 
-    /// Limits for reads and writes; pass nil for a kind that is not limited.
+    /// Limits with these allowances. Pass nil for a kind of call that is not limited.
     public init(reads: Rate?, writes: Rate?) {
         self.reads = reads
         self.writes = writes
@@ -36,7 +36,7 @@ public struct CallLimits: Sendable, Equatable {
     /// 60 reads at once and 10 a second after that; 5 writes at once and one every two seconds.
     /// Every write still waits for a person, so the write limit is about how often they are asked.
     public static let standard = CallLimits(reads: Rate(burst: 60, perMinute: 600), writes: Rate(burst: 5, perMinute: 30))
-    /// No limit on either kind, for tests and self-checks that call back to back.
+    /// No limit on reads or writes.
     public static let unlimited = CallLimits(reads: nil, writes: nil)
 
     /// What all clients together may use, relative to one client.

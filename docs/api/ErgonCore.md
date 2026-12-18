@@ -193,7 +193,8 @@ when an undo affordance exists, and this runtime has no user interface.
   Staged writes waiting for a decision.
 - `@MainActor func receipts() async -> [Receipt]`  
   The verified receipt trail, oldest first.
-- `@MainActor let receiptsURL: URL`
+- `@MainActor let receiptsURL: URL`  
+  The receipt log this runtime writes to.
 - `@MainActor func stage(named name: String, argumentsJSON: String) async throws -> Approval`  
   Stage a write. Nothing runs until ``approve(_:)``.
 - `@MainActor func stage(named name: String, argumentsJSON: String, clientKey: String?) async throws -> Approval`  
@@ -207,12 +208,16 @@ struct Action
 
 A serializable description of one action. No callbacks.
 
-- `let approval: DynamicTool.ApprovalPolicy`
-- `let duplicates: DynamicTool.DuplicatePolicy`
-- `let effect: DynamicTool.Effect`
+- `let approval: DynamicTool.ApprovalPolicy`  
+  How a write is approved.
+- `let duplicates: DynamicTool.DuplicatePolicy`  
+  When a write with the same arguments counts as a repeat.
+- `let effect: DynamicTool.Effect`  
+  Whether it only reads, or changes something.
 - `let inputSchema: JSONValue`  
   JSON Schema for the arguments object.
-- `let name: String`
+- `let name: String`  
+  The tool name a client calls.
 - `let outputSchema: JSONValue?`  
   Schema of a typed action's result. Legacy registrations omit it.
 
@@ -222,9 +227,14 @@ A serializable description of one action. No callbacks.
 enum ConfigurationError
 ```
 
-- `case duplicateAction(String)`
-- `case invalidName(String)`
-- `case invalidSchema(String)`
+Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
+
+- `case duplicateAction(String)`  
+  Two actions have this name.
+- `case invalidName(String)`  
+  The tool name is not one a client can call. The value is the name.
+- `case invalidSchema(String)`  
+  The action's argument schema is not valid. The value says what is wrong.
 - `case unsupportedEffect(String)`  
   Reversible actions need an undo surface this runtime does not have.
 
@@ -234,14 +244,18 @@ enum ConfigurationError
 enum InvocationError
 ```
 
+Why one call did not run.
+
 - `case alreadyCompleted(String)`  
   The same write already succeeded. It was not run or offered again.
-- `case invalidArguments(String)`
+- `case invalidArguments(String)`  
+  The arguments do not match the schema. The value says which and why.
 - `case notARead(String)`  
   ``ActionRuntime/invoke(named:argumentsJSON:)`` only runs reads.
 - `case notAWrite(String)`  
   ``ActionRuntime/stage(named:argumentsJSON:)`` only stages writes.
-- `case unknownAction(String)`
+- `case unknownAction(String)`  
+  No action has this name.
 - `case unresolved(String)`  
   A previous run of the same write never recorded an outcome.
 
@@ -294,15 +308,15 @@ says where to resume. Tools stay listed. It is the user's quick stop, not a secu
 boundary: a program running as the user can remove the file.
 
 - `static let fileName: String`  
-  The name of the switch file in the app's receipts folder.
+  The name of the empty file that is the switch. It sits in the folder of the receipt log.
 - `static func isPaused(app name: String, receiptsDirectory: URL? = nil) -> Bool`  
   The same switch, found by the app's name as `MCPServer.serveIfRequested(name:)` got it.
 - `static func isPaused(in directory: URL) -> Bool`  
-  True when the switch file exists in `directory`, the app's receipts folder.
+  Whether the switch is set in `directory`, the folder of the receipt log. Anything at that name counts, a link too.
 - `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`  
-  Turns the same switch on or off, found by the app's name.
+  Sets or clears the switch for the app of that name. Pass `receiptsDirectory` only when the app serves with its own receipts folder.
 - `static func set(_ paused: Bool, in directory: URL) throws`  
-  Turns the switch on (creates the file) or off (removes it) in `directory`.
+  Sets or clears the switch in `directory`, making the folder when it is missing. Setting it twice, or clearing it when it is not set, is not an error. Throws when the file cannot be made or removed.
 
 ## AppHook
 
@@ -399,20 +413,26 @@ release. Those arrive here.
 Effect is declared, not inferred, and it decides everything downstream:
 whether the call runs during generation, stops to ask, or offers an undo.
 
-- `var approval: ApprovalPolicy { get }`
-- `static func approvalRequired<Input, Output>(_ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`
-- `static func approvalRequired<A, B, Output>(_ name: String, description: String, arguments: (String, String), preview: @escaping @Sendable (A, B) -> ActionPreview, run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`
+- `var approval: ApprovalPolicy { get }`  
+  How a write is approved. The host's prompt unless set.
+- `static func approvalRequired<Input, Output>(_ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`  
+  A write with one argument. The preview is pure; the handler runs only after approval and must throw only if nothing was changed.
+- `static func approvalRequired<A, B, Output>(_ name: String, description: String, arguments: (String, String), preview: @escaping @Sendable (A, B) -> ActionPreview, run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`  
+  A write with two arguments. The preview is pure; the handler runs only after approval and must throw only if nothing was changed.
 - `static func approvalRequired<Output>(_ name: String, description: String, inputs: [SchemaProperty], preview: @escaping @Sendable (ActionInputs) -> ActionPreview, run: @escaping @Sendable (ActionInputs) async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   A write with any number of fields. The preview is pure; the handler runs only after approval.
 - `static func approvalRequired<Output>(_ name: String, description: String, preview: @escaping @Sendable () -> ActionPreview, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   The preview is pure. Only approval can run the handler, which must throw only if no effect occurred.
-- `let arguments: [SchemaProperty]`
+- `let arguments: [SchemaProperty]`  
+  The fields of the arguments object, in order.
 - `func checked(_ check: @escaping @Sendable (ActionInputs) async throws -> Void) -> DynamicTool`  
   The same tool with a check that depends on app state, such as an index that must be within the current item count. Throw ``InputRejected`` with a sentence for the client; any other error is reported without its details. Nothing else of the tool runs then. A second `checked` runs after the first.
-- `var duplicates: DuplicatePolicy { get }`
+- `var duplicates: DuplicatePolicy { get }`  
+  When a write with the same arguments counts as a repeat. Ten minutes unless set.
 - `func duplicates(within seconds: TimeInterval) -> DynamicTool`  
   The same write with another duplicate window, in seconds.
-- `let effect: Effect`
+- `let effect: Effect`  
+  Whether it only reads, or changes something.
 - `func exactlyOnce() -> DynamicTool`  
   The same write, run at most once per distinct call for the life of the receipt log. Use it where repeating the same call is never right, such as sending one payment.
 - `func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool`  
@@ -424,15 +444,18 @@ whether the call runs during generation, stops to ask, or offers an undo.
   The same tool with static limits on named arguments, advertised in its schema and checked before anything else of the tool runs. Throws if a name is not one of its arguments.
 - `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
   A read of what a pinned write would act on. `ergon add --read-context` generates one next to the write.
-- `let name: String`
+- `let name: String`  
+  The tool name a client calls.
 - `let outputSchema: JSONValue?`  
   The schema of a typed Swift action's result, if known.
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`  
   The same write, pinned to the app context it is staged in.
 - `func pinnedToReceiver(_ receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
   The same write, pinned to the object it is staged for and to nothing else.
-- `static func read<Input, Output>(_ name: String, description: String, argument: String, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`
-- `static func read<A, B, Output>(_ name: String, description: String, arguments: (String, String), run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`
+- `static func read<Input, Output>(_ name: String, description: String, argument: String, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`  
+  A read with one argument, named `argument` in the schema.
+- `static func read<A, B, Output>(_ name: String, description: String, arguments: (String, String), run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`  
+  A read with two arguments, named by `arguments` in that order.
 - `static func read<Output>(_ name: String, description: String, inputs: [SchemaProperty], run: @escaping @Sendable (ActionInputs) async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   A read with any number of fields. `ergon add` generates these.
 - `static func read<Output>(_ name: String, description: String, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`  
@@ -482,6 +505,8 @@ Used by ``ActionRuntime``, the model-free path the MCP server drives.
 ```swift
 enum Effect
 ```
+
+What a tool does to the world. It is declared, never guessed.
 
 - `case irreversible`  
   Changes the world and cannot be put back. Stages an approval.
@@ -895,22 +920,32 @@ head anchor exposes trailing truncation. A writer who rewrites the whole
 file AND its anchor with recomputed hashes can still forge: resisting
 that needs a key or anchor outside the file system (planned, not in v0.1).
 
-- `let argumentsJSON: String`
+- `let argumentsJSON: String`  
+  The arguments as canonical JSON, or what the receipt content setting leaves of them.
 - `let client: String?`  
   The name the calling client gave for itself (`clientInfo.name` over MCP), cleaned and capped. It is the client's own claim, not proof. Absent when the client gave none, for a call made by the in-app model, and in every receipt written before this field existed; an absent value is left out of the line, so those receipts keep their hash.
 - `let correlation: Correlation?`  
   The id a client gave to every call of one turn (`_meta["dev.ergon/correlationId"]`), so receipts in several apps' logs can be matched. Not part of `hash`, so a reader that does not know this field still verifies the chain. It is bound to the line through `id` instead: see ``Correlation``. Absent when the client sent none.
 - `var correlationIntact: Bool { get }`  
   False when the line's correlation does not determine its `id`, or when an `id` made from a correlation has lost it. Ids without a correlation are random version 4 UUIDs.
-- `let decision: Decision`
-- `let hash: String`
-- `let idempotencyKey: String?`
-- `let intent: String`
-- `let latencyMS: Int`
-- `let outcome: Outcome`
-- `let prevHash: String`
-- `let timestamp: Date`
-- `let toolName: String`
+- `let decision: Decision`  
+  Who decided that the call may run, or that it may not.
+- `let hash: String`  
+  The hash of this receipt, which covers its fields and `prevHash`. A changed or removed line breaks the chain from there on.
+- `let idempotencyKey: String?`  
+  The key that marks two calls as the same write. nil for a read.
+- `let intent: String`  
+  What the call is for, as the host recorded it.
+- `let latencyMS: Int`  
+  How long the call took, in milliseconds.
+- `let outcome: Outcome`  
+  How the call ended.
+- `let prevHash: String`  
+  The hash of the receipt before this one in the log.
+- `let timestamp: Date`  
+  When the receipt was written.
+- `let toolName: String`  
+  The tool that was called.
 
 ## Receipt.Correlation
 
@@ -932,11 +967,16 @@ know the field ignores it and sees a valid chain.
 enum Decision
 ```
 
-- `case approved`
-- `case autoRead`
+Who decided that the call may run, or that it may not.
+
+- `case approved`  
+  The user approved a write.
+- `case autoRead`  
+  A read ran without asking, because it changes nothing.
 - `case autoRun`  
   A reversible tool ran without asking, because it can be undone.
-- `case denied`
+- `case denied`  
+  The user said no, or the approval ended without a yes.
 - `case refused`  
   The user approved, but the runtime refused to execute: a prior execution of the same idempotency key is unresolved or in flight.
 - `case undone`  
@@ -947,6 +987,8 @@ enum Decision
 ```swift
 enum Outcome
 ```
+
+How the call ended.
 
 - `case denied`  
   The user rejected the staged call. Nothing executed.
@@ -1113,11 +1155,14 @@ Errors written for people keep their sentence, and well-known system errors get 
 Everything else stays as it was and reaches the client as "Tool call failed." with the code
 `tool_failed`, so an app's internal error text is not sent by accident.
 
-- `let code: String`
+- `let code: String`  
+  A short stable word for programs, in lower case with underscores, such as `project_not_found`.
 - `static let fallbackCode: String`  
   The code of an error nothing more is known about, the same one the server uses.
-- `init(code: String, reason: String)`
-- `let reason: String`
+- `init(code: String, reason: String)`  
+  A failure with your own code and sentence. Throw it from an action to tell the client exactly this.
+- `let reason: String`  
+  One sentence for the client to show. It must not name paths or other private details.
 - `static func report(_ error: any Error) -> any Error`  
   The error to throw in place of `error`. Returns `error` itself when it already says what to tell the client, or when nothing safe is known about it.
 - `static var sendsErrorDescriptions: Bool { get set }`  

@@ -1,75 +1,5 @@
 # Public symbols that had no doc comment when the check was added. One per line: module, tab, symbol.
 # This list may only get shorter. Document a symbol, then delete its line.
-ErgonClient	case Effect.read
-ErgonClient	case Effect.write
-ErgonClient	case ErgonErrorCode.allowlistUnreadable
-ErgonClient	case ErgonErrorCode.appMissing
-ErgonClient	case ErgonErrorCode.appNotRunning
-ErgonClient	case ErgonErrorCode.appPaused
-ErgonClient	case ErgonErrorCode.appUnreachable
-ErgonClient	case ErgonErrorCode.approvalTimeout
-ErgonClient	case ErgonErrorCode.clientClosed
-ErgonClient	case ErgonErrorCode.commandChanged
-ErgonClient	case ErgonErrorCode.contextChanged
-ErgonClient	case ErgonErrorCode.denied
-ErgonClient	case ErgonErrorCode.duplicate
-ErgonClient	case ErgonErrorCode.effectChanged
-ErgonClient	case ErgonErrorCode.inputRejected
-ErgonClient	case ErgonErrorCode.launchFailed
-ErgonClient	case ErgonErrorCode.launchTimeout
-ErgonClient	case ErgonErrorCode.strongAuthFailed
-ErgonClient	case ErgonErrorCode.toolFailed
-ErgonClient	case ErgonErrorCode.unknown(_:)
-ErgonClient	case ErgonErrorCode.unknownResource
-ErgonClient	case ErgonErrorCode.unknownTool
-ErgonClient	case ErgonErrorCode.unresolved
-ErgonClient	case ErgonErrorCode.unverified
-ErgonClient	case ErgonErrorCode.writePending
-ErgonClient	case JSONValue.array(_:)
-ErgonClient	case JSONValue.bool(_:)
-ErgonClient	case JSONValue.integer(_:)
-ErgonClient	case JSONValue.null
-ErgonClient	case JSONValue.number(_:)
-ErgonClient	case JSONValue.object(_:)
-ErgonClient	case JSONValue.string(_:)
-ErgonClient	case WritesWhenClosed.unknown(_:)
-ErgonClient	enum Effect
-ErgonClient	init ErgonApp.init(id:name:tools:running:writes:writesWhenClosed:installed:)
-ErgonClient	init ErgonErrorCode.init(_:)
-ErgonClient	init ErgonResource.init(uri:name:title:description:mimeType:)
-ErgonClient	init JSONValue.init(arrayLiteral:)
-ErgonClient	init JSONValue.init(booleanLiteral:)
-ErgonClient	init JSONValue.init(dictionaryLiteral:)
-ErgonClient	init JSONValue.init(floatLiteral:)
-ErgonClient	init JSONValue.init(integerLiteral:)
-ErgonClient	init JSONValue.init(nilLiteral:)
-ErgonClient	init JSONValue.init(stringLiteral:)
-ErgonClient	init WriteRules.init(approval:duplicates:windowSeconds:clientKey:)
-ErgonClient	init WritesWhenClosed.init(_:)
-ErgonClient	subscript JSONValue.subscript(_:)
-ErgonClient	var ErgonApp.name
-ErgonClient	var ErgonApp.writesWhenClosed
-ErgonClient	var ErgonResource.mimeType
-ErgonClient	var ErgonResource.name
-ErgonClient	var ErgonResource.title
-ErgonClient	var ErgonResourceContents.mimeType
-ErgonClient	var ErgonResourceContents.uri
-ErgonClient	var ErgonResult.structuredContent
-ErgonClient	var ErgonTool.appID
-ErgonClient	var ErgonTool.effect
-ErgonClient	var ErgonTool.inputSchema
-ErgonClient	var ErgonTool.outputSchema
-ErgonClient	var JSONValue.arrayValue
-ErgonClient	var JSONValue.boolValue
-ErgonClient	var JSONValue.intValue
-ErgonClient	var JSONValue.objectValue
-ErgonClient	var JSONValue.stringValue
-ErgonClient	var WriteRules.windowSeconds
-ErgonCore	case ActionRuntime.ConfigurationError.duplicateAction(_:)
-ErgonCore	case ActionRuntime.ConfigurationError.invalidName(_:)
-ErgonCore	case ActionRuntime.ConfigurationError.invalidSchema(_:)
-ErgonCore	case ActionRuntime.InvocationError.invalidArguments(_:)
-ErgonCore	case ActionRuntime.InvocationError.unknownAction(_:)
 ErgonCore	case AppHook.Kind.check
 ErgonCore	case AppHook.Kind.preview
 ErgonCore	case AppHook.Kind.receiver
@@ -88,17 +18,9 @@ ErgonCore	case JSONValue.null
 ErgonCore	case JSONValue.number(_:)
 ErgonCore	case JSONValue.object(_:)
 ErgonCore	case JSONValue.string(_:)
-ErgonCore	case Receipt.Decision.approved
-ErgonCore	case Receipt.Decision.autoRead
-ErgonCore	case Receipt.Decision.denied
 ErgonCore	case StringFormat.uuid
-ErgonCore	enum ActionRuntime.ConfigurationError
-ErgonCore	enum ActionRuntime.InvocationError
 ErgonCore	enum AppHook.Kind
-ErgonCore	enum DynamicTool.Effect
 ErgonCore	enum ErgonContextChanged.Cause
-ErgonCore	enum Receipt.Decision
-ErgonCore	enum Receipt.Outcome
 ErgonCore	func ActionInputs.required(_:)
 ErgonCore	func ErgonContextProviding.contextToken()
 ErgonCore	func ToolArguments.bool(_:)
@@ -119,16 +41,11 @@ ErgonCore	init ResultPage.Recorder.init()
 ErgonCore	init SchemaProperty.init(name:description:schema:isOptional:limits:)
 ErgonCore	init ToolArguments.init(_:)
 ErgonCore	init ToolArguments.init(jsonString:)
-ErgonCore	init ToolFailure.init(code:reason:)
 ErgonCore	static func ActionInput.decodeActionInput(_:)
 ErgonCore	static func Array.decodeActionInput(_:)
 ErgonCore	static func Bool.decodeActionInput(_:)
 ErgonCore	static func Date.decodeActionInput(_:)
 ErgonCore	static func Double.decodeActionInput(_:)
-ErgonCore	static func DynamicTool.approvalRequired(_:description:argument:preview:run:)
-ErgonCore	static func DynamicTool.approvalRequired(_:description:arguments:preview:run:)
-ErgonCore	static func DynamicTool.read(_:description:argument:run:)
-ErgonCore	static func DynamicTool.read(_:description:arguments:run:)
 ErgonCore	static func Int.decodeActionInput(_:)
 ErgonCore	static func OutputField.optional(_:_:)
 ErgonCore	static func OutputField.required(_:_:)
@@ -171,11 +88,6 @@ ErgonCore	var ActionRange.value
 ErgonCore	var ActionRect.origin
 ErgonCore	var ActionRect.size
 ErgonCore	var ActionRect.value
-ErgonCore	var ActionRuntime.Action.approval
-ErgonCore	var ActionRuntime.Action.duplicates
-ErgonCore	var ActionRuntime.Action.effect
-ErgonCore	var ActionRuntime.Action.name
-ErgonCore	var ActionRuntime.receiptsURL
 ErgonCore	var ActionSize.height
 ErgonCore	var ActionSize.value
 ErgonCore	var ActionSize.width
@@ -184,11 +96,6 @@ ErgonCore	var AppHook.kind
 ErgonCore	var Approval.isReversible
 ErgonCore	var Approval.preview
 ErgonCore	var Approval.toolName
-ErgonCore	var DynamicTool.approval
-ErgonCore	var DynamicTool.arguments
-ErgonCore	var DynamicTool.duplicates
-ErgonCore	var DynamicTool.effect
-ErgonCore	var DynamicTool.name
 ErgonCore	var ErgonContextChanged.cause
 ErgonCore	var ErgonContextChanged.code
 ErgonCore	var ErgonContextToken.Selection.length
@@ -208,16 +115,6 @@ ErgonCore	var JSONValue.intValue
 ErgonCore	var JSONValue.jsonString
 ErgonCore	var JSONValue.stringValue
 ErgonCore	var OutputField.schema
-ErgonCore	var Receipt.argumentsJSON
-ErgonCore	var Receipt.decision
-ErgonCore	var Receipt.hash
-ErgonCore	var Receipt.idempotencyKey
-ErgonCore	var Receipt.intent
-ErgonCore	var Receipt.latencyMS
-ErgonCore	var Receipt.outcome
-ErgonCore	var Receipt.prevHash
-ErgonCore	var Receipt.timestamp
-ErgonCore	var Receipt.toolName
 ErgonCore	var ResultPage.Info.offset
 ErgonCore	var ResultPage.Info.returned
 ErgonCore	var ResultPage.Info.total
@@ -227,419 +124,21 @@ ErgonCore	var SchemaProperty.name
 ErgonCore	var SchemaProperty.schema
 ErgonCore	var ToolArguments.fields
 ErgonCore	var ToolArguments.jsonString
-ErgonCore	var ToolFailure.code
-ErgonCore	var ToolFailure.reason
-ErgonMCP	case ActionRuntime.ConfigurationError.duplicateAction(_:)
-ErgonMCP	case ActionRuntime.ConfigurationError.invalidName(_:)
-ErgonMCP	case ActionRuntime.ConfigurationError.invalidSchema(_:)
-ErgonMCP	case ActionRuntime.ConfigurationError.unsupportedEffect(_:)
-ErgonMCP	case ActionRuntime.InvocationError.alreadyCompleted(_:)
-ErgonMCP	case ActionRuntime.InvocationError.invalidArguments(_:)
-ErgonMCP	case ActionRuntime.InvocationError.notARead(_:)
-ErgonMCP	case ActionRuntime.InvocationError.notAWrite(_:)
-ErgonMCP	case ActionRuntime.InvocationError.unknownAction(_:)
-ErgonMCP	case ActionRuntime.InvocationError.unresolved(_:)
-ErgonMCP	case AppHook.Kind.check
-ErgonMCP	case AppHook.Kind.preview
-ErgonMCP	case AppHook.Kind.receiver
-ErgonMCP	case DynamicTool.ApprovalPolicy.deviceOwner
-ErgonMCP	case DynamicTool.ApprovalPolicy.prompt
-ErgonMCP	case DynamicTool.DuplicatePolicy.exactlyOnce
-ErgonMCP	case DynamicTool.DuplicatePolicy.repeatable
-ErgonMCP	case DynamicTool.DuplicatePolicy.within(_:)
-ErgonMCP	case DynamicTool.Effect.irreversible
-ErgonMCP	case DynamicTool.Effect.read
-ErgonMCP	case DynamicTool.Effect.reversible
-ErgonMCP	case ErgonContextChanged.Cause.closed
-ErgonMCP	case ErgonContextChanged.Cause.content
-ErgonMCP	case ErgonContextChanged.Cause.document
-ErgonMCP	case ErgonContextChanged.Cause.object
-ErgonMCP	case ErgonContextChanged.Cause.read
-ErgonMCP	case ErgonContextChanged.Cause.selection
-ErgonMCP	case ErgonContextChanged.Cause.window
-ErgonMCP	case ErgonError.contextOverflow
-ErgonMCP	case ErgonError.corruptReceiptLog(_:)
-ErgonMCP	case ErgonError.generation(_:)
-ErgonMCP	case ErgonError.guardrailRefusal
-ErgonMCP	case ErgonError.modelUnavailable(_:)
-ErgonMCP	case ErgonError.receiptKeyUnusable(_:)
-ErgonMCP	case ErgonError.receiptLogInUse(_:)
-ErgonMCP	case ErgonError.unknownApproval
-ErgonMCP	case ErgonError.unresolvedExecution(idempotencyKey:)
-ErgonMCP	case ErgonError.unsupportedLanguage
-ErgonMCP	case ErgonSchema.array(of:)
-ErgonMCP	case ErgonSchema.boolean
-ErgonMCP	case ErgonSchema.formatted(_:)
-ErgonMCP	case ErgonSchema.integer(minimum:maximum:)
-ErgonMCP	case ErgonSchema.number(minimum:maximum:)
-ErgonMCP	case ErgonSchema.object(name:properties:)
-ErgonMCP	case ErgonSchema.string(oneOf:)
-ErgonMCP	case ErgonUnavailableReason.appleIntelligenceNotEnabled
-ErgonMCP	case ErgonUnavailableReason.deviceNotEligible
-ErgonMCP	case ErgonUnavailableReason.modelNotReady
-ErgonMCP	case ErgonUnavailableReason.unknown
-ErgonMCP	case ErgonUndoStep.Outcome.nothing
-ErgonMCP	case ErgonUndoStep.Outcome.registered
-ErgonMCP	case JSONValue.array(_:)
-ErgonMCP	case JSONValue.bool(_:)
-ErgonMCP	case JSONValue.null
-ErgonMCP	case JSONValue.number(_:)
-ErgonMCP	case JSONValue.object(_:)
-ErgonMCP	case JSONValue.string(_:)
 ErgonMCP	case LiveSocket.Failure.system(_:_:)
 ErgonMCP	case MCPServer.ConfigurationError.invalidSelection
 ErgonMCP	case MCPServer.ConfigurationError.unsupportedTool(_:)
-ErgonMCP	case Receipt.Decision.approved
-ErgonMCP	case Receipt.Decision.autoRead
-ErgonMCP	case Receipt.Decision.autoRun
-ErgonMCP	case Receipt.Decision.denied
-ErgonMCP	case Receipt.Decision.refused
-ErgonMCP	case Receipt.Decision.undone
-ErgonMCP	case Receipt.Outcome.denied
-ErgonMCP	case Receipt.Outcome.failure(_:)
-ErgonMCP	case Receipt.Outcome.pending
-ErgonMCP	case Receipt.Outcome.success(_:)
-ErgonMCP	case ReceiptContent.digests
-ErgonMCP	case ReceiptContent.full
-ErgonMCP	case StringFormat.dateTime
-ErgonMCP	case StringFormat.uriReference
-ErgonMCP	case StringFormat.uuid
-ErgonMCP	class ActionRuntime
-ErgonMCP	class ErgonLiveValue
-ErgonMCP	class ErgonUndoStep
-ErgonMCP	class ResultPage.Recorder
-ErgonMCP	enum AIPause
-ErgonMCP	enum ActionRuntime.ConfigurationError
-ErgonMCP	enum ActionRuntime.InvocationError
-ErgonMCP	enum ActionValue
-ErgonMCP	enum AppHook.Kind
-ErgonMCP	enum AppIntentAdapter
-ErgonMCP	enum DynamicTool.ApprovalPolicy
-ErgonMCP	enum DynamicTool.DuplicatePolicy
-ErgonMCP	enum DynamicTool.Effect
-ErgonMCP	enum ErgonContextChanged.Cause
-ErgonMCP	enum ErgonError
-ErgonMCP	enum ErgonLiveObject
-ErgonMCP	enum ErgonLocalization
-ErgonMCP	enum ErgonPinnedContext
-ErgonMCP	enum ErgonSchema
-ErgonMCP	enum ErgonUnavailableReason
-ErgonMCP	enum ErgonUndoStep.Outcome
-ErgonMCP	enum JSONValue
 ErgonMCP	enum LiveSocket.Failure
 ErgonMCP	enum MCPServer.ConfigurationError
-ErgonMCP	enum Receipt.Decision
-ErgonMCP	enum Receipt.Outcome
-ErgonMCP	enum ReceiptContent
-ErgonMCP	enum ResultPage
-ErgonMCP	enum StringFormat
-ErgonMCP	enum TestFolders
-ErgonMCP	func AccessSettings.allows(_:)
-ErgonMCP	func AccessSettings.save(to:)
-ErgonMCP	func ActionInputs.decoded(_:as:)
-ErgonMCP	func ActionInputs.decodedIfPresent(_:as:)
-ErgonMCP	func ActionInputs.optional(_:)
-ErgonMCP	func ActionInputs.required(_:)
-ErgonMCP	func ActionRuntime.approve(_:)
-ErgonMCP	func ActionRuntime.approveReturningOutput(_:)
-ErgonMCP	func ActionRuntime.deny(_:)
-ErgonMCP	func ActionRuntime.invoke(named:argumentsJSON:)
-ErgonMCP	func ActionRuntime.receipts()
-ErgonMCP	func ActionRuntime.stage(named:argumentsJSON:)
-ErgonMCP	func ActionRuntime.stage(named:argumentsJSON:clientKey:)
-ErgonMCP	func DynamicTool.checked(_:)
-ErgonMCP	func DynamicTool.duplicates(within:)
-ErgonMCP	func DynamicTool.exactlyOnce()
-ErgonMCP	func DynamicTool.hook(_:_:found:)
-ErgonMCP	func DynamicTool.limited(_:)
-ErgonMCP	func DynamicTool.pinned(to:)
-ErgonMCP	func DynamicTool.pinnedToReceiver(_:)
-ErgonMCP	func DynamicTool.registersUndo(as:on:)
-ErgonMCP	func DynamicTool.repeatable()
-ErgonMCP	func DynamicTool.requiringDeviceOwner()
-ErgonMCP	func ErgonContextProviding.contextToken()
-ErgonMCP	func ErgonLiveValue.rebind(get:set:)
-ErgonMCP	func ErgonUndoStep.finish()
-ErgonMCP	func SchemaProperty.limited(_:)
-ErgonMCP	func StringFormat.accepts(_:)
-ErgonMCP	func ToolArguments.bool(_:)
-ErgonMCP	func ToolArguments.integer(_:)
-ErgonMCP	func ToolArguments.number(_:)
-ErgonMCP	func ToolArguments.string(_:)
-ErgonMCP	init AccessSettings.init(enabled:disabledActions:)
-ErgonMCP	init ActionPreview.init(title:detail:)
-ErgonMCP	init ActionRuntime.init(actions:receiptsURL:content:)
-ErgonMCP	init AppHook.init(kind:name:found:)
 ErgonMCP	init CatalogEntry.Tool.init(name:effect:description:)
 ErgonMCP	init CatalogEntry.init(name:command:tools:bundleID:appPath:socket:)
-ErgonMCP	init DynamicTool.init(name:description:arguments:effect:preview:run:undo:)
-ErgonMCP	init ErgonContextChanged.init(_:)
-ErgonMCP	init ErgonContextToken.Selection.init(location:length:)
-ErgonMCP	init ErgonContextToken.init(object:document:window:version:selection:items:)
-ErgonMCP	init ErgonLiveContext.init(document:excerpt:truncated:context:)
-ErgonMCP	init ErgonLiveValue.init(get:set:)
-ErgonMCP	init ErgonUndoStep.init(_:tool:on:)
-ErgonMCP	init InputLimits.init(minimum:maximum:minLength:maxLength:maxItems:allowed:)
-ErgonMCP	init InputRejected.init(_:)
-ErgonMCP	init JSONValue.init(jsonString:)
 ErgonMCP	init MCPServer.Session.init()
-ErgonMCP	init ResultPage.Recorder.init()
-ErgonMCP	init SchemaProperty.init(name:description:schema:isOptional:limits:)
-ErgonMCP	init ToolArguments.init(_:)
-ErgonMCP	init ToolArguments.init(jsonString:)
-ErgonMCP	init ToolFailure.init(code:reason:)
-ErgonMCP	protocol ActionInput
-ErgonMCP	protocol ActionOutput
-ErgonMCP	protocol ActionOutputObject
-ErgonMCP	protocol ErgonContextProviding
-ErgonMCP	protocol ToolRefusal
-ErgonMCP	static func AIPause.isPaused(app:receiptsDirectory:)
-ErgonMCP	static func AIPause.isPaused(in:)
-ErgonMCP	static func AIPause.set(_:app:receiptsDirectory:)
-ErgonMCP	static func AIPause.set(_:in:)
-ErgonMCP	static func AccessSettings.directory(for:override:environment:testRun:)
-ErgonMCP	static func AccessSettings.load(from:)
-ErgonMCP	static func ActionInput.decodeActionInput(_:)
-ErgonMCP	static func ActionPreview.changes(_:from:to:name:limit:)
-ErgonMCP	static func ActionPreview.changes(_:in:limit:by:)
-ErgonMCP	static func ActionPreview.selection(_:of:limit:)
-ErgonMCP	static func ActionRuntime.describe(_:)
-ErgonMCP	static func ActionValue.date(_:)
-ErgonMCP	static func ActionValue.text(_:)
-ErgonMCP	static func ActionValue.url(_:)
-ErgonMCP	static func AppIntentAdapter.approvalRequired(_:name:description:argument:preview:authorize:bind:)
-ErgonMCP	static func AppIntentAdapter.approvalRequired(_:name:description:argument:preview:authorize:bind:summary:)
-ErgonMCP	static func AppIntentAdapter.entities(_:ids:argument:)
-ErgonMCP	static func AppIntentAdapter.entity(_:id:argument:)
-ErgonMCP	static func AppIntentAdapter.identifier(of:)
-ErgonMCP	static func AppIntentAdapter.offered(_:by:argument:)
-ErgonMCP	static func AppIntentAdapter.read(_:name:description:argument:authorize:bind:)
-ErgonMCP	static func AppIntentAdapter.read(_:name:description:argument:authorize:bind:map:)
-ErgonMCP	static func AppIntentAdapter.read(_:name:description:authorize:)
-ErgonMCP	static func AppIntentAdapter.read(_:name:description:authorize:map:)
-ErgonMCP	static func AppIntentAdapter.runsDirectly(_:)
-ErgonMCP	static func Array.decodeActionInput(_:)
-ErgonMCP	static func Bool.decodeActionInput(_:)
-ErgonMCP	static func Date.decodeActionInput(_:)
-ErgonMCP	static func Double.decodeActionInput(_:)
-ErgonMCP	static func DynamicTool.approvalRequired(_:description:argument:preview:run:)
-ErgonMCP	static func DynamicTool.approvalRequired(_:description:arguments:preview:run:)
-ErgonMCP	static func DynamicTool.approvalRequired(_:description:inputs:preview:run:)
-ErgonMCP	static func DynamicTool.approvalRequired(_:description:preview:run:)
-ErgonMCP	static func DynamicTool.liveContext(_:description:limit:of:)
-ErgonMCP	static func DynamicTool.read(_:description:argument:run:)
-ErgonMCP	static func DynamicTool.read(_:description:arguments:run:)
-ErgonMCP	static func DynamicTool.read(_:description:inputs:run:)
-ErgonMCP	static func DynamicTool.read(_:description:run:)
-ErgonMCP	static func ErgonContextChanged.between(_:and:)
-ErgonMCP	static func ErgonContextToken.receiver(_:)
-ErgonMCP	static func ErgonContextToken.selection(in:selected:content:)
-ErgonMCP	static func ErgonContextToken.selection(of:)
-ErgonMCP	static func ErgonContextToken.version(ofText:)
-ErgonMCP	static func ErgonLiveObject.attach(_:to:)
-ErgonMCP	static func ErgonLiveObject.current(_:)
-ErgonMCP	static func ErgonLiveObject.detach(_:from:)
-ErgonMCP	static func ErgonLiveObject.name(of:)
-ErgonMCP	static func ErgonLiveObject.replace(_:in:with:actionName:)
-ErgonMCP	static func ErgonLiveObject.tableView(for:)
-ErgonMCP	static func ErgonLiveObject.textView(for:)
-ErgonMCP	static func ErgonPinnedContext.verify()
-ErgonMCP	static func ErgonUndoStep.note(for:tool:actionName:)
-ErgonMCP	static func ErgonUndoStep.undoManager(for:)
-ErgonMCP	static func Int.decodeActionInput(_:)
-ErgonMCP	static func OutputField.optional(_:_:)
-ErgonMCP	static func OutputField.required(_:_:)
 ErgonMCP	static func PreviewText.visible(_:)
-ErgonMCP	static func ResultPage.page(_:limit:offset:)
-ErgonMCP	static func SchemaProperty.choice(_:_:description:optional:limits:)
-ErgonMCP	static func SchemaProperty.input(_:_:description:optional:limits:)
-ErgonMCP	static func SchemaProperty.object(_:type:_:description:optional:)
-ErgonMCP	static func SchemaProperty.objects(_:type:_:description:optional:limits:)
-ErgonMCP	static func String.decodeActionInput(_:)
-ErgonMCP	static func ToolFailure.report(_:)
-ErgonMCP	static func URL.decodeActionInput(_:)
-ErgonMCP	static func UUID.decodeActionInput(_:)
 ErgonMCP	static func WriteAlert.confirm(_:attachedTo:requester:timeout:)
-ErgonMCP	static var AIPause.fileName
-ErgonMCP	static var AccessSettings.fileName
-ErgonMCP	static var ActionInput.actionInputSchema
-ErgonMCP	static var ActionOutput.actionOutputSchema
-ErgonMCP	static var ActionOutputObject.actionOutputFields
-ErgonMCP	static var ActionOutputObject.actionOutputSchema
-ErgonMCP	static var Array.actionInputSchema
-ErgonMCP	static var Array.actionOutputSchema
-ErgonMCP	static var Bool.actionInputSchema
-ErgonMCP	static var Bool.actionOutputSchema
 ErgonMCP	static var CatalogEntry.currentFormat
-ErgonMCP	static var Date.actionInputSchema
-ErgonMCP	static var Date.actionOutputSchema
-ErgonMCP	static var Double.actionInputSchema
-ErgonMCP	static var Double.actionOutputSchema
-ErgonMCP	static var DynamicTool.DuplicatePolicy.defaultWindow
-ErgonMCP	static var ErgonContextChanged.code
-ErgonMCP	static var ErgonLiveContext.actionOutputFields
-ErgonMCP	static var ErgonLiveContext.argument
-ErgonMCP	static var ErgonLocalization.$scoped
-ErgonMCP	static var ErgonLocalization.current
-ErgonMCP	static var ErgonLocalization.isLoaded
-ErgonMCP	static var ErgonLocalization.language
-ErgonMCP	static var ErgonLocalization.languages
-ErgonMCP	static var ErgonLocalization.scoped
-ErgonMCP	static var ErgonPinnedContext.token
-ErgonMCP	static var InputLimits.none
-ErgonMCP	static var Int.actionInputSchema
-ErgonMCP	static var Int.actionOutputSchema
-ErgonMCP	static var Optional.actionOutputSchema
-ErgonMCP	static var ResultPage.$recorder
-ErgonMCP	static var ResultPage.defaultLimit
-ErgonMCP	static var ResultPage.maxLimit
-ErgonMCP	static var ResultPage.recorder
-ErgonMCP	static var String.actionInputSchema
-ErgonMCP	static var String.actionOutputSchema
-ErgonMCP	static var TestFolders.isTestRun
-ErgonMCP	static var TestFolders.root
-ErgonMCP	static var ToolFailure.fallbackCode
-ErgonMCP	static var ToolFailure.sendsErrorDescriptions
-ErgonMCP	static var URL.actionInputSchema
-ErgonMCP	static var URL.actionOutputSchema
-ErgonMCP	static var UUID.actionInputSchema
-ErgonMCP	static var UUID.actionOutputSchema
-ErgonMCP	struct AccessSettings
-ErgonMCP	struct ActionInputs
-ErgonMCP	struct ActionPoint
-ErgonMCP	struct ActionPreview
-ErgonMCP	struct ActionRange
-ErgonMCP	struct ActionRect
-ErgonMCP	struct ActionRuntime.Action
-ErgonMCP	struct ActionSize
-ErgonMCP	struct AppHook
-ErgonMCP	struct Approval
 ErgonMCP	struct CatalogEntry.Tool
-ErgonMCP	struct DynamicTool
-ErgonMCP	struct ErgonContextChanged
-ErgonMCP	struct ErgonContextToken
-ErgonMCP	struct ErgonContextToken.Selection
-ErgonMCP	struct ErgonLiveContext
-ErgonMCP	struct InputLimits
-ErgonMCP	struct InputRejected
-ErgonMCP	struct OutputField
-ErgonMCP	struct Receipt
-ErgonMCP	struct Receipt.Correlation
-ErgonMCP	struct ResultPage.Info
-ErgonMCP	struct SchemaProperty
-ErgonMCP	struct ToolArguments
-ErgonMCP	struct ToolFailure
-ErgonMCP	subscript ToolArguments.subscript(_:)
-ErgonMCP	var AccessSettings.disabledActions
-ErgonMCP	var AccessSettings.enabled
-ErgonMCP	var ActionInputs.arguments
-ErgonMCP	var ActionPoint.value
-ErgonMCP	var ActionPoint.x
-ErgonMCP	var ActionPoint.y
-ErgonMCP	var ActionPreview.detail
-ErgonMCP	var ActionPreview.title
-ErgonMCP	var ActionRange.length
-ErgonMCP	var ActionRange.location
-ErgonMCP	var ActionRange.value
-ErgonMCP	var ActionRect.origin
-ErgonMCP	var ActionRect.size
-ErgonMCP	var ActionRect.value
-ErgonMCP	var ActionRuntime.Action.approval
-ErgonMCP	var ActionRuntime.Action.duplicates
-ErgonMCP	var ActionRuntime.Action.effect
-ErgonMCP	var ActionRuntime.Action.inputSchema
-ErgonMCP	var ActionRuntime.Action.name
-ErgonMCP	var ActionRuntime.Action.outputSchema
-ErgonMCP	var ActionRuntime.actions
-ErgonMCP	var ActionRuntime.pendingApprovals
-ErgonMCP	var ActionRuntime.receiptsURL
-ErgonMCP	var ActionSize.height
-ErgonMCP	var ActionSize.value
-ErgonMCP	var ActionSize.width
-ErgonMCP	var AppHook.found
-ErgonMCP	var AppHook.kind
-ErgonMCP	var AppHook.name
-ErgonMCP	var Approval.argumentsJSON
-ErgonMCP	var Approval.idempotencyKey
-ErgonMCP	var Approval.intent
-ErgonMCP	var Approval.isReversible
-ErgonMCP	var Approval.preview
-ErgonMCP	var Approval.toolName
 ErgonMCP	var CatalogEntry.Tool.name
 ErgonMCP	var CatalogEntry.format
 ErgonMCP	var CatalogEntry.sdk
 ErgonMCP	var CatalogEntry.tools
-ErgonMCP	var DynamicTool.approval
-ErgonMCP	var DynamicTool.arguments
-ErgonMCP	var DynamicTool.duplicates
-ErgonMCP	var DynamicTool.effect
-ErgonMCP	var DynamicTool.hooks
-ErgonMCP	var DynamicTool.name
-ErgonMCP	var DynamicTool.outputSchema
-ErgonMCP	var DynamicTool.schema
-ErgonMCP	var ErgonContextChanged.cause
-ErgonMCP	var ErgonContextChanged.code
-ErgonMCP	var ErgonContextChanged.reason
-ErgonMCP	var ErgonContextToken.Selection.length
-ErgonMCP	var ErgonContextToken.Selection.location
-ErgonMCP	var ErgonContextToken.digest
-ErgonMCP	var ErgonContextToken.document
-ErgonMCP	var ErgonContextToken.items
-ErgonMCP	var ErgonContextToken.object
-ErgonMCP	var ErgonContextToken.selection
-ErgonMCP	var ErgonContextToken.version
-ErgonMCP	var ErgonContextToken.window
-ErgonMCP	var ErgonLiveContext.context
-ErgonMCP	var ErgonLiveContext.document
-ErgonMCP	var ErgonLiveContext.excerpt
-ErgonMCP	var ErgonLiveContext.truncated
-ErgonMCP	var ErgonLiveValue.value
-ErgonMCP	var InputLimits.allowed
-ErgonMCP	var InputLimits.isEmpty
-ErgonMCP	var InputLimits.maxItems
-ErgonMCP	var InputLimits.maxLength
-ErgonMCP	var InputLimits.maximum
-ErgonMCP	var InputLimits.minLength
-ErgonMCP	var InputLimits.minimum
-ErgonMCP	var InputRejected.code
-ErgonMCP	var InputRejected.reason
-ErgonMCP	var JSONValue.boolValue
-ErgonMCP	var JSONValue.doubleValue
-ErgonMCP	var JSONValue.intValue
-ErgonMCP	var JSONValue.jsonString
-ErgonMCP	var JSONValue.stringValue
 ErgonMCP	var LiveSocketServer.isStopped
 ErgonMCP	var LiveSocketServer.path
-ErgonMCP	var OutputField.isOptional
-ErgonMCP	var OutputField.name
-ErgonMCP	var OutputField.schema
-ErgonMCP	var Receipt.Correlation.seal
-ErgonMCP	var Receipt.argumentsJSON
-ErgonMCP	var Receipt.client
-ErgonMCP	var Receipt.correlation
-ErgonMCP	var Receipt.correlationIntact
-ErgonMCP	var Receipt.decision
-ErgonMCP	var Receipt.hash
-ErgonMCP	var Receipt.idempotencyKey
-ErgonMCP	var Receipt.intent
-ErgonMCP	var Receipt.latencyMS
-ErgonMCP	var Receipt.outcome
-ErgonMCP	var Receipt.prevHash
-ErgonMCP	var Receipt.timestamp
-ErgonMCP	var Receipt.toolName
-ErgonMCP	var ResultPage.Info.nextOffset
-ErgonMCP	var ResultPage.Info.note
-ErgonMCP	var ResultPage.Info.offset
-ErgonMCP	var ResultPage.Info.returned
-ErgonMCP	var ResultPage.Info.total
-ErgonMCP	var ResultPage.Recorder.info
-ErgonMCP	var SchemaProperty.isOptional
-ErgonMCP	var SchemaProperty.limits
-ErgonMCP	var SchemaProperty.name
-ErgonMCP	var SchemaProperty.schema
-ErgonMCP	var ToolArguments.fields
-ErgonMCP	var ToolArguments.jsonString
-ErgonMCP	var ToolFailure.code
-ErgonMCP	var ToolFailure.reason
-ErgonMCP	var ToolRefusal.code
-ErgonMCP	var ToolRefusal.reason

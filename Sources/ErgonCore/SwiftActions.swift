@@ -163,6 +163,7 @@ extension DynamicTool {
         action(name, description, [], decode: { _ in () }, run: { _ in try await run() })
     }
 
+    /// A read with one argument, named `argument` in the schema.
     public static func read<Input: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, argument: String,
         run: @escaping @Sendable (Input) async throws -> Output
@@ -170,6 +171,7 @@ extension DynamicTool {
         action(name, description, [field(argument, Input.self)], decode: { try $0.value(argument) }, run: run)
     }
 
+    /// A read with two arguments, named by `arguments` in that order.
     public static func read<A: ActionInput, B: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, arguments: (String, String),
         run: @escaping @Sendable (A, B) async throws -> Output
@@ -188,6 +190,8 @@ extension DynamicTool {
         action(name, description, [], decode: { _ in () }, preview: { _ in preview() }, run: { _ in try await run() })
     }
 
+    /// A write with one argument. The preview is pure; the handler runs only after approval and
+    /// must throw only if nothing was changed.
     public static func approvalRequired<Input: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview,
         run: @escaping @Sendable (Input) async throws -> Output
@@ -197,6 +201,8 @@ extension DynamicTool {
             preview: preview, run: run)
     }
 
+    /// A write with two arguments. The preview is pure; the handler runs only after approval and
+    /// must throw only if nothing was changed.
     public static func approvalRequired<A: ActionInput, B: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, arguments: (String, String),
         preview: @escaping @Sendable (A, B) -> ActionPreview,

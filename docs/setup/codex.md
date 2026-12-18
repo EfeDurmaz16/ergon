@@ -33,7 +33,7 @@ To add it by hand, put those lines in the file. To connect one app on its own in
 ergon catalog allow <app> --client codex
 ```
 
-Codex names itself `codex-mcp-client` when it connects, and `--client codex` matches that name. That name was recorded from a real session. A client names itself, so this is a way to choose what each client sees, not a security boundary.
+`--client codex` matches the name Codex sends when it connects: `codex-mcp-client`. How that name is known: Recorded from Codex 0.172 ([two-clients.json](../../Connect/examples/clients/evidence-catalog/two-clients.json)). A client names itself, so this is a way to choose what each client sees, not a security boundary.
 
 ## See new apps without a new session
 

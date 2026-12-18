@@ -28,10 +28,10 @@ PICTURE = REPO_ROOT / "docs" / "images" / "init-demo.svg"
 
 # What the reader sees typed, and what is run for it. {home} and {repo} are filled in.
 STEPS = [
-    ("cp -R Examples/Timesheet ~/Timesheet && cd ~/Timesheet", None),
+    ("mkdir ~/try && cd ~/try", None),
     (
-        "ergon init --yes --direct --no-catalog --ergon-path ~/src/ergon",
-        ["init", "--yes", "--direct", "--no-catalog", "--ergon-path", "{repo}"],
+        "ergon init --example --yes --direct --no-catalog --ergon-path ~/src/ergon",
+        ["init", "--example", "--yes", "--direct", "--no-catalog", "--ergon-path", "{repo}"],
     ),
 ]
 WIDTH = 100  # columns; a longer line is cut and marked
@@ -75,8 +75,8 @@ def record() -> str:
     with tempfile.TemporaryDirectory(prefix="ergon-demo.") as scratch:
         scratch_path = Path(scratch).resolve()
         home = scratch_path / "home"
-        app = home / "Timesheet"
-        shutil.copytree(REPO_ROOT / "Examples" / "Timesheet", app, ignore=shutil.ignore_patterns(".build"))
+        app = home / "try"  # empty: --example writes the app it then works on
+        app.mkdir(parents=True)
         # The app this builds registers itself and writes receipts when it runs. Keep both, and
         # everything else it could write under HOME, inside the scratch folder.
         env = dict(
@@ -126,7 +126,7 @@ def draw(transcript: str) -> str:
         body = html.escape(line[2:] if kind == "cmd" else line)
         prompt = '<tspan class="p">$ </tspan>' if kind == "cmd" else ""
         text.append(f'<text class="{kind}" x="{PAD}" y="{y}" style="animation-delay:{when:.1f}s" xml:space="preserve">{prompt}{body}</text>')
-    title = "A terminal: copy the Timesheet example and run ergon init. It scans, adds one read, builds, calls it and ends with 1/1 verified."
+    title = "A terminal: in an empty folder, ergon init --example writes a small app named Pantry, scans it, adds one read, builds, calls it and ends with 1/1 verified."
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="{html.escape(title)}">
 <title>{html.escape(title)}</title>
 <style>
