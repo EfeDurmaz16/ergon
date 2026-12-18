@@ -176,7 +176,9 @@ public enum LiveSocket {
     }
 }
 
-/// The app side of ``LiveSocket``. Serves one client at a time on the main actor.
+/// The app side of ``LiveSocket``. Serves several clients on the main actor, each with its own
+/// handshake. Reads from different clients interleave. Writes share one lock in ``MCPServer``:
+/// while one waits for the user, a write from any client is refused with `write_pending`.
 ///
 /// Reads come off a dispatch source on the main queue and never block, and writes go out on a
 /// private serial queue, so the UI keeps running while a client waits for an answer.
@@ -189,7 +191,9 @@ public final class LiveSocketServer {
     private let listener: Int32
     private let source: DispatchSourceRead
     private let acceptPeer: @Sendable (uid_t) -> Bool
-    private var connection: LiveConnection?
+    private var connections: [ObjectIdentifier: LiveConnection] = [:]
+    /// Clients served at once. One more is told why it was refused, then closed.
+    public var maximumClients = 8
 
     init(server: MCPServer, path: String, acceptPeer: @escaping @Sendable (uid_t) -> Bool) throws {
         self.server = server
@@ -224,14 +228,14 @@ public final class LiveSocketServer {
         source.resume()
     }
 
-    /// Stop listening, drop the current client and remove the socket file.
+    /// Stop listening, drop every client and remove the socket file.
     /// A write waiting for approval is cancelled, so it is denied.
     public func stop() {
         guard !isStopped else { return }
         isStopped = true
         source.cancel()
         unlink(path)
-        connection?.drop()
+        for connection in Array(connections.values) { connection.drop() }
     }
 
     deinit {
@@ -239,8 +243,10 @@ public final class LiveSocketServer {
         unlink(path)
     }
 
-    /// True while a client is connected.
-    public var hasClient: Bool { connection != nil }
+    /// True while at least one client is connected.
+    public var hasClient: Bool { !connections.isEmpty }
+    /// How many clients are connected now.
+    public var clientCount: Int { connections.count }
 
     private func acceptPending() {
         while true {
@@ -253,17 +259,19 @@ public final class LiveSocketServer {
                 close(fd)
                 continue
             }
-            guard connection == nil, !isStopped else {
+            guard connections.count < maximumClients, !isStopped else {
                 let name = server.name
                 let message = isStopped
                     ? "\(name) is shutting down. Try again once it is open."
-                    : "\(name) is already serving another AI client, and it serves one client at a time. "
-                        + "Quit that client or remove \(name) from it, then try again."
+                    : "\(name) is already serving \(connections.count) AI \(connections.count == 1 ? "client" : "clients"), "
+                        + "which is its limit. Quit one of them or remove \(name) from it, then try again."
                 DispatchQueue.global().async { LiveSocket.refuseBusy(fd, message: message) }
                 continue
             }
-            server.resetSession()
-            connection = LiveConnection(fd: fd, server: server) { [weak self] in self?.connection = nil }
+            let connection = LiveConnection(fd: fd, server: server)
+            let key = ObjectIdentifier(connection)
+            connection.ended = { [weak self] in self?.connections[key] = nil }
+            connections[key] = connection
         }
     }
 }
@@ -280,10 +288,14 @@ private final class LiveConnection {
     private var closed = false
     private var suspended = false
     private let server: MCPServer
+    /// This client's own handshake and input state. Another client's never touches it.
+    private let session = MCPServer.Session()
+    /// Called once, after the last response is queued.
+    var ended: @MainActor () -> Void = {}
     /// Larger lines are a broken or hostile peer, not a request.
     private let maximumLine = 8 << 20
 
-    init(fd: Int32, server: MCPServer, ended: @escaping @MainActor () -> Void) {
+    init(fd: Int32, server: MCPServer) {
         self.fd = fd
         self.server = server
         let (lines, continuation) = AsyncStream.makeStream(of: String.self)
@@ -294,13 +306,14 @@ private final class LiveConnection {
         source.setCancelHandler { output.async { close(fd) } }
         source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.readable() } }
         source.resume()
+        let session = session
         task = Task { @MainActor [weak self] in
             for await line in lines {
-                guard let response = await server.handle(line) else { continue }
+                guard let response = await server.handle(line, session: session) else { continue }
                 self?.send(response)
             }
             self?.finish()
-            ended()
+            self?.ended()
         }
     }
 
@@ -318,8 +331,8 @@ private final class LiveConnection {
     /// The peer half-closed: it sent everything it will send. Answer what is queued, but a
     /// write waiting for approval is denied, and no new write starts.
     private func inputEnded() {
-        server.inputClosed = true
-        if server.writing { return drop() }
+        session.inputClosed = true
+        if session.writing { return drop() }
         continuation.finish()
         // An EOF stays readable; suspend so it does not spin the main queue.
         source.suspend()

@@ -18,6 +18,10 @@ struct LiveSocketTests {
         var prompted = false
         var approve = true
         var waitForCancellation = false
+        /// The prompt stays open until `release` is set or the asking task is cancelled.
+        var hold = false
+        var release = false
+        var callers: [String?] = []
     }
 
     private func server(_ host: Host) throws -> MCPServer {
@@ -39,6 +43,11 @@ struct LiveSocketTests {
             receiptsURL: base.appending(path: "receipts.jsonl"), receiptContent: .digests
         ) { _ in
             host.prompted = true
+            host.callers.append(MCPCaller.name)
+            if host.hold {
+                while !host.release, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+                return host.approve && !Task.isCancelled
+            }
             guard host.waitForCancellation else { return host.approve }
             // A late click after the client left must still be denied.
             while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
@@ -221,10 +230,11 @@ struct LiveSocketTests {
         #expect(host.executions == 0 && !host.prompted)
     }
 
-    @Test func aSecondClientIsToldWhyAndGetsItsOwnRequestID() async throws {
+    @Test func aClientPastTheLimitIsToldWhyAndGetsItsOwnRequestID() async throws {
         defer { try? FileManager.default.removeItem(at: base) }
         let live = try server(Host()).serveOverSocket(named: "Test", in: base)
         defer { live.stop() }
+        live.maximumClients = 1
         let first = try LiveSocket.connect(to: live.path)
         defer { close(first) }
         try await until { live.hasClient }
@@ -237,8 +247,109 @@ struct LiveSocketTests {
         }.value
         let line = try #require(reply)
         #expect(line.contains(#""id":"init-7""#))
-        #expect(line.contains("Test is already serving another AI client") && line.contains("one client at a time"))
-        #expect(live.hasClient)
+        #expect(line.contains("Test is already serving 1 AI client, which is its limit"))
+        #expect(live.clientCount == 1)
+    }
+
+    private func initialize(_ name: String) -> String {
+        #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"\#(name)","version":"1"}}}"#
+    }
+
+    private func exchange(_ fd: Int32, _ line: String) async -> String? {
+        await Task.detached {
+            Client.send(fd, line)
+            return Client.readLine(fd)
+        }.value
+    }
+
+    /// F10: Codex and Claude Desktop are both set up for the same running app.
+    @Test func twoClientsAreServedAtOnceEachWithItsOwnHandshake() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let live = try server(Host()).serveOverSocket(named: "Test", in: base)
+        defer { live.stop() }
+        let alpha = try LiveSocket.connect(to: live.path)
+        let beta = try LiveSocket.connect(to: live.path)
+        defer { close(alpha); close(beta) }
+        try await until { live.clientCount == 2 }
+        let hello = try #require(await exchange(alpha, initialize("alpha")))
+        #expect(hello.contains("2025-11-25"))
+        Client.send(alpha, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        // Beta never initialized. Alpha's handshake must not count for it.
+        let legacyList = #"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#
+        let early = try #require(await exchange(beta, legacyList))
+        #expect(early.contains("-32002"))
+        let listed = try #require(await exchange(alpha, legacyList))
+        #expect(listed.contains("lookup") && listed.contains("save"))
+        // Both keep working, in either order.
+        let fromBeta = try #require(await exchange(beta, call("lookup", id: 6, arguments: #"{"text":"b"}"#)))
+        let fromAlpha = try #require(await exchange(alpha, call("lookup", id: 7, arguments: #"{"text":"a"}"#)))
+        #expect(fromBeta.contains(#""id":6"#) && fromBeta.contains(#""text":"b""#))
+        #expect(fromAlpha.contains(#""id":7"#) && fromAlpha.contains(#""text":"a""#))
+    }
+
+    @Test func twoClientsWritingAtOnceShareOneLockAndTheWriteRunsOnce() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let host = Host()
+        host.hold = true
+        let live = try server(host).serveOverSocket(named: "Test", in: base)
+        defer { live.stop() }
+        let alpha = try LiveSocket.connect(to: live.path)
+        let beta = try LiveSocket.connect(to: live.path)
+        defer { close(alpha); close(beta) }
+        _ = await exchange(alpha, initialize("alpha"))
+        Client.send(alpha, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+        Client.send(alpha, #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"save","arguments":{}}}"#)
+        try await until { host.prompted }
+        // The same write from the other client, while the user still looks at the first prompt.
+        let blocked = try #require(await exchange(beta, call("save", id: 3)))
+        #expect(blocked.contains(#""id":3"#) && blocked.contains(#""code":"write_pending""#) && blocked.contains("isError"))
+        // Its reads are not held up.
+        let read = try #require(await exchange(beta, call("lookup", id: 4, arguments: #"{"text":"still here"}"#)))
+        #expect(read.contains("still here"))
+        #expect(host.executions == 0 && host.callers == ["alpha"])
+        host.release = true
+        let saved = try #require(await Task.detached { Client.readLine(alpha) }.value)
+        #expect(saved.contains(#""id":2"#) && saved.contains("saved") && !saved.contains("isError"))
+        // Now the lock is free, and the second client's retry is a duplicate, not a second run.
+        let retry = try #require(await exchange(beta, call("save", id: 5)))
+        #expect(retry.contains(#""code":"duplicate""#))
+        #expect(host.executions == 1)
+    }
+
+    @Test func oneClientLeavingDeniesItsOwnWriteAndLeavesTheOtherServed() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let host = Host()
+        host.hold = true
+        let live = try server(host).serveOverSocket(named: "Test", in: base)
+        defer { live.stop() }
+        let alpha = try LiveSocket.connect(to: live.path)
+        let beta = try LiveSocket.connect(to: live.path)
+        defer { close(beta) }
+        try await until { live.clientCount == 2 }
+        Client.send(alpha, call("save", id: 1))
+        try await until { host.prompted }
+        close(alpha)
+        try await until { live.clientCount == 1 }
+        #expect(host.executions == 0)
+        #expect(try receipts().contains(#""decision":"denied""#))
+        // The other client is untouched, and the lock is free for it.
+        host.hold = false
+        let saved = try #require(await exchange(beta, call("save", id: 2)))
+        #expect(saved.contains("saved") && host.executions == 1)
+    }
+
+    @Test func stoppingTheAppDropsEveryClient() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let live = try server(Host()).serveOverSocket(named: "Test", in: base)
+        let alpha = try LiveSocket.connect(to: live.path)
+        let beta = try LiveSocket.connect(to: live.path)
+        defer { close(alpha); close(beta) }
+        try await until { live.clientCount == 2 }
+        live.stop()
+        try await until { live.clientCount == 0 }
+        let fds = [alpha, beta]
+        let lines = await Task.detached { fds.map { Client.readLine($0) } }.value
+        #expect(lines == [nil, nil])
     }
 }
 
