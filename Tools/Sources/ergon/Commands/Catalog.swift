@@ -95,6 +95,17 @@ func runCatalog(_ arguments: [String]) async {
             }
             let client = options.values["--client"]
             print(try store.deny(id, client: client) ? "Denied \(id)\(client.map { " for \($0)" } ?? "")." : "\(id) was not allowed.")
+        case "pause", "resume":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog \(command) takes one app id.", code: 64)
+            }
+            let client = options.values["--client"]
+            let who = client.map { " for \($0)" } ?? " for any client"
+            let changed = try store.setPaused(command == "pause", app: id, client: client)
+            print(changed
+                ? (command == "pause" ? "Paused \(id)\(who). Its grant is kept; resume it with `ergon catalog resume \(id)\(client.map { " --client \($0)" } ?? "")`." : "Resumed \(id)\(who).")
+                : "\(id) was already \(command == "pause" ? "paused" : "active")\(who).")
         case "mcp":
             guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
             await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)

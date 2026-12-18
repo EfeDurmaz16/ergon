@@ -136,6 +136,34 @@ struct LifecycleTests {
         await cleanUp(server)
     }
 
+    /// Paused: the grant is kept, the app's tools and page leave this client's lists, a call says
+    /// `app_paused` without starting the app, other clients keep it, and resuming restores it.
+    @Test func aPausedGrantServesNothingAndResumeRestoresIt() async throws {
+        let binary = try installBinary()
+        try catalog.register(entry(binary: binary))
+        try catalog.store.allow("fake", client: "codex")
+        try catalog.store.allow("fake", client: "cursor")
+        let box = Box()
+        let codex = try await server(box)
+        let cursor = try await server(client: "cursor")
+        #expect(names(try await request(codex, 2, "tools/list")) == ["fake__echo"])
+
+        #expect(try catalog.store.setPaused(true, app: "fake", client: "codex"))
+        #expect(try !catalog.store.setPaused(true, app: "fake", client: "codex"))
+        #expect(throws: CatalogError.self) { try catalog.store.setPaused(true, app: "fake", client: "claude-code") }
+        #expect(names(try await request(codex, 3, "tools/list")) == [])
+        #expect(code(try await echo(codex, 4)) == CatalogServer.ErrorCode.appPaused)
+        #expect(received("tools/call").isEmpty)
+        #expect(names(try await request(cursor, 2, "tools/list")) == ["fake__echo"])
+        #expect(try status().pausedFor == ["codex"])
+        #expect(try status().tools.first { $0.name == "echo" }?.allowedFor == ["codex", "cursor"])
+        #expect(try listText().contains("paused for: codex"))
+
+        #expect(try catalog.store.setPaused(false, app: "fake", client: "codex"))
+        #expect(try await echo(codex, 5)["result"]?["structuredContent"]?["value"] == "hi")
+        await cleanUp(codex, cursor)
+    }
+
     /// Moved: the app registers from its new place, and the grant for the old path stops applying.
     @Test func aMovedAppLosesItsGrantAndTheListSaysWhere() async throws {
         let old = try installBinary(at: "Old")

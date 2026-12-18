@@ -17,10 +17,12 @@ startup_timeout_sec = 30
 | `ergon catalog register --server <app-id> <binary> [args]` | For a stdio MCP server that cannot register itself: lists its tools and writes the entry. A tool without `readOnlyHint: true` is a write. |
 | `ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...` | Allows the app's reads, plus writes with `--writes`, or only the named tools. `--launch`: a write while the app is closed opens it first. |
 | `ergon catalog deny <app-id> [--client name]` | Removes every grant for the app, or one client's. The next call fails. |
+| `ergon catalog pause <app-id> [--client name]` | Keeps the grant but serves nothing from it: the app leaves that client's lists and a call gets `app_paused`. Without `--client`, the every-client grant. |
+| `ergon catalog resume <app-id> [--client name]` | Serves a paused grant again. `allow` also resumes, because it replaces the grant. |
 | `ergon catalog list [--json]` | Registered apps, their tools, who may use each, and whether each app is open. |
 | `ergon catalog mcp` | The stdio MCP server the client starts. |
 
-Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow` and `deny`.
+Files live in `~/Library/Application Support/Ergon/Catalog`, or `$ERGON_CATALOG_DIR`: `apps/<app-id>.json` written by apps, `allowed.json` written only by `allow`, `deny`, `pause` and `resume`.
 
 ## Tests, self-tests and CI
 
@@ -145,10 +147,13 @@ Readers outside `ergon`, such as the in-app access pane, read both files with th
 | grant `command` | array of strings | yes | The command the user allowed; a different registered command voids the grant |
 | grant `tools` | object | yes | Tool name to `read` or `write` |
 | grant `launch` | object | no | `{bundleID?, appPath?, socket}` from `--launch`. Missing means a write never opens the app |
+| grant `paused` | boolean | no | `true` from `pause`: the grant is kept and serves nothing. Written only when true; `resume` removes the key. Missing means not paused |
 
-Writers (`allow` and `deny`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
+Writers (`allow`, `deny`, `pause` and `resume`) hold an exclusive `flock` on `allowed.json.lock`, an empty file next to it, from the read to the write, and write with an atomic rename. Two writers at once therefore never lose a change, and a reader, which takes no lock, never sees half a file. Any other writer must take the same lock. The lock file is new and optional for readers: the format number did not change and older files read as before.
 
-Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`.
+Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`. `aPausedGrantIsByteForByteStableAndAdditive` pins a paused grant's bytes and checks the same for `paused`.
+
+`paused` is additive under the compatibility rule, so the format stays `1`. Its one cost: a reader that predates it ignores the key and treats the grant as active. Every reader in this repository knows it. Pausing is a visibility preference like per-client grants: each write still asks in the app.
 
 ## Error codes
 
@@ -159,6 +164,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `unknown_tool` | JSON-RPC error `-32602`, in `error.data["dev.ergon/error"].code` | Not registered, or not allowed for this client | No |
 | `command_changed` | JSON-RPC error `-32602`, in `error.data` | This client's grant is for another command: the app moved, or another copy registered | No |
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
+| `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
 | `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
 | `unknown_resource` | JSON-RPC error `-32002`, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
@@ -184,6 +190,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
       "appPath": "/Applications/Timesheet.app",
       "socket": "/var/folders/.../T/ergon-501/Timesheet.sock",
       "launchFor": [],
+      "pausedFor": [],
       "tools": [
         {
           "name": "hoursLogged",
@@ -206,6 +213,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `apps[].running` | As in `ergon_apps`. |
 | `apps[].bundleID`, `appPath`, `socket` | From the app's entry, or `null`. |
 | `apps[].launchFor` | `*` or client keys whose grant opens the closed app for a write. |
+| `apps[].pausedFor` | `*` or client keys whose grant is paused. Their tools stay in `allowedFor` but are not served. |
 | `apps[].installed` | False when the registered executable is gone. |
 | `apps[].staleCommands` | Commands of grants that no longer match the registered one, such as the old path of a moved app. |
 | `tools[].effectChangedFor` | `*` or client keys whose grant names this tool with the other effect. Not served to them. |
