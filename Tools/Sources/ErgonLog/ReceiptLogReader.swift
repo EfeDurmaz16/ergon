@@ -15,16 +15,20 @@ public enum LogError: Error, Equatable, CustomStringConvertible, LocalizedError 
         switch self {
         case let .noLogs(directory):
             return "No receipt log in \(directory). Build the app and call one of its tools through its MCP server, "
-                + "or pass --dir with the folder that holds receipts.jsonl."
+                + "or pass --dir with the folder that holds receipts.jsonl. " + Self.sandboxHint
         case let .noApps(searched):
             return "No app has an Ergon receipt log in \(searched). Build the app and call one of its tools "
-                + "through its MCP server, or pass --dir with the folder that holds receipts.jsonl."
+                + "through its MCP server, or pass --dir with the folder that holds receipts.jsonl. " + Self.sandboxHint
         case let .severalApps(names):
             return "Several apps have receipt logs: \(names.joined(separator: ", ")). Run ergon log <app>."
         case let .unreadable(file, reason):
             return "Cannot read \(file): \(reason)"
         }
     }
+
+    /// A signed, sandboxed app writes inside its container, which `ergon log` does not search.
+    static let sandboxHint = "A signed app in the App Sandbox keeps it in "
+        + "~/Library/Containers/<bundle id>/Data/Library/Application Support/<app>/Ergon."
 
     public var errorDescription: String? { description }
 }
