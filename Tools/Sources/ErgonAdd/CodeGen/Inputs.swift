@@ -37,6 +37,13 @@ extension CodeGenerator {
         var valueType: String = "String"
         var conversion: Conversion = .none
         var isArray = false
+        /// What the source says about this input: a doc comment field, an intent parameter's
+        /// title and description, a default. Published as the input's description.
+        var note: String? = nil
+        /// An App Entity the app can also find by text.
+        var textSearch = false
+        /// An intent parameter's options provider, as a call such as `ColorOptions()`.
+        var optionsProvider: String? = nil
 
         /// Whether the value is found with `await`, which a preview cannot do.
         var isEntity: Bool {
@@ -111,11 +118,13 @@ extension CodeGenerator {
     func schemaEntry(_ plan: InputPlan) -> String {
         let optional = plan.mode == .required ? "" : ", optional: true"
         let limits = publishedLimit(plan).map { ", limits: " + limitsLiteral($0) } ?? ""
+        let described = plan.note.map { ", description: " + literal("\(plan.json): \($0)") } ?? ""
         if let choices = plan.choices {
-            return ".choice(\(literal(plan.json)), [\(choices.map(literal).joined(separator: ", "))]\(optional)\(limits))"
+            return ".choice(\(literal(plan.json)), [\(choices.map(literal).joined(separator: ", "))]\(described)\(optional)\(limits))"
         }
-        return (try? property(plan.json, plan.type, optional: plan.mode != .required, limits: limits, depth: 0))
-            ?? ".input(\(literal(plan.json)), \(plan.swiftType).self\(optional)\(limits))"
+        return (try? property(plan.json, plan.type, optional: plan.mode != .required, limits: limits, depth: 0,
+                              note: plan.note, textSearch: plan.textSearch))
+            ?? ".input(\(literal(plan.json)), \(plan.swiftType).self\(described)\(optional)\(limits))"
     }
 
     /// The range of an integer type narrower than `Int`, so the schema says what the conversion takes.
@@ -151,34 +160,41 @@ extension CodeGenerator {
         }
     }
 
-    private func property(_ name: String, _ type: ErgonType, optional: Bool, limits: String = "", depth: Int) throws -> String {
+    private func property(_ name: String, _ type: ErgonType, optional: Bool, limits: String = "", depth: Int,
+                          note: String? = nil, textSearch: Bool = false) throws -> String {
         let flag = optional ? ", optional: true" : ""
         var bare = type
         if case let .optional(inner) = bare { bare = inner }
+        // What the type needs said comes first, then what the source says about the input.
+        func described(_ shape: String?) -> String {
+            let parts = [shape.map { $0 + (note == nil ? "" : ".") }, note].compactMap { $0 }
+            return parts.isEmpty ? "" : ", description: " + literal("\(name): " + parts.joined(separator: " "))
+        }
         if case let .entity(entity, _) = bare {
-            return ".input(\(literal(name)), String.self, description: \(literal("\(name): the id of a \(entity)"))\(flag)\(limits))"
+            let shape = "the id of a \(entity)" + (textSearch ? ", or text to find one by" : "")
+            return ".input(\(literal(name)), String.self\(described(shape))\(flag)\(limits))"
         }
         if case let .array(.entity(entity, _)) = bare {
-            return ".input(\(literal(name)), [String].self, description: \(literal("\(name): ids of \(entity) items"))\(flag)\(limits))"
+            return ".input(\(literal(name)), [String].self\(described("ids of \(entity) items"))\(flag)\(limits))"
         }
         if case .string(swift: "Data", format: _) = bare {
-            return ".input(\(literal(name)), String.self, description: \(literal("\(name): bytes as a base64 string"))\(flag)\(limits))"
+            return ".input(\(literal(name)), String.self\(described("bytes as a base64 string"))\(flag)\(limits))"
         }
         if case .array(.string(swift: "Data", format: _)) = bare {
-            return ".input(\(literal(name)), [String].self, description: \(literal("\(name): items of bytes as base64 strings"))\(flag)\(limits))"
+            return ".input(\(literal(name)), [String].self\(described("items of bytes as base64 strings"))\(flag)\(limits))"
         }
-        if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(flag)\(limits))" }
+        if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(described(nil))\(flag)\(limits))" }
         switch bare {
         case let .enumeration(_, "string", cases), let .enumeration(_, "case", cases):
-            return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(flag)\(limits))"
+            return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(described(nil))\(flag)\(limits))"
         case .object("NSRange", _):
             let zero = ", limits: InputLimits(minimum: 0)"
-            return ".object(\(literal(name)), type: \"NSRange\", [\n    .input(\"location\", Int.self\(zero)),\n    .input(\"length\", Int.self\(zero)),\n]\(flag))"
+            return ".object(\(literal(name)), type: \"NSRange\", [\n    .input(\"location\", Int.self\(zero)),\n    .input(\"length\", Int.self\(zero)),\n]\(described(nil))\(flag))"
         case let .object(typeName, _):
-            return ".object(\(literal(name)), type: \(literal(typeName)), [\n" + (try objectFields(bare, subject: name, depth: depth)) + "\n]\(flag))"
+            return ".object(\(literal(name)), type: \(literal(typeName)), [\n" + (try objectFields(bare, subject: name, depth: depth)) + "\n]\(described(nil))\(flag))"
         case let .array(.object(typeName, properties)):
             return ".objects(\(literal(name)), type: \(literal(typeName)), [\n"
-                + (try objectFields(.object(name: typeName, properties: properties), subject: name, depth: depth)) + "\n]\(flag)\(limits))"
+                + (try objectFields(.object(name: typeName, properties: properties), subject: name, depth: depth)) + "\n]\(described(nil))\(flag)\(limits))"
         case let .array(.enumeration(_, "string", cases)), let .array(.enumeration(_, "case", cases)):
             let choices = cases.map { literal($0.rawValue) }.joined(separator: ", ")
             return "SchemaProperty(name: \(literal(name)), description: \(literal(name)), schema: .array(of: .string(oneOf: [\(choices)])), isOptional: \(optional)\(limits))"

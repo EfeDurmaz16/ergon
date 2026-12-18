@@ -259,6 +259,7 @@ public final class MCPServer {
             }
             let text: String
             var problem: Problem?
+            var pageNote: String?
             if let refusal = accessRefusal(name, access) {
                 // The user turned this off in the app's settings. Its own code, so a client does not
                 // ask again as it might after a refused prompt.
@@ -291,8 +292,19 @@ public final class MCPServer {
                 (text, problem) = await write(tool, arguments: .object(arguments), clientKey: clientKey, session: session)
             } else {
                 do {
-                    let output = try await runtime.invoke(
-                        named: name, argumentsJSON: JSONValue.object(arguments).jsonString)
+                    let pages = ResultPage.Recorder()
+                    let output = try await ResultPage.$recorder.withValue(pages) {
+                        try await runtime.invoke(named: name, argumentsJSON: JSONValue.object(arguments).jsonString)
+                    }
+                    if let page = pages.info {
+                        var fields: [String: JSONValue] = [
+                            "total": .number(Double(page.total)), "offset": .number(Double(page.offset)),
+                            "returned": .number(Double(page.returned)),
+                        ]
+                        if let next = page.nextOffset { fields["nextOffset"] = .number(Double(next)) }
+                        result["_meta"] = .object([Self.pageField: .object(fields)])
+                        pageNote = page.note
+                    }
                     if let schema = tool.outputSchema, Self.supportsOutput(schema) {
                         guard let value = Self.structuredValue(output, schema: schema) else {
                             throw ConfigurationError.unsupportedTool(name)
@@ -317,7 +329,10 @@ public final class MCPServer {
                 resultMeta[Self.errorField] = .object(detail)
                 result["_meta"] = .object(resultMeta)
             }
-            result["content"] = .array([.object(["type": .string("text"), "text": .string(text)])])
+            var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
+            // A second block, so the first stays the value as JSON for clients that parse it.
+            if let pageNote { content.append(.object(["type": .string("text"), "text": .string(pageNote)])) }
+            result["content"] = .array(content)
         case "resources/list", "resources/templates/list", "resources/read":
             // Off unless the developer wrote a summary. Then exactly one resource exists.
             guard let summary = AboutResource.summary(about) else { return failure(id, -32601, "Method not found") }
@@ -356,6 +371,9 @@ public final class MCPServer {
 
     /// `_meta` key of a write call's optional client key. See ``ActionRuntime/stage(named:argumentsJSON:clientKey:)``.
     public nonisolated static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
+    /// remain, `nextOffset`. See ``ResultPage``.
+    public nonisolated static let pageField = "dev.ergon/page"
     /// `_meta` key of a failed call's ``ToolErrorCode``.
     public nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
