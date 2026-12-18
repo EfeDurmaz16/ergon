@@ -53,5 +53,11 @@ jobs:
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"
           "$RUNNER_TEMP/ergon/bin/ergon" --version
           "$RUNNER_TEMP/ergon/bin/ergon" scan Examples/Timesheet
+      # A Release build of the Sandboxed fixture, signed ad hoc with hardened runtime and the App
+      # Sandbox: the container socket path is longer than sun_path, `mcp` still serves a read,
+      # receipts land in the container, and `ergon catalog register` and `ergon verify` work.
+      # The app is never opened here (`--gui` does that locally) and no write is called.
+      - name: Signed sandboxed app end to end
+        run: ./scripts/sandbox-check.sh "$(swift build --package-path Tools --show-bin-path)/ergon"
       - name: Real Ergon folders untouched
         run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"
