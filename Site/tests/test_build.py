@@ -145,3 +145,30 @@ class SiteTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SearchTests(unittest.TestCase):
+    def test_each_heading_is_one_entry_with_the_text_under_it(self):
+        body = '<h1 id="t">Title</h1>\n<p>Intro &amp; more.</p>\n<h2 id="a-b">A <code>b</code></h2>\n<p>Under a.</p><pre><code>ergon log --since 2h</code></pre>'
+        entries = build.search_entries("page.html", "Title", body)
+        self.assertEqual(
+            entries,
+            [
+                {"u": "page.html#t", "t": "Title", "h": "Title", "x": "Intro & more."},
+                {"u": "page.html#a-b", "t": "Title", "h": "A b", "x": "Under a. ergon log --since 2h"},
+            ],
+        )
+
+    def test_the_built_site_has_an_index_that_covers_every_page(self):
+        import json, tempfile
+        config = build.load_config()
+        with tempfile.TemporaryDirectory() as out:
+            out = Path(out) / "site"
+            build.build(config, build.REPO_ROOT, out)
+            script = (out / "search-index.js").read_text(encoding="utf-8")
+            self.assertTrue(script.startswith("window.ERGON_SEARCH = ") and script.endswith(";\n"))
+            entries = json.loads(script[len("window.ERGON_SEARCH = "):-2].replace("<\\/", "</"))
+            pages = {entry["u"].split("#")[0] for entry in entries}
+            self.assertEqual(pages, {page["output"] for page in config["pages"]})
+            self.assertNotIn("</", script)
+            self.assertTrue((out / "search.js").is_file())
