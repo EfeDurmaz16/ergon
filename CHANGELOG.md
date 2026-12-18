@@ -14,6 +14,8 @@ First version meant for outside developers. Not tagged yet.
 - `--write` generates in-app approval: `<App> mcp` relays to the running app over a per-user Unix socket, and the app asks Approve or Deny. `--preview` adds a hook for the text of that prompt.
 - `ergon call` runs one read through the built app and prints the line that records its result as the example.
 - `ergon verify` calls every read with an example through an isolated `codex app-server` and compares the result by type and value. `--direct` skips Codex. `--repeat N --json` reports timings.
+- `ergon verify --writes` checks every write without running it: listed as a write, the approval and repeat rules from `ergon.json`, and refused with `app_not_running` while the app is closed. `--writes --live` walks Deny, Approve and a repeat in the open app with the developer pressing the buttons.
+- `ergon add --write` takes `--strong`, `--exactly-once` and `--repeatable`.
 - `ergon generate`, `ergon remove` and `ergon list` keep the generated files in step with `ergon.json` and refuse to overwrite hand-edited ones without `--force`.
 - `scripts/install.sh` builds the CLI from a checkout and installs it to `~/.local/bin` or a chosen prefix.
 

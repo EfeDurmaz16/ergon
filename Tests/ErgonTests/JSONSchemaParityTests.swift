@@ -49,6 +49,25 @@ struct JSONSchemaParityTests {
         #expect(schema.jsonSchema == apple, "ergon \(schema.jsonSchema.jsonString) apple \(apple.jsonString)")
     }
 
+    /// Pins the one known difference on macOS 26, so a change in either encoder shows up in CI.
+    /// Everything except string choices must still match.
+    @available(macOS 26.0, iOS 26.1, *)
+    @Test(.enabled(if: !plainEnumEncoder, "only macOS 26 encodes choices as anyOf"))
+    func onMacOS26OnlyChoicesDiffer() throws {
+        let plain = ErgonSchema.object(name: "plain", properties: [
+            SchemaProperty(name: "text", description: "Value", schema: .string(oneOf: [])),
+            SchemaProperty(name: "nr", description: "range", schema: .number(minimum: 0.5, maximum: 2)),
+            SchemaProperty(name: "ir", description: "int range", schema: .integer(minimum: 1, maximum: 9), isOptional: true),
+            SchemaProperty(name: "list", description: "L", schema: .array(of: .string(oneOf: []))),
+        ])
+        #expect(plain.jsonSchema == (try encoded(plain)))
+        let choice = ErgonSchema.object(name: "choice", properties: [
+            SchemaProperty(name: "pick", description: "Pick", schema: .string(oneOf: ["a", "b"])),
+        ])
+        let apple = try encoded(choice).jsonString
+        #expect(apple.contains("anyOf") && !choice.jsonSchema.jsonString.contains("anyOf"))
+    }
+
     @available(macOS 26.0, iOS 26.1, *)
     @Test func matchesTheCatalogForEveryBundledDynamicTool() throws {
         let toolsets = ErgonToolkit.allToolsets()

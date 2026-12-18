@@ -5,11 +5,17 @@ import ErgonVerify
 import Foundation
 
 func runVerify(_ arguments: [String]) async {
-    let options = parse(arguments, flags: ["--direct", "--json"],
+    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes"],
                         values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
+
+        if options.flags.contains("--writes") {
+            await runVerifyWrites(options, workspace, manifest)
+        } else if options.flags.contains("--live") {
+            fail("--live belongs to --writes: `ergon verify --writes --live`.", code: 64)
+        }
 
         var cases: [VerifyCase] = []
         if let tool = options.values["--tool"] {
@@ -72,6 +78,60 @@ func runVerify(_ arguments: [String]) async {
         fail(failure.description)
     } catch let error as AddError {
         fail(error.description)
+    } catch {
+        fail("verify failed: \(error)", code: 70)
+    }
+}
+
+/// `ergon verify --writes`: what each write promises, checked without running any of them.
+/// With `--live`, each write with an example is walked through Deny, Approve and a repeat in the
+/// running app, with the developer at the prompt. Nothing here approves a write.
+private func runVerifyWrites(_ options: Options, _ workspace: Workspace, _ manifest: ErgonManifest?) async -> Never {
+    guard let manifest else { fail("No ergon.json in \(workspace.root). --writes checks the writes it lists.") }
+    let plan = VerifyPlan(manifest)
+    guard !plan.writes.isEmpty else { fail("Nothing to verify: ergon.json selects no write.") }
+    let binary = appBinary(options, workspace, manifest)
+    let command = [binary, "mcp"]
+    let live = options.flags.contains("--live")
+    let json = options.flags.contains("--json")
+    @Sendable func say(_ line: String) { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+    do {
+        let results: [WriteCheckResult]
+        if live {
+            let walked = plan.writes.filter { $0.expected != nil }.map(\.tool)
+            say("This runs each of these writes once in the open \(manifest.app), on its real data: "
+                + (walked.isEmpty ? "none (no write has an example)" : walked.joined(separator: ", ")) + ".")
+            say("You press Deny, then Approve, when \(manifest.app) asks. Nothing is approved for you.")
+            if !options.flags.contains("--yes") {
+                say("Type yes to continue:")
+                guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { fail("Stopped. Nothing was called.") }
+            }
+            results = try await verifyWritesLive(command: command, writes: plan.writes, app: manifest.app) { say($0) }
+        } else {
+            results = try await verifyWritesClosed(command: command, writes: plan.writes, reads: plan.reads)
+        }
+        if json {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            print(String(decoding: try encoder.encode(results), as: UTF8.self))
+        } else {
+            print("Path: " + (live ? "the running app, approved by you" : "direct MCP over stdio with the app closed; no write is run"))
+            print("Server: \(command.joined(separator: " "))")
+            for result in results {
+                let mark = result.verified ? "verified" : result.failure == nil ? "skipped" : "FAILED"
+                print("\(mark)\t\(result.tool)")
+                for check in result.checks { print("\tok: \(check)") }
+                if let failure = result.failure { print("\t\(failure.description)") }
+                for warning in result.warnings { print("\twarning: \(warning)") }
+            }
+            print("\(results.filter(\.verified).count)/\(results.count) writes verified.")
+            if !live {
+                print("This proves the listing and the refusal. To see Deny, Approve and the duplicate rule in the open app, run `ergon verify --writes --live`.")
+            }
+        }
+        exit(results.contains { $0.failure != nil } || !results.contains(where: \.verified) ? 1 : 0)
+    } catch let failure as VerifyFailure {
+        fail(failure.description)
     } catch {
         fail("verify failed: \(error)", code: 70)
     }
