@@ -5,6 +5,7 @@ import AppKit
 
 /// The app's menu command cannot run right now. Nothing was done and nobody was asked.
 public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConvertible {
+    /// Why the command cannot run.
     public enum Cause: String, Sendable, Equatable {
         /// The main menu has no item at that path.
         case missing
@@ -21,12 +22,15 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
         case needsFocus
     }
 
+    /// Why the command cannot run.
     public let cause: Cause
     /// The path as the user reads it, such as `Text > Sort Lines`.
     public let command: String
 
+    /// The refusal code a client sees: `command_unavailable`.
     public var code: String { "command_unavailable" }
 
+    /// One sentence for the client that says why, and what to do.
     public var reason: String {
         switch cause {
         case .missing: "The menu has no command \(command)."
@@ -52,11 +56,13 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
 /// command that acts on a document.
 @MainActor
 public struct ErgonMenuCommand {
+    /// The menu item found at the path.
     public let item: NSMenuItem
     /// What the action is sent to. Nil when nothing handles it.
     public let target: AnyObject?
     /// The window the command acts in, when it goes through a window's responder chain.
     public let window: NSWindow?
+    /// Whether the app enables the item now, as its menu would.
     public let isEnabled: Bool
 
     /// The titles joined the way the user reads them.

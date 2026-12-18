@@ -358,6 +358,8 @@ A prompt nobody answers closes as deny after `timeout`.
         await WriteAlert.confirm(approval, attachedTo: NSApp.mainWindow)
     }
 
+- `static func appName(info: [String : Any] = Bundle.main.infoDictionary ?? [:], process: String = ProcessInfo.processInfo.processName) -> String`  
+  The name the person knows this app by: its display name, else its bundle name, else the name of the process. Invisible characters are escaped and it is at most 60 characters.
 - `@MainActor static func confirm(_ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(), timeout: Duration = .seconds(300)) async -> Bool`
 - `static func requester(named name: String? = MCPCaller.name) -> String`  
   Who the prompt says is asking. With several clients connected, the user should see which one this is: the name the client gave in `initialize`, shown as its own claim, with invisible characters escaped and at most 40 characters. "An AI client" when it gave none.

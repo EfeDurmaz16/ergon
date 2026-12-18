@@ -2,7 +2,7 @@
 
 Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.
 
-![A recorded run of ergon init on the Timesheet example: scan, add, build, first call, verify through Codex, catalog](docs/images/init-demo.svg)
+![A recorded run of ergon init --example in an empty folder: it writes a small app, scans it, adds one read, builds, calls it and verifies.](docs/images/init-demo.svg)
 
 **Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
@@ -84,7 +84,7 @@ cd ergon
 ./scripts/install.sh
 ```
 
-The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and took 256 s on our Mac. It is the slowest step of a first run; after it, `ergon init` is one command.
+The script builds `Tools/` with optimization (`-c debug -Xswiftc -O`) and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and the whole install took 99 s on our Mac ([measurements](docs/reports/2026-12-19-install-time.md)). It is the slowest step of a first run; after it, `ergon init` is one command.
 
 Keep the checkout. Until a release is tagged, `ergon init --ergon-path <checkout>` (or `ergon add --ergon-path`) points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
 

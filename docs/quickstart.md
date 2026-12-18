@@ -21,7 +21,7 @@ export PATH="$HOME/.local/bin:$PATH"   # with --prefix DIR: export PATH="DIR/bin
 ergon --version
 ```
 
-The script builds `Tools/` in release mode and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
+The script builds `Tools/` with optimization (`-c debug -Xswiftc -O`) and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
 
 Keep this checkout. Your app's `Package.swift` will point at it until a release is tagged.
 
