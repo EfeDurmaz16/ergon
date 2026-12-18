@@ -220,7 +220,9 @@ struct TypeCoverageTests {
         }
     }
 
-    private func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
+    private func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) { try Self.run(executable, arguments) }
+
+    static func run(_ executable: String, _ arguments: [String]) throws -> (status: Int32, output: String) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
