@@ -28,10 +28,8 @@ extension Workspace {
         let quote = ReportRenderer.shellQuoted
         var (parts, notes) = xcodeOptions(project: project, target: name)
         if let signing = xcodeSigning(project: project, target: name) {
-            // Only the app target's bundle id changes: other targets (Pods, extensions) expand
-            // ERGON_BUNDLE_SUFFIX_<their name> to nothing and keep their own.
-            parts += [quote("PRODUCT_BUNDLE_IDENTIFIER=$(inherited)$(ERGON_BUNDLE_SUFFIX_$(TARGET_NAME:c99extidentifier))"),
-                      "ERGON_BUNDLE_SUFFIX_" + c99Identifier(name) + "=.ergon-test", "CODE_SIGNING_ALLOWED=NO"]
+            parts += xcodeTestBundleIDs(signing, target: name)
+            parts.append("CODE_SIGNING_ALLOWED=NO")
             let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
             notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
         }
@@ -169,7 +167,7 @@ extension Workspace {
 
     /// Why the app target does not build and run with the default signing, and its bundle id,
     /// or nil when it does.
-    func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?)? {
+    func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?, others: [String: String])? {
         guard let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
         var reasons: [String] = []
@@ -186,7 +184,7 @@ extension Workspace {
             reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
         }
         guard !reasons.isEmpty else { return nil }
-        return (reasons.joined(separator: ", and "), info.bundleID)
+        return (reasons.joined(separator: ", and "), info.bundleID, info.otherBundleIDs)
     }
 
     /// Inside `xcodeBuildFolder`: where the build line resolves Swift packages.
@@ -214,6 +212,21 @@ extension Workspace {
         let checkouts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
         guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
         return (xcodeOptions(project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
+    }
+
+    /// Build settings that give the app target a test bundle id. Each target reads
+    /// ERGON_BUNDLE_ID_<its name>, and keeps its own id when that is not set (Pods, packages).
+    /// Targets whose id starts with the app's (extensions, login items) move under the test id
+    /// too, because Xcode refuses to embed a bundle whose id does not start with the app's.
+    func xcodeTestBundleIDs(_ signing: (reason: String, bundleID: String?, others: [String: String]), target name: String) -> [String] {
+        guard let app = signing.bundleID else { return [] }
+        let quote = ReportRenderer.shellQuoted
+        var parts = [quote("PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))"),
+                     quote("ERGON_BUNDLE_ID_\(c99Identifier(name))=\(app).ergon-test")]
+        for (other, id) in signing.others.sorted(by: { $0.key < $1.key }) where id.hasPrefix(app + ".") {
+            parts.append(quote("ERGON_BUNDLE_ID_\(c99Identifier(other))=\(app).ergon-test\(id.dropFirst(app.count))"))
+        }
+        return parts
     }
 
     /// Xcode's `c99extidentifier`: letters, digits and underscores, not starting with a digit.
@@ -268,11 +281,13 @@ extension Workspace {
             }
             chosen = match
         } else {
-            guard targets.count == 1 else {
+            // A login item or helper app that another app target embeds is never the one meant.
+            let main = targets.filter { !$0.isHelper }
+            guard main.count == 1 else {
                 throw AddError(targets.isEmpty ? "\(project) has no macOS app target."
                     : "Pass --target <name>. App targets in \(project): \(targets.map(\.name).joined(separator: ", "))")
             }
-            chosen = targets[0]
+            chosen = main[0]
         }
         if let sdk = chosen.sdk, sdk != "macosx" {
             throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
@@ -311,7 +326,7 @@ extension Workspace {
 
     /// The project.pbxproj change for an Xcode app target, or nil for SwiftPM and plain folders.
     func xcodeProjectChange(_ manifest: ErgonManifest, active: Bool, actionsPath: String, entryPath: String) throws
-        -> (path: String, text: String, note: String)?
+        -> (path: String, text: String, note: String, ownsFrameworksPhase: Bool)?
     {
         guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let pbxproj = project + "/project.pbxproj"
@@ -322,11 +337,13 @@ extension Workspace {
         var generated = [actionsPath]
         if manifest.entry?.style == .attribute { generated.append(entryPath) }
         let edit = XcodeProjectEdit(targetName: name, dependency: manifest.ergon,
-                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject))
+                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject),
+                                    ownsFrameworksPhase: manifest.target.addedFrameworksPhase == true)
         let projectName = ((project as NSString).lastPathComponent as NSString).deletingPathExtension
         let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: folder, projectName: projectName)
-        return (pbxproj, edited, active
+        return (pbxproj, edited.text, active
             ? "Adds the ergon package, links ErgonMCP to \(name), and puts the generated files in its Sources phase."
-            : "Takes the ergon package and the generated files out of \(name) because no actions are left.")
+            : "Takes the ergon package and the generated files out of \(name) because no actions are left.",
+            edited.ownsFrameworksPhase)
     }
 }

@@ -1,0 +1,249 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 55;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0D6B15DE39BE8BED9A2CBCF0 /* TuistBundle+Tuisted.swift in Sources */ = {isa = PBXBuildFile; fileRef = B317565FDAD92955957D8D8C /* TuistBundle+Tuisted.swift */; };
+		B25214E20C14FA7139C0CA93 /* Initials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61611DBDFECD5DB7D17ADB9F /* Initials.swift */; };
+		D0F5FF0706081B60E3820B8F /* TuistedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C389FC3BCCACCE4955047629 /* TuistedApp.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		61611DBDFECD5DB7D17ADB9F /* Initials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Initials.swift; sourceTree = "<group>"; };
+		8F01BDAF2D6517E90717A5B3 /* Tuisted.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tuisted.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9A09DBCE228F9175826EC0BD /* Tuisted-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = "Tuisted-Info.plist"; sourceTree = "<group>"; };
+		B317565FDAD92955957D8D8C /* TuistBundle+Tuisted.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "TuistBundle+Tuisted.swift"; sourceTree = "<group>"; };
+		C389FC3BCCACCE4955047629 /* TuistedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TuistedApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		20343BE0236487EC0F8463D2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0D35881E08D5422FEDEFB276 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8F01BDAF2D6517E90717A5B3 /* Tuisted.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		3F7013A69D95C770CBD4C44A /* Derived/InfoPlists */ = {
+			isa = PBXGroup;
+			children = (
+				9A09DBCE228F9175826EC0BD /* Tuisted-Info.plist */,
+			);
+			path = Derived/InfoPlists;
+			sourceTree = "<group>";
+		};
+		42AB7FF9AEC49070A37522F2 /* Derived */ = {
+			isa = PBXGroup;
+			children = (
+				3F7013A69D95C770CBD4C44A /* Derived/InfoPlists */,
+				9CB148E1376AF6381D79D2D0 /* Derived/Sources */,
+			);
+			name = Derived;
+			sourceTree = "<group>";
+		};
+		961FB2D9F07964AEC162A779 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				E816DC981F2DFADDE8FE2510 /* Sources */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		9CB148E1376AF6381D79D2D0 /* Derived/Sources */ = {
+			isa = PBXGroup;
+			children = (
+				B317565FDAD92955957D8D8C /* TuistBundle+Tuisted.swift */,
+			);
+			path = Derived/Sources;
+			sourceTree = "<group>";
+		};
+		D25F86250B973FB205A3483E /* Project */ = {
+			isa = PBXGroup;
+			children = (
+				961FB2D9F07964AEC162A779 /* App */,
+			);
+			name = Project;
+			sourceTree = "<group>";
+		};
+		DBAF81F349CF30026EACA889 = {
+			isa = PBXGroup;
+			children = (
+				D25F86250B973FB205A3483E /* Project */,
+				42AB7FF9AEC49070A37522F2 /* Derived */,
+				0D35881E08D5422FEDEFB276 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E816DC981F2DFADDE8FE2510 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				C389FC3BCCACCE4955047629 /* TuistedApp.swift */,
+				61611DBDFECD5DB7D17ADB9F /* Initials.swift */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		234FA19B047738ACA254C51E /* Tuisted */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DB31CE37BD0ABE2B8893A8B9 /* Build configuration list for PBXNativeTarget "Tuisted" */;
+			buildPhases = (
+				0050ED9C2C8C3DBE46455DE9 /* Sources */,
+				766091DBC7983F227A30B7B7 /* Resources */,
+				20343BE0236487EC0F8463D2 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Tuisted;
+			packageProductDependencies = (
+			);
+			productName = Tuisted;
+			productReference = 8F01BDAF2D6517E90717A5B3 /* Tuisted.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		95E69AC425A2CB44B4467697 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 344FD5864088EE9898E6EFC5 /* Build configuration list for PBXProject "Tuisted" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = DBAF81F349CF30026EACA889;
+			productRefGroup = 0D35881E08D5422FEDEFB276 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				234FA19B047738ACA254C51E /* Tuisted */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		766091DBC7983F227A30B7B7 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0050ED9C2C8C3DBE46455DE9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0F5FF0706081B60E3820B8F /* TuistedApp.swift in Sources */,
+				B25214E20C14FA7139C0CA93 /* Initials.swift in Sources */,
+				0D6B15DE39BE8BED9A2CBCF0 /* TuistBundle+Tuisted.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		558D8F6FF3454CF04A70490A /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		734BCCD0398276A0662120FE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = "Derived/InfoPlists/Tuisted-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Tuisted;
+				PRODUCT_NAME = Tuisted;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		C4C3EB3323DC80772093518B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		E18DBE2E3CAA3753EE649CBC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				INFOPLIST_FILE = "Derived/InfoPlists/Tuisted-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Tuisted;
+				PRODUCT_NAME = Tuisted;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		344FD5864088EE9898E6EFC5 /* Build configuration list for PBXProject "Tuisted" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C4C3EB3323DC80772093518B /* Debug */,
+				558D8F6FF3454CF04A70490A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DB31CE37BD0ABE2B8893A8B9 /* Build configuration list for PBXNativeTarget "Tuisted" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				734BCCD0398276A0662120FE /* Debug */,
+				E18DBE2E3CAA3753EE649CBC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 95E69AC425A2CB44B4467697 /* Project object */;
+}
