@@ -39,6 +39,10 @@ extension MCPServer {
     /// name with `serveOverSocket`, and only relays bytes. The app then owns the tools, the
     /// approval prompt and the receipts, and `actions` is never evaluated here. If the app is not
     /// running, `whenAppIsClosed` decides what this process serves, and stderr says which.
+    ///
+    /// `ERGON_LOCAL=1` in the environment skips the running app and serves reads only from this
+    /// process, so tooling such as `ergon verify` checks the binding without touching the user's
+    /// open app. Writes are never served that way.
     public nonisolated static func serveIfRequested(
         name: String,
         actions: @autoclosure () -> [DynamicTool],
@@ -61,7 +65,10 @@ extension MCPServer {
         var writes = writes
         var unavailable: String?
         #if canImport(Darwin)
-        if let liveSocket, options.isEmpty {
+        if liveSocket != nil, options.isEmpty, ProcessInfo.processInfo.environment["ERGON_LOCAL"] == "1" {
+            writes = []
+            note("ERGON_LOCAL=1: not relaying to the running \(name) app. Serving reads only from this process.")
+        } else if let liveSocket, options.isEmpty {
             do {
                 let path = try LiveSocket.path(for: liveSocket)
                 var reason = "\(name) is not running. Open it and try again."

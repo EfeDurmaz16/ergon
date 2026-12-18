@@ -15,7 +15,9 @@ public enum WriteAlert {
     public static func confirm(
         _ approval: Approval, attachedTo window: NSWindow?, requester: String = "An AI client"
     ) async -> Bool {
-        guard !Task.isCancelled, let window = window ?? NSApp.mainWindow ?? NSApp.keyWindow else { return false }
+        // An app launched from a terminal may have no key or main window until it is activated.
+        let visible = NSApp.orderedWindows.first { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }
+        guard !Task.isCancelled, let window = window ?? NSApp.keyWindow ?? NSApp.mainWindow ?? visible else { return false }
         let prompt = Prompt(approval, requester: requester)
         return await withTaskCancellationHandler {
             await prompt.present(on: window)
