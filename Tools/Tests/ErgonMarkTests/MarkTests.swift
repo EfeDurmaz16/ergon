@@ -19,13 +19,17 @@ import Testing
                 == Mark(effect: .write, strong: true, receiver: "current", context: "selection"))
         #expect(try Mark.parse("// @ErgonAction(.read, receiver: .hook)").get() == Mark(effect: .read, receiver: "hook"))
         #expect(try Mark.parse("// @ErgonAction(.read, acceptEffect: true)").get() == Mark(effect: .read, acceptEffect: true))
+        #expect(
+            try Mark.parse("// @ErgonAction(.write, receiver: .current, showChanges: true)").get()
+                == Mark(effect: .write, receiver: "current", showChanges: true))
+        #expect(try Mark.parse("// @ErgonAction(.write, showChanges: false)").get().showChanges == false)
     }
 
     @Test(arguments: [
         "// @ErgonAction", "// @ErgonAction()", "// @ErgonAction(read)", "// @ErgonAction(.read, .write)",
         #"// @ErgonAction(.read, name: "a\(b)")"#, #"// @ErgonAction(.read, name: "")"#,
         #"// @ErgonAction(.read, title: "x")"#, "// @ErgonAction(.read, strong: true)", "// @ErgonAction(.read, context: .selection)",
-        "// @ErgonAction(.write, strong: yes)", "// @ErgonAction(.write, acceptEffect: true)", "// @ErgonAction(.read, acceptEffect: false)", "// @ErgonAction(.write, receiver: .front)", "// @ErgonAction(.write, strong: true, strong: false)", "// @ErgonAction(.read) and more", #"// @ErgonAction(.read name: "x")"#,
+        "// @ErgonAction(.write, strong: yes)", "// @ErgonAction(.read, showChanges: true)", "// @ErgonAction(.write, showChanges: maybe)", "// @ErgonAction(.write, acceptEffect: true)", "// @ErgonAction(.read, acceptEffect: false)", "// @ErgonAction(.write, receiver: .front)", "// @ErgonAction(.write, strong: true, strong: false)", "// @ErgonAction(.read) and more", #"// @ErgonAction(.read name: "x")"#,
     ])
     func aMarkThatDoesNotSayExactlyWhatItMeansIsRefused(line: String) {
         #expect(throws: Mark.Failure.self) { try Mark.parse(line).get() }

@@ -9,7 +9,7 @@ You need:
 
 Machine time is about 5 minutes: on our Mac the CLI build took 268 s, the app build 15 s and `ergon verify` 5 s. Reading along takes 15 to 20 minutes the first time.
 
-This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md).
+This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
 ## 1. Install the `ergon` command
 

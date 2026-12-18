@@ -269,6 +269,9 @@ public struct BindingIssue: Codable, Sendable, Equatable {
     public var subject: String
     public var message: String
     public var fix: String
+    /// Swift to paste that makes the candidate bindable, when the fix can be written from the
+    /// signature alone. `<#...#>` marks the one spot the developer fills in.
+    public var suggestion: String? = nil
 }
 
 public struct EffectHint: Codable, Sendable, Equatable, Hashable {
