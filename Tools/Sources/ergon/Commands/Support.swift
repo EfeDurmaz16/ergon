@@ -17,10 +17,11 @@ usage:
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--direct] [--repeat N] [--json]
-  ergon catalog list
+  ergon catalog list [--json]
   ergon catalog register <app binary> [app arguments...]
-  ergon catalog allow <app-id> [--writes] [--only tool]...
-  ergon catalog deny <app-id>
+  ergon catalog register --server <app-id> <server binary> [server arguments...]
+  ergon catalog allow <app-id> [--client name] [--writes] [--only tool]...
+  ergon catalog deny <app-id> [--client name]
   ergon catalog mcp
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
@@ -43,14 +44,18 @@ usage:
             the result with the expected JSON. --direct speaks MCP to the app itself instead.
 
   catalog   The apps on this Mac that a client may reach through one MCP entry.
+            list      registered apps, their tools and grants. --json: see docs/local-catalog.md.
             register  runs `<binary> mcp [app arguments] --register`; the app writes its own entry.
                       Apps built with Ergon also register themselves when they launch.
+                      --server lists any stdio MCP server's tools and writes its entry as <app-id>.
             allow     lets `catalog mcp` serve the app's registered reads (and writes with --writes),
                       or only the named tools. New apps are not allowed until you run this.
-            deny      removes the app's grant. Its next call fails.
-            mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>.
-                      Each call goes to that app's own `mcp`, which checks its inputs and asks in
-                      the app before a write. Configure your client with this one entry.
+                      --client limits the grant to one client by the name it sends (codex, claude):
+                      a visibility preference, not a security boundary.
+            deny      removes the app's grants, or one client's. Its next call fails.
+            mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
+                      plus ergon_apps. Each call goes to that app's own `mcp`, which checks its
+                      inputs and asks in the app before a write. Configure your client once.
             The catalog lives in ~/Library/Application Support/Ergon/Catalog, or $ERGON_CATALOG_DIR.
 
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
@@ -141,11 +146,13 @@ func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonMani
             fail("`swift build --show-bin-path` failed in \(workspace.root).")
         }
         binary = bin + "/" + name
+    } else if let manifest, let built = workspace.xcodeBinary(manifest) {
+        binary = built
     } else {
         fail("Pass --binary <path to the built app executable>.", code: 64)
     }
     guard FileManager.default.isExecutableFile(atPath: binary) else {
-        fail("No built app at \(binary). Build it first (swift build).")
+        fail("No built app at \(binary). Build it first (\(manifest.flatMap(workspace.xcodeBuildCommand) ?? "swift build")).")
     }
     return binary
 }

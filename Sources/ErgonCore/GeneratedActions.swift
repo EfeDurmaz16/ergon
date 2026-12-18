@@ -94,7 +94,8 @@ extension DynamicTool {
     }
 
     package static func encode<Output: ActionOutput>(_ output: Output, approved: Bool) throws -> String {
-        if let text = output as? String { return text }
+        // A plain String is the text itself. `String?` is JSON, so `"null"` and `null` stay apart.
+        if !(Output.self is OptionalOutput.Type), let text = output as? String { return text }
         do {
             let bytes = try JSONEncoder().encode(output)
             return String(decoding: bytes, as: UTF8.self)

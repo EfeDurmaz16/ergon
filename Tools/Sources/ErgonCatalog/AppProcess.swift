@@ -19,6 +19,9 @@ final class AppProcess: @unchecked Sendable {
     private var ended: String?
     /// The descriptors from the app's last `tools/list`, by tool name.
     private var listed: [String: JSON]?
+    /// From the app's `initialize` reply.
+    private(set) var serverName: String?
+    private(set) var sdkVersion: String?
 
     init(app: AllowedApp, environment: [String: String]) {
         self.app = app
@@ -41,6 +44,10 @@ final class AppProcess: @unchecked Sendable {
                 "clientInfo": ["name": "ergon-catalog", "version": "1"],
             ], timeout: timeout)
         guard reply["result"] != nil else { throw AppProcessError("\(app.name) refused initialize: \(reply.compactText)") }
+        lock.withLock {
+            serverName = reply["result"]?["serverInfo"]?["name"]?.stringValue
+            sdkVersion = reply["result"]?["_meta"]?["dev.ergon/sdk"]?["version"]?.stringValue
+        }
         do {
             try process.send(["jsonrpc": "2.0", "method": "notifications/initialized"])
         } catch {

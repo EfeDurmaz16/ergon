@@ -32,12 +32,18 @@ extension CodeGenerator {
                 return OutputPlan(style: .wrapEach(wrapper), swiftType: "[\(wrapper)]")
             }
         case .enumeration(_, "string", _): return OutputPlan(style: .rawValue, swiftType: "String")
+        case let .optional(wrapped):
+            // `nil` is JSON null. Only scalars and arrays of them: a wrapper or raw value would need a map.
+            if let scalar = scalar(wrapped) { return OutputPlan(style: .direct, swiftType: scalar + "?") }
+            if case let .array(element) = wrapped, let scalar = scalar(element) {
+                return OutputPlan(style: .direct, swiftType: "[\(scalar)]?")
+            }
         case let .object(name, properties), let .entity(name, properties):
             let wrapper = try makeWrapper(name, properties, wrappers: &wrappers)
             return OutputPlan(style: .wrap(wrapper), swiftType: wrapper)
         default: break
         }
-        throw NotGeneratable(description: "the result is \(type.shortDescription); this version returns String, Bool, Int, Double, arrays of them, String enums, and structs of those")
+        throw NotGeneratable(description: "the result is \(type.shortDescription); this version returns String, Bool, Int, Double, arrays of them, optionals of those, String enums, and structs")
     }
 
     /// A private copy of the developer's type that describes its own JSON shape, so their type is

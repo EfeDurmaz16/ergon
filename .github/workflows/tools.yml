@@ -27,6 +27,9 @@ jobs:
       - run: swift build --package-path Tools
       # The Codex tests use a fake codex written in Python, never the real CLI.
       - run: swift test --package-path Tools
+      # Builds the Xcode fixture projects after `ergon add` with xcodebuild and the real ErgonMCP.
+      - name: Build Xcode fixtures with ErgonMCP
+        run: ERGON_XCODEBUILD_TESTS=1 swift test --package-path Tools --filter XcodeBuildTests
       - name: Install with the documented script
         run: |
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"

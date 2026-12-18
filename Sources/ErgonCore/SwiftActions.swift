@@ -47,6 +47,21 @@ extension Array: ActionOutput where Element: ActionOutput {
     }
 }
 
+/// A result that may be missing, such as `String?`. `nil` is JSON `null`; the schema allows it.
+extension Optional: ActionOutput where Wrapped: ActionOutput {
+    public static var actionOutputSchema: JSONValue {
+        guard case .object(var fields) = Wrapped.actionOutputSchema, case .string(let type)? = fields["type"] else {
+            return .object(["anyOf": .array([Wrapped.actionOutputSchema, .object(["type": .string("null")])])])
+        }
+        fields["type"] = .array([.string(type), .string("null")])
+        return .object(fields)
+    }
+}
+
+/// Marks `Optional` so encoding can tell `String?` from `String` after a dynamic cast.
+protocol OptionalOutput {}
+extension Optional: OptionalOutput {}
+
 /// A list of one input type, such as `[String]`. Every element must decode, or the list is rejected.
 extension Array: ActionInput where Element: ActionInput {
     public static var actionInputSchema: ErgonSchema { .array(of: Element.actionInputSchema) }
@@ -192,7 +207,7 @@ extension DynamicTool {
                 preview: { preview?(input) ?? ActionPreview(title: name, detail: arguments.jsonString) },
                 execute: {
                     let output = try await run(input)
-                    if let text = output as? String { return text }
+                    if !(Output.self is OptionalOutput.Type), let text = output as? String { return text }
                     do {
                         let bytes = try JSONEncoder().encode(output)
                         if case .object(let fields) = Output.actionOutputSchema, fields["type"] == .string("string") {

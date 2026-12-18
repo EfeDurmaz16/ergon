@@ -1,4 +1,25 @@
-# One Codex entry, two Ergon apps
+# One Codex entry, three apps
+
+## Three apps in one open session ([three_apps.py](three_apps.py))
+
+One `codex app-server` session stayed open while apps were added, allowed and denied. Config: [three-apps-config.toml](three-apps-config.toml), with `features.mcp_tool_list_changed = true`. Results: [three-apps.json](three-apps.json), frames: [three-apps-transcript.jsonl](three-apps-transcript.jsonl). Config hash identical before and after.
+
+| Step | Codex lists | Call result |
+| --- | --- | --- |
+| Empty catalog | `ergon_apps` | |
+| Allow Timesheet | + `timesheet__hoursLogged` | `5` |
+| Register Maccy, not allowed | unchanged | `Unknown tool` |
+| Allow Maccy | + `maccy-testing__getClipboardItem` | `{"text":"İkinci uygulama: Maccy"}` |
+| `register --server coteditor`, `allow coteditor --client codex` | + `coteditor__countWords`, `coteditor__inspectLineEndings` | `Words: 4`, `LF: 1, CRLF: 1` |
+| `ergon_apps` | | three apps, tool counts, `running: false` |
+| `deny coteditor --client codex`, `allow coteditor --client claude` | CotEditor gone for Codex | `Unknown tool` |
+| `allow timesheet --writes` | + `timesheet__logMinutes` | `isError`: `Timesheet is not running. Open Timesheet to approve this write.` The timesheet file was not created; hours still `5`. |
+
+The write step is the headless denial: the app is closed, so nobody can approve, and Timesheet's own `mcp` refuses. No app window or approval panel was opened in any run. Timesheet's write comes from one `ergon add ... --write` on a `TimesheetLog.logMinutes` method added to the scratch copy for this proof. The CotEditor host is `Examples/CotEditor/Host`, a hand-written stdio server, built from the pinned upstream sources.
+
+[list-changed/](list-changed/) is the two-app run below with the same feature on: the open session lists Maccy after `allow` and drops it after `deny`.
+
+# Earlier: one Codex entry, two Ergon apps
 
 Record of a run on 2026-12-18, macOS 27.2.1, Codex CLI 0.172.0, branch `claude/project-thread-8w3z08-catalog`. All data is synthetic.
 
@@ -40,4 +61,4 @@ Pass resolved absolute paths. Paths in these files are replaced by `$PROOF` (the
 
 ## Not covered
 
-Claude Desktop (not launched), writes through the catalog (both tools are reads), a running GUI app, and whether Codex refreshes an open session on `notifications/tools/list_changed` (it did not show the new tool in session A; the call by name still worked).
+Claude Desktop (not launched), an approved write, and a running GUI app (so `running: true` and the open or quit restart were checked in unit tests only). Without `features.mcp_tool_list_changed`, Codex keeps an open session's first list; see [docs/local-catalog.md](../../../../docs/local-catalog.md#codex-and-toolslist_changed).
