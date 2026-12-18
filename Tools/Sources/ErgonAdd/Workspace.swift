@@ -108,8 +108,8 @@ public struct Workspace {
         }
         try checkInside(target.path)
         let app = target.name ?? (target.path as NSString).lastPathComponent
-        var manifest = ErgonManifest(version: ErgonManifest.currentVersion, app: app, target: target,
-                                     ergon: dependency, entry: nil, actions: [])
+        var manifest = ErgonManifest(version: ErgonManifest.currentVersion, app: app, clientName: clientConfigName(app),
+                                     target: target, ergon: dependency, entry: nil, actions: [])
         manifest.entry = try findEntry(manifest)
         return manifest
     }

@@ -174,7 +174,7 @@ private func appendElement(_ array: ArrayExprSyntax, _ element: String, in text:
 func addErgonDependency(_ text: String, targetName: String, dependency: ErgonManifest.Dependency) throws -> String {
     let source: String
     if let path = dependency.path {
-        source = ".package(path: \(literal(path)))"
+        source = ".package(name: \(literal(ErgonManifest.Dependency.localName)), path: \(literal(path)))"
     } else if let url = dependency.url {
         source = ".package(url: \(literal(url)), from: \(literal(dependency.from ?? "0.1.0")))"
     } else {
@@ -194,7 +194,13 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
         guard let array = dependencies.expression.as(ArrayExprSyntax.self) else {
             throw AddError("Package.swift `dependencies:` is not an array literal; add \(source) by hand.")
         }
-        if !array.elements.contains(where: { $0.trimmedDescription.contains(literal(key)) }) {
+        if let existing = array.elements.first(where: { $0.trimmedDescription.contains(literal(key)) }) {
+            // An earlier ergon wrote `.package(path:)`, whose identity is the folder name.
+            if dependency.path != nil, existing.expression.trimmedDescription == ".package(path: \(literal(key)))" {
+                edits.append((existing.expression.positionAfterSkippingLeadingTrivia.utf8Offset,
+                              existing.expression.endPositionBeforeTrailingTrivia.utf8Offset, source))
+            }
+        } else {
             edits.append(appendElement(array, source, in: text))
         }
     } else if let targets = package.arguments.first(where: { $0.label?.text == "targets" }), let label = targets.label {
@@ -215,7 +221,14 @@ func addErgonDependency(_ text: String, targetName: String, dependency: ErgonMan
         guard let array = dependencies.expression.as(ArrayExprSyntax.self) else {
             throw AddError("The \(targetName) `dependencies:` is not an array literal; add \(product) by hand.")
         }
-        if !array.elements.contains(where: { $0.trimmedDescription.contains("\"ErgonMCP\"") }) {
+        if let existing = array.elements.first(where: { $0.trimmedDescription.contains("\"ErgonMCP\"") }) {
+            // Point an older product line at the declared name.
+            if existing.expression.trimmedDescription.hasPrefix(".product(name: \"ErgonMCP\", package:"),
+               existing.expression.trimmedDescription != product {
+                edits.append((existing.expression.positionAfterSkippingLeadingTrivia.utf8Offset,
+                              existing.expression.endPositionBeforeTrailingTrivia.utf8Offset, product))
+            }
+        } else {
             edits.append(appendElement(array, product, in: text))
         }
     } else if let name = target.arguments.first(where: { $0.label?.text == "name" }) {

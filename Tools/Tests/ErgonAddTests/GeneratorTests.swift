@@ -59,13 +59,25 @@ private struct Fixture {
     let root: URL
     let ergon: URL
 
-    init() throws {
+    /// `ergonFolder` is the checkout's folder name. SwiftPM derives a path dependency's identity
+    /// from it, so tests use names other than `ergon`.
+    init(ergonFolder: String = "ergon") throws {
         base = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-add-\(UUID().uuidString)")
         root = base.appendingPathComponent("Timesheet")
-        ergon = base.appendingPathComponent("ergon")
+        ergon = base.appendingPathComponent(ergonFolder)
         let fm = FileManager.default
         try fm.createDirectory(at: root.appendingPathComponent("Sources/Timesheet"), withIntermediateDirectories: true)
         try fm.createDirectory(at: ergon.appendingPathComponent("Sources/ErgonMCP"), withIntermediateDirectories: true)
+        // A minimal package with the real package and product names, enough for SwiftPM to resolve.
+        try """
+        // swift-tools-version: 6.0
+        import PackageDescription
+        let package = Package(name: "Ergon", products: [.library(name: "ErgonMCP", targets: ["ErgonMCP"])],
+                              targets: [.target(name: "ErgonMCP")])
+
+        """.write(to: ergon.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try "public enum ErgonMCPStub {}\n".write(to: ergon.appendingPathComponent("Sources/ErgonMCP/Stub.swift"),
+                                                   atomically: true, encoding: .utf8)
         try write("Package.swift", packageSwift)
         try write("Sources/Timesheet/App.swift", appSwift)
         try write("Sources/Timesheet/Timesheet.swift", timesheetSwift)
@@ -159,12 +171,14 @@ struct GeneratorTests {
         #expect(fixture.read("Package.swift") == packageSwift
             .replacingOccurrences(of: "    targets: [\n        .executableTarget(name: \"Timesheet\")", with: """
                 dependencies: [
-                    .package(path: \(literal(ergonPath))),
+                    .package(name: "ergon", path: \(literal(ergonPath))),
                 ],
                 targets: [
                     .executableTarget(name: "Timesheet", dependencies: [.product(name: "ErgonMCP", package: "ergon")])
             """))
         #expect(manifest.actions.map(\.name) == ["hoursLogged", "invoiceTotal"])
+        #expect(manifest.clientName == "timesheet")
+        #expect(fixture.read("ergon.json")?.contains(#""clientName" : "timesheet""#) == true)
         #expect(manifest.entry == .init(style: .attribute, appType: "TimesheetApp", file: "Sources/Timesheet/App.swift"))
     }
 
@@ -314,5 +328,69 @@ struct SourceEditTests {
         let diff = unifiedDiff(old: "a\nb\nc\n", new: "a\nB\nc\n", path: "f")
         #expect(diff == "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n")
         #expect(unifiedDiff(old: "same\n", new: "same\n", path: "f").isEmpty)
+    }
+}
+
+@Suite("Client names and the ergon dependency")
+struct NamingTests {
+    @Test func clientNameIsKebabCase() {
+        #expect(clientConfigName("NotesDemo") == "notes-demo")
+        #expect(clientConfigName("Notes Demo") == "notes-demo")
+        #expect(clientConfigName("Maccy") == "maccy")
+        #expect(clientConfigName("MCPServer") == "mcp-server")
+        #expect(clientConfigName("Timesheet2Go") == "timesheet2-go")
+        #expect(clientConfigName("my_app") == "my_app")
+        #expect(clientConfigName("Café.App") == "caf-app")
+        #expect(clientConfigName("!!!") == "app")
+        #expect(clientConfigName(String(repeating: "Ab", count: 40)).count <= 32)
+    }
+
+    @Test func olderManifestsGainTheClientName() throws {
+        let text = #"{"version":1,"app":"NotesDemo","target":{"kind":"swiftpm","name":"NotesDemo","path":"Sources/NotesDemo"},"ergon":{"path":"/x/ergon-clients"},"actions":[]}"#
+        let manifest = try ErgonManifest.decode(text)
+        #expect(manifest.clientName == "notes-demo")
+        #expect(manifest.ergon.identity == "ergon")
+        #expect(manifest.receiptsFolder == "~/Library/Application Support/NotesDemo/Ergon")
+    }
+
+    @Test func olderPathDependencyIsRenamed() throws {
+        let old = """
+        let package = Package(
+            name: "A",
+            dependencies: [
+                .package(path: "/x/ergon-clients"),
+            ],
+            targets: [
+                .executableTarget(name: "A", dependencies: [.product(name: "ErgonMCP", package: "ergon-clients")]),
+            ]
+        )
+        """
+        let edited = try addErgonDependency(old, targetName: "A", dependency: .init(path: "/x/ergon-clients"))
+        #expect(edited == old
+            .replacingOccurrences(of: #".package(path: "/x/ergon-clients")"#, with: #".package(name: "ergon", path: "/x/ergon-clients")"#)
+            .replacingOccurrences(of: #"package: "ergon-clients")"#, with: #"package: "ergon")"#))
+        #expect(try addErgonDependency(edited, targetName: "A", dependency: .init(path: "/x/ergon-clients")) == edited)
+    }
+
+    /// SwiftPM itself must resolve `.product(package:)` against a checkout not named `ergon`.
+    @Test(.enabled(if: FileManager.default.isExecutableFile(atPath: "/usr/bin/swift")))
+    func dependencyResolvesWhateverTheCheckoutIsCalled() throws {
+        let fixture = try Fixture(ergonFolder: "Ergon-Clients_copy")
+        defer { fixture.cleanUp() }
+        try fixture.add(hoursID, .read)
+        #expect(fixture.read("Package.swift")?.contains(#".product(name: "ErgonMCP", package: "ergon")"#) == true)
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/swift")
+        process.arguments = ["package", "describe", "--type", "json"]
+        process.currentDirectoryURL = fixture.root
+        let errors = Pipe()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = errors
+        try process.run()
+        let stderr = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0, "\(stderr)")
+        #expect(!stderr.contains("unknown package"))
     }
 }

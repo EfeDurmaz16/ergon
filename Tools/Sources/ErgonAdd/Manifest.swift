@@ -12,6 +12,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     public var version: Int
     /// Name used for the MCP server and the receipt folder.
     public var app: String
+    /// The entry name in client configs (Codex `[mcp_servers.<name>]`, Claude Desktop
+    /// `mcpServers.<name>`). Always `clientConfigName(app)`; recorded so the file shows it.
+    public var clientName: String?
     public var target: TargetInfo
     public var ergon: Dependency
     /// How the app starts. Recorded at the first `ergon add` so later runs do not depend on
@@ -35,9 +38,16 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var url: String?
         public var from: String?
 
-        /// SwiftPM package identity used in `.product(name:package:)`.
+        /// The name a local checkout is declared under: `.package(name: "ergon", path: ...)`.
+        /// SwiftPM's identity for a path dependency is the folder name, lowercased, so a checkout
+        /// at /tmp/ergon-clients has identity `ergon-clients`. The `name:` label lets
+        /// `.product(package: "ergon")` resolve whatever the folder is called.
+        public static let localName = "ergon"
+
+        /// The `package:` argument of `.product(name: "ErgonMCP", package: ...)`.
         public var identity: String {
-            let source = path ?? url ?? "ergon"
+            if path != nil { return Self.localName }
+            let source = url ?? Self.localName
             var last = (source as NSString).lastPathComponent
             if last.hasSuffix(".git") { last = String(last.dropLast(4)) }
             return last.lowercased()
@@ -89,12 +99,50 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     }
 
     public static func decode(_ text: String) throws -> ErgonManifest {
-        let manifest = try JSONDecoder().decode(ErgonManifest.self, from: Data(text.utf8))
+        var manifest = try JSONDecoder().decode(ErgonManifest.self, from: Data(text.utf8))
         guard manifest.version == currentVersion else {
             throw AddError("ergon.json has version \(manifest.version); this ergon reads version \(currentVersion).")
         }
+        // One rule, never a hand-picked value: older files gain the field, edited ones are reset.
+        manifest.clientName = clientConfigName(manifest.app)
         return manifest
     }
+
+    /// The folder `MCPServer.serveIfRequested` writes receipts to by default. Mirrors
+    /// `MCPServer.receiptsURL` in ErgonMCP.
+    public var receiptsFolder: String {
+        let safe = app.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        return "~/Library/Application Support/\(safe.isEmpty ? "App" : safe)/Ergon"
+    }
+}
+
+/// The client config entry name for an app: its name in kebab case, such as `notes-demo` for
+/// `NotesDemo` or `Notes Demo`. Same fold as `resolveApp` in Connect/examples/clients/apps.ts
+/// (lowercase, runs of other characters become `-`), after splitting camel case into words, and
+/// the same limit: a letter or digit first, at most 32 of `a-z 0-9 _ -`.
+public func clientConfigName(_ app: String) -> String {
+    let characters = Array(app)
+    var spaced = ""
+    for (index, character) in characters.enumerated() {
+        if character.isUppercase, index > 0 {
+            let previous = characters[index - 1]
+            let next = index + 1 < characters.count ? characters[index + 1] : nil
+            if previous.isLowercase || previous.isNumber || (previous.isUppercase && next?.isLowercase == true) {
+                spaced.append("-")
+            }
+        }
+        spaced.append(character)
+    }
+    var folded = ""
+    for scalar in spaced.lowercased().unicodeScalars {
+        let allowed = (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") || scalar == "_" || scalar == "-"
+        if allowed { folded.unicodeScalars.append(scalar) }
+        else if !folded.hasSuffix("-") { folded.append("-") }
+    }
+    var name = String(folded.split(separator: "-", omittingEmptySubsequences: true).joined(separator: "-").prefix(32))
+    while name.hasSuffix("-") { name.removeLast() }
+    while let first = name.first, first == "_" { name.removeFirst() }
+    return name.isEmpty ? "app" : name
 }
 
 public struct AddError: Error, CustomStringConvertible, Equatable {
