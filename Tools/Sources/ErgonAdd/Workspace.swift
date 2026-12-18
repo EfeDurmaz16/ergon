@@ -23,11 +23,21 @@ public struct AddRequest: Sendable {
     public var ergonURL: String?
     public var ergonFrom: String?
     public var example: ErgonManifest.VerifyExample?
+    /// `--limit` values in the order given, each `input=spec`. A later one for the same input wins.
+    public var limits: [String]
+    /// `--check` (true), `--no-check` (false), or neither (keep what ergon.json has).
+    public var check: Bool?
+    /// `--preview` (true), `--no-preview` (false), or neither.
+    public var preview: Bool?
 
     public init(candidateID: String, name: String? = nil, effect: ErgonManifest.Action.Effect? = nil,
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
-                ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil) {
+                ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil,
+                limits: [String] = [], check: Bool? = nil, preview: Bool? = nil) {
         self.example = example
+        self.limits = limits
+        self.check = check
+        self.preview = preview
         self.candidateID = candidateID
         self.name = name
         self.effect = effect
@@ -171,8 +181,19 @@ public struct Workspace {
         }
         let existing = manifest.actions.first { $0.id == candidate.id }
         let description = request.description ?? existing?.description ?? defaultDescription(candidate, app: manifest.app)
+        var limits = existing?.limits ?? [:]
+        for item in request.limits {
+            let (input, limit) = try parseLimit(item, inputs: candidate.binding.inputs)
+            limits[input] = limit
+        }
+        if request.preview == true, effect != .write {
+            throw AddError("--preview is for writes: it sets the text of the approval sheet.")
+        }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
-                                          snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify)
+                                          snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
+                                          limits: limits.isEmpty ? nil : limits,
+                                          check: (request.check ?? existing?.check) == true ? true : nil,
+                                          preview: effect == .write && (request.preview ?? existing?.preview) == true ? true : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -235,6 +256,7 @@ public struct Workspace {
         }
 
         let active = !manifest.actions.isEmpty
+        let live = manifest.actions.contains { $0.effect == .write }
         var actionsText: String?
         if active {
             let report = try scan(manifest)
@@ -263,15 +285,16 @@ public struct Workspace {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
                 let generator = CodeGenerator(appName: manifest.app, targetModule: manifest.target.name)
-                change(entryPath, active ? generator.entryFile(appType: appType) : nil)
+                change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let edited = active ? removeMainAttribute(text, typeName: appType) : restoreMainAttribute(text, typeName: appType)
                 change(entry.file, edited, note: active
                     ? "@main moves from \(appType) to the generated ErgonEntry, which starts the MCP server for `\(manifest.app) mcp` and otherwise calls \(appType).main()."
                     : "@main goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
-                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil), note: active
-                    ? "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs."
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live), note: active
+                    ? (live ? "Three marked lines start the MCP server for `\(manifest.app) mcp` and, once the app has launched, serve its writes for approval."
+                        : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")
             }
         }

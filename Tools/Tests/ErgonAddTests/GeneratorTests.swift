@@ -18,7 +18,7 @@ let package = Package(
 
 """
 
-private let appSwift = """
+let appSwift = """
 import SwiftUI
 
 @main
@@ -51,11 +51,11 @@ struct Timesheet: Sendable {
 
 """
 
-private let hoursID = "Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)"
+let hoursID = "Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)"
 private let invoiceID = "Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)"
 
 /// A throwaway SwiftPM app and a fake ergon checkout, both in a temporary folder.
-private struct Fixture {
+struct Fixture {
     let base: URL
     let root: URL
     let ergon: URL
@@ -444,7 +444,7 @@ struct VerifyPlanTests {
 }
 
 /// Shaped like Maccy's `Get`: two defaulted parameters and an entity with URL fields.
-private let pickIntentSwift = """
+let pickIntentSwift = """
 import AppIntents
 
 struct Pick: AppIntent {

@@ -1,0 +1,326 @@
+import Foundation
+import Testing
+@testable import ErgonAdd
+@testable import ErgonScan
+import ErgonVerify
+
+let logSwift = """
+import Foundation
+
+enum Log {
+    /// Log minutes of work on a project.
+    static func logTime(project: String, minutes: Int, note: String = "") throws -> Double { 0 }
+}
+
+"""
+
+let logID = "Sources/Timesheet/Log.swift#Log.logTime(project:minutes:note:)"
+
+extension Fixture {
+    @discardableResult
+    func add(_ request: AddRequest) throws -> [FileChange] {
+        var request = request
+        request.ergonPath = ergon.path
+        let workspace = try self.workspace
+        let manifest = try workspace.add(request)
+        let changes = try workspace.plan(manifest)
+        try workspace.apply(changes, manifest: manifest)
+        return changes
+    }
+
+    func body(_ path: String) -> String? {
+        read(path).map { String($0.drop { $0 != "\n" }.dropFirst()) }
+    }
+}
+
+/// The generated files for a read plus a write with limits, a check and a preview. This is the
+/// shape built and run against the real ErgonMCP in the Timesheet proof.
+private let goldenWriteActions = #"""
+import ErgonMCP
+import Foundation
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// Actions selected in ergon.json, exposed by `Timesheet mcp`.
+enum ErgonActions {
+    static var all: [DynamicTool] {
+        var tools: [DynamicTool] = []
+        tools.append(
+            DynamicTool.read(
+                "hoursLogged", description: "Hours logged on a project, rounded to a quarter hour.",
+                inputs: [
+                    .input("project", String.self),
+                ],
+                run: { @MainActor (inputs: ActionInputs) async throws -> Double in
+                    let project: String = try inputs.required("project")
+                    return Timesheet.load().hoursLogged(on: project)
+                }
+            )
+        )
+        tools.append(
+            DynamicTool.approvalRequired(
+                "logTime", description: "Log minutes of work on a project.",
+                inputs: [
+                    .input("project", String.self, limits: InputLimits(minLength: 1, maxLength: 40)),
+                    .input("minutes", Int.self, limits: InputLimits(minimum: 1, maximum: 600)),
+                    .input("note", String.self, optional: true),
+                ],
+                preview: { inputs in
+                    // The runtime asks for a preview on the main thread. Anywhere else, use the plain one.
+                    guard Thread.isMainThread, let custom = (ErgonActions.self as Any) as? ErgonPreviewLogTime.Type else { return ActionPreview(title: "logTime", detail: inputs.arguments.jsonString) }
+                    return MainActor.assumeIsolated {
+                        let make = { () throws -> ActionPreview in
+                            let project: String = try inputs.required("project")
+                            let minutes: Int = try inputs.required("minutes")
+                            let note: String? = try inputs.optional("note")
+                            return custom.previewLogTime(project: project, minutes: minutes, note: note)
+                        }
+                        return (try? make()) ?? ActionPreview(title: "logTime", detail: inputs.arguments.jsonString)
+                    }
+                },
+                run: { @MainActor (inputs: ActionInputs) async throws -> Double in
+                    let project: String = try inputs.required("project")
+                    let minutes: Int = try inputs.required("minutes")
+                    let note: String? = try inputs.optional("note")
+                    switch (note, ()) {
+                    case (.none, _):
+                        return try Log.logTime(project: project, minutes: minutes)
+                    case (let note?, _):
+                        return try Log.logTime(project: project, minutes: minutes, note: note)
+                    }
+                }
+            )
+            .checked { @MainActor (inputs: ActionInputs) async throws in
+                guard let check = (ErgonActions.self as Any) as? ErgonCheckLogTime.Type else { return }
+                let project: String = try inputs.required("project")
+                let minutes: Int = try inputs.required("minutes")
+                let note: String? = try inputs.optional("note")
+                try await check.checkLogTime(project: project, minutes: minutes, note: note)
+            }
+        )
+        return tools
+    }
+
+    static let reads: Set<String> = ["hoursLogged"]
+    static let writes: Set<String> = ["logTime"]
+
+    /// Runs `ErgonSetup.setUp()` when the app conforms `ErgonActions` to it, once, before the first request.
+    @MainActor static func prepare() async throws {
+        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
+    }
+
+    /// The live server, kept while the app runs.
+    @MainActor private static var live: LiveSocketServer?
+
+    /// Serves these tools to `Timesheet mcp` from the running app once it has finished launching. Each
+    /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
+    @MainActor static func serveLiveAfterLaunch() {
+        #if canImport(AppKit)
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { startLive() }
+        }
+        #endif
+    }
+
+    #if canImport(AppKit)
+    @MainActor private static func startLive() {
+        guard live == nil else { return }
+        do {
+            live = try MCPServer.serveOverSocket(
+                name: "Timesheet", actions: all, reads: reads, writes: writes,
+                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+        } catch {
+            FileHandle.standardError.write(Data("ergon: the Timesheet live server did not start. \(error)\n".utf8))
+        }
+    }
+    #endif
+}
+
+/// Optional app setup for `Timesheet mcp`, such as loading a store the actions read. Conform in your own file:
+///
+///     extension ErgonActions: ErgonSetup {
+///         static func setUp() async throws { try await Store.shared.load() }
+///     }
+///
+/// If it throws, the server exits with the error on stderr before answering anything.
+protocol ErgonSetup {
+    @MainActor static func setUp() async throws
+}
+
+/// Optional check for `logTime` with its typed arguments, run before the approval sheet and again
+/// after approval, before Timesheet's code. Conform in your own file:
+///
+///     extension ErgonActions: ErgonCheckLogTime {
+///         static func checkLogTime(project: String, minutes: Int, note: String?) throws {
+///             // throw InputRejected("Say what to change.") to refuse the call
+///         }
+///     }
+///
+/// The `InputRejected` text becomes the tool error. Any other error is reported without its text.
+protocol ErgonCheckLogTime {
+    @MainActor static func checkLogTime(project: String, minutes: Int, note: String?) async throws
+}
+
+/// Optional approval sheet text for `logTime`. Keep it pure: it runs before the user decides.
+/// Conform in your own file:
+///
+///     extension ErgonActions: ErgonPreviewLogTime {
+///         static func previewLogTime(project: String, minutes: Int, note: String?) -> ActionPreview {
+///             ActionPreview(title: "...", detail: "...")
+///         }
+///     }
+protocol ErgonPreviewLogTime {
+    @MainActor static func previewLogTime(project: String, minutes: Int, note: String?) -> ActionPreview
+}
+
+"""#
+
+private let goldenWriteEntry = #"""
+import ErgonMCP
+
+/// `Timesheet mcp` relays to the running app, which shows each write for approval. When the app is
+/// closed, it serves the reads itself and lists no writes. Any other launch starts the app as before.
+@main
+enum ErgonEntry {
+    @MainActor static func main() {
+        MCPServer.serveIfRequested(
+            name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
+            liveSocket: "Timesheet", whenAppIsClosed: .readsOnly,
+            prepare: ErgonActions.prepare)
+        ErgonActions.serveLiveAfterLaunch()
+        TimesheetApp.main()
+    }
+}
+
+"""#
+
+@Suite("Input policy and writes")
+struct PolicyGeneratorTests {
+    private func writeFixture() throws -> Fixture {
+        let fixture = try Fixture()
+        try fixture.write("Sources/Timesheet/Log.swift", logSwift)
+        try fixture.add(hoursID, .read)
+        try fixture.add(AddRequest(candidateID: logID, effect: .write,
+                                   limits: ["minutes=1...600", "project=1...40"], check: true, preview: true))
+        return fixture
+    }
+
+    @Test func goldenOutputForAWriteWithPolicy() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(stampState(actions) == .intact)
+        #expect(fixture.body("Sources/Timesheet/ErgonActions.generated.swift") == goldenWriteActions)
+        #expect(fixture.body("Sources/Timesheet/ErgonEntry.generated.swift") == goldenWriteEntry)
+        let manifest = try #require(try fixture.workspace.loadManifest())
+        let log = try #require(manifest.actions.first { $0.name == "logTime" })
+        #expect(log.limits == ["minutes": .init(minimum: 1, maximum: 600), "project": .init(minLength: 1, maxLength: 40)])
+        #expect(log.check == true && log.preview == true)
+    }
+
+    @Test func rerunIsIdempotentAndKeepsThePolicy() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        // The same command again, a bare re-add, and `generate` change nothing.
+        #expect(try fixture.add(AddRequest(candidateID: logID, effect: .write,
+                                           limits: ["minutes=1...600", "project=1...40"], check: true, preview: true)).isEmpty)
+        #expect(try fixture.add(AddRequest(candidateID: logID, effect: .write)).isEmpty)
+        let workspace = try fixture.workspace
+        #expect(try workspace.plan(try #require(try workspace.loadManifest())).isEmpty)
+
+        // Turning the hooks off and dropping a limit is explicit.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, limits: ["project=none"], check: false, preview: false))
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(!actions.contains("ErgonCheckLogTime") && !actions.contains("ErgonPreviewLogTime"))
+        #expect(actions.contains(#".input("project", String.self),"#))
+        #expect(actions.contains(#"preview: { inputs in ActionPreview(title: "logTime", detail: inputs.arguments.jsonString) },"#))
+    }
+
+    @Test func removingTheLastWriteGoesBackToTheReadEntry() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let manifest = try workspace.remove(name: "logTime")
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        let entry = try #require(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift"))
+        #expect(!entry.contains("liveSocket") && !entry.contains("serveLiveAfterLaunch"))
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(!actions.contains("import AppKit") && !actions.contains("LiveSocketServer"))
+    }
+
+    @Test func mainSwiftGainsTheLiveLinesOnceAndLosesThemWithTheWrite() {
+        let source = "import AppKit\n\nNSApplication.shared.run()\n"
+        let live = editMainSwift(source, appName: "Notes", live: true)
+        #expect(live.contains(#"writes: ErgonActions.writes, liveSocket: "Notes", whenAppIsClosed: .readsOnly, prepare: ErgonActions.prepare) // ergon:entry"#))
+        #expect(live.contains("ErgonActions.serveLiveAfterLaunch() // ergon:entry\n"))
+        #expect(editMainSwift(live, appName: "Notes", live: true) == live)
+        let readsOnly = editMainSwift(live, appName: "Notes", live: false)
+        #expect(!readsOnly.contains("liveSocket") && !readsOnly.contains("serveLiveAfterLaunch"))
+        #expect(editMainSwift(readsOnly, appName: nil) == source)
+    }
+
+    @Test func intentReadGetsItsLimitAndCheck() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Sources/Timesheet/Pick.swift", pickIntentSwift)
+        try fixture.add(AddRequest(candidateID: "Sources/Timesheet/Pick.swift#Pick", effect: .read,
+                                   limits: ["number=1...", "label=a|b"], check: true))
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        for line in [
+            #"                    .input("number", Int.self, optional: true, limits: InputLimits(minimum: 1)),"#,
+            #"                    .input("label", String.self, limits: InputLimits(allowed: ["a", "b"])),"#,
+            "            .checked { @MainActor (inputs: ActionInputs) async throws in",
+            "                guard let check = (ErgonActions.self as Any) as? ErgonCheckPick.Type else { return }",
+            "                try await check.checkPick(selected: selected, number: number, label: label)",
+            "    @MainActor static func checkPick(selected: Bool?, number: Int?, label: String) async throws",
+        ] {
+            #expect(actions.contains(line + "\n"), "missing: \(line)")
+        }
+        #expect(!actions.contains("ErgonPreviewPick"))
+    }
+
+    /// Each ergon.json keyword is the InputLimits label of the same name, which ErgonCore renders
+    /// back to that keyword (`allowed` is `enum`), so the file, the code and the schema agree.
+    @Test func manifestKeywordsAreTheSchemaKeywords() throws {
+        let limit = ErgonManifest.Limit(minimum: 1, maximum: 2.5, minLength: 0, maxLength: 9, maxItems: 3, allowed: ["x"])
+        let encoded = String(decoding: try JSONEncoder().encode(limit), as: UTF8.self)
+        guard case .object(let fields) = try JSON.parse(encoded) else { Issue.record("not an object"); return }
+        #expect(Set(fields.keys) == ["minimum", "maximum", "minLength", "maxLength", "maxItems", "enum"])
+        #expect(limitsLiteral(limit) == #"InputLimits(minimum: 1, maximum: 2.5, minLength: 0, maxLength: 9, maxItems: 3, allowed: ["x"])"#)
+    }
+
+    @Test func limitSpecsParseByInputType() throws {
+        let inputs: [BoundInput] = [
+            .init(name: "count", swiftLabel: nil, type: .integer(swift: "Int"), required: true),
+            .init(name: "rate", swiftLabel: nil, type: .optional(.number(swift: "Double")), required: false),
+            .init(name: "title", swiftLabel: nil, type: .string(swift: "String", format: nil), required: true),
+            .init(name: "unit", swiftLabel: nil, type: .enumeration(name: "Unit", rawType: "string",
+                                                                   cases: [.init(name: "hours", rawValue: "hours"), .init(name: "days", rawValue: "days")]), required: true),
+            .init(name: "tags", swiftLabel: nil, type: .array(.string(swift: "String", format: nil)), required: true),
+            .init(name: "flag", swiftLabel: nil, type: .boolean, required: true),
+        ]
+        func parse(_ item: String) throws -> ErgonManifest.Limit? { try parseLimit(item, inputs: inputs).1 }
+        #expect(try parse("count=1...10") == .init(minimum: 1, maximum: 10))
+        #expect(try parse("count=1...") == .init(minimum: 1))
+        #expect(try parse("rate=...2.5") == .init(maximum: 2.5))
+        #expect(try parse("title=1...80") == .init(minLength: 1, maxLength: 80))
+        #expect(try parse("title=a|b") == .init(allowed: ["a", "b"]))
+        #expect(try parse("unit=hours") == .init(allowed: ["hours"]))
+        #expect(try parse("tags=...3") == .init(maxItems: 3))
+        #expect(try parse("count=none") == nil)
+        for bad in ["count=10...1", "count=1.5...", "count=a|b", "title=-1...", "unit=weeks", "unit=1...3",
+                    "tags=1...3", "flag=1...", "missing=1...", "count", "count=...", "title=a|a"] {
+            #expect(throws: AddError.self, "\(bad)") { try parse(bad) }
+        }
+    }
+
+    @Test func previewIsOnlyForWritesAndALimitMustNameAnInput() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, preview: true)) }
+        #expect(throws: AddError.self) { try fixture.add(AddRequest(candidateID: hoursID, effect: .read, limits: ["rate=1..."])) }
+    }
+}

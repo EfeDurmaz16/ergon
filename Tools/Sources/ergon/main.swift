@@ -8,7 +8,8 @@ usage:
   ergon scan [path] [--json] [--include-tests]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
             [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
-            [--example '<arguments json>' --expect '<expected json>'] [--dry-run] [--force]
+            [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
+            [--check | --no-check] [--preview | --no-preview] [--dry-run] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--force]
   ergon generate [--project path] [--dry-run] [--force]
   ergon list [--project path]
@@ -19,6 +20,14 @@ usage:
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
   add       Select a candidate in ergon.json and regenerate the binding. You must say --read or --write.
+            --limit bounds one input, advertised in its schema and checked before the app's code runs:
+              number=1...10, number=1..., number=...10  value range (Int, Double)
+              title=1...80                               length in characters (String)
+              unit='hours|minutes'                       allowed values (String, String enum)
+              tags=...10                                 most items (arrays)
+              number=none                                removes the limit
+            --check calls the app's own ErgonCheck<Tool> conformance first, for bounds that depend on
+            app state. --preview lets a write's ErgonPreview<Tool> conformance write the approval sheet.
   remove    Drop a tool from ergon.json and regenerate. Removing the last one undoes the entry change.
   generate  Rebuild generated files from ergon.json and the current sources.
   list      Show the selected tools.
@@ -41,7 +50,12 @@ struct Options {
     var positional: [String] = []
     var flags: Set<String> = []
     var values: [String: String] = [:]
+    /// Options that may repeat, in order.
+    var lists: [String: [String]] = [:]
 }
+
+/// Options that may be given more than once.
+let repeatable: Set<String> = ["--limit"]
 
 func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
     var options = Options()
@@ -52,7 +66,8 @@ func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Op
             options.flags.insert(argument)
         } else if values.contains(argument) {
             guard index + 1 < arguments.count else { fail("\(argument) needs a value\n\n" + usage, code: 64) }
-            options.values[argument] = arguments[index + 1]
+            if repeatable.contains(argument) { options.lists[argument, default: []].append(arguments[index + 1]) }
+            else { options.values[argument] = arguments[index + 1] }
             index += 1
         } else if argument.hasPrefix("--") {
             fail("unknown option \(argument)\n\n" + usage, code: 64)
@@ -134,14 +149,25 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  startup_timeout_sec = 30")
     if !manifest.actions.filter({ $0.effect == .write }).isEmpty {
         print("")
-        print("Writes are denied until the app passes confirmWrite to MCPServer.serveIfRequested.")
+        print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet.")
+        print("When the app is closed, `mcp` serves reads only and lists no writes.")
+    }
+    let hooks = manifest.actions.flatMap { action -> [String] in
+        let name = action.name.prefix(1).uppercased() + action.name.dropFirst()
+        return (action.check == true ? ["ErgonCheck\(name)"] : []) + (action.preview == true ? ["ErgonPreview\(name)"] : [])
+    }
+    if !hooks.isEmpty {
+        print("")
+        print("Optional hooks declared in \(Workspace.actionsFile): \(hooks.joined(separator: ", ")).")
+        print("Conform ErgonActions to them in your own file; the protocol comments show the signature.")
     }
 }
 
 func runProjectCommand(_ command: String, _ arguments: [String]) {
-    let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force"],
+    let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
+                                           "--preview", "--no-preview"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect"])
+                                 "--example", "--expect", "--limit"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -157,11 +183,16 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 guard case .object = example!.arguments else { fail("--example must be a JSON object of arguments.", code: 64) }
             default: fail("Pass --example and --expect together. To see the real result first, build and run `ergon call <tool> --arguments '<json>'`.", code: 64)
             }
+            func toggle(_ on: String, _ off: String) -> Bool? {
+                if options.flags.contains(on) && options.flags.contains(off) { fail("Pass \(on) or \(off), not both.", code: 64) }
+                return options.flags.contains(on) ? true : options.flags.contains(off) ? false : nil
+            }
             let manifest = try workspace.add(AddRequest(
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
-                ergonFrom: options.values["--ergon-from"], example: example))
+                ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
+                check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview")))
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
@@ -176,6 +207,12 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
             if manifest.actions.isEmpty { print("No tools selected.") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
+                for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {
+                    print("\tlimit \(input): \(limitsLiteral(limit))")
+                }
+                let hook = action.name.prefix(1).uppercased() + action.name.dropFirst()
+                if action.check == true { print("\tcheck: ErgonCheck\(hook)") }
+                if action.preview == true { print("\tpreview: ErgonPreview\(hook)") }
             }
         default:
             fail(usage, code: 64)

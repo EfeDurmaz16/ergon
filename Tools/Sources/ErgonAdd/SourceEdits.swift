@@ -82,7 +82,7 @@ let entryMarker = "// ergon:entry"
 
 /// Inserts (or refreshes) the serve call right after the imports of a `main.swift`. Passing nil
 /// removes the inserted lines.
-func editMainSwift(_ text: String, appName: String?) -> String {
+func editMainSwift(_ text: String, appName: String?, live: Bool = false) -> String {
     var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
     lines.removeAll { $0.hasSuffix(entryMarker) }
     let cleaned = lines.joined(separator: "\n")
@@ -94,7 +94,9 @@ func editMainSwift(_ text: String, appName: String?) -> String {
             insertAt = item.endPositionBeforeTrailingTrivia.utf8Offset
         }
     }
-    let call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes, prepare: ErgonActions.prepare) \(entryMarker)"
+    let socket = live ? ", liveSocket: \(literal(appName)), whenAppIsClosed: .readsOnly" : ""
+    var call = "MCPServer.serveIfRequested(name: \(literal(appName)), actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes\(socket), prepare: ErgonActions.prepare) \(entryMarker)"
+    if live { call += "\nErgonActions.serveLiveAfterLaunch() \(entryMarker)" }
     let insertion = "import ErgonMCP \(entryMarker)\n" + call
     if insertAt == 0 { return insertion + "\n" + cleaned }
     return splice(cleaned, [(insertAt, insertAt, "\n" + insertion)])

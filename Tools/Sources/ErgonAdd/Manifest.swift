@@ -81,6 +81,54 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var snapshot: String
         /// A known input and its expected result, used by `ergon verify`.
         public var verify: VerifyExample?
+        /// Static bounds per input, keyed by the input's JSON name. Advertised in the tool's
+        /// `inputSchema` and enforced before the app's code runs.
+        public var limits: [String: Limit]?
+        /// The generated code calls the app's `ErgonCheck<Tool>` conformance, when there is one,
+        /// before the action runs.
+        public var check: Bool?
+        /// A write's approval sheet uses the app's `ErgonPreview<Tool>` conformance, when there is
+        /// one, instead of the tool name and arguments.
+        public var preview: Bool?
+
+        public init(id: String, name: String, effect: Effect, description: String, snapshot: String,
+                    verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil) {
+            self.id = id
+            self.name = name
+            self.effect = effect
+            self.description = description
+            self.snapshot = snapshot
+            self.verify = verify
+            self.limits = limits
+            self.check = check
+            self.preview = preview
+        }
+    }
+
+    /// Bounds for one input, named like the JSON Schema keywords they become.
+    public struct Limit: Codable, Sendable, Equatable {
+        public var minimum: Double?
+        public var maximum: Double?
+        public var minLength: Int?
+        public var maxLength: Int?
+        public var maxItems: Int?
+        /// Allowed string values, written as `enum`.
+        public var allowed: [String]?
+
+        enum CodingKeys: String, CodingKey {
+            case minimum, maximum, minLength, maxLength, maxItems
+            case allowed = "enum"
+        }
+
+        public init(minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil,
+                    maxItems: Int? = nil, allowed: [String]? = nil) {
+            self.minimum = minimum
+            self.maximum = maximum
+            self.minLength = minLength
+            self.maxLength = maxLength
+            self.maxItems = maxItems
+            self.allowed = allowed
+        }
     }
 
     public struct VerifyExample: Codable, Sendable, Equatable {
