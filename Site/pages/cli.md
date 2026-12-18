@@ -177,7 +177,7 @@ The apps on this Mac that a client may reach through one MCP entry. The catalog 
 ### `ergon doctor`
 
 ```usage
-ergon doctor [--project path] [--binary path] [--json] [--fix [--clients] [--yes] [--dry-run]]
+ergon doctor [--project path] [--binary path] [--json | --report] [--fix [--clients] [--yes] [--dry-run]]
 ```
 
 Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`), the live app, the catalog and each client's config. Every problem has a name and a one-line fix. Changes nothing. Exits 1 when a check fails. The names are listed in [Connect a client](../../docs/connect.md#ergon-doctor).
