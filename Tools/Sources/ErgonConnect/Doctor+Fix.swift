@@ -21,7 +21,7 @@ public enum DoctorFix {
     /// dependency) or the app's own settings, and stays a line of advice.
     public static let fixableIDs = [
         "generated_stale", "xcode_not_linked", "mark_not_added", "mcp_check_failed", "app_not_built", "tools_mismatch",
-        "socket_folder_unsafe", "catalog_not_registered", "catalog_not_allowed", "catalog_command_changed",
+        "socket_folder_unsafe", "catalog_not_registered", "sandbox_catalog_register", "catalog_not_allowed", "catalog_command_changed",
         "client_entry_missing", "client_entry_broken", "client_entry_other_build",
     ]
 
@@ -55,7 +55,7 @@ public enum DoctorFix {
                 add(2, finding, ["ergon", "build", "--project", project])
             case "socket_folder_unsafe":
                 if let folder = value(finding, after: "chmod 700 ") { add(3, finding, ["/bin/chmod", "700", folder]) }
-            case "catalog_not_registered":
+            case "catalog_not_registered", "sandbox_catalog_register":
                 if let binary = value(finding, after: "ergon catalog register ") { add(4, finding, ["ergon", "catalog", "register", binary]) }
             case "catalog_not_allowed", "catalog_command_changed":
                 // Reads only: a grant for writes is the developer's decision, never a repair.

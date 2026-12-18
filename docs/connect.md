@@ -77,6 +77,21 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 
 Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
 
+Sandbox and signing, from the built app's signature (see [shipping.md](shipping.md)). On a Debug
+build the signing states are hints; on any other build they are warnings.
+
+| State | Means | Fix |
+| --- | --- | --- |
+| `sandbox_container_receipts` | The app is sandboxed, so its receipts are in its container, not in `~/Library/Application Support` | Read them with `ergon log --dir <the folder it prints>` |
+| `sandbox_catalog_register` | A sandboxed app cannot write the shared catalog, so opening it does not register it | `ergon catalog register <binary>` after each install |
+| `old_ergon_long_socket` | Sandboxed, and the local Ergon checkout predates long socket paths: the live server does not start | Update the checkout and rebuild |
+| `get_task_allow` | The signature has `get-task-allow`, which the notary service refuses | Export a Developer ID archive |
+| `entitlements_dropped` | The project sets entitlements but the built signature has none | Sign again with `--entitlements`, or let Xcode sign |
+| `hardened_runtime_off` | No hardened runtime in the signature | `ENABLE_HARDENED_RUNTIME = YES`; Ergon needs no exception |
+| `no_timestamp` | Ad hoc signature, or no secure timestamp | Sign with a Developer ID identity and `--timestamp` |
+| `nested_sandbox_client` | A client entry starts the sandboxed app under `sandbox-exec`, where it crashes | Start it unsandboxed: `ergon connect <client> --per-app` |
+| `launch_target_under_tmp` | The catalog entry's app is under a temporary folder, where its bundle id does not resolve; `--launch` uses the path | Register the installed copy before shipping |
+
 ### `ergon doctor --fix`
 
 Some states have a fix that is one safe command. `--fix` shows each one, asks, runs it, and
