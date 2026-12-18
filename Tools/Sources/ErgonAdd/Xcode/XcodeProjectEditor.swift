@@ -368,6 +368,55 @@ enum XcodeProjectEditor {
         return XcodeProjectEdited(text: keepUntouched(text, in: try render(project)), ownsFrameworksPhase: ownsFrameworksPhase)
     }
 
+    /// The project with one Swift file added to, or taken out of, `targetName`'s Sources phase:
+    /// a file reference in the group of the file's folder, a build file, the phase entry. Nil
+    /// when nothing changes: already there (or already gone), or a synchronized folder of the
+    /// target covers the file. Objects it does not touch keep their bytes.
+    static func editSource(_ file: String, in text: String, targetName: String, add: Bool, projectFolder: String, projectName: String) throws -> String? {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        root.name = projectName
+        guard let target = root.targets.first(where: { $0.name == targetName }) as? PBXNativeTarget else {
+            throw AddError("The Xcode project has no target named \(targetName).")
+        }
+        let sourceRoot = Path(projectFolder)
+        let full = (sourceRoot + Path(file)).string
+        let synchronized = try (target.fileSystemSynchronizedGroups ?? []).compactMap { try $0.fullPath(sourceRoot: sourceRoot)?.string }
+        if synchronized.contains(where: { full.hasPrefix($0 + "/") }) { return nil }
+        guard let sources = try target.sourcesBuildPhase() else { throw AddError("\(targetName) has no Sources build phase.") }
+        let reference = project.fileReferences.first { (try? $0.fullPath(sourceRoot: sourceRoot))??.string == full }
+        if add {
+            if let reference, (sources.files ?? []).contains(where: { $0.file === reference }) { return nil }
+            let fileReference: PBXFileReference
+            if let reference {
+                fileReference = reference
+            } else {
+                let folder = (full as NSString).deletingLastPathComponent
+                guard let group = try groupFor(folder: folder, project: project, sourceRoot: sourceRoot) else {
+                    throw AddError("No group in the Xcode project holds \(relative(folder, to: projectFolder)). Add the folder to the project in Xcode first.")
+                }
+                fileReference = PBXFileReference(sourceTree: .group, lastKnownFileType: "sourcecode.swift", path: (full as NSString).lastPathComponent)
+                project.add(object: fileReference)
+                group.children.append(fileReference)
+            }
+            let buildFile = PBXBuildFile(file: fileReference)
+            project.add(object: buildFile)
+            if sources.files == nil { sources.files = [] }
+            sources.files?.append(buildFile)
+        } else {
+            guard let reference else { return nil }
+            for buildFile in project.buildFiles where buildFile.file === reference {
+                for phase in project.sourcesBuildPhases { phase.files?.removeAll { $0 === buildFile } }
+                project.delete(object: buildFile)
+            }
+            for group in project.groups where group.children.contains(where: { $0 === reference }) {
+                group.children.removeAll { $0 === reference }
+            }
+            project.delete(object: reference)
+        }
+        return keepUntouched(text, in: try render(project))
+    }
+
     /// `rendered` with every object that ergon did not change written as `original` had it.
     /// XcodeProj writes some objects in another layout than Xcode (Xcode 16 writes a
     /// PBXFileSystemSynchronizedRootGroup on one line), and an object that only moved to another

@@ -462,6 +462,35 @@ extension Workspace {
         return value
     }
 
+    /// Adds the Swift file at `path` (relative to the workspace root) to `target`'s Sources
+    /// phase in `project` (the .xcodeproj, relative to the root), and writes the project.
+    /// Returns false when nothing changed: the file is already in the phase, or a synchronized
+    /// folder of the target already covers it. Every object it does not touch keeps its bytes,
+    /// and `xcodeRemoveSource` gives back the project as it was.
+    @discardableResult
+    public func xcodeAddSource(_ path: String, target: String, project: String) throws -> Bool {
+        try xcodeEditSource(path, target: target, project: project, add: true)
+    }
+
+    /// Takes the Swift file at `path` out of the project again: its build files, its reference
+    /// and its place in its group. Returns false when the project has no reference to it.
+    @discardableResult
+    public func xcodeRemoveSource(_ path: String, target: String, project: String) throws -> Bool {
+        try xcodeEditSource(path, target: target, project: project, add: false)
+    }
+
+    private func xcodeEditSource(_ path: String, target: String, project: String, add: Bool) throws -> Bool {
+        let file = project + "/project.pbxproj"
+        guard let text = read(file) else { throw AddError("No \(file) in \(root).") }
+        let folder = xcodeProjectFolder(project)
+        let relativePath = relative(root + "/" + path, to: folder)
+        guard let edited = try XcodeProjectEditor.editSource(relativePath, in: text, targetName: target, add: add, projectFolder: folder,
+                                                                 projectName: ((project as NSString).lastPathComponent as NSString).deletingPathExtension),
+              edited != text else { return false }
+        try Data(edited.utf8).write(to: URL(fileURLWithPath: root + "/" + file), options: .atomic)
+        return true
+    }
+
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
     static let minimumMacOS = "13.0"
 

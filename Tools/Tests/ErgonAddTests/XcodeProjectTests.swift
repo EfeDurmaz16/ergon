@@ -568,6 +568,34 @@ struct XcodeProjectTests {
         _ = try fixture.plan("Configured/Echo.swift#echo(_:)")
     }
 
+    @Test func oneSourceFileGoesInAndOutByteForByte() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        let path = "Plain.xcodeproj/project.pbxproj"
+        let original = try #require(fixture.read(path))
+        try fixture.write("Plain/PlainAnswers.swift", "func answer() -> Int { 42 }\n")
+        let workspace = try fixture.workspace
+        #expect(try workspace.xcodeAddSource("Plain/PlainAnswers.swift", target: "Plain", project: "Plain.xcodeproj"))
+        let added = try #require(fixture.read(path))
+        #expect(added.contains("PlainAnswers.swift in Sources") && added.contains("path = PlainAnswers.swift"))
+        #expect(try !workspace.xcodeAddSource("Plain/PlainAnswers.swift", target: "Plain", project: "Plain.xcodeproj"))
+        #expect(try workspace.xcodeTargets("Plain.xcodeproj").first?.sourceFiles.contains("Plain/PlainAnswers.swift") == true)
+        #expect(try workspace.xcodeRemoveSource("Plain/PlainAnswers.swift", target: "Plain", project: "Plain.xcodeproj"))
+        #expect(fixture.read(path) == original)
+        #expect(try !workspace.xcodeRemoveSource("Plain/PlainAnswers.swift", target: "Plain", project: "Plain.xcodeproj"))
+    }
+
+    @Test func aSynchronizedFolderAlreadyHasTheSourceFile() throws {
+        let fixture = try XcodeFixture("Synced")
+        defer { fixture.cleanUp() }
+        let path = "Synced.xcodeproj/project.pbxproj"
+        let original = try #require(fixture.read(path))
+        try fixture.write("Synced/SyncedAnswers.swift", "func answer() -> Int { 42 }\n")
+        let workspace = try fixture.workspace
+        #expect(try !workspace.xcodeAddSource("Synced/SyncedAnswers.swift", target: "Synced", project: "Synced.xcodeproj"))
+        #expect(fixture.read(path) == original)
+    }
+
     @Test func nonMacTargetIsRefused() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }
