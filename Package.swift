@@ -41,11 +41,9 @@ let package = Package(
         .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
         .executableTarget(name: "ErgonMCPServer", dependencies: ["Ergon", "ErgonMCP", "ErgonPlaygroundKit"]),
-        // Test fixture only, not a product: ServeMainThreadTests runs it as `ErgonMainThreadProbe mcp`.
-        .executableTarget(name: "ErgonMainThreadProbe", dependencies: ["ErgonMCP"], path: "Tests/Fixtures/MainThreadProbe"),
         .testTarget(name: "ErgonCoreTests", dependencies: ["ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
-        .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP", "ErgonMainThreadProbe"]),
+        .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
         .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonCore", "ErgonMCP"]),
         .testTarget(name: "ErgonClientTests", dependencies: ["ErgonClient"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
