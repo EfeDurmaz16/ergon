@@ -35,6 +35,8 @@ struct ErgonClientSourceTests {
     @Test func unknownCodesNeverBreakAClient() {
         #expect(ErgonErrorCode("app_not_running") == .appNotRunning)
         #expect(ErgonErrorCode("unknown_tool").rawValue == "unknown_tool")
+        #expect(ErgonErrorCode("effect_changed") == .effectChanged)
+        #expect(ErgonErrorCode("allowlist_unreadable").rawValue == "allowlist_unreadable")
         #expect(ErgonErrorCode("brand_new_code") == .unknown("brand_new_code"))
         #expect(ErgonErrorCode("brand_new_code").rawValue == "brand_new_code")
     }

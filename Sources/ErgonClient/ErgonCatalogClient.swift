@@ -103,7 +103,8 @@ public actor ErgonCatalogClient {
             return ErgonApp(
                 id: id, name: name, tools: item["tools"]?.intValue ?? 0, running: item["running"]?.boolValue ?? false,
                 writes: item["writes"]?.arrayValue?.compactMap(\.stringValue) ?? [],
-                writesWhenClosed: WritesWhenClosed(item["writesWhenClosed"]?.stringValue ?? ""))
+                writesWhenClosed: WritesWhenClosed(item["writesWhenClosed"]?.stringValue ?? ""),
+                installed: item["installed"]?.boolValue ?? true)
         }
     }
 
