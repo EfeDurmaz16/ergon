@@ -26,6 +26,8 @@ public enum ErgonError: Error, LocalizedError, Equatable, Sendable {
     case receiptLogInUse(String)
     /// The receipt log failed hash-chain verification or does not decode.
     case corruptReceiptLog(String)
+    /// The key that seals digest receipts cannot be read or created safely.
+    case receiptKeyUnusable(String)
     /// Any other generation failure, with a debug description.
     case generation(String)
 
@@ -53,6 +55,8 @@ public enum ErgonError: Error, LocalizedError, Equatable, Sendable {
             "The receipt log at \(path) is already open in this process. Use one Ergon instance per log."
         case .corruptReceiptLog(let detail):
             "Receipt log failed verification: \(detail)"
+        case .receiptKeyUnusable(let detail):
+            "The receipt key cannot be used: \(detail)"
         case .generation(let detail):
             "Generation failed: \(detail)"
         }

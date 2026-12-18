@@ -30,8 +30,10 @@ extension MCPServer {
     ///
     /// Writes need `confirmWrite`. The default denies every write.
     ///
-    /// Receipts keep only SHA-256 digests of arguments and results unless `receiptContent` is
-    /// `.full`, so a clipboard or document app never persists the user's data in the log. The log
+    /// Receipts keep only keyed digests (HMAC-SHA256) of arguments and results unless
+    /// `receiptContent` is `.full`, so a clipboard or document app does not persist the user's
+    /// text in the log. The key is a 0600 file next to the log; whoever reads both can test a
+    /// guess of a short value, so the folder stays private to the user. The log
     /// lives in `~/Library/Application Support/<name>/Ergon`, or in `receiptsDirectory`, or in
     /// `$ERGON_RECEIPTS_DIR` when that is set.
     ///
@@ -152,24 +154,26 @@ extension MCPServer {
             // A missing check means a bound the app asked for is not enforced, so the binding fails.
             exit(missing.contains { $0.kind != .preview } ? 65 : 0)
         }
-        let receipts: URL
-        do {
-            // A refusing stand-in runs nothing, so it keeps no log and cannot fail on one.
-            receipts =
-                unavailable == nil
-                ? try receiptsURL(for: name, in: receiptsDirectory)
-                : URL.temporaryDirectory.appending(path: "ergon-refuse-\(getpid()).jsonl")
-        } catch {
-            fail("Cannot prepare the receipt log. \(error.localizedDescription)")
+        var receipts: URL?
+        if unavailable == nil {
+            do {
+                receipts = try receiptsURL(for: name, in: receiptsDirectory)
+            } catch {
+                fail("Cannot prepare the receipt log. \(error.localizedDescription)")
+            }
         }
         Task { @MainActor in
             let server: MCPServer
             do {
-                try await prepare()
-                server = try MCPServer(
-                    name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts,
-                    receiptContent: receiptContent, confirmWrite: confirmWrite)
-                server.unavailableMessage = unavailable
+                if let unavailable {
+                    server = try refusingStandIn(
+                        name: name, actions: actions, reads: reads, writes: writes, message: unavailable)
+                } else {
+                    try await prepare()
+                    server = try MCPServer(
+                        name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: receipts!,
+                        receiptContent: receiptContent, confirmWrite: confirmWrite)
+                }
                 server.writesUnavailableMessage = writesUnavailable
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
@@ -199,6 +203,24 @@ extension MCPServer {
                 return (hook.kind, "\(tool.name) asks for \(hook.name), but ErgonActions does not conform to it. \(effect)")
             }
         }
+    }
+
+    /// The server the `mcp` relay runs while the app is closed and `whenAppIsClosed` is `.refuse`.
+    /// It lists the tools and fails every call with `message` before anything runs, so it keeps
+    /// no receipt log: the file it must open is removed at once and never written.
+    package static func refusingStandIn(
+        name: String, actions: [DynamicTool], reads: Set<String>, writes: Set<String>, message: String
+    ) throws -> MCPServer {
+        let log = URL.temporaryDirectory.appending(path: "ergon-refuse-\(getpid())-\(UUID().uuidString).jsonl")
+        defer {
+            try? FileManager.default.removeItem(at: log)
+            try? FileManager.default.removeItem(at: log.appendingPathExtension("head"))
+        }
+        let server = try MCPServer(
+            name: name, actions: actions, exposing: reads, allowingWrites: writes, receiptsURL: log,
+            receiptContent: .digests, confirmWrite: { _ in false })
+        server.unavailableMessage = message
+        return server
     }
 
     /// One receipt log per app. A second concurrent server (another client) gets its own file,
