@@ -94,7 +94,7 @@ Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the on
 | Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
 | Cursor | `~/.cursor/mcp.json` |
 
-By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [catalog.md](catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
+By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [local-catalog.md](local-catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
 
 What it does to the file:
 
