@@ -85,7 +85,7 @@ struct DiagnosisTests {
 
         let report = report()
         let rows = report.findings.map { [$0.severity.rawValue, $0.kind, $0.app ?? "-", $0.client ?? "-", $0.code ?? "-", $0.fix] }
-        #expect(rows.contains(["problem", "command_changed", "moved", "codex", "command_changed", "ergon catalog allow moved --client codex --writes"]))
+        #expect(rows.contains(["problem", "command_changed", "moved", "codex", "command_changed", "ergon catalog accept moved --client codex"]))
         #expect(rows.contains(["problem", "effect_changed", "flipped", "cursor", "effect_changed", "ergon catalog allow flipped --client cursor --only tag"]))
         #expect(rows.contains(["problem", "app_missing", "gone", "-", "app_missing", "Open Gone from its new place so it registers, then allow it again; or ergon catalog deny gone"]))
         #expect(rows.contains(["problem", "unregistered_grant", "orphan", "-", "unknown_tool", "ergon catalog deny orphan"]))
@@ -93,7 +93,7 @@ struct DiagnosisTests {
         #expect(rows.contains(["note", "paused", "napping", "claude-code", "app_paused", "ergon catalog resume napping --client claude-code"]))
         #expect(rows.contains(["note", "not_allowed", "idle", "-", "unknown_tool", "ergon catalog allow idle --writes"]))
         let broken = try #require(report.findings.first { $0.kind == "entry_unreadable" })
-        #expect(broken.fix.hasSuffix("rm \(catalog.root.appending(path: "apps/broken.json").path(percentEncoded: false))"))
+        #expect(broken.fix.hasSuffix("rm -- \(catalog.root.appending(path: "apps/broken.json").path(percentEncoded: false))"))
         #expect(report.findings.count == 8 && report.problems == 6)
 
         let moved = try #require(report.apps.first { $0.id == "moved" })
@@ -101,7 +101,7 @@ struct DiagnosisTests {
 
         let text = report.doctorText()
         #expect(text.contains("problem: The grant for codex is for \(old) mcp"))
-        #expect(text.contains("(clients get command_changed)\n  fix: ergon catalog allow moved --client codex --writes"))
+        #expect(text.contains("(clients get command_changed)\n  fix: ergon catalog accept moved --client codex"))
         #expect(text.hasSuffix("6 problems, 2 notes.\n"))
         // Problems come before notes.
         let firstNote = try #require(text.range(of: "note: "))

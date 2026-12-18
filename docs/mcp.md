@@ -108,6 +108,8 @@ This is the contract for code that calls an Ergon app. The text in `content` is 
 | `paused` | The user paused AI access to the app | After they resume |
 | `rate_limited` | Too many calls in a short time. `retryAfterSeconds` says how long to wait | Yes, after that time |
 
+Through `ergon catalog mcp` a client can also get the catalog's own codes, explained in [local-catalog.md](local-catalog.md#error-codes): `unknown_tool`, `command_changed`, `effect_changed`, `app_paused`, `unknown_app`, `allowlist_unreadable`, `app_missing`, `unknown_resource`, `launch_failed`, `launch_timeout` and `app_unreachable`. `ErgonClient` knows every code on this page; any other arrives as `.unknown` with its text.
+
 An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase letters, digits and underscores.
 
 **Repeats.** Each listed write states its rules in `_meta["dev.ergon/write"]`:
