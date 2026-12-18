@@ -4,7 +4,7 @@ import Testing
 
 @testable import ErgonCore
 
-@Suite("Thrown errors")
+@Suite("Thrown errors", .serialized)
 struct ToolFailureTests {
     enum Plain: Error { case projectNotFound, invalidURL, quota(limit: Int), denied }
     enum Spoken: LocalizedError {
@@ -44,6 +44,16 @@ struct ToolFailureTests {
         #expect(failure(IntentSaid()) == ToolFailure(code: "tool_failed", reason: "No note is selected."))
         // No sentence: the case name still gives a code.
         #expect(failure(Spoken.silent) == ToolFailure(code: "silent", reason: "The tool failed: silent."))
+    }
+
+    /// One switch per app keeps its own sentences in the app. Codes still go out.
+    @Test func theSwitchKeepsTheAppsSentencesIn() {
+        ToolFailure.sendsErrorDescriptions = false
+        defer { ToolFailure.sendsErrorDescriptions = true }
+        #expect(failure(Spoken.locked("Acme")) == ToolFailure(code: "locked", reason: "The tool failed: locked."))
+        #expect(ToolFailure.report(SpokenStruct()) is SpokenStruct)
+        #expect(ToolFailure.report(IntentSaid()) is IntentSaid)
+        #expect(failure(CocoaError(.fileNoSuchFile))?.reason == "The file does not exist.")
     }
 
     @Test func systemErrorsGetAFixedSentenceWithoutThePath() {

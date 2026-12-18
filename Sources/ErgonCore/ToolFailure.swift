@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import os
 
 /// What a client is told when the app's own code throws: one sentence and a stable code.
 ///
@@ -30,10 +31,12 @@ public struct ToolFailure: ToolRefusal, Equatable {
         if error is any ToolRefusal || error is ErgonError || error is CancellationError { return error }
         if let known = system(error) { return known }
         let code = caseCode(error)
-        if let sentence = (error as? any LocalizedError)?.errorDescription.flatMap(clean) {
+        if !sendsErrorDescriptions {
+            // Codes only: the app's own sentences stay in the app.
+        } else if let sentence = (error as? any LocalizedError)?.errorDescription.flatMap(clean) {
             return ToolFailure(code: code ?? fallbackCode, reason: sentence)
         }
-        if let resource = (error as? any CustomLocalizedStringResourceConvertible)?.localizedStringResource,
+        if sendsErrorDescriptions, let resource = (error as? any CustomLocalizedStringResourceConvertible)?.localizedStringResource,
            let sentence = clean(String(localized: resource)) {
             return ToolFailure(code: code ?? fallbackCode, reason: sentence)
         }
@@ -43,6 +46,17 @@ public struct ToolFailure: ToolRefusal, Equatable {
         }
         return error
     }
+
+    /// The one switch for an app that does not want its own error sentences sent to clients.
+    /// Set it to false once at launch, for example in `ErgonSetup.setUp()`. A `LocalizedError`
+    /// or App Intents error then gives only its code, with the fixed "The tool failed" text.
+    /// Fixed system sentences and case-name codes are not affected. The default is true.
+    public static var sendsErrorDescriptions: Bool {
+        get { descriptionsSwitch.withLock { $0 } }
+        set { descriptionsSwitch.withLock { $0 = newValue } }
+    }
+
+    private static let descriptionsSwitch = OSAllocatedUnfairLock(initialState: true)
 
     /// The code of an error nothing more is known about, the same one the server uses.
     public static let fallbackCode = "tool_failed"
