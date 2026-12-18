@@ -28,8 +28,10 @@ unknown, and guessing "on" would be the unsafe guess.
   Actions the user turned off one by one. Names the app no longer exposes are harmless.
 - `var enabled: Bool`  
   The master switch. Off means no tool is listed and no call runs.
-- `static let fileName: String`
-- `init(enabled: Bool = true, disabledActions: Set<String> = [])`
+- `static let fileName: String`  
+  The name of the settings file. It sits in the folder of the receipt log.
+- `init(enabled: Bool = true, disabledActions: Set<String> = [])`  
+  Settings with these values. With no arguments, everything is on.
 - `static func load(from directory: URL) -> AccessSettings`  
   The settings in `directory`. Never throws: see the type comment for what each case means.
 - `func save(to directory: URL) throws`  
@@ -59,14 +61,16 @@ Validated arguments for an action with any number of fields.
 Generated bindings read their parameters through this type, so a missing required field, an
 unknown field or a value outside the advertised schema never reaches the original function.
 
-- `let arguments: ToolArguments`
+- `let arguments: ToolArguments`  
+  The arguments as the client sent them, after they passed the schema.
 - `func decoded<T>(_ name: String, as type: T.Type = T.self) throws -> T where T : Decodable`  
   A `Decodable` value, such as a Codable struct or an array of them, from a field whose schema is an object. The field has already passed the published schema, so a failure here means the type decodes differently from its stored properties.
 - `func decodedIfPresent<T>(_ name: String, as type: T.Type = T.self) throws -> T? where T : Decodable`  
   Absent and null both mean "use the function's default".
 - `func optional<T>(_ name: String) throws -> T? where T : ActionInput`  
   Absent and null both mean "use the function's default".
-- `func required<T>(_ name: String) throws -> T where T : ActionInput`
+- `func required<T>(_ name: String) throws -> T where T : ActionInput`  
+  The value of a required field. Throws when the field is missing or is not a `T`.
 
 ## ActionOutput
 
@@ -102,8 +106,10 @@ struct Clip: ActionOutputObject {
 }
 ```
 
-- `static var actionOutputFields: [OutputField] { get }`
-- `static var actionOutputSchema: JSONValue { get }`
+- `static var actionOutputFields: [OutputField] { get }`  
+  The fields of the encoded object, by their coded names.
+- `static var actionOutputSchema: JSONValue { get }`  
+  An object schema made from ``actionOutputFields``. You do not write this yourself.
 
 ## ActionPoint
 
@@ -134,7 +140,8 @@ What the approval sheet shows for a staged call.
   The approval text for a write on a live object, made by trying `action` without letting it change anything: the lines it would remove and add. See ``ErgonLiveObject/dryRun(on:_:)`` for how, and what an action has to do for it to work.
 - `var detail: String`  
   The specifics, e.g. "Dis randevusu, Fri Jul 25, 09:00-10:00".
-- `init(title: String, detail: String)`
+- `init(title: String, detail: String)`  
+  A preview with this headline and these specifics.
 - `@MainActor static func selection(_ title: String, of object: Any?, limit: Int = 2000) -> ActionPreview`  
   The plain approval text for a write on the current selection: the document's name, how much is selected, and the selected text. Used when the app wrote no preview of its own.
 - `var title: String`  
@@ -342,9 +349,12 @@ struct AppHook
 An app conformance a generated binding asks for: a check that runs before the app's code, a
 preview that writes the approval prompt, or a receiver that finds the object to act on.
 
-- `let found: Bool`
-- `init(kind: Kind, name: String, found: Bool)`
-- `let kind: Kind`
+- `let found: Bool`  
+  Whether the app has a type that conforms to the protocol. A hook that was not found does nothing.
+- `init(kind: Kind, name: String, found: Bool)`  
+  A hook record. Generated code makes these.
+- `let kind: Kind`  
+  What the hook does.
 - `let name: String`  
   The protocol name, such as `ErgonCheckLogTime`.
 
@@ -354,9 +364,14 @@ preview that writes the approval prompt, or a receiver that finds the object to 
 enum Kind
 ```
 
-- `case check`
-- `case preview`
-- `case receiver`
+The three things an app can supply for a tool.
+
+- `case check`  
+  Checks the arguments and may refuse the call.
+- `case preview`  
+  Writes what the approval prompt shows.
+- `case receiver`  
+  Finds the object the action runs on.
 
 ## AppIntentAdapter
 
@@ -543,11 +558,14 @@ The context a write was approved for is not the current one. Nothing was written
 
 - `static func between(_ pinned: ErgonContextToken, and current: ErgonContextToken?) -> ErgonContextChanged?`  
   Why `current` is not the context `pinned` describes, or nil when it is.
-- `let cause: Cause`
-- `var code: String { get }`
+- `let cause: Cause`  
+  What differs.
+- `var code: String { get }`  
+  The code a client gets: `context_changed`.
 - `static let code: String`  
   The code a client can match on.
-- `init(_ cause: Cause)`
+- `init(_ cause: Cause)`  
+  A refusal for this cause.
 - `var reason: String { get }`  
   One sentence for the client.
 
@@ -556,6 +574,8 @@ The context a write was approved for is not the current one. Nothing was written
 ```swift
 enum Cause
 ```
+
+What differs between the context a write was approved for and the current one.
 
 - `case closed`  
   The object is gone: its document or window was closed.
@@ -582,7 +602,8 @@ An object that knows its own context, for types Ergon cannot read a selection fr
 canvas or table conforms and returns the document, a version that changes on every edit, and
 the selection.
 
-- `@MainActor func contextToken() -> ErgonContextToken?`
+- `@MainActor func contextToken() -> ErgonContextToken?`  
+  The context as it is now, or nil when the object has none, such as after its window closed.
 
 ## ErgonContextToken
 
@@ -604,7 +625,8 @@ when every field is equal.
   One string for the whole token. Equal tokens have equal digests.
 - `var document: String`  
   The document the object shows.
-- `init(object: String, document: String, window: String? = nil, version: String, selection: [Selection] = [], items: [String] = [])`
+- `init(object: String, document: String, window: String? = nil, version: String, selection: [Selection] = [], items: [String] = [])`  
+  A token from its parts. `items` are sorted, so the order you pass them in does not matter.
 - `var items: [String]`  
   The ids of the selected items, for a selection that is a set of things and not a range, such as the notes selected in a list. Sorted, so the order of a set does not matter.
 - `var object: String`  
@@ -632,9 +654,12 @@ struct Selection
 
 A UTF-16 range, like `NSRange`.
 
-- `init(location: Int, length: Int)`
-- `var length: Int`
-- `var location: Int`
+- `init(location: Int, length: Int)`  
+  A range from its start and length.
+- `var length: Int`  
+  How many units or rows it covers.
+- `var location: Int`  
+  Where the range starts, in UTF-16 units, or the first row.
 
 ## ErgonError
 
@@ -689,7 +714,8 @@ is never asked.
   The document's name, or the window's title.
 - `let excerpt: String`  
   What is selected, as text. Cut at ``DynamicTool/liveContext(_:description:limit:of:)``'s limit.
-- `init(document: String, excerpt: String, truncated: Bool, context: String)`
+- `init(document: String, excerpt: String, truncated: Bool, context: String)`  
+  A result with these values. A generated read makes them; an app rarely needs to.
 - `let truncated: Bool`  
   True when ``excerpt`` is shorter than the selection.
 
@@ -732,7 +758,8 @@ has no identity, so the window attaches this box and generated code reads and wr
 `.ergonLive($document)` on a view creates and attaches one. `ErgonLiveObject.current` finds
 the one of the front window.
 
-- `@MainActor init(get: @escaping () -> Value, set: @escaping (Value) -> Void)`
+- `@MainActor init(get: @escaping () -> Value, set: @escaping (Value) -> Void)`  
+  A box that reads and writes through these two closures. `.ergonLive(_:)` makes one for you.
 - `@MainActor func rebind(get: @escaping () -> Value, set: @escaping (Value) -> Void)`  
   Points the box at a newer binding to the same value.
 - `@MainActor var value: Value { get set }`  
@@ -812,10 +839,14 @@ enum ErgonUnavailableReason
 Why the on-device model cannot run. Lives in the model-free core so that
 ``ErgonError`` does too; `Ergon.UnavailableReason` names the same type.
 
-- `case appleIntelligenceNotEnabled`
-- `case deviceNotEligible`
-- `case modelNotReady`
-- `case unknown`
+- `case appleIntelligenceNotEnabled`  
+  Apple Intelligence is turned off in System Settings.
+- `case deviceNotEligible`  
+  This device cannot run the on-device model.
+- `case modelNotReady`  
+  The model is still downloading or preparing.
+- `case unknown`  
+  The system gave a reason this version does not know.
 
 ## ErgonUndoStep
 
@@ -889,9 +920,12 @@ struct InputRejected
 Thrown by an input check to refuse a call. `reason` becomes the tool error the client sees,
 so write it as one plain sentence that says what to change, without private data.
 
-- `var code: String { get }`
-- `init(_ reason: String)`
-- `let reason: String`
+- `var code: String { get }`  
+  The code a client gets: `input_rejected`.
+- `init(_ reason: String)`  
+  A refusal with this sentence.
+- `let reason: String`  
+  One plain sentence that says what to change. The client sees it.
 
 ## JSONValue
 
@@ -945,9 +979,12 @@ and ``optional(_:_:)`` so every schema comes from an ``ActionOutput`` type.
   Optional fields may be missing or `null`. `JSONEncoder` omits `nil`.
 - `let name: String`  
   The encoded key. With custom `CodingKeys`, use the coded name.
-- `static func optional<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`
-- `static func required<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`
-- `let schema: JSONValue`
+- `static func optional<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`  
+  A field that may be missing or `null`.
+- `static func required<T>(_ name: String, _ type: T.Type) -> OutputField where T : ActionOutput`  
+  A field that is always present.
+- `let schema: JSONValue`  
+  The JSON Schema of the field's value.
 
 ## Receipt
 
@@ -1086,8 +1123,10 @@ final class Recorder
 
 Collects the ``Info`` of the call running in this task.
 
-- `var info: Info? { get }`
-- `init()`
+- `var info: Info? { get }`  
+  What the call recorded, or nil when it returned no page.
+- `init()`  
+  An empty recorder.
 
 ## SchemaProperty
 

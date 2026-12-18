@@ -62,23 +62,28 @@ writes the allowlist, with `ergon catalog allow`. A registered app is not reacha
   The app's bundle identifier, when the executable is inside an app bundle. With `socket`, it lets `ergon catalog` open the app for a write when the user allowed that (`--launch`).
 - `var command: [String]`  
   The executable and the arguments that start the app's MCP server, `mcp` included.
-- `static let currentFormat: Int`
+- `static let currentFormat: Int`  
+  The format number this version writes. An entry with another number is skipped.
 - `static func directory(environment: [String : String] = ProcessInfo.processInfo.environment, testRun: Bool = TestFolders.isTestRun) throws -> URL`  
   `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. A sandboxed app resolves the second inside its container and may not write the first, so it cannot share this catalog; such an app is registered with `ergon catalog register`, which runs `mcp --register` with `ERGON_CATALOG_PRINT=1` and writes the entry the app prints.
 - `func encoded() throws -> Data`  
   The bytes of `apps/<id>.json`: sorted, pretty-printed JSON and a newline.
-- `var format: Int`
+- `var format: Int`  
+  The format number of this entry.
 - `static func id(for name: String) -> String`  
   Kebab case with no underscores, so `<id>__<tool>` splits at its first `__`. `MaccyTesting` becomes `maccy-testing`, `My App` becomes `my-app`.
-- `init(name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil, socket: String? = nil)`
+- `init(name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil, socket: String? = nil)`  
+  An entry for the current format. The id is made from `name`.
 - `var name: String`  
   The server name the app passes to `serveIfRequested`.
 - `@discardableResult func register(in directory: URL) throws -> Bool`  
   Writes `apps/<id>.json` when it is missing or differs. Returns true when it wrote.
-- `var sdk: String`
+- `var sdk: String`  
+  The Ergon version the app was built with.
 - `var socket: String?`  
   The live socket the running app listens on, when the app serves one. Its writes are approved in the open app, so they fail while it is closed.
-- `var tools: [Tool]`
+- `var tools: [Tool]`  
+  The tools the app serves.
 
 ## CatalogEntry.Tool
 
@@ -86,10 +91,14 @@ writes the allowlist, with `ergon catalog allow`. A registered app is not reacha
 struct Tool
 ```
 
+One tool of the app, as the catalog lists it.
+
 - `var effect: String`  
   `read` or `write`.
-- `init(name: String, effect: String, description: String)`
-- `var name: String`
+- `init(name: String, effect: String, description: String)`  
+  A tool record.
+- `var name: String`  
+  The app's own name for the tool.
 
 ## DeviceOwnerCheck
 
@@ -141,13 +150,16 @@ cancels any write waiting for approval, so it is denied and receipted, never run
 enum Failure
 ```
 
+Why a live socket could not be served or reached.
+
 - `case alreadyServing(String)`  
   Another process already serves this socket.
 - `case foreignPeer(uid_t)`  
   The peer runs as another user.
 - `case pathTooLong(String)`  
   `sun_path` holds 104 bytes including the terminator.
-- `case system(String, Int32)`
+- `case system(String, Int32)`  
+  A system call failed: which one, and its `errno`.
 - `case unsafeDirectory(String)`  
   The directory is not a private directory owned by this user.
 
@@ -168,10 +180,12 @@ private serial queue, so the UI keeps running while a client waits for an answer
   How many clients are connected now.
 - `@MainActor var hasClient: Bool { get }`  
   True while at least one client is connected.
-- `@MainActor var isStopped: Bool { get }`
+- `@MainActor var isStopped: Bool { get }`  
+  True after the server was stopped. A stopped server does not start again.
 - `@MainActor var maximumClients: Int`  
   Clients served at once. One more is told why it was refused, then closed.
-- `@MainActor let path: String`
+- `@MainActor let path: String`  
+  The path of the socket file.
 - `@MainActor func stop()`  
   Stop listening, drop every client and remove the socket file. A write waiting for approval is cancelled, so it is denied.
 
@@ -236,8 +250,12 @@ peers, each through its own ``Session``; at most one write waits for a decision 
 enum ConfigurationError
 ```
 
-- `case invalidSelection`
-- `case unsupportedTool(String)`
+Why a set of tools cannot be served. Thrown when the server is made.
+
+- `case invalidSelection`  
+  The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
+- `case unsupportedTool(String)`  
+  The tool cannot be served: its effect does not match how it was listed, its name or input schema is not one a client can use, or its result did not match its output schema. The value is its name.
 
 ## MCPServer.LiveFallback
 
@@ -262,7 +280,8 @@ One connected peer: its handshake, its name and whether it still sends.
 
 - `@MainActor var clientName: String? { get }`  
   `clientInfo.name` from the peer's `initialize`, exactly as the peer stated it.
-- `@MainActor init()`
+- `@MainActor init()`  
+  A peer that has not said hello yet.
 
 ## PendingWrites
 
@@ -295,7 +314,8 @@ Arguments come from the AI client. A right-to-left override, a zero-width space 
 invisible format or control character can make the prompt show something other than what will
 run, so the prompt never renders one. Newlines and tabs stay as they are.
 
-- `static func visible(_ text: String) -> String`
+- `static func visible(_ text: String) -> String`  
+  `text` with every invisible or reordering character written as a visible `\u{...}` escape.
 
 ## ToolErrorCode
 
@@ -356,7 +376,8 @@ A prompt nobody answers closes as deny after `timeout`.
         await WriteAlert.confirm(approval, attachedTo: NSApp.mainWindow)
     }
 
-- `@MainActor static func confirm(_ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(), timeout: Duration = .seconds(300)) async -> Bool`
+- `@MainActor static func confirm(_ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(), timeout: Duration = .seconds(300)) async -> Bool`  
+  Asks the user to approve one write, as a sheet on `window` or a panel when there is none. Returns true only for a yes. No answer within `timeout`, a cancelled task, or no running application all count as no.
 - `static func requester(named name: String? = MCPCaller.name) -> String`  
   Who the prompt says is asking. With several clients connected, the user should see which one this is: the name the client gave in `initialize`, shown as its own claim, with invisible characters escaped and at most 40 characters. "An AI client" when it gave none.
 
