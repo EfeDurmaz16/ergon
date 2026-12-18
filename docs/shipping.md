@@ -40,6 +40,40 @@ local tools can see; nothing was sent to Apple.
 Gatekeeper accepts only a Developer ID signature that Apple notarized, and an ad hoc signature has
 no identity. It printed no `source=` line for these builds.
 
+## Deployment targets and Swift language modes
+
+The ergon package declares `platforms: [.iOS(.v17), .macOS(.v14)]`. An app whose deployment
+target is lower cannot link ErgonMCP: SwiftPM refuses the dependency, and Xcode refuses the
+product. `ergon add` checks this before it writes anything, for an Xcode target
+(`MACOSX_DEPLOYMENT_TARGET`) and for a SwiftPM package (`platforms` in Package.swift; none
+declared means macOS 10.13), and prints the minimum.
+
+What raises each module's floor, found by building every module with `platforms` set to macOS 13:
+
+| Module | Lowest macOS that builds | What needs more |
+|---|---|---|
+| ErgonCore | 13 | nothing |
+| ErgonMCP (what `ergon add` links) | 13 with one `#available` | `NSApp.activate()` in the approval panel is macOS 14; macOS 13 has `activate(ignoringOtherApps:)`, which does the same here |
+| ErgonClient | 13 | nothing |
+| ErgonAccess (the settings pane) | 14 | `@Observable` (Observation) is macOS 14 |
+| Ergon, ErgonTools, ErgonUI | 13 for the core; everything that drives FoundationModels is already marked available from macOS 26 | FoundationModels |
+
+What runs, checked by `scripts/deployment-check.sh` (in the Tools CI job). Each run does
+`ergon add` with a read and a write, builds with the real ErgonMCP, fails on any warning in a
+generated file, and runs `ergon verify --direct` and `ergon verify --writes` on the binary. The
+write is not approved: with the app closed it is refused, so no approval UI is shown.
+
+| Deployment target | Shape | Swift 5 mode | Swift 6 mode, complete concurrency checking |
+|---|---|---|---|
+| macOS 14 | SwiftPM package | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 14 | Xcode project (XcodeGen) | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 13 | either | `ergon add` refuses: "deploys to macOS 13.0 ..., and ErgonMCP needs macOS 14.0" | same |
+
+The Desk live fixture (every live receiver kind, `--show-changes`, pinned context) also builds in
+both language modes with no warning in a generated file, and passes its self-test.
+
+All runs were on macOS 27.2. A build for an older deployment target was not run on an older macOS.
+
 ## What was wrong and is fixed
 
 - **Socket path longer than `sun_path`.** `sun_path` holds 104 bytes. A container path is longer:
