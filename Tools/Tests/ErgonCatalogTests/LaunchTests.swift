@@ -194,4 +194,20 @@ struct LaunchTests {
         #expect(FileManager.default.fileExists(atPath: socketPath))
         #expect(!AppLauncher.socketAccepts(socketPath))
     }
+
+    /// A sandboxed app listens in its container, `~/Library/Containers/<bundle id>/Data/tmp`,
+    /// which is often longer than the 104 bytes of `sun_path`.
+    @Test func aSocketPathLongerThanSunPathIsProbed() throws {
+        let directory = "/tmp/ergon-long-\(UInt32.random(in: 0...UInt32.max))/" + String(repeating: "c", count: 90)
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: (directory as NSString).deletingLastPathComponent) }
+        let recorder = Recorder()
+        defer { recorder.close() }
+        let before = FileManager.default.currentDirectoryPath
+        #expect(FileManager.default.changeCurrentDirectoryPath(directory))
+        try recorder.listen(at: "App.sock")
+        #expect(FileManager.default.changeCurrentDirectoryPath(before))
+        #expect(AppLauncher.socketAccepts(directory + "/App.sock"))
+        #expect(FileManager.default.currentDirectoryPath == before)
+    }
 }
