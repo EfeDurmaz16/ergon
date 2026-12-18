@@ -1,0 +1,9 @@
+--- a/MaccyApp.swift
++++ b/MaccyApp.swift
+@@ -1,6 +1,5 @@
+ import SwiftUI
+ 
+-@main
+ struct MaccyApp: App {
+   @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+ 
