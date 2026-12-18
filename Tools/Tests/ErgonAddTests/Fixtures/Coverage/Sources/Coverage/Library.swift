@@ -125,6 +125,10 @@ extension Library {
         }
     }
 
+    func quieter(_ volume: Volume, floor: Volume?) -> Volume {
+        volume == .high ? .low : (floor ?? .none)
+    }
+
     func route() -> Route { Route() }
 
     func end(of range: NSRange) -> Int { range.location + range.length }
@@ -140,6 +144,11 @@ enum Heading: Encodable, CustomStringConvertible {
     case south
 
     var description: String { "heading" }
+}
+
+/// An enum with a case called `none`, which a bare `.none` would read as no value at all.
+enum Volume: Encodable {
+    case none, low, high
 }
 
 struct Route: Encodable, Sendable {
