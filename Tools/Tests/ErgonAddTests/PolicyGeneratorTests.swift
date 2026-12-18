@@ -85,9 +85,17 @@ enum ErgonActions {
                     let note: String? = try inputs.optional("note")
                     switch (note, ()) {
                     case (.none, _):
-                        return try Log.logTime(project: project, minutes: minutes)
+                        do {
+                            return try Log.logTime(project: project, minutes: minutes)
+                        } catch {
+                            throw ToolFailure.report(error)
+                        }
                     case (let note?, _):
-                        return try Log.logTime(project: project, minutes: minutes, note: note)
+                        do {
+                            return try Log.logTime(project: project, minutes: minutes, note: note)
+                        } catch {
+                            throw ToolFailure.report(error)
+                        }
                     }
                 }
             )

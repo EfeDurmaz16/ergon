@@ -88,6 +88,7 @@ struct SuggestionTests {
     /// Pastes every suggestion, fills the one placeholder, and proves the result: scan binds the
     /// wrappers, the app builds, and the tools answer.
     @Test(.timeLimit(.minutes(15))) func thePastedSwiftCompilesAndBinds() async throws {
+        TypeCoverageTests.isolateAppData()
         let root = try Self.copy()
         defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
         let before = try ErgonScanner.scan(root: root.path)

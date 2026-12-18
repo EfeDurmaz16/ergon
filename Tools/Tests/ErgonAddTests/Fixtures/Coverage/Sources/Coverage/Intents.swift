@@ -86,3 +86,13 @@ struct TouchNote: AppIntent {
 
     func perform() async throws -> some IntentResult { .result() }
 }
+
+/// Throws an error that carries a sentence for the user.
+struct FailingIntent: AppIntent {
+    static let title: LocalizedStringResource = "Failing intent"
+    @Parameter(title: "Name") var name: String
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        if name.isEmpty { throw AccessError.locked("Intent") }
+        return .result(value: name)
+    }
+}

@@ -77,10 +77,10 @@ extension CodeGenerator {
                                                 : "if let \(plan.variable) { intent.\(property) = \(plan.variable) }")
         }
         if output.isVoid {
-            body += output.statements("_ = try await intent.perform()", completed: literal(action.name + " completed."))
+            body += reportingFailures(output.statements("_ = try await intent.perform()", completed: literal(action.name + " completed.")))
         } else {
-            body.append("guard let value = try await intent.perform().value else { throw ErgonError.generation(\"The intent returned no value.\") }")
-            body += output.statements("value", completed: "")
+            body += reportingFailures(["guard let value = try await intent.perform().value else { throw ErgonError.generation(\"The intent returned no value.\") }"]
+                + output.statements("value", completed: ""))
         }
 
         let limited = try withLimits(plans, action: action)
