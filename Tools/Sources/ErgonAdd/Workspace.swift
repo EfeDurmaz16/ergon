@@ -88,9 +88,20 @@ public struct Workspace {
             self.root = (path as NSString).deletingLastPathComponent
             projectHint = (path as NSString).lastPathComponent
         } else {
-            self.root = path
+            self.root = Self.manifestFolder(path)
             projectHint = nil
         }
+    }
+
+    /// `folder`, or the one folder below it that holds the only ergon.json there: where
+    /// `--project path/App.xcodeproj` put it. Only for a folder that is no project itself.
+    static func manifestFolder(_ folder: String) -> String {
+        let manager = FileManager.default
+        let items = (try? manager.contentsOfDirectory(atPath: folder)) ?? []
+        guard !items.contains(ErgonManifest.fileName), !items.contains("Package.swift"),
+              !items.contains(where: { $0.hasSuffix(".xcodeproj") }) else { return folder }
+        let found = items.sorted().filter { !$0.hasPrefix(".") && manager.fileExists(atPath: folder + "/" + $0 + "/" + ErgonManifest.fileName) }
+        return found.count == 1 ? folder + "/" + found[0] : folder
     }
 
     var isSwiftPM: Bool { FileManager.default.fileExists(atPath: root + "/Package.swift") }
