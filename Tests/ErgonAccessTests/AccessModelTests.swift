@@ -47,7 +47,7 @@ struct ClientConfigStoreTests {
         #expect(store.status(.claudeDesktop) == .outdated(name: "timesheet"))
 
         try sandbox.write("{broken", .claudeCode)
-        #expect(store.status(.claudeCode) == .unreadable(".claude.json is not valid JSON."))
+        #expect(store.status(.claudeCode) == .unreadable(".claude.json is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself."))
 
         // The same command with other arguments is some other use of the binary, not this server.
         try sandbox.write(#"{"mcpServers":{"x":{"command":"\#(sandbox.executable)","args":["serve"]}}}"#, .claudeCode)
@@ -220,14 +220,14 @@ struct AccessModelTests {
         try sandbox.write("{broken", .claudeDesktop)
         let model = model(sandbox)
         model.refresh()
-        #expect(model.clients.map(\.status) == [.notInstalled, .unreadable("claude_desktop_config.json is not valid JSON."), .notInstalled, .notAdded])
+        #expect(model.clients.map(\.status) == [.notInstalled, .unreadable("claude_desktop_config.json is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself."), .notInstalled, .notAdded])
 
         model.add(.cursor)
         #expect(model.clients.last?.status == .added(name: "timesheet"))
         #expect(model.note?.contains("mcp.json.ergon-backup-") == true && model.problem == nil)
 
         model.add(.claudeDesktop)
-        #expect(model.problem == "claude_desktop_config.json could not be changed safely, so it was left as it is.")
+        #expect(model.problem == "claude_desktop_config.json could not be changed safely, so it was left as it is. Use Copy Setup and add the text yourself.")
 
         model.remove(.cursor)
         #expect(model.clients.last?.status == .notAdded && model.problem == nil)
@@ -367,4 +367,13 @@ struct AccessModelTests {
         }
     }
     #endif
+
+    /// An ending that is not plain says what it means and where to check; a plain one says nothing.
+    @Test func anUnclearEndingExplainsItselfAndAPlainOneDoesNot() {
+        #expect(AccessModel.explained(.read, app: "Timesheet") == nil)
+        #expect(AccessModel.explained(.denied, app: "Timesheet") == nil)
+        let interrupted = AccessModel.explained(.interrupted, app: "Timesheet")
+        #expect(interrupted == "You approved it, and Timesheet quit before it finished. Check in Timesheet whether the change was made. It will not run again on its own.")
+        #expect(AccessModel.explained(.notRun, app: "Timesheet")?.hasSuffix("Nothing changed.") == true)
+    }
 }

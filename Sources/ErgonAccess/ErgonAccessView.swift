@@ -127,7 +127,7 @@ public struct ErgonAccessView: View {
                     case .commandChanged:
                         Text(L("Allowed for another copy of %@. Nothing is shared this way until it is allowed again.", model.appName))
                     case .unreadable:
-                        Text(L("The catalog's files cannot be read, so nothing is shared this way."))
+                        Text(L("The catalog's files cannot be read, so nothing is shared this way. To see why, run “ergon catalog doctor” in Terminal."))
                     case .notRegistered:
                         EmptyView()
                     }
@@ -238,6 +238,8 @@ public struct ErgonAccessView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AccessModel.spoken(item))
         .accessibilityValue(Text(item.time, format: timeFormat(item.time)))
+        .help(AccessModel.explained(item.result, app: model.appName) ?? "")
+        .accessibilityHint(AccessModel.explained(item.result, app: model.appName) ?? "")
     }
 
     // Four rows have a button with the same title, so each says which AI app it is for.
