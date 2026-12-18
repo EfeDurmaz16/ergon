@@ -11,7 +11,7 @@ Branch `claude/project-thread-298zrc`. Everything below was run on one Mac with 
 | 3a. App with an existing App Intent | Green. Maccy `Get` from source, by hand and through `ergon add` | [Maccy results](../../Examples/Maccy/results.md) |
 | 3b. App with no intents, from a function | Green. Same as step 1 | [quickstart](../quickstart.md) |
 | 4a. Claude Desktop | Not run. Launching it on this Mac attached to the real profile, so it is left to Efe by hand | [clients README](../../Connect/examples/clients/README.md) |
-| 4b. Live CotEditor write with in-app approval and native Undo | Green over raw JSON-RPC. Approval pressed the sheet's real button through a DEBUG-only hook, not a human click | [CotEditor live evidence](../../Examples/CotEditor/Live/evidence/) |
+| 4b. Live CotEditor write with in-app approval and native Undo | Green over raw JSON-RPC. Approve clicked in the app's own sheet through macOS accessibility, Undo from the Edit menu; text byte-identical after Undo ([run](../../Examples/CotEditor/Live/evidence/12-ui-approve.txt)) | [CotEditor live evidence](../../Examples/CotEditor/Live/evidence/) |
 
 ## Compiled component or live connection
 
@@ -34,7 +34,9 @@ deny / empty selection / stale token / dropped connection -> text unchanged, rec
 
 ![Approval sheet](../../Examples/CotEditor/Live/evidence/approval-sheet.png)
 
-Not yet shown: a human clicking Approve, and Undo through the menu item rather than `undoManager.undo()`.
+The final run used no demo hooks: the selection was made by a mouse drag, Approve was pressed in the sheet (accessibility press on the button) and Undo was "Edit > Undo Delete Duplicate Lines" from the menu bar, all driven by Claude with Efe's go-ahead. A person clicking by hand has not been recorded.
+
+Found in that run: launching the demo with `open` (no environment) left the relay reporting "not running" although the socket file existed. Launching the binary directly works. Not yet diagnosed.
 
 ## Install the CLI locally
 
