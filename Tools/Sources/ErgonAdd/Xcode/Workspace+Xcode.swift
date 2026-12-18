@@ -47,7 +47,7 @@ extension Workspace {
         if let signing = xcodeSigning(project: project, target: name) {
             let bundle = signing.bundleID.map { $0 + ".ergon-test" } ?? "dev.ergon.test.\(manifest.target.product ?? name)"
             parts += ["PRODUCT_BUNDLE_IDENTIFIER=" + quote(bundle), "CODE_SIGNING_ALLOWED=NO"]
-            notes.append("\(name) \(signing.reason), so an ad hoc build does not launch. The command builds it unsigned as \(bundle), apart from your installed app.")
+            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
         }
         parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(output), "build"]
         return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
@@ -151,19 +151,18 @@ extension Workspace {
         return nil
     }
 
-    /// Why the app target cannot run ad hoc signed, and its bundle id, or nil when it can.
+    /// Why the app target does not build and run with the default signing, and its bundle id,
+    /// or nil when it does.
     func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?)? {
         guard let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
-        let reason: String
-        if let team = info.team {
-            reason = "signs with team \(team) (DEVELOPMENT_TEAM)"
-        } else if let framework = info.embeddedFrameworks.first {
-            reason = "embeds \(framework), signed by its vendor"
-        } else {
-            return nil
+        var reasons: [String] = []
+        if let team = info.team { reasons.append("signs with team \(team) (DEVELOPMENT_TEAM), which needs that team's certificate") }
+        if let framework = info.embeddedFrameworks.first {
+            reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
-        return (reason, info.bundleID)
+        guard !reasons.isEmpty else { return nil }
+        return (reasons.joined(separator: ", and "), info.bundleID)
     }
 
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.

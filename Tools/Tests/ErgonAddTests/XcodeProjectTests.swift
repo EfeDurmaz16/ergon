@@ -282,7 +282,7 @@ struct XcodeProjectTests {
         let root = workspace.root
         #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
             command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(root)/.build/xcode/DerivedData' PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Shop.ergon-test' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(root)/.build/xcode' build",
-            notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), so an ad hoc build does not launch. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
+            notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), which needs that team's certificate. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
     }
 
     @Test func workspaceWithoutASharedSchemeFallsBackToTheTarget() throws {
@@ -337,7 +337,7 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         let plan = try #require(workspace.xcodeBuild(manifest))
         #expect(plan.command.contains(" PRODUCT_BUNDLE_IDENTIFIER='dev.ergon.fixture.Plain.ergon-test' CODE_SIGNING_ALLOWED=NO "))
-        #expect(plan.notes == ["Plain embeds Sparkle.framework, signed by its vendor, so an ad hoc build does not launch. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
+        #expect(plan.notes == ["Plain embeds Sparkle.framework, signed by its vendor, which an ad hoc signed app cannot load. The command builds it unsigned as dev.ergon.fixture.Plain.ergon-test, apart from your installed app."])
     }
 
     @Test func removeAfterTheProjectMovedDropsThePackageByIdentity() throws {
