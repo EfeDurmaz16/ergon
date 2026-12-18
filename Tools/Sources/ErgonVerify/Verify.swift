@@ -77,7 +77,11 @@ public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringCo
     }
 
     public var description: String {
-        stderr.isEmpty ? message : message + "\nLast stderr lines:\n" + stderr.joined(separator: "\n")
+        guard !stderr.isEmpty else { return message }
+        // Why it stopped comes before where: the trace below it is for looking things up.
+        let reason = CrashReason.find(in: stderr)
+        let rest = stderr.filter { $0 != reason }
+        return message + (reason.map { "\nReason: \($0)" } ?? "") + (rest.isEmpty ? "" : "\nLast stderr lines:\n" + rest.joined(separator: "\n"))
     }
 }
 
@@ -763,5 +767,15 @@ enum WaitScale {
     static var current: Int {
         guard let text = ProcessInfo.processInfo.environment["ERGON_TIMEOUT_SCALE"], let scale = Int(text), (1...20).contains(scale) else { return 1 }
         return scale
+    }
+}
+
+/// The line of a process's standard error that says why it stopped.
+enum CrashReason {
+    static let marks = ["Fatal error:", "*** Terminating app due to uncaught exception", "Precondition failed:", "Assertion failed:",
+                        "Thread 1: Fatal error", "terminating with uncaught exception", "Swift runtime failure:", "dyld[", "Could not cast value"]
+
+    static func find(in lines: [String]) -> String? {
+        lines.first { line in marks.contains { line.contains($0) } }.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }
