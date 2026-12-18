@@ -59,6 +59,18 @@ import Testing
         #expect(read() == CatalogAccess(state: .commandChanged))
     }
 
+    /// Format 1 may gain optional keys, such as a grant's `launch`. They must not hide the grant.
+    @Test func keysThePaneDoesNotKnowAreIgnored() throws {
+        try register()
+        try allow(
+            """
+            {"format":1,"future":true,"apps":{"timesheet":{
+              "command":["/Applications/Timesheet.app/Contents/MacOS/Timesheet","mcp"],"tools":{"hoursLogged":"read"},
+              "launch":{"bundleID":"com.example.Timesheet","appPath":"/Applications/Timesheet.app","socket":"/tmp/s"}}}}
+            """)
+        #expect(read().grants.map(\.tools) == [["hoursLogged"]])
+    }
+
     @Test func aDamagedOrNewerAllowlistIsNotGuessedAt() throws {
         try register()
         try allow("{not json")
