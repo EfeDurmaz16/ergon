@@ -98,3 +98,30 @@ public struct ErgonResult: Sendable, Equatable {
     /// The text content, joined with newlines.
     public var text: String
 }
+
+/// One resource, as `resources/list` lists it through the catalog, such as an app's about page.
+public struct ErgonResource: Sendable, Equatable {
+    /// `ergon://<app-id>/<path>`. Pass this to `readResource`.
+    public var uri: String
+    public var name: String
+    public var title: String?
+    /// Starts with `[App name] `.
+    public var description: String?
+    public var mimeType: String?
+
+    public init(uri: String, name: String, title: String? = nil, description: String? = nil, mimeType: String? = nil) {
+        self.uri = uri
+        self.name = name
+        self.title = title
+        self.description = description
+        self.mimeType = mimeType
+    }
+}
+
+/// One part of a resource that was read.
+public struct ErgonResourceContents: Sendable, Equatable {
+    public var uri: String
+    public var mimeType: String?
+    /// The text, for a text resource such as an about page.
+    public var text: String?
+}

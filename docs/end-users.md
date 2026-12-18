@@ -10,6 +10,10 @@ This page is for someone who uses a Mac app that was built with Ergon. It says w
 - You can turn everything off, or one action off, in the app's settings. It takes effect at once.
 - Everything stays on your Mac. Ergon sends nothing to a server of its own. What the AI app does with an answer is up to that AI app.
 
+## The first time
+
+An app may show a short note the first time you open it after it gained this feature. It says that AI apps can work with the app, that nothing is connected until you add the app to an AI app, and that anything that changes your data asks you first. It appears once. Everything it mentions can be changed later in the app's settings.
+
 ## Where to look
 
 Open your app's settings and find the AI access pane.
@@ -56,6 +60,12 @@ For Claude Code, and in apps from the Mac App Store, the pane cannot change the 
 
 "Added" means the entry is in the AI app's settings. It does not mean that AI app is running right now.
 
+## When an AI app asks to change something
+
+![The approval prompt: who asks, what will change line by line, and Approve and Deny](images/approval-changes.png)
+
+The prompt appears in the app itself, on the window the change is for. It names the AI app as that app named itself, shows what will change when the app can tell, and does nothing until you choose. Approve is not available for the first moment, so a key you were already pressing cannot approve by accident.
+
 ## Recent Activity
 
 | Word | Meaning |
@@ -86,7 +96,7 @@ Some people set up one entry, the Ergon catalog, that lets an AI app reach sever
 - "Not allowed" means the catalog passes nothing on for your app.
 - "Opens the app when a change is asked for while it is closed" means the catalog may start your app so that it can show you the approval prompt. The change still waits for your answer. Without this line, a change asked for while the app is closed is refused and the AI app is told to open it.
 
-The catalog is changed in Terminal, with `ergon catalog allow` and `ergon catalog deny`. Your switches in the pane still apply: an action you turned off is off through the catalog too.
+The catalog is changed in Terminal, with `ergon catalog allow`, `deny`, `pause` and `resume`, or from the Ergon Bar menu bar app. Your switches in the pane still apply: an action you turned off is off through the catalog too.
 
 An AI app tells the catalog its own name. A per-app row is a way to keep lists short, not a lock.
 

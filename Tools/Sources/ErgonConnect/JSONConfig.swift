@@ -64,6 +64,49 @@ public enum JSONConfig {
                       memberIndent: memberIndent, closingIndent: closingIndent)
     }
 
+    /// The text without the entry `name`, or nil when the file has no stdio entry of that name.
+    ///
+    /// `exact` is true when adding the entry to the returned text gives `text` back byte for
+    /// byte: the file is then as it was before `upsert` added it. A nil `text` with `exact` means
+    /// the file held nothing else and did not exist before (or held only an empty object, which
+    /// gives the same bytes). Otherwise (the entry was edited by
+    /// hand, or others were added after it) the member is cut the plain way.
+    public static func remove(_ name: String, in text: String, type: String? = nil) throws -> (text: String?, exact: Bool)? {
+        guard let entry = try servers(in: text)[name] else { return nil }
+        func proves(_ candidate: String?) -> Bool { (try? upsert(entry, in: candidate, type: type)) == text }
+        if proves(nil) { return (nil, true) }
+        var scanner = Scanner(Array(text.utf8))
+        let bytes = scanner.bytes
+        let root = try scanner.object(at: scanner.skipWhitespace(0))
+        guard let servers = root.members.last(where: { $0.key == serversKey }),
+              bytes[servers.valueStart] == UInt8(ascii: "{") else { return nil }
+        let object = try scanner.object(at: servers.valueStart)
+        guard let index = object.members.lastIndex(where: { $0.key == name }) else { return nil }
+
+        /// The bytes without one member of `object`: back to the member before it, or to an empty object.
+        func cut(_ index: Int, of object: Scanner.Object) -> String {
+            var out = bytes
+            if object.members.count == 1 {
+                out.removeSubrange(object.start + 1..<object.end - 1)
+            } else if index == object.members.count - 1 {
+                out.removeSubrange(object.members[index - 1].valueEnd..<object.members[index].valueEnd)
+            } else {
+                out.removeSubrange(object.members[index].keyStart..<object.members[index + 1].keyStart)
+            }
+            return String(decoding: out, as: UTF8.self)
+        }
+        let plain = cut(index, of: object)
+        var candidates = [plain]
+        // The whole "mcpServers" member, when this entry is all it holds. A file that had an
+        // empty "mcpServers" object gives the same bytes after `upsert` as one that had none,
+        // so the two cannot be told apart: the one without is taken, as the likelier start.
+        if object.members.count == 1, let rootIndex = root.members.lastIndex(where: { $0.key == serversKey }) {
+            candidates.insert(cut(rootIndex, of: root), at: 0)
+        }
+        if let proven = candidates.first(where: proves) { return (proven, true) }
+        return (plain, false)
+    }
+
     // MARK: Rendering
 
     static func quote(_ value: String) -> String { JSON.string(value).compactText }

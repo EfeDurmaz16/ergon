@@ -105,15 +105,56 @@ public enum AppIntentAdapter {
     /// The entity with this identifier, found through the entity's own `defaultQuery`, which is
     /// how the system resolves an entity parameter. `id` is the text form of the entity's `id`.
     /// Throws ``InputRejected`` when the text is not an identifier or nothing has it.
+    ///
+    /// When the entity's query is an `EntityStringQuery`, text that is not the id of anything is
+    /// searched for, as the system does with what a person types. One match is used. Several
+    /// are refused with their ids, never their names, so the client picks one and asks again.
     public static func entity<E: AppEntity>(_ type: E.Type, id: String, argument: String) async throws -> E {
-        guard let found = try await entities(type, ids: [id], argument: argument).first else {
-            throw InputRejected("No \(argument) has the id \(id.prefix(80)).")
+        guard let query = E.defaultQuery as? any EntityStringQuery else {
+            guard let found = try await entities(type, ids: [id], argument: argument).first else {
+                throw InputRejected("No \(argument) has the id \(id.prefix(80)).")
+            }
+            return found
         }
-        return found
+        if let identifier = E.ID.entityIdentifier(for: id),
+           let found = try await E.defaultQuery.entities(for: [identifier]).first(where: { $0.id == identifier }) {
+            return found
+        }
+        let matches = try await search(query, text: id, as: type)
+        if matches.count == 1 { return matches[0] }
+        if matches.isEmpty { throw InputRejected("No \(argument) has the id or matches the text \(id.prefix(80)).") }
+        // Exactly one whose shown title is the text wins over longer titles that contain it.
+        let exact = matches.filter { String(localized: $0.displayRepresentation.title).caseInsensitiveCompare(id) == .orderedSame }
+        if exact.count == 1 { return exact[0] }
+        let ids = matches.prefix(10).map { identifier(of: $0) }.joined(separator: ", ")
+        throw InputRejected("\(matches.count) \(argument) items match that text. Pass the id of one: \(ids)\(matches.count > 10 ? ", ..." : "").")
+    }
+
+    private static func search<Q: EntityStringQuery, E: AppEntity>(_ query: Q, text: String, as type: E.Type) async throws -> [E] {
+        try await query.entities(matching: text).items.compactMap { $0 as? E }
+    }
+
+    /// Checks `value` against what a parameter's options provider offers right now, which is
+    /// the list the system shows in its picker. Throws ``InputRejected`` naming the values when
+    /// it is not among them. A provider that offers nothing of this type restricts nothing.
+    public static func offered<P: DynamicOptionsProvider, Value: Equatable & Sendable>(
+        _ value: Value, by provider: P, argument: String
+    ) async throws {
+        let options = try await provider.results().items.compactMap { $0 as? Value }
+        if options.isEmpty || options.contains(value) { return }
+        let shown = options.prefix(20).map { String(describing: $0).prefix(60) }.joined(separator: ", ")
+        throw InputRejected("\(argument) must be one of the values the app offers: \(shown)\(options.count > 20 ? ", ..." : "").")
     }
 
     /// The entities with these identifiers, in the order asked for. Every one must exist.
+    /// When the entity's query is an `EntityStringQuery`, each item is an id or text to find
+    /// one entity by, as in ``entity(_:id:argument:)``.
     public static func entities<E: AppEntity>(_ type: E.Type, ids: [String], argument: String) async throws -> [E] {
+        if E.defaultQuery is any EntityStringQuery {
+            var found: [E] = []
+            for id in ids { found.append(try await entity(type, id: id, argument: argument)) }
+            return found
+        }
         var identifiers: [E.ID] = []
         for id in ids {
             guard let identifier = E.ID.entityIdentifier(for: id) else {

@@ -228,7 +228,8 @@ struct Assessor {
         for raw in container.intentParameters {
             let isOptional = raw.type?.isOptional ?? false
             parameters.append(IntentParameter(name: raw.name, type: raw.typeText, title: raw.title, description: raw.description,
-                                              isOptional: isOptional, defaultValue: raw.defaultValue))
+                                              isOptional: isOptional, defaultValue: raw.defaultValue,
+                                              optionsProvider: raw.optionsProvider, minimum: raw.minimum, maximum: raw.maximum))
             models.append(Parameter(label: raw.name, name: raw.name, type: raw.typeText, defaultValue: raw.defaultValue,
                                     isVariadic: false, isInout: false, attributes: ["@Parameter"]))
             guard let type = raw.type else {
@@ -277,7 +278,8 @@ struct Assessor {
             openAppWhenRun: statics["openAppWhenRun"], authenticationPolicy: statics["authenticationPolicy"],
             supportedModes: statics["supportedModes"], isDiscoverable: statics["isDiscoverable"],
             parameters: parameters, performReturnType: perform?.signature.returnType,
-            returnsValueType: returnsValue.map(mapper.describe), resultTraits: traits)
+            returnsValueType: returnsValue.map(mapper.describe), resultTraits: traits,
+            summary: statics["parameterSummary"].flatMap(Self.summarySentence))
 
         let header = "\(container.kind.rawValue) \(name): \(container.inherited.joined(separator: ", "))"
         let signature = Signature(
@@ -299,5 +301,68 @@ struct Assessor {
                                                 instanceName: nil, valueType: nil, caveat: nil),
                              issues: issues),
             effect: "unknown", effectHints: dedupe(hints), docComment: container.docComment.map(UntrustedText.init))
+    }
+}
+
+// MARK: - App Intents depth
+
+extension Assessor {
+    /// The sentence of a `parameterSummary` written as one `Summary("...")`, with each
+    /// `\(\.$name)` as `{name}`. nil for `When` and `Switch`, which pick a sentence at run time.
+    static func summarySentence(_ source: String) -> String? {
+        guard source.hasPrefix("Summary(\""), let end = source.range(of: "\")", range: source.index(source.startIndex, offsetBy: 9)..<source.endIndex) else {
+            return nil
+        }
+        var text = String(source[source.index(source.startIndex, offsetBy: 9)..<end.lowerBound])
+        while let open = text.range(of: "\\(\\.$") {
+            guard let close = text.range(of: ")", range: open.upperBound..<text.endIndex) else { return nil }
+            text.replaceSubrange(open.lowerBound..<close.upperBound, with: "{" + text[open.upperBound..<close.lowerBound] + "}")
+        }
+        if text.contains("\\") || text.isEmpty { return nil }
+        return text
+    }
+
+    /// Marks each input that is an App Entity whose `defaultQuery` is an `EntityStringQuery`.
+    func markTextSearch(_ candidates: inout [Candidate]) {
+        var known: [String: Bool] = [:]
+        for index in candidates.indices {
+            let candidate = candidates[index]
+            for position in candidate.binding.inputs.indices {
+                var type = candidate.binding.inputs[position].type
+                if case let .optional(inner) = type { type = inner }
+                if case let .array(element) = type { type = element }
+                guard case let .entity(name, _) = type else { continue }
+                let key = candidate.file + "#" + name
+                if known[key] == nil { known[key] = searchesText(entity: name, file: candidate.file, module: candidate.moduleHint) }
+                if known[key] == true { candidates[index].binding.inputs[position].textSearch = true }
+            }
+        }
+    }
+
+    private func searchesText(entity name: String, file: String, module: String?) -> Bool {
+        let path = name.split(separator: ".").map(String.init)
+        guard case let .found(entity) = self.index.lookup(path: path, from: [], file: file, module: module),
+              let query = entity.container.intentStatics["defaultQuery"], query.hasSuffix("()") else { return false }
+        let queryPath = query.dropLast(2).split(separator: ".").map(String.init)
+        guard !queryPath.isEmpty,
+              case let .found(entry) = self.index.lookup(path: queryPath, from: entity.container.path, file: entity.container.file,
+                                                         module: entity.container.moduleHint) else { return false }
+        return !self.index.conformances(of: entry, in: ["EntityStringQuery"]).isEmpty
+    }
+}
+
+extension Assessor {
+    /// Gives each thin candidate a description built from its declaration and its owner's doc comment.
+    func proposeDescriptions(_ candidates: inout [Candidate]) {
+        for index in candidates.indices where candidates[index].thinDescription != nil {
+            let candidate = candidates[index]
+            var ownerDoc: String?
+            let owner = candidate.qualifiedName.split(separator: ".").dropLast().map(String.init)
+            if candidate.kind != .appIntent, !owner.isEmpty,
+               case let .found(entry) = self.index.lookup(path: owner, from: [], file: candidate.file, module: candidate.moduleHint) {
+                ownerDoc = entry.container.docComment
+            }
+            Descriptions.propose(for: &candidates[index], ownerDoc: ownerDoc)
+        }
     }
 }

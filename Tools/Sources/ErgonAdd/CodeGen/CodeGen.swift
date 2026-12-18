@@ -65,7 +65,10 @@ struct CodeGenerator {
         var codes: [ActionCode] = []
         var problems: [String] = []
         for (action, candidate) in actions.sorted(by: { $0.0.name < $1.0.name }) {
-            do { codes.append(try code(for: candidate, action: action)) }
+            do {
+                codes.append(try code(for: candidate, action: action))
+                if let read = try contextRead(for: candidate, action: action) { codes.append(read) }
+            }
             catch let error as NotGeneratable { problems.append("\(action.name) (\(action.id)): \(error.description)") }
         }
         if !problems.isEmpty {
@@ -180,6 +183,7 @@ struct CodeGenerator {
             inputs = inputs.dropFirst()
         }
         var used: Set<String> = ["inputs", "receiver", "value"]
+        let notes = Descriptions.text(for: candidate).parameters
         // Call arguments in declaration order: an input by its variable, or a literal.
         var slots: [(variable: String?, text: String)] = []
         for parameter in candidate.signature.parameters {
@@ -198,6 +202,7 @@ struct CodeGenerator {
             var variable = identifier(parameter.name)
             while used.contains(variable) { variable += "_" }
             used.insert(variable)
+            defer { if !plans.isEmpty { describe(&plans[plans.count - 1], input: input, notes: notes) } }
             plans.append(try inputPlan(json: input.name, variable: variable, label: parameter.label, type: input.type,
                                        mode: mode, subject: "parameter \(parameter.name)"))
             slots.append((mode == .defaulted ? variable : nil, (parameter.label.map { "\($0): " } ?? "") + variable))
@@ -208,11 +213,18 @@ struct CodeGenerator {
         }
 
         var wrappers: [String: String] = [:]
-        let output = try outputPlan(binding.output ?? .void, wrappers: &wrappers)
+        var output = try outputPlan(binding.output ?? .void, wrappers: &wrappers)
+        // A read that returns a collection hands out one page per call.
+        let paged = pages(action, output: binding.output, taken: plans.map(\.json) + (receiverValue == nil ? [] : ["self"]))
+        if paged {
+            let convert = output.convert
+            output.convert = { expression in "ResultPage.page(\(convert?(expression) ?? expression), limit: pageLimit, offset: pageOffset)" }
+        }
 
         // Body
         var body: [String] = []
         for plan in [receiverValue].compactMap({ $0 }) + plans { body += decodeForCall(plan) }
+        if paged { body += Self.pageDecoding }
         let live = try liveReceiver(candidate, action: action)
         let receiver = try live.map { _ in ReceiverExpression(text: "receiver", prefixTry: "") } ?? receiverExpression(candidate)
         if let live {
@@ -294,7 +306,7 @@ struct CodeGenerator {
         var imports: Set<String> = []
         if usesAppIntents(all, wrappers) { imports.insert("AppIntents") }
         if let module = candidate.moduleHint, let targetModule, module != targetModule { imports.insert(module) }
-        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live, dry: dry)
+        let expression = tool(action: action, plans: all, outputType: output.swiftType, body: body, live: live, dry: dry, paged: paged)
         var members: [String: String] = [:]
         if let live { let accessor = liveAccessor(live); members[accessor.name] = accessor.text }
         return ActionCode(name: action.name, effect: action.effect, expression: expression, isIntent: false,
@@ -302,9 +314,9 @@ struct CodeGenerator {
     }
 
     func tool(action: ErgonManifest.Action, plans: [InputPlan], outputType: String, body: [String], live: LiveReceiver? = nil,
-              dry: [String] = []) -> String {
+              dry: [String] = [], paged: Bool = false) -> String {
         var lines: [String] = []
-        let schema = plans.map(schemaEntry)
+        let schema = plans.map(schemaEntry) + (paged ? Self.pageSchema : [])
         let head = action.effect == .read ? "DynamicTool.read(" : "DynamicTool.approvalRequired("
         lines.append(head)
         lines.append("    \(literal(action.name)), description: \(literal(action.description)),")
@@ -321,7 +333,7 @@ struct CodeGenerator {
         lines.append("    }")
         lines.append(")")
         // Pinned first, so after approval a changed context is named before the app's own check runs.
-        lines += pinnedModifier(live, effect: action.effect)
+        lines += pinnedModifier(live, effect: action.effect, undoName: undoActionName(action.name))
         lines += checkModifier(action, plans, live: live)
         lines += hookModifiers(action)
         lines += liveHookModifier(live)

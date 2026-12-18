@@ -98,6 +98,12 @@ extension Library {
 
     func size(of data: Data) -> Int { data.count }
 
+    /// More items than one call should return.
+    func numbers(upTo count: Int) -> [Int] { Array(1...max(count, 1)) }
+
+    /// Has its own `limit`, so it is not paged a second time.
+    func firstNames(limit: Int) -> [String] { Array(["Ada", "Bo", "Cy"].prefix(limit)) }
+
     func turn(_ heading: Heading, then others: [Heading]?) -> Heading {
         switch others?.last ?? heading {
         case .north: return .east

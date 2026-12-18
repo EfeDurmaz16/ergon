@@ -91,8 +91,8 @@ public enum Doctor {
         "hook_missing", "mcp_check_failed", "tools_mismatch", "socket_folder_unsafe", "app_not_running",
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
-        "catalog_not_allowed", "catalog_command_changed", "catalog_empty",
-    ] + xcodeIDs + policyIDs + markIDs
+        "catalog_not_allowed", "catalog_command_changed", "catalog_paused", "catalog_empty",
+    ] + xcodeIDs + policyIDs + markIDs + shippingIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
         var findings: [Finding] = []
@@ -119,6 +119,7 @@ public enum Doctor {
         // Project and manifest.
         var manifest: ErgonManifest?
         var binary = inputs.binary
+        var shipping: ShippingFacts?
         let workspace = try? Workspace(root: inputs.project)
         if let workspace {
             let names = (try? files.contentsOfDirectory(atPath: workspace.root)) ?? []
@@ -192,6 +193,8 @@ public enum Doctor {
                 if files.isExecutableFile(atPath: binary) {
                     findings.append(Finding("app", .ok, "built app", binary))
                     findings += checkBuiltApp(binary, manifest: manifest, inputs: inputs)
+                    shipping = shippingFacts(binary: binary, manifest: manifest, workspace: workspace, inputs: inputs)
+                    if let shipping { findings += shippingFindings(shipping) }
                 } else {
                     let build = manifest.target.kind == .swiftpm ? "swift build --package-path \(workspace.root)" : xcodeBuild?.fix ?? "Build the app in Xcode."
                     findings.append(Finding("app_not_built", .failure, "built app", "No executable at \(binary).", fix: build))
@@ -207,8 +210,20 @@ public enum Doctor {
             findings += checkActions(workspace, manifest: manifest, appOpen: socket.contains { $0.id == "live_app" }, inputs: inputs)
         }
 
-        findings += checkCatalog(manifest: manifest, binary: binary, inputs: inputs)
+        var catalog = checkCatalog(manifest: manifest, binary: binary, inputs: inputs)
+        if let shipping { catalog = sandboxCatalog(catalog, facts: shipping) }
+        findings += catalog
+        if let manifest {
+            let id = clientConfigName(manifest.app)
+            findings += CatalogStore(directory: inputs.catalog).entries().0.filter { $0.id == id || $0.name == manifest.app }.flatMap(launchTarget)
+        }
         findings += checkClients(manifest: manifest, binary: binary, inputs: inputs)
+        if let shipping {
+            for client in Client.allCases where inputs.environment.isInstalled(client) {
+                let servers = (try? Connector.servers(client, environment: inputs.environment)) ?? [:]
+                findings += nestedSandbox(Array(servers.values), client: client, facts: shipping)
+            }
+        }
         return findings
     }
 
@@ -311,6 +326,12 @@ public enum Doctor {
             let allowed = status.tools.filter { !$0.allowedFor.isEmpty }.count
             findings.append(Finding("catalog", .ok, "catalog", "\(status.entry.id) allowed: \(allowed) of \(status.tools.count) tool(s)"))
             findings += checkGrants(status, manifest: manifest)
+            for client in status.pausedFor {
+                let who = client == AppStatus.anyClient ? "" : " --client \(client)"
+                findings.append(Finding("catalog_paused", .warning, "catalog",
+                                        "\(status.entry.id) is paused for \(client == AppStatus.anyClient ? "any client" : client): its grant serves nothing.",
+                                        fix: "ergon catalog resume \(status.entry.id)\(who)"))
+            }
         case .notAllowed:
             findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
                                     fix: "ergon catalog allow \(status.entry.id)"))

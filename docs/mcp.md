@@ -191,6 +191,14 @@ The text holds nothing `tools/list` does not: it follows the user's access switc
 
 For [typed Swift reads](swift-actions.md) returning a scalar, an array of supported scalars, or an `ActionOutputObject` (scalar, nullable, array and one level of nested object fields), both protocol revisions advertise an object output schema. Optional fields use `"type": ["string", "null"]` and are left out of `required`. Every result is checked against the schema first; a mismatch is a tool error, never partial structured content. A successful call returns the original text plus `structuredContent` with a `value` field. String results remain strings, including text like `true`. Integers outside the exact JSON range fail this check. Writes, legacy tools and custom output shapes outside this subset retain text results only.
 
+## Large results
+
+A generated read that returns an array hands out one page per call, so one call cannot flood a client. The tool gains two optional inputs: `limit` (50 unless given, 200 at most) and `offset`. When items are left out, the result carries a second text block, `Truncated: showing items 1 to 50 of 120, 70 more. Call again with offset 50 for the next page.`, and `_meta["dev.ergon/page"]` with `total`, `offset`, `returned` and, when more remain, `nextOffset`. The first text block and `structuredContent.value` stay the page itself. A function that already has an input named `limit` or `offset` is left as it is. In hand-written tools, call `ResultPage.page(items, limit:offset:)`.
+
+## Errors the app throws
+
+An error from the app's own code reaches the client as a sentence and a `dev.ergon/error` code only where that is safe (`ToolFailure`): a `LocalizedError` keeps its sentence, an enum error gives its case name as the code (`projectNotFound` as `project_not_found`), common `CocoaError` and `URLError` codes get a fixed sentence with no path, and anything else stays "Tool call failed." with `tool_failed`. Associated values are never sent. An app that wants its own sentences kept in the app sets `ToolFailure.sendsErrorDescriptions = false` once at launch; codes still go out.
+
 ## Protocol scope
 
 - One newline-delimited JSON-RPC message at a time. No subscriptions, concurrent

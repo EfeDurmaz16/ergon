@@ -77,6 +77,8 @@ import OSLog
         
         guard let undoManager = self.textView?.undoManager else { return }
         self.log.notice("\(undoManager.undoMenuItemTitle, privacy: .public)")
+        // What the Edit menu says, for the driver to check the step has a readable name.
+        try? undoManager.undoMenuItemTitle.write(toFile: NSTemporaryDirectory() + "ergon-undo.txt", atomically: true, encoding: .utf8)
         undoManager.undo()
     }
     

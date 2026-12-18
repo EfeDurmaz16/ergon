@@ -2,12 +2,12 @@
 
 > Ergon lets a Mac app give AI clients such as Codex, Claude Desktop, Claude Code and Cursor a small set of its own Swift functions and App Intents as MCP tools. The developer picks each action and marks it read or write. Reads run without asking; every write is approved by the user inside the running app. Early alpha: no release is tagged, and the `ergon.json` format can change.
 
-The `ergon` CLI scans a SwiftPM or Xcode app (`ergon scan`), records chosen actions in `ergon.json` and generates the binding (`ergon add`), and checks the result through a real client (`ergon verify`). One client entry, `ergon catalog mcp`, can serve every app the user allowed. Links below point at the `main` branch.
+`ergon init`, run from the app's project folder, does the whole first run in one command: it scans, lets the developer pick, builds, verifies through Codex and registers the app in the local catalog, then prints the `ergon connect <client>` line. `ergon init --example` does the same in an empty folder on a generated sample app. Step by step, the `ergon` CLI scans a SwiftPM or Xcode app (`ergon scan`), records chosen actions in `ergon.json` and generates the binding (`ergon add`), and checks the result through a real client (`ergon verify`). One client entry, `ergon catalog mcp`, can serve every app the user allowed. Links below point at the `main` branch.
 
 ## Start here
 
-- [README](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/README.md): what Ergon is, five commands, install, limits
-- [Quickstart](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/quickstart.md): from a copy of the Timesheet example to a Codex-verified call, then limits, writes, clients and Xcode apps
+- [README](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/README.md): what Ergon is, `ergon init`, install, limits
+- [Quickstart](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/quickstart.md): install, `ergon init` on a copy of the Timesheet example, each step by hand, then limits, writes, clients and Xcode apps
 - [Calling Mac apps through the catalog](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/clients.md): the contract for AI client builders, error codes, Python and Swift clients
 - [For the person using the app](https://raw.githubusercontent.com/EfeDurmaz16/ergon/main/docs/end-users.md): what an AI app can do in an Ergon app, and what the user controls
 

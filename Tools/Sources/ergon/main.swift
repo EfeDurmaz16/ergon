@@ -12,6 +12,7 @@ if arguments.isEmpty || arguments.contains("--help") || arguments.contains("-h")
 }
 if arguments.first == "--version" { print("ergon \(ErgonScanner.version)"); exit(0) }
 switch arguments[0] {
+case "init": await runInit(Array(arguments.dropFirst()))
 case "scan": runScan(Array(arguments.dropFirst()))
 case "add", "remove", "generate", "list": runProjectCommand(arguments[0], Array(arguments.dropFirst()))
 case "build": runBuild(Array(arguments.dropFirst()))

@@ -8,6 +8,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "ergon", targets: ["ergon"]),
+        .executable(name: "ergon-bar", targets: ["ergon-bar"]),
         .library(name: "ErgonScan", targets: ["ErgonScan"]),
         .library(name: "ErgonAdd", targets: ["ErgonAdd"]),
         .library(name: "ErgonVerify", targets: ["ErgonVerify"]),
@@ -49,11 +50,17 @@ let package = Package(
         .target(name: "ErgonCI", dependencies: ["ErgonAdd", "ErgonScan"]),
         // Reads an app's receipt log for `ergon log`. Foundation and CryptoKit only.
         .target(name: "ErgonLog"),
+        // The menu bar app's model: catalog files and receipts in, allow/revoke/pause out. No UI.
+        .target(name: "ErgonBarKit", dependencies: ["ErgonCatalog", "ErgonLog"]),
+        // The menu bar app's SwiftUI views, kept out of the executable so tests can render them offscreen.
+        .target(name: "ErgonBarUI", dependencies: ["ErgonBarKit"]),
+        // The menu bar app itself: one MenuBarExtra around ErgonBarUI.
+        .executableTarget(name: "ergon-bar", dependencies: ["ErgonBarKit", "ErgonBarUI"]),
         .executableTarget(
             name: "ergon",
             dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI", "ErgonLog", "ErgonMark"]),
         // The command layer itself: per-command help, the scan table cap and the add summary.
-        .testTarget(name: "ergonTests", dependencies: ["ergon", "ErgonScan", "ErgonAdd"]),
+        .testTarget(name: "ergonTests", dependencies: ["ergon", "ErgonScan", "ErgonAdd", "ErgonMark"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),
@@ -61,6 +68,7 @@ let package = Package(
         .testTarget(name: "ErgonCITests", dependencies: ["ErgonCI", "ErgonAdd"]),
         .testTarget(name: "ErgonCatalogTests", dependencies: ["ErgonCatalog", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonMarkTests", dependencies: ["ErgonMark", "ErgonScan"]),
+        .testTarget(name: "ErgonBarTests", dependencies: ["ErgonBarKit", "ErgonBarUI", "ErgonCatalog", "ErgonLog"]),
         .testTarget(name: "ErgonLogTests", dependencies: ["ErgonLog"], resources: [.copy("Fixtures")]),
     ]
 )

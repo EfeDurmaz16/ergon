@@ -51,7 +51,8 @@ private struct Desk {
             let workspace = try Workspace(root: root.path)
             let manifest = try workspace.add(AddRequest(
                 candidateID: tool.id, effect: tool.effect, ergonPath: ergon.path,
-                receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil))
+                receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil,
+                readContext: tool.id.contains("uppercaseSelection") || tool.id.contains("completeSelectedTasks") ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
@@ -93,6 +94,13 @@ struct LiveFixtureTests {
         #expect(code.contains("Desk has no open window that shows a Library. Open one first."))
         #expect(code.contains(".ergonLive(model)"))
         #expect(code.components(separatedBy: ".pinned {").count - 1 == 5)
+        // --read-context puts a read of the same receiver next to the write, and lists it as a read.
+        #expect(code.contains("DynamicTool.liveContext(\n                \"uppercaseSelectionContext\","))
+        #expect(code.contains(") { try ErgonActions.currentPaperTextView() }"))
+        #expect(code.contains("\"completeSelectedTasksContext\", \"lineCount\""))
+        // Every live write is a named undo step, measured inside the pin.
+        #expect(code.contains(".registersUndo(as: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }\n            .pinned {"))
+        #expect(code.components(separatedBy: ".registersUndo(as: ").count - 1 == 6)
         // The one write without a selection pin is pinned to its document, and reads to nothing.
         #expect(code.components(separatedBy: ".pinnedToReceiver { try ErgonActions.currentPaperDocument() }").count - 1 == 1)
         #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 6)
@@ -133,6 +141,8 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: memo, effect: .write, ergonPath: desk.ergon.path)).contains("--receiver current"))
         #expect(refusal(AddRequest(candidateID: deskTools[0].id, effect: .read, ergonPath: desk.ergon.path, receiver: "current", showChanges: true)).contains("--show-changes is for writes"))
         #expect(refusal(AddRequest(candidateID: "Sources/Desk/Draft.swift#Draft.quoteSelection()", effect: .write, ergonPath: desk.ergon.path, showChanges: true)).contains("--show-changes needs --receiver"))
+        // A read of what a write is pinned to needs the pin.
+        #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "current", readContext: true)).contains("--read-context is for writes with --context selection"))
     }
 
     @Test func aModelWithoutTheFlagKeepsItsOldBinding() throws {
@@ -142,7 +152,8 @@ struct LiveFixtureTests {
         let manifest = try workspace.add(AddRequest(candidateID: deskTools[5].id, effect: .read, ergonPath: desk.ergon.path))
         try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         let code = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
-        #expect(code.contains("return Library().noteTitles"))
+        // A collection read is paged, so the call sits inside `ResultPage.page`.
+        #expect(code.contains("return ResultPage.page(Library().noteTitles, limit: pageLimit, offset: pageOffset)"))
     }
 }
 
@@ -156,43 +167,43 @@ struct LiveFixtureBuildTests {
         let desk = try Desk(realErgon: true)
         defer { desk.cleanUp() }
         _ = try desk.addAll()
-        let build = try run("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
         #expect(build.status == 0, "\(build.output.suffix(4000))")
         // A plain launch registers the app in the user's Ergon catalog and writes receipts. Both
         // go to this run's own folder, so the test leaves nothing on the machine it runs on.
-        let test = try run(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
+        let test = try runWithDeadline(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
             "ERGON_CATALOG_DIR": desk.base.appendingPathComponent("catalog").path,
             "ERGON_RECEIPTS_DIR": desk.base.appendingPathComponent("receipts").path,
         ])
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 29, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 42, "\(test.output)")
     }
+}
 
-    /// Runs a process with a deadline; one still running at the deadline is terminated.
-    private func run(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                     environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
-        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString).log")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
-        let handle = try FileHandle(forWritingTo: log)
-        defer { try? FileManager.default.removeItem(at: log) }
-        process.standardOutput = handle
-        process.standardError = handle
-        process.standardInput = FileHandle.nullDevice
-        try process.run()
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
-        if process.isRunning {
-            process.terminate()
-            process.waitUntilExit()
-            return (-1, "timed out after \(Int(timeout)) s\n" + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
-        }
-        try handle.close()
-        return (process.terminationStatus, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
+/// Runs a process with a deadline; one still running at the deadline is terminated.
+func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
+                 environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: executable)
+    process.arguments = arguments
+    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString).log")
+    FileManager.default.createFile(atPath: log.path, contents: nil)
+    let handle = try FileHandle(forWritingTo: log)
+    defer { try? FileManager.default.removeItem(at: log) }
+    process.standardOutput = handle
+    process.standardError = handle
+    process.standardInput = FileHandle.nullDevice
+    try process.run()
+    let deadline = Date().addingTimeInterval(timeout)
+    while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+    if process.isRunning {
+        process.terminate()
+        process.waitUntilExit()
+        return (-1, "timed out after \(Int(timeout)) s\n" + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
     }
+    try handle.close()
+    return (process.terminationStatus, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
 }

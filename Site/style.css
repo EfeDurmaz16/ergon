@@ -69,6 +69,90 @@ body {
   z-index: 1;
 }
 
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Search: shown by search.js, so a browser without scripts never sees a dead box. */
+.search {
+  position: relative;
+  flex: 1;
+  max-width: 20rem;
+  margin: 0 0 0 auto;
+}
+.search input {
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9375rem;
+}
+.search ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 2;
+  width: min(26rem, calc(100vw - 32px));
+  max-height: 70vh;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+/* On a phone the box is narrower than the list, so the list spans the screen instead. */
+@media (max-width: 40rem) {
+  .search ul {
+    position: fixed;
+    top: 60px;
+    left: 16px;
+    right: 16px;
+    width: auto;
+  }
+}
+.search li a {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--text);
+  text-decoration: none;
+}
+.search li a:hover,
+.search li a:focus-visible { background: var(--surface); }
+.search li a span {
+  display: block;
+  color: var(--text-3);
+  font-size: 0.8125rem;
+}
+.search-none {
+  padding: 8px 10px;
+  color: var(--text-2);
+}
+
+/* The path chooser on the home page: plain disclosure, one open at a time. */
+.chooser details {
+  border-top: 1px solid var(--hairline);
+}
+.chooser details:last-of-type { border-bottom: 1px solid var(--hairline); }
+.chooser summary {
+  padding: 14px 0;
+  font-weight: 500;
+  cursor: pointer;
+}
+.chooser details p { margin: 0 0 12px; max-width: 44rem; color: var(--text-2); }
+.chooser details[open] summary { color: var(--text); }
+
 /* Header and footer */
 
 .site-header {

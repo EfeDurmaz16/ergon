@@ -7,7 +7,7 @@ You need:
 - Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
 - [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
 
-Machine time is about 5 minutes: on our Mac the CLI build took 268 s, the app build 15 s and `ergon verify` 5 s. Reading along takes 15 to 20 minutes the first time.
+Machine time is about 5 minutes: on our Mac the CLI build took 256 s, then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
 
 This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
@@ -35,9 +35,52 @@ cp -R Examples/Timesheet ~/Timesheet
 cd ~/Timesheet
 ```
 
-`$ERGON` is used in step 4. If you open a new terminal, set it again to the absolute path of your checkout.
+`$ERGON` is used in step 3 and in the commands by hand. If you open a new terminal, set it again to the absolute path of your checkout.
 
-## 3. Find candidates
+## 3. Run `ergon init`
+
+To try it with no app at all, run `ergon init --example --yes --ergon-path "$ERGON"` in an empty folder instead: it writes Pantry, a small Mac app with two reads and one marked write, and goes on from there.
+
+```sh
+ergon init --ergon-path "$ERGON"
+```
+
+`init` scans the source, lists the candidates most likely to work as a first read and asks which to add. Then it adds them, builds the app, calls each read once, shows what it returned and keeps that as its example, verifies through Codex, and registers and allows the app in the local catalog. Pass `--yes` to take the first candidate that shows no sign of changing anything, or `--pick <number | name>` to choose without the question. On Timesheet with `--yes`, output shortened:
+
+```text
+== Scan
+6 candidates, 5 can become tools, 0 already are.
+Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+== Add
+  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+== Build
+Build complete! (17,37 sec)
+== First call
+projects {} returned ["Acme","Northwind"]
+== Verify
+Path: Codex app-server (codex-cli 0.172.0)
+verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
+1/1 verified.
+== Catalog
+Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+	timesheet__projects	read
+verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
+1/1 verified.
+
+Done. Timesheet answers as timesheet__projects.
+One command left, for the client you use:
+  ergon connect codex          (or claude-desktop, claude-code, cursor)
+```
+
+That is your first verified call. Run the printed `ergon connect` line for your client, see [Connect a client](#connect-a-client). Check the recorded example in `ergon.json`: `init` keeps what the function returned, so a wrong function gives a wrong example. `init` adds reads only; add a write with `ergon add --write`, see [Writes](#writes). Run `init` again at any time; it keeps what is already added. `--no-catalog` stops after verify, and `--direct` verifies without Codex.
+
+## What init does, by hand
+
+Each step of `init` is a command of its own. Run them one by one to choose the arguments and expected value yourself, or when `init` stops and you want to see where.
+
+### Find candidates
 
 ```sh
 ergon scan .
@@ -57,7 +100,7 @@ ergon scan .
 
 A large project shows the first 50 candidates and a line with how many are hidden; narrow it with `--filter <text>` or `--bindable`, or pass `--all`. Each bindable row ends with an `ergon add` line to paste, with the id quoted for the shell and every flag the candidate needs. It says `--write` when a hint suggests the member changes something; the choice is yours. `ergon scan . --json` prints every candidate as JSON.
 
-## 4. Select a read and give it an example
+### Select a read and give it an example
 
 ```sh
 ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRate:)' --read \
@@ -90,7 +133,7 @@ ergon add 'Sources/Timesheet/Timesheet.swift#Timesheet.invoiceTotal(for:hourlyRa
 
 Pass `--ergon-path` only for the first `add`. Later `add` calls reuse it from `ergon.json`.
 
-## 5. Build and check
+### Build and check
 
 ```sh
 swift build
@@ -103,7 +146,7 @@ invoiceTotal	read
 
 `mcp --check` lists each exposed tool and its effect. Running the app without `mcp` starts it as before.
 
-## 6. Verify through Codex
+### Verify through Codex
 
 ```sh
 ergon verify
@@ -116,7 +159,7 @@ verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 60
 1/1 verified.
 ```
 
-That is your first verified call. A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
+A mismatch or a wrong type exits nonzero and shows both values. Add `--repeat 10 --json` for startup, first-call and warm timings. `--direct` speaks MCP to the app without Codex, which is useful when Codex is not installed.
 
 ## Find the expected value
 
@@ -370,22 +413,24 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 
 (`ergon add` prints it with absolute paths; `ergon build --print` shows it without running it.) What decides the line:
 
-- **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
+- **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`: the one named after the target, or the only one. When several run it and none has its name, `ergon add` asks which, and `ergon add <id>` fails with `Pass --scheme <name>` and the list. Without a shared scheme the line uses `-target`.
+- **Configuration.** Debug, unless `--configuration Release` (or any configuration the project has, such as a custom Beta) picks another. ergon.json keeps the scheme and the configuration, and a later `ergon add --configuration <name>` changes it.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
 - **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a signed sandboxed app keeps its receipt log in its container, where `ergon call` and `ergon log` do not look (see [shipping.md](shipping.md)). The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
 - **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
-The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
+The app lands in `.build/xcode/<configuration>/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
 
 Where the project is:
 
 - One `.xcodeproj` in the folder: that one.
 - None in the folder, and exactly one a folder down (such as `sources/App.xcodeproj`): that one. `ergon.json` stays in the folder you ran from. [LocalizationEditor](https://github.com/igorkulman/iOSLocalizationEditor) works this way from its repository root.
-- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project. Later commands run from the repository root find it there when it is the only `ergon.json` one folder down, so `--project` is needed only on `add`.
-- Several app targets: pass `--target <name>`. A login item or helper app that the app target depends on does not count, so an app with a login item needs no `--target`.
+- Several, as in a workspace of several projects: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project, so each app project of a workspace gets its own. A candidate id copied from `ergon scan` in the workspace folder works as printed. The build line uses `-project`, so a project that builds only inside the workspace (it needs another project's framework) is not covered yet. Later commands run from the repository root find it there when it is the only `ergon.json` one folder down, so `--project` is needed only on `add`.
+- Several app targets: pass `--target <name>`, or answer the question `ergon add` asks. A candidate in a file only another app target compiles is refused. A login item or helper app that the app target depends on does not count, so an app with a login item needs no `--target`.
+- An action in a framework target of the same project, which the app embeds: the generated file imports the framework, and the declaration must be `public`. Such a framework is signed with the app, so it does not send the build unsigned.
 - A target with no Frameworks phase (XcodeGen leaves it out when nothing is linked) gets one, and `remove` takes it out again.
 
-Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mcp --check` and `remove` back to the same bytes: one SwiftUI app, several app targets, an AppKit `@NSApplicationMain` app with a local package, a project one folder down, a CocoaPods-style workspace, XcodeGen output (SwiftUI, mixed Objective-C and Swift with a bridging header, a menu bar `LSUIElement` app, a sandboxed hardened app, an app with a share extension and a login item) and a project shaped like Tuist output (tuist itself was not run).
+Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mcp --check` and `remove` back to the same bytes: one SwiftUI app, several app targets, an AppKit `@NSApplicationMain` app with a local package, a project one folder down, a CocoaPods-style workspace, XcodeGen output (SwiftUI, mixed Objective-C and Swift with a bridging header, a menu bar `LSUIElement` app, a sandboxed hardened app, an app with a share extension and a login item, an app whose action is in its framework, a workspace of two app projects, two app targets with Beta and Release schemes and configurations) and a project shaped like Tuist output (tuist itself was not run). `ergon upgrade` between a checkout, a branch, another branch and a version, then `remove`, also restores every one of them byte for byte.
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
 

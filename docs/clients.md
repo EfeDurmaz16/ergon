@@ -37,7 +37,7 @@ A failed call has a stable code. Read the code, not the text: the text is writte
 - The catalog adds its own codes, listed in [the local catalog](local-catalog.md#error-codes):
   - `launch_failed`, `launch_timeout` and `app_missing` (the app was moved or deleted): nothing ran.
   - `app_unreachable`: for a write, the outcome is unknown.
-- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served).
+- A tool your client may not reach is a JSON-RPC error `-32602`, with a code in `error.data["dev.ergon/error"].code`. Nothing ran. `unknown_tool` covers a tool that is not registered or not allowed for this client; an app sends the same error for a name it does not serve. When this client had a grant for the app, the code says what changed and the message says what the user runs: `command_changed` (the app registered from another path), `effect_changed` (a read became a write, or the reverse), `allowlist_unreadable` (`allowed.json` is damaged, so nothing is served), `app_paused` (the user paused this client's grant; it comes back when they resume it).
 
 ## Discovery: `ergon_apps`
 
@@ -75,6 +75,12 @@ The rules are pinned by tests: [naming contract](local-catalog.md#naming-contrac
 The user allows, denies and registers apps while your session is open. An allowed app also opens and quits. On each of these, the catalog sends `notifications/tools/list_changed`, and it declares `capabilities.tools.listChanged: true`. When you get the notification, call `tools/list` again.
 
 If your client does not re-list, the first list goes stale, but calls stay correct. The catalog checks the allowlist on every call: a denied tool gets `unknown_tool`, and a newly allowed tool works when called by name.
+
+The catalog also sends `notifications/resources/list_changed` at the same moments.
+
+## Resources
+
+`resources/list` returns one resource for each app your client may use: its about page at `ergon://<app-id>/about`. The catalog writes that page for your client: what the app is, and only the actions your client was granted, under their catalog names. Read it with `resources/read` before you pick a tool. A read never opens an app and runs no action. An address your client cannot reach gets JSON-RPC `-32002` with `unknown_resource`; a moved app gets `app_missing`, and an app that did not answer gets `app_unreachable` (both JSON-RPC `-32603`). Details are in [the local catalog](local-catalog.md#resources).
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 
@@ -132,6 +138,10 @@ public actor ErgonCatalogClient {
     /// `tools/call`. Throws `ErgonClientError` when the call fails.
     public func call(_ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil)
         async throws -> ErgonResult
+    /// `resources/list`: uri `ergon://<app-id>/<path>`, name, title, description, mimeType.
+    public func resources() async throws -> [ErgonResource]
+    /// `resources/read`. Throws `ErgonClientError.refused(.unknownResource, ...)` for an address you cannot reach.
+    public func readResource(_ uri: String) async throws -> [ErgonResourceContents]
     public func close() async
 }
 
@@ -176,7 +186,7 @@ public enum ErgonErrorCode: Sendable, Equatable {
     case appNotRunning, inputRejected, denied, approvalTimeout, strongAuthFailed, duplicate, unresolved,
          writePending, clientClosed, contextChanged, toolFailed, unverified,
          unknownTool, launchFailed, launchTimeout, appUnreachable,
-         appMissing, commandChanged, effectChanged, allowlistUnreadable
+         appMissing, commandChanged, effectChanged, allowlistUnreadable, unknownResource
     /// A code this version does not know. New codes never break a client.
     case unknown(String)
     public init(_ raw: String)

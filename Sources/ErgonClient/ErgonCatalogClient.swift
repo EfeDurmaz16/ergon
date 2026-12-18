@@ -128,6 +128,28 @@ public actor ErgonCatalogClient {
             outputSchema: descriptor["outputSchema"], effect: effect, writeRules: rules)
     }
 
+    /// The resources of the apps this client may use, such as each app's about page. Starts each
+    /// allowed app's server, as `tools()` does, and never opens an app.
+    public func resources() async throws -> [ErgonResource] {
+        let result = try await request("resources/list", [:])
+        return (result["resources"]?.arrayValue ?? []).compactMap { item in
+            guard let uri = item["uri"]?.stringValue, let name = item["name"]?.stringValue else { return nil }
+            return ErgonResource(
+                uri: uri, name: name, title: item["title"]?.stringValue, description: item["description"]?.stringValue,
+                mimeType: item["mimeType"]?.stringValue)
+        }
+    }
+
+    /// Reads one resource by its catalog address.
+    /// - Throws: `ErgonClientError.refused` with `unknownResource`, `appMissing` or `appUnreachable`.
+    public func readResource(_ uri: String) async throws -> [ErgonResourceContents] {
+        let result = try await request("resources/read", ["uri": .string(uri)])
+        return (result["contents"]?.arrayValue ?? []).compactMap { item in
+            guard let uri = item["uri"]?.stringValue else { return nil }
+            return ErgonResourceContents(uri: uri, mimeType: item["mimeType"]?.stringValue, text: item["text"]?.stringValue)
+        }
+    }
+
     /// Calls a tool by its catalog name. A write waits until the user decides in the app.
     ///
     /// - Parameter idempotencyKey: names this operation, so a retry with the same key is the same
