@@ -60,7 +60,7 @@ let package = Package(
             name: "ergon",
             dependencies: ["ErgonScan", "ErgonAdd", "ErgonVerify", "ErgonCatalog", "ErgonConnect", "ErgonCI", "ErgonLog", "ErgonMark"]),
         // The command layer itself: per-command help, the scan table cap and the add summary.
-        .testTarget(name: "ergonTests", dependencies: ["ergon", "ErgonScan", "ErgonAdd"]),
+        .testTarget(name: "ergonTests", dependencies: ["ergon", "ErgonScan", "ErgonAdd", "ErgonMark"]),
         .testTarget(name: "ErgonScanTests", dependencies: ["ErgonScan"]),
         .testTarget(name: "ErgonAddTests", dependencies: ["ErgonAdd", "ErgonScan", "ErgonVerify"], exclude: ["Fixtures"]),
         .testTarget(name: "ErgonVerifyTests", dependencies: ["ErgonVerify"], exclude: ["Fixtures"]),

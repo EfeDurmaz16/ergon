@@ -160,7 +160,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
-                                           "--read-context", "--no-read-context"],
+                                           "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
                         values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
                                  "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about"])
     do {
@@ -212,6 +212,11 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 nextSteps(workspace, manifest)
             }
         case "remove":
+            if options.flags.contains("--all") {
+                guard options.positional.isEmpty else { fail("ergon remove --all takes no tool name: it removes every tool and Ergon itself.", code: 64) }
+                try removeAll(workspace, options: options)
+                return
+            }
             guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
             _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
         case "generate":

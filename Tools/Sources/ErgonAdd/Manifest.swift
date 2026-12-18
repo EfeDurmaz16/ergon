@@ -45,6 +45,11 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var scheme: String?
         /// For an Xcode app target: the build configuration `--configuration` picked. nil: Debug.
         public var configuration: String?
+        /// For a Swift package: what `ergon add` wrote in Package.swift besides its two elements,
+        /// so `remove --all` takes exactly that back out: "package-comma", "product-comma" (a comma
+        /// after the element before its own), "package-argument", "product-argument" (a whole
+        /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
+        public var addedCommas: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }

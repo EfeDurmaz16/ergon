@@ -65,4 +65,12 @@ struct DoctorFixTests {
     @Test func everyFixableStateIsOneDoctorCanName() {
         #expect(Set(DoctorFix.fixableIDs).isSubset(of: Set(Doctor.knownIDs)))
     }
+
+    @Test func perAppRepairKeepsTheBinaryThatWasChecked() {
+        let finding = Finding("client_entry_other_build", .warning, "codex", "points at another build", fix: "ergon connect codex --per-app")
+        let plan = DoctorFix.plan([finding], project: "/p", clients: true, binary: "/custom/App")
+        #expect(plan.repairs.map(\.command) == [["ergon", "connect", "codex", "--per-app", "--project", "/p", "--binary", "/custom/App"]])
+        let catalog = Finding("client_entry_missing", .warning, "codex", "", fix: "ergon connect codex")
+        #expect(DoctorFix.plan([catalog], project: "/p", clients: true, binary: "/custom/App").repairs.map(\.command) == [["ergon", "connect", "codex"]])
+    }
 }
