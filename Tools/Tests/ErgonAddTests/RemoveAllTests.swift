@@ -44,7 +44,7 @@ struct RemoveAllTests {
         """
         // swift-tools-version: 6.1
         import PackageDescription
-        let package = Package(name: "Timesheet", dependencies: [.package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0")],
+        let package = Package(name: "Timesheet", platforms: [.macOS(.v14)], dependencies: [.package(url: "https://github.com/apple/swift-collections.git", from: "1.1.0")],
                               targets: [.executableTarget(name: "Timesheet", dependencies: ["Other"]), .target(name: "Other")])
 
         """,
@@ -53,6 +53,7 @@ struct RemoveAllTests {
         import PackageDescription
         let package = Package(
             name: "Timesheet",
+            platforms: [.macOS(.v14)],
             dependencies: [],
             targets: [
                 .executableTarget(name: "Timesheet", dependencies: [], path: "Sources/Timesheet")
@@ -64,6 +65,7 @@ struct RemoveAllTests {
         import PackageDescription
         let package = Package(
             name: "Timesheet",
+            platforms: [.macOS(.v14)],
             dependencies: [
             ],
             targets: [.executableTarget(name: "Timesheet", dependencies: [
@@ -143,5 +145,23 @@ struct RemoveAllTests {
         #expect(snapshot(fixture.root) == before)
         // --force is the developer saying the edit can go.
         #expect(try fixture.workspace.planRemoveAll(force: true).changes.contains { $0.path == path && $0.new == nil })
+    }
+}
+
+@Suite struct DeploymentNoteTests {
+    @Test func aPackageBelowMacOS14IsToldThePaneNeeds14AndHowItWasVerified() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        try fixture.write("Package.swift", """
+        // swift-tools-version: 6.1
+        import PackageDescription
+        let package = Package(name: "Timesheet", platforms: [.macOS(.v13)], targets: [.executableTarget(name: "Timesheet")])
+
+        """)
+        try fixture.add("Sources/Timesheet/Timesheet.swift#Timesheet.hoursLogged(on:)", .read)
+        let notes = try fixture.workspace.deploymentNotes(try #require(try fixture.workspace.loadManifest()))
+        #expect(notes.count == 2)
+        #expect(notes[0].contains("macOS 13") && notes[0].contains("needs macOS 14"))
+        #expect(notes[1].contains("not been run on a real macOS 13"))
     }
 }

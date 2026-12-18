@@ -77,6 +77,12 @@ both language modes with no warning in a generated file, and passes its self-tes
 
 All runs were on macOS 27.2. A build for an older deployment target was not run on an older macOS.
 
+In short, for an app that deploys to macOS 13:
+
+- ErgonMCP, the live socket, approvals and receipts work.
+- The access pane (ErgonAccess) needs macOS 14. Show it inside `if #available(macOS 14, *)`. `ergon add` says so when the app deploys below macOS 14.
+- macOS 13 support was built and verified on macOS 27.2 only. It has not been run on a real macOS 13 machine.
+
 ## What was wrong and is fixed
 
 - **Socket path longer than `sun_path`.** `sun_path` holds 104 bytes. A container path is longer:
