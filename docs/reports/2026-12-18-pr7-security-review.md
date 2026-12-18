@@ -40,7 +40,7 @@ The app name comes from a SwiftPM target or Xcode folder name. It went raw into 
 
 The design decisions below were taken and built. The sections are kept as written for the record.
 
-- F3: `DynamicTool.requiringDeviceOwner()` asks for Touch ID or the password after the app's prompt (`DeviceOwnerApprovalTests`). It is opt-in per write. The rest is by design and documented: any process of the same user can call reads.
+- F3: `DynamicTool.requiringDeviceOwner()` asks for Touch ID or the password after the app's prompt (`DeviceOwnerApprovalTests`). It is opt-in per write. The rest is by design and documented: any process of the same user can call reads. The trust model is written down for developers in `docs/security.md`.
 - F4: digests and idempotency keys of a `.digests` log are HMAC-SHA256 under a random key in `<log>.key`, mode 0600 (`KeyedDigestTests`: the plain SHA-256 of a guessed value was in the log before the fix). Whoever reads the key file as well can still test guesses, so the folder stays 0700.
 - F5: a 10 minute duplicate window by default, `exactlyOnce()` and `repeatable()` per tool, and a client key in `_meta["dev.ergon/idempotencyKey"]` (`DuplicateWindowTests`, `WriteContractTests`).
 - F9: the refusing stand-in removes its files (`RefusingStandInTests`).

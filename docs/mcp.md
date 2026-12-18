@@ -44,9 +44,10 @@ if let reply = await server.handle(line) {
 The allowlist applies to listing and dispatch. Unknown names and writes in
 `exposing` fail at setup. Calls run through `ActionRuntime`, which records the same receipts and
 derives the same idempotency keys as `Ergon.invokeTool`. Review every exposed
-handler yourself. Reads can reveal private data, make network requests, and
-record inputs and outputs in plaintext receipts. Only expose data the caller
-may read. The host owns authorization, log retention, and permission checks.
+handler yourself. Reads can reveal private data and make network requests. Receipts
+hold keyed digests of inputs and outputs by default, and their text only with
+`receiptContent: .full`. Only expose data the caller may read. See
+[what Ergon protects](security.md). The host owns authorization, log retention, and permission checks.
 Keep handler diagnostics off stdout.
 
 ## Opt into host-confirmed writes
@@ -71,8 +72,9 @@ with ambiguous delivery. Keep previews pure and successful outputs safe to share
 
 Use a dedicated, persistent receipt log per trusted peer and workspace, with
 one writer at a time. The same tool and resolved arguments share a key across
-request IDs and restarts with that log. Denied or failed writes can be requested
-again. Completed or unresolved duplicates, denial and failure return `isError`.
+request IDs and restarts with that log, and a success counts as a duplicate for
+10 minutes unless the tool says otherwise (see Repeats below). Denied or failed
+writes can be requested again. Duplicates, unresolved runs, denial and failure return `isError`.
 Only a newly successful write returns the handler output.
 
 After initialization, send this line to your own stdio host. Deny once, then
@@ -102,6 +104,7 @@ This is the contract for code that calls an Ergon app. The text in `content` is 
 | `context_changed` | Approved, but the app's state changed meanwhile | No |
 | `tool_failed` | The tool ran and failed. By contract it changed nothing | No effect |
 | `unverified` | The outcome could not be recorded or read back | Unknown, check the app |
+| `access_off` | The user turned AI access, or this tool, off in the app's settings | No |
 
 An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase letters, digits and underscores.
 
@@ -125,7 +128,7 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 
 The key is 1 to 128 visible ASCII characters. The same key with the same tool and arguments is the same operation: a retry is a `duplicate` for as long as the receipt log lives. A new key is a new operation, so the same arguments can run again inside the window, after the user approves again. Without a key the window decides. `exactlyOnce` tools ignore the key.
 
-**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check.
+**Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write waits for a decision at a time across all clients; another gets `write_pending` at once, with nothing queued. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out.
 
 ## Typed read results
 

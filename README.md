@@ -51,7 +51,7 @@ There are two ways in:
 - **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` still serves reads, and each write fails with a message to open the app.
 - **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
 - **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
-- **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read.
+- **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read. [What Ergon protects, and what it does not](docs/security.md).
 
 ## Requirements
 

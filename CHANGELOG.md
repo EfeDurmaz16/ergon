@@ -24,6 +24,8 @@ First version meant for outside developers. Not tagged yet.
 - A stdio MCP server for selected reads and approved writes, running on macOS 14 and later.
 - `WriteAlert`: an approval sheet on the app's window, or a standalone panel for an app with no window. Deny is the default.
 - Writes run once per call. The same call within 10 minutes is refused as a duplicate; `exactlyOnce()` makes that permanent and `repeatable()` turns it off. A client can name an operation with `_meta["dev.ergon/idempotencyKey"]`. A client that disconnects while the prompt is open gets a denial, and a prompt nobody answers for 300 seconds is denied.
+- Each receipt names the calling client in an optional `client` field. Older logs stay valid. A call refused because the user turned access off carries the code `access_off`.
+- The in-app model path uses the same 10 minute duplicate window as MCP, instead of refusing a repeated intent forever.
 - `requiringDeviceOwner()` asks for Touch ID or the password after the prompt for chosen writes.
 - Several AI clients can be connected to one running app at once, with one write waiting for a decision at a time. The prompt names the client that asks.
 - A failed call carries a stable code in `_meta["dev.ergon/error"].code`, listed in [docs/mcp.md](docs/mcp.md#what-a-client-can-rely-on).
