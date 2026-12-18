@@ -20,6 +20,8 @@ struct XcodeAppTarget: Equatable {
     var sourceFiles: [String]
     /// Folders Xcode keeps in sync with the target (Xcode 16 folders), relative to the project's folder.
     var synchronizedFolders: [String]
+    /// Another app target depends on this one: a login item or helper app it embeds.
+    var isHelper = false
 }
 
 /// What ergon wants in the project: the ErgonMCP product on one target, and the generated files
@@ -31,6 +33,15 @@ struct XcodeProjectEdit {
     var files: [String]
     /// Generated files that may exist from an earlier run and must go when they are not in `files`.
     var allGenerated: [String]
+    /// The target's Frameworks phase was added by ergon (XcodeGen leaves it out when nothing is
+    /// linked), so taking ErgonMCP out takes the phase out too.
+    var ownsFrameworksPhase = false
+}
+
+/// The edited project text, and whether ergon now owns the target's Frameworks phase.
+struct XcodeProjectEdited {
+    var text: String
+    var ownsFrameworksPhase: Bool
 }
 
 enum XcodeProjectEditor {
@@ -52,6 +63,8 @@ enum XcodeProjectEditor {
         let project = try parse(text)
         guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
         let sourceRoot = Path(projectFolder)
+        let apps = root.targets.filter { ($0 as? PBXNativeTarget)?.productType == .application }
+        let helpers = Set(apps.flatMap { $0.dependencies.compactMap { $0.target?.name } })
         return try root.targets.compactMap { target -> XcodeAppTarget? in
             guard let native = target as? PBXNativeTarget, native.productType == .application else { return nil }
             func setting(_ key: String) -> [String] {
@@ -72,7 +85,7 @@ enum XcodeProjectEditor {
             let productName = setting("PRODUCT_NAME").first { !$0.contains("$") } ?? native.name
             return XcodeAppTarget(
                 name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
-                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders)
+                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name))
         }
     }
 
@@ -94,6 +107,11 @@ enum XcodeProjectEditor {
         var sandboxSetting: String?
         /// `CODE_SIGN_ENTITLEMENTS`, relative to the project's folder.
         var entitlements: String?
+        /// SwiftPM identities of the remote packages whose products the target links. One can
+        /// ship a binary framework (Sparkle does), which shows only once the package is resolved.
+        var remotePackages: [String] = []
+        /// `PRODUCT_BUNDLE_IDENTIFIER` of every other target, as written, by target name.
+        var otherBundleIDs: [String: String] = [:]
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -102,7 +120,9 @@ enum XcodeProjectEditor {
               let target = root.targets.first(where: { $0.name == name }) as? PBXNativeTarget else {
             throw AddError("The Xcode project has no app target named \(name).")
         }
-        func setting(_ key: String) -> String? {
+        let target_: PBXTarget = target
+        func setting(_ key: String, of target: PBXTarget? = nil) -> String? {
+            let target = target ?? target_
             let configurations = [target.buildConfigurationList?.buildConfigurations ?? [], root.buildConfigurationList.buildConfigurations]
             for list in configurations {
                 // Debug first: that is the configuration ergon builds.
@@ -120,13 +140,23 @@ enum XcodeProjectEditor {
             }
         }
         let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
+        var remote: [String] = []
+        for dependency in target.packageProductDependencies ?? [] {
+            guard let url = dependency.package?.repositoryURL else { continue }
+            let identity = remoteIdentity(url)
+            if !remote.contains(identity) { remote.append(identity) }
+        }
         return Signing(team: team, embeddedFrameworks: embedded, bundleID: setting("PRODUCT_BUNDLE_IDENTIFIER"),
-                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"))
+                       sandboxSetting: setting("ENABLE_APP_SANDBOX"), entitlements: setting("CODE_SIGN_ENTITLEMENTS"),
+                       remotePackages: remote,
+                       otherBundleIDs: Dictionary(root.targets.filter { $0 !== target }.compactMap { other in
+                           setting("PRODUCT_BUNDLE_IDENTIFIER", of: other).map { (other.name, $0) }
+                       }, uniquingKeysWith: { first, _ in first }))
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
     /// returns the same text.
-    static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> String {
+    static func apply(_ edit: XcodeProjectEdit, to text: String, projectFolder: String, projectName: String) throws -> XcodeProjectEdited {
         let project = try parse(text)
         guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
         // XcodeProj takes the name from the .xcodeproj folder; it appears in comments only.
@@ -136,52 +166,37 @@ enum XcodeProjectEditor {
         }
         let sourceRoot = Path(projectFolder)
         let active = !edit.files.isEmpty
+        var ownsFrameworksPhase = edit.ownsFrameworksPhase
+        /// The target's Frameworks phase, added after its Sources phase when there is none.
+        func frameworksPhase() throws -> PBXFrameworksBuildPhase {
+            if let phase = try target.frameworksBuildPhase() { return phase }
+            let phase = PBXFrameworksBuildPhase(files: [])
+            project.add(object: phase)
+            let after = target.buildPhases.firstIndex { $0 is PBXSourcesBuildPhase }.map { $0 + 1 } ?? target.buildPhases.count
+            target.buildPhases.insert(phase, at: after)
+            ownsFrameworksPhase = true
+            return phase
+        }
 
         // 1. The package and the ErgonMCP product on the target.
         let existing = (target.packageProductDependencies ?? []).filter { $0.productName == product }
-        if active, existing.isEmpty {
+        if active {
+            guard edit.dependency.path != nil || edit.dependency.url != nil else { throw AddError("ergon.json has no ergon path or URL.") }
             let dependency: XCSwiftPackageProductDependency
-            if let path = edit.dependency.path {
-                let relativePath = relative(path, to: projectFolder)
-                if !root.localPackages.contains(where: { isErgonCheckout($0, path: path, projectFolder: projectFolder) }) {
-                    let reference = XCLocalSwiftPackageReference(relativePath: relativePath)
-                    project.add(object: reference)
-                    root.localPackages.append(reference)
-                }
-                // Xcode writes a local package's product without `package`: it resolves by name.
-                dependency = XCSwiftPackageProductDependency(productName: product)
-            } else if let url = edit.dependency.url {
-                let reference: XCRemoteSwiftPackageReference
-                if let found = root.remotePackages.first(where: { $0.repositoryURL == url }) {
-                    reference = found
-                } else {
-                    reference = XCRemoteSwiftPackageReference(
-                        repositoryURL: url, versionRequirement: .upToNextMajorVersion(edit.dependency.from ?? "0.1.0"))
-                    project.add(object: reference)
-                    root.remotePackages.append(reference)
-                }
-                dependency = XCSwiftPackageProductDependency(productName: product, package: reference)
+            if let found = existing.first {
+                dependency = found
             } else {
-                throw AddError("ergon.json has no ergon path or URL.")
+                dependency = XCSwiftPackageProductDependency(productName: product)
+                project.add(object: dependency)
+                if target.packageProductDependencies == nil { target.packageProductDependencies = [] }
+                target.packageProductDependencies?.append(dependency)
             }
-            project.add(object: dependency)
-            if target.packageProductDependencies == nil { target.packageProductDependencies = [] }
-            target.packageProductDependencies?.append(dependency)
-            let buildFile = PBXBuildFile(product: dependency)
-            project.add(object: buildFile)
-            guard let frameworks = try target.frameworksBuildPhase() else {
-                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
-            }
-            if frameworks.files == nil { frameworks.files = [] }
-            frameworks.files?.append(buildFile)
-        } else if active {
-            // Already declared: make sure it is still linked, in case the line was removed by hand.
-            let dependency = existing[0]
-            guard let frameworks = try target.frameworksBuildPhase() else {
-                throw AddError("\(edit.targetName) has no Frameworks build phase. Add one in Xcode (Build Phases > Link Binary With Libraries).")
-            }
+            // The package reference follows ergon.json: local or remote, URL, version or branch.
+            syncPackage(dependency, edit.dependency, project, root, projectFolder: projectFolder)
+            // Linked, also after the line was removed by hand. An unlinked build file still in
+            // the project is reused, so its id stays.
+            let frameworks = try frameworksPhase()
             if !(frameworks.files ?? []).contains(where: { $0.product === dependency }) {
-                // Reuse the unlinked build file when it is still in the project, so its id stays.
                 let buildFile = project.buildFiles.first { $0.product === dependency } ?? PBXBuildFile(product: dependency)
                 if !project.buildFiles.contains(where: { $0 === buildFile }) { project.add(object: buildFile) }
                 if frameworks.files == nil { frameworks.files = [] }
@@ -199,6 +214,11 @@ enum XcodeProjectEditor {
                 project.delete(object: dependency)
             }
             if !existing.isEmpty { removeUnusedPackages(project, root, path: edit.dependency.path, url: edit.dependency.url, projectFolder: projectFolder) }
+            if ownsFrameworksPhase, let phase = try target.frameworksBuildPhase(), (phase.files ?? []).isEmpty {
+                target.buildPhases.removeAll { $0 === phase }
+                project.delete(object: phase)
+                ownsFrameworksPhase = false
+            }
         }
 
         // 2. Generated files in the Sources phase, next to the file they replace @main in.
@@ -244,7 +264,64 @@ enum XcodeProjectEditor {
                 project.delete(object: reference)
             }
         }
-        return try render(project)
+        return XcodeProjectEdited(text: try render(project), ownsFrameworksPhase: ownsFrameworksPhase)
+    }
+
+    /// Makes the project's ergon package reference the one ergon.json names, in place where it
+    /// can (so ids stay), and attaches the ErgonMCP product to it. A local package's product has
+    /// no `package`: Xcode resolves it by name.
+    private static func syncPackage(_ dependency: XCSwiftPackageProductDependency, _ wanted: ErgonManifest.Dependency,
+                                    _ project: PBXProj, _ root: PBXProject, projectFolder: String) {
+        func drop(_ reference: XCRemoteSwiftPackageReference) {
+            let used = project.nativeTargets.contains { ($0.packageProductDependencies ?? []).contains { $0 !== dependency && $0.package === reference } }
+            guard !used else { return }
+            root.remotePackages.removeAll { $0 === reference }
+            project.delete(object: reference)
+        }
+        if let path = wanted.path {
+            if let remote = dependency.package {
+                dependency.package = nil
+                drop(remote)
+            }
+            let relativePath = relative(path, to: projectFolder)
+            let locals = root.localPackages.filter { isErgonCheckout($0, path: path, projectFolder: projectFolder) }
+            if let current = locals.first(where: { $0.relativePath == relativePath }) ?? locals.first {
+                current.relativePath = relativePath
+            } else {
+                let reference = XCLocalSwiftPackageReference(relativePath: relativePath)
+                project.add(object: reference)
+                root.localPackages.append(reference)
+            }
+        } else if let url = wanted.url {
+            let identity = remoteIdentity(url)
+            for reference in root.localPackages where isErgonLocal(reference, identity: identity, projectFolder: projectFolder) {
+                root.localPackages.removeAll { $0 === reference }
+                project.delete(object: reference)
+            }
+            let requirement: XCRemoteSwiftPackageReference.VersionRequirement = wanted.branch.map { .branch($0) }
+                ?? .upToNextMajorVersion(wanted.from ?? "0.1.0")
+            let reference: XCRemoteSwiftPackageReference
+            if let current = dependency.package ?? root.remotePackages.first(where: { $0.repositoryURL == url }) {
+                reference = current
+                if reference.repositoryURL != url { reference.repositoryURL = url }
+                if reference.versionRequirement != requirement { reference.versionRequirement = requirement }
+            } else {
+                reference = XCRemoteSwiftPackageReference(repositoryURL: url, versionRequirement: requirement)
+                project.add(object: reference)
+            }
+            if !root.remotePackages.contains(where: { $0 === reference }) { root.remotePackages.append(reference) }
+            if dependency.package !== reference { dependency.package = reference }
+        }
+    }
+
+    /// A local package that is an ergon checkout, when ergon.json names a URL: it holds
+    /// `Sources/ErgonMCP`, or it points nowhere and has the URL's identity.
+    private static func isErgonLocal(_ reference: XCLocalSwiftPackageReference, identity: String, projectFolder: String) -> Bool {
+        let resolved = reference.relativePath.hasPrefix("/") ? reference.relativePath
+            : (projectFolder as NSString).appendingPathComponent(reference.relativePath)
+        let folder = (resolved as NSString).standardizingPath
+        if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
+        return !FileManager.default.fileExists(atPath: folder) && packageIdentity(reference.relativePath) == identity
     }
 
     /// Drops the Ergon package reference when no target uses one of its products any more.
@@ -277,6 +354,13 @@ enum XcodeProjectEditor {
         if FileManager.default.fileExists(atPath: folder + "/Sources/ErgonMCP") { return true }
         guard !FileManager.default.fileExists(atPath: folder) else { return false }
         return packageIdentity(reference.relativePath) == packageIdentity(path)
+    }
+
+    /// SwiftPM's identity for a package URL: the last path component without `.git`, lowercased.
+    static func remoteIdentity(_ url: String) -> String {
+        var last = url.split(separator: "/").last.map(String.init) ?? url
+        if last.hasSuffix(".git") { last.removeLast(4) }
+        return last.lowercased()
     }
 
     /// SwiftPM's identity for a local package: its folder name, lowercased.

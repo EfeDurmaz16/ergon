@@ -80,11 +80,46 @@ Every write still asks the user in the app. The call starts no app.
 `ergon catalog allow <app-id> --writes --launch` lets a write reach a closed app. On such a write the catalog:
 
 1. runs `open -b <bundle id>`, or `open <app path>` when the entry has no bundle id;
-2. waits, 30 s at most, until the app's live socket is a socket file created after step 1. It does not connect to check, because the app may serve one client at a time;
+2. waits, 30 s at most, until the app's live socket accepts a connection. The probe connects and closes at once; the app serves several clients, so it takes no slot. A socket file left by a crash refuses, so it does not count;
 3. restarts the app's `mcp` process, which decided at start that the app was closed, so it now relays;
 4. forwards the call. The app asks the user as usual.
 
+The app opens in front, not with `open -g`: the approval prompt is a sheet on the app's window, and the sheet does not bring the app forward by itself (only the standalone panel of an app without a visible window does). Opened in the background, the prompt would wait behind other windows.
+
 Reads never open an app. The grant pins the bundle id, app path and socket from the entry. If the app re-registers with others, its reads and writes stay allowed and the opening stops until `allow --launch` runs again. `--launch` is refused for an entry without a live socket or without a way to open it, and without a write in the grant. An app built with Ergon records `bundleID`, `appPath` and `socket` itself when it runs inside an `.app` bundle with a live socket.
+
+## File contract
+
+Readers outside `ergon`, such as the in-app access pane, read both files with their own copy of these types and never write them. Both have `"format": 1`.
+
+**Compatibility rule.** A new optional field keeps the format number; a reader ignores keys it does not know. Removing or renaming a field, making one required, or changing what a value means raises `format`. A reader shows a file with another format as "cannot be read" and does not guess. `ergon catalog` ignores such an entry and fails closed on such an allowlist.
+
+**`apps/<app-id>.json`**, written by the app (`ErgonMCP.CatalogEntry`) or by `ergon catalog register --server`:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `format` | integer | yes | `1` |
+| `id` | string | yes | The app id; equals the file name without `.json` |
+| `name` | string | yes | The app's server name |
+| `command` | array of strings | yes | Absolute executable, then arguments, that start the app's MCP server |
+| `sdk` | string | yes | Ergon SDK version, empty for a plain server |
+| `tools` | array | yes | Each `{name, effect, description}`, all strings; `effect` is `read` or `write` |
+| `bundleID` | string | no | Bundle identifier, when the executable is inside an `.app` |
+| `appPath` | string | no | The `.app` path |
+| `socket` | string | no | The running app's live socket path |
+
+**`allowed.json`**, written only by `ergon catalog allow` and `deny`:
+
+| Field | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `format` | integer | yes | `1` |
+| `apps` | object | yes | App id to grant, for every client |
+| `clients` | object | no | Client key to (app id to grant). Missing means none |
+| grant `command` | array of strings | yes | The command the user allowed; a different registered command voids the grant |
+| grant `tools` | object | yes | Tool name to `read` or `write` |
+| grant `launch` | object | no | `{bundleID?, appPath?, socket}` from `--launch`. Missing means a write never opens the app |
+
+Keys are written sorted, two-space pretty-printed, with a final newline; files are mode 0600. `FileContractTests` in `Tools` and `theEntryFileIsByteForByteStable` in the root package pin the exact bytes, and `theLaunchGrantIsAdditiveForAnOlderReader` checks that a reader knowing only `{command, tools}` still reads a grant with `launch`.
 
 ## Error codes
 

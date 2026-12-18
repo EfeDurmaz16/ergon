@@ -69,6 +69,47 @@ struct CatalogEntryTests {
         #expect(bare.bundleID == nil && bare.appPath == nil && bare.socket == nil)
     }
 
+    /// `apps/<id>.json` is a contract with `ergon catalog` and the access pane
+    /// (docs/local-catalog.md, "File contract"). Unset optional fields are left out.
+    @Test func theEntryFileIsByteForByteStable() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var entry = CatalogEntry(
+            name: "Timesheet", command: ["/Applications/Timesheet.app/Contents/MacOS/Timesheet", "mcp"],
+            tools: [.init(name: "logMinutes", effect: "write", description: "Log minutes"),
+                    .init(name: "hoursLogged", effect: "read", description: "Hours")],
+            bundleID: "com.example.Timesheet", appPath: "/Applications/Timesheet.app")
+        entry.sdk = "0.1.0"
+        try entry.register(in: directory)
+        let text = try String(contentsOf: directory.appending(path: "apps/timesheet.json"), encoding: .utf8)
+        #expect(text == #"""
+            {
+              "appPath" : "/Applications/Timesheet.app",
+              "bundleID" : "com.example.Timesheet",
+              "command" : [
+                "/Applications/Timesheet.app/Contents/MacOS/Timesheet",
+                "mcp"
+              ],
+              "format" : 1,
+              "id" : "timesheet",
+              "name" : "Timesheet",
+              "sdk" : "0.1.0",
+              "tools" : [
+                {
+                  "description" : "Hours",
+                  "effect" : "read",
+                  "name" : "hoursLogged"
+                },
+                {
+                  "description" : "Log minutes",
+                  "effect" : "write",
+                  "name" : "logMinutes"
+                }
+              ]
+            }
+
+            """#)
+    }
+
     @Test func registerWritesOnceAndRewritesOnChange() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         var entry = try MCPServer.catalogEntry(

@@ -188,7 +188,9 @@ struct AccessModelTests {
         defer { sandbox.cleanUp() }
         do {
             let runtime = try runtime(sandbox.receipts)
-            _ = try await runtime.invoke(named: "invoiceTotal", argumentsJSON: "{}")
+            _ = try await ReceiptClient.$name.withValue("codex-mcp-client") {
+                try await runtime.invoke(named: "invoiceTotal", argumentsJSON: "{}")
+            }
             try await runtime.approve(try await runtime.stage(named: "logWork", argumentsJSON: #"{"n":1}"#).id)
             try await runtime.deny(try await runtime.stage(named: "logWork", argumentsJSON: #"{"n":2}"#).id)
         }
@@ -203,6 +205,8 @@ struct AccessModelTests {
         #expect(own.map(\.result) == [.denied, .approved, .read])
         #expect(own.map(\.isWrite) == [true, true, false])
         #expect(own.map(\.tool) == ["logWork", "logWork", "invoiceTotal"])
+        // Only the call that came with a client name shows one.
+        #expect(own.map(\.client) == [nil, nil, "codex-mcp-client"])
         #expect(model.activity.count == 4 && model.activity.contains { $0.result == .interrupted && $0.isWrite })
     }
 
@@ -242,19 +246,23 @@ struct AccessModelTests {
         try sandbox.write("[mcp_servers.timesheet]\ncommand = \"\(sandbox.executable)\"\nargs = [\"mcp\"]\n", .codex)
         do {
             let runtime = try runtime(sandbox.receipts)
-            _ = try await runtime.invoke(named: "invoiceTotal", argumentsJSON: "{}")
-            try await runtime.approve(try await runtime.stage(named: "logWork", argumentsJSON: "{}").id)
+            try await ReceiptClient.$name.withValue("codex-mcp-client") {
+                _ = try await runtime.invoke(named: "invoiceTotal", argumentsJSON: "{}")
+                try await runtime.approve(try await runtime.stage(named: "logWork", argumentsJSON: "{}").id)
+            }
             try await runtime.deny(try await runtime.stage(named: "logWork", argumentsJSON: #"{"n":2}"#).id)
         }
         let catalog = sandbox.home.appending(path: "Catalog")
         let command = [sandbox.executable, "mcp"]
         try CatalogEntry(
             name: "Timesheet", command: command,
-            tools: [.init(name: "invoiceTotal", effect: "read", description: ""), .init(name: "logWork", effect: "write", description: "")]
+            tools: [.init(name: "invoiceTotal", effect: "read", description: ""), .init(name: "logWork", effect: "write", description: "")],
+            bundleID: "com.example.Timesheet", appPath: "/Applications/Timesheet.app", socket: "/tmp/timesheet.sock"
         ).register(in: catalog)
+        let launch = ["bundleID": "com.example.Timesheet", "appPath": "/Applications/Timesheet.app", "socket": "/tmp/timesheet.sock"]
         let grants: [String: Any] = [
             "format": 1,
-            "apps": ["timesheet": ["command": command, "tools": ["invoiceTotal": "read", "logWork": "write"]]],
+            "apps": ["timesheet": ["command": command, "tools": ["invoiceTotal": "read", "logWork": "write"], "launch": launch]],
             "clients": ["codex": ["timesheet": ["command": command, "tools": ["invoiceTotal": "read"]]]],
         ]
         try JSONSerialization.data(withJSONObject: grants).write(to: catalog.appending(path: "allowed.json"))
@@ -267,8 +275,8 @@ struct AccessModelTests {
         let light = try #require(PaneSnapshot.png(view))
         #expect(light.count > 10_000)
         if let folder = ProcessInfo.processInfo.environment["ERGON_ACCESS_SNAPSHOT"] {
-            try PaneSnapshot.png(view, height: 880)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
-            try PaneSnapshot.png(view, appearance: .darkAqua, height: 880)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
+            try PaneSnapshot.png(view, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-light.png"))
+            try PaneSnapshot.png(view, appearance: .darkAqua, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
             model.setEnabled(false)
             try PaneSnapshot.png(ErgonAccessView(model: model, live: false))?.write(
                 to: URL(filePath: folder).appending(path: "access-off.png"))

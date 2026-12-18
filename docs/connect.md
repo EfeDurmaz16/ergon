@@ -56,6 +56,24 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `client_entry_missing` | warn | the client has no Ergon entry |
 | `client_entry_broken` | FAIL | the entry starts a program that is not there |
 | `client_entry_other_build` | warn | a per-app entry starts another build than the one checked |
+| `dependency_local_path` | warn | `ergon.json` points at an Ergon checkout on this Mac, so CI and other Macs cannot build the app. Fix: `ergon upgrade --ergon-url ...` |
+| `dependency_checkout_missing` | FAIL | that checkout is not there, so the app does not build |
+| `access_off` | FAIL | AI access is switched off in the app's settings: no tool is listed and every call is refused |
+| `access_unreadable` | FAIL | `access.json` cannot be read, which the app treats as everything off |
+| `access_action_off` | warn | single actions are switched off in the app's settings |
+| `catalog_client_only` | warn | the app is allowed for named clients only, so any other client gets nothing from the catalog |
+| `catalog_writes_not_allowed` | warn | no grant covers the app's writes. Fix: `ergon catalog allow <app> --writes` |
+| `catalog_tools_not_allowed` | warn | no grant covers some reads: added after the grant, or left out with `--only` |
+| `catalog_client_narrower` | warn | a client's own grant replaces the every-client grant for it and leaves tools out |
+| `catalog_no_launch` | warn | writes are allowed, but no grant lets the catalog open the closed app. Fix: `--launch` |
+| `example_missing` | warn | a read has no recorded example, so `ergon verify` and CI do not check it |
+| `write_repeatable` | warn | a write is `--repeatable`: a client retry runs it again after a second approval |
+| `write_not_pinned` | warn | a write on a live object has no `--context selection`, so it runs on whatever is in front at approval |
+| `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
+| `receiver_hook_missing` | FAIL | `--receiver hook` generated an `ErgonReceiver<Type>` protocol nothing conforms to |
+| `live_object_needs_app` | warn | an action runs on an open document, window or view, and the app is closed |
+| `mark_not_added` | warn | a `// @ErgonAction` mark is not in `ergon.json`, or differs from it. Fix: `ergon add --marked` |
+| `mark_invalid` | warn | a mark cannot be read, so `ergon add --marked` adds nothing |
 
 Errors a client sees during a call are a different list. See "What a client can rely on" in [mcp.md](mcp.md).
 

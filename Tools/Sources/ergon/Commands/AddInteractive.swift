@@ -9,7 +9,7 @@ import Foundation
 /// here and are refused, so nothing is silently applied to every pick.
 func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
     let single = options.flags.subtracting(["--dry-run", "--force"]).sorted()
-        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from"].contains($0) }.sorted()
+        + options.values.keys.filter { !["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch"].contains($0) }.sorted()
         + options.lists.keys.sorted()
     guard single.isEmpty else {
         fail("\(single.joined(separator: ", ")) needs a candidate id. Run `ergon add` alone to pick from a list, or `ergon scan` to see the ids.", code: 64)
@@ -30,30 +30,10 @@ func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
         return
     }
 
-    var added: [InteractiveAdd.Choice] = []
-    var failed: [String] = []
-    var manifest: ErgonManifest?
+    let result = try addEach(choices.map { (label: $0.name, request: $0.request) }, workspace: workspace, options: options)
+    let added = choices.filter { result.added.contains($0.name) }
+    let (failed, manifest) = (result.failed, result.manifest)
     let dryRun = options.flags.contains("--dry-run")
-    for choice in choices {
-        print("")
-        print("# \(choice.name)")
-        var request = choice.request
-        request.target = options.values["--target"]
-        request.ergonPath = options.values["--ergon-path"]
-        request.ergonURL = options.values["--ergon-url"]
-        request.ergonFrom = options.values["--ergon-from"]
-        do {
-            // Each pick is written before the next is planned: `add` starts from ergon.json on disk.
-            let next = try workspace.add(request)
-            _ = try applyPlan(workspace, next, options: options)
-            manifest = next
-            added.append(choice)
-        } catch let error as AddError {
-            // What the scan calls bindable is a little wider than what the generator accepts.
-            print("Not added: \(error.description)")
-            failed.append(choice.name)
-        }
-    }
     if dryRun {
         if choices.count > 1 { print("\nDry run: each diff above is against the project as it is now, not on top of the one before.") }
     } else if let manifest, !added.isEmpty {
@@ -68,4 +48,36 @@ func runInteractiveAdd(_ workspace: Workspace, options: Options) throws {
         }
     }
     if !failed.isEmpty { fail("\nNot added: \(failed.joined(separator: ", ")). The others were.", code: 1) }
+}
+
+/// Adds several candidates through the same path as `ergon add <id>`, one at a time, so one
+/// that the generator refuses does not lose the others. Project flags are copied to each request.
+func addEach(_ items: [(label: String, request: AddRequest)], workspace: Workspace, options: Options) throws
+    -> (added: [String], failed: [String], manifest: ErgonManifest?)
+{
+    var added: [String] = []
+    var failed: [String] = []
+    var manifest: ErgonManifest?
+    for item in items {
+        print("")
+        print("# \(item.label)")
+        var request = item.request
+        request.target = options.values["--target"]
+        request.ergonPath = options.values["--ergon-path"]
+        request.ergonURL = options.values["--ergon-url"]
+        request.ergonFrom = options.values["--ergon-from"]
+        request.ergonBranch = options.values["--ergon-branch"]
+        do {
+            // Each one is written before the next is planned: `add` starts from ergon.json on disk.
+            let next = try workspace.add(request)
+            _ = try applyPlan(workspace, next, options: options)
+            manifest = next
+            added.append(item.label)
+        } catch let error as AddError {
+            // What the scan calls bindable is a little wider than what the generator accepts.
+            print("Not added: \(error.description)")
+            failed.append(item.label)
+        }
+    }
+    return (added, failed, manifest)
 }

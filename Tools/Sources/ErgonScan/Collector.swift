@@ -14,12 +14,18 @@ struct StoredProperty: Sendable {
     var typeText: String?
     var hasInitializer: Bool
     var isLet: Bool
+    /// Has a property wrapper or macro attribute, such as `@Published`.
+    var hasWrapper: Bool = false
 }
 
 struct InitInfo: Sendable {
     var requiredParameterCount: Int
     var isPrivate: Bool
     var isFailable: Bool
+    /// Argument labels, `_` for none.
+    var labels: [String] = []
+    var isAsync: Bool = false
+    var isThrowing: Bool = false
 }
 
 struct StaticInstance: Sendable {
@@ -261,7 +267,10 @@ final class Collector: SyntaxVisitor {
         let required = node.signature.parameterClause.parameters.filter { $0.defaultValue == nil }.count
         records.containers[scope.containerIndex].inits.append(
             InitInfo(requiredParameterCount: required, isPrivate: isPrivateModifier(node.modifiers),
-                     isFailable: node.optionalMark != nil))
+                     isFailable: node.optionalMark != nil,
+                     labels: node.signature.parameterClause.parameters.map { stripTicks($0.firstName.text) },
+                     isAsync: node.signature.effectSpecifiers?.asyncSpecifier != nil,
+                     isThrowing: node.signature.effectSpecifiers?.throwsClause != nil))
         return .skipChildren
     }
 
@@ -411,7 +420,8 @@ final class Collector: SyntaxVisitor {
                 records.containers[scope.containerIndex].storedProperties.append(StoredProperty(
                     name: name, type: annotation.map { TypeRef.from($0) },
                     typeText: annotation.map { collapse($0.trimmedDescription) },
-                    hasInitializer: binding.initializer != nil, isLet: isLet))
+                    hasInitializer: binding.initializer != nil, isLet: isLet,
+                    hasWrapper: !node.attributes.isEmpty))
                 if let parameter = node.attributes.compactMap({ $0.as(AttributeSyntax.self) })
                     .first(where: { $0.attributeName.trimmedDescription == "Parameter" }) {
                     records.containers[scope.containerIndex].intentParameters.append(

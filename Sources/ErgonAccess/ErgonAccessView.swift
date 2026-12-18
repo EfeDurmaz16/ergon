@@ -96,8 +96,13 @@ public struct ErgonAccessView: View {
                     switch model.catalog.state {
                     case .allowed:
                         ForEach(model.catalog.grants) { grant in
-                            LabeledContent(grant.client.map(AccessModel.title) ?? "Every AI app") {
+                            LabeledContent {
                                 Text(grantText(grant))
+                            } label: {
+                                Text(grant.client.map(AccessModel.title) ?? "Every AI app")
+                                if grant.opensApp {
+                                    Text("Opens \(model.appName) when a change is asked for while it is closed, so you can approve it.")
+                                }
                             }
                         }
                     case .notAllowed:
@@ -123,9 +128,13 @@ public struct ErgonAccessView: View {
                     Text("Nothing yet.").foregroundStyle(.secondary)
                 }
                 ForEach(model.activity) { item in
-                    LabeledContent(AccessModel.title(item.tool)) {
+                    LabeledContent {
                         Text(item.time, format: timeFormat(item.time)).monospacedDigit()
                         Text(resultText(item.result)).frame(minWidth: 76, alignment: .trailing)
+                    } label: {
+                        Text(AccessModel.title(item.tool))
+                        // The name is whatever the AI app called itself, so it is shown as a quote of that.
+                        if let client = item.client { Text("Asked by \(String(client.prefix(40)))") }
                     }
                 }
             }

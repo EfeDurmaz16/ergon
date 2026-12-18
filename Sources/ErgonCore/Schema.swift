@@ -116,11 +116,81 @@ public struct ToolArguments: Sendable, Equatable {
 public indirect enum ErgonSchema: Sendable, Equatable {
     /// Free text, or a closed set of allowed strings when `oneOf` is non-empty.
     case string(oneOf: [String])
+    /// A string in one fixed format, such as an ISO 8601 date. Published as the JSON Schema
+    /// `format` keyword and checked with the same parser that decodes the value.
+    case formatted(StringFormat)
     case number(minimum: Double?, maximum: Double?)
     case integer(minimum: Int?, maximum: Int?)
     case boolean
     case array(of: ErgonSchema)
     case object(name: String, properties: [SchemaProperty])
+}
+
+/// The string formats an input can declare. Each one names a JSON Schema `format` and has one
+/// parser, used both to check an argument and to decode it, so the two cannot drift apart.
+public enum StringFormat: String, Sendable, Equatable, CaseIterable {
+    /// An ISO 8601 date and time with a time zone, such as `2026-12-18T09:30:00Z`.
+    case dateTime = "date-time"
+    /// A URL with a scheme, such as `https://example.com/a`, or an absolute file path such as
+    /// `/Users/me/a.txt`, which is read as a file URL.
+    case uriReference = "uri-reference"
+    case uuid
+
+    /// Whether `text` is a value of this format.
+    public func accepts(_ text: String) -> Bool {
+        switch self {
+        case .dateTime: ActionValue.date(text) != nil
+        case .uriReference: ActionValue.url(text) != nil
+        case .uuid: UUID(uuidString: text) != nil
+        }
+    }
+
+    /// What a client is told when a value does not fit.
+    package var requirement: String {
+        switch self {
+        case .dateTime: "an ISO 8601 date and time with a time zone, such as 2026-12-18T09:30:00Z"
+        case .uriReference: "a URL with a scheme, such as https://example.com/a, or an absolute file path"
+        case .uuid: "a UUID, such as 123E4567-E89B-12D3-A456-426614174000"
+        }
+    }
+}
+
+/// The text forms of dates and URLs in tool arguments and results.
+public enum ActionValue {
+    /// Parses an ISO 8601 date and time with a time zone, with or without fractional seconds.
+    public static func date(_ text: String) -> Date? {
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        if let date = plain.date(from: text) { return date }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: text)
+    }
+
+    /// A date as ISO 8601 in UTC, such as `2026-12-18T09:30:00Z`. Fractional seconds are
+    /// written only when the date has them.
+    public static func text(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        let seconds = date.timeIntervalSinceReferenceDate
+        formatter.formatOptions = seconds.rounded(.down) == seconds
+            ? [.withInternetDateTime] : [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.string(from: date)
+    }
+
+    /// Parses a URL that has a scheme, or an absolute file path.
+    public static func url(_ text: String) -> URL? {
+        guard !text.isEmpty, text == text.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        if text.hasPrefix("/") {
+            return text.unicodeScalars.contains(where: { $0.value == 0 }) ? nil : URL(fileURLWithPath: text)
+        }
+        guard let url = URL(string: text), let scheme = url.scheme, !scheme.isEmpty else { return nil }
+        return url
+    }
+
+    /// A URL as a string: the path for a file URL, the whole URL otherwise.
+    public static func text(_ url: URL) -> String {
+        url.isFileURL ? url.path : url.absoluteString
+    }
 }
 
 public struct SchemaProperty: Sendable, Equatable {

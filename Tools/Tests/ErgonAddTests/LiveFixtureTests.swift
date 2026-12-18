@@ -1,0 +1,152 @@
+import Foundation
+import Testing
+@testable import ErgonAdd
+import ErgonScan
+
+// Fixtures/Live/Desk is a small SwiftPM app with every kind of live receiver a document app has:
+// an NSDocument, an NSTextView subclass, a table in a view controller, a SwiftUI model that keeps
+// its own selection, and a SwiftUI TextEditor. Its `--self-test` calls the generated tools.
+
+private let deskSource = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Live/Desk")
+private let repositoryRoot = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+/// The tools the fixture exposes: candidate, effect, and whether the write is pinned to the selection.
+private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned: Bool)] = [
+    ("Sources/Desk/PaperDocument.swift#PaperDocument.wordCount", .read, false),
+    ("Sources/Desk/PaperDocument.swift#PaperDocument.appendSignature()", .write, false),
+    ("Sources/Desk/PaperTextView.swift#PaperTextView.uppercaseSelection(_:)", .write, true),
+    ("Sources/Desk/TasksViewController.swift#TasksViewController.selectedTaskTitles", .read, false),
+    ("Sources/Desk/TasksViewController.swift#TasksViewController.completeSelectedTasks()", .write, true),
+    ("Sources/Desk/Library.swift#Library.noteTitles", .read, false),
+    ("Sources/Desk/Library.swift#Library.deleteSelectedNotes()", .write, true),
+    ("Sources/Desk/Draft.swift#Draft.quoteSelection()", .write, true),
+]
+
+/// A copy of the Desk fixture in a temporary folder, next to a stub ergon checkout or the real one.
+private struct Desk {
+    let base: URL
+    let root: URL
+    let ergon: URL
+
+    init(realErgon: Bool = false) throws {
+        let fm = FileManager.default
+        base = fm.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString)")
+        root = base.appendingPathComponent("Desk")
+        try fm.createDirectory(at: base, withIntermediateDirectories: true)
+        try fm.copyItem(at: deskSource, to: root)
+        if realErgon {
+            ergon = repositoryRoot
+        } else {
+            ergon = base.appendingPathComponent("ergon")
+            try fm.createDirectory(at: ergon.appendingPathComponent("Sources/ErgonMCP"), withIntermediateDirectories: true)
+        }
+    }
+
+    /// `ergon add` for every tool, each with `--receiver current`. Returns the generated actions file.
+    func addAll() throws -> String {
+        for tool in deskTools {
+            let workspace = try Workspace(root: root.path)
+            let manifest = try workspace.add(AddRequest(
+                candidateID: tool.id, effect: tool.effect, ergonPath: ergon.path,
+                receiver: "current", context: tool.pinned ? "selection" : nil))
+            try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        }
+        return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
+    }
+
+    func cleanUp() { try? FileManager.default.removeItem(at: base) }
+}
+
+@Suite("Live receivers of a document app")
+struct LiveFixtureTests {
+    @Test func scanFindsEachKindOfReceiver() throws {
+        let report = try ErgonScanner.scan(root: deskSource.path, options: ScanOptions(targetModule: "Desk"))
+        func receiver(_ name: String) throws -> Receiver {
+            try #require(report.candidates.first { $0.qualifiedName == name }, "missing \(name)").binding.receiver
+        }
+        // AppKit objects have no other way in.
+        #expect(try receiver("PaperDocument.wordCount").strategies == [.liveObject])
+        #expect(try receiver("PaperDocument.wordCount").liveBase == "NSDocument")
+        #expect(try receiver("PaperTextView.uppercaseSelection").liveBase == "NSTextView")
+        #expect(try receiver("TasksViewController.completeSelectedTasks").liveBase == "NSViewController")
+        // A SwiftUI model can still be created, so that stays the default and the note says what to pass.
+        let library = try receiver("Library.deleteSelectedNotes")
+        #expect(library.strategies == [.defaultInit, .liveObject])
+        #expect(library.liveBase == "Observable")
+        #expect(library.caveat?.contains("--receiver current") == true)
+    }
+
+    @Test func everyReceiverGetsALookupAndPinnedWritesAreVerified() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let code = try desk.addAll()
+        for type in ["PaperDocument", "PaperTextView", "TasksViewController", "Library", "Draft"] {
+            #expect(code.contains("@MainActor static func current\(type)() throws -> \(type) {"), "\(type)")
+            #expect(code.contains("ErgonLiveObject.current(\(type).self)"), "\(type)")
+        }
+        // A model is never created by a call that asked for the current one.
+        #expect(!code.contains("Library().") && !code.contains("Draft()."))
+        #expect(code.contains("No document is open in Desk. Open one first."))
+        #expect(code.contains("Desk has no open window that shows a Library. Open one first."))
+        #expect(code.contains(".ergonLive(model)"))
+        #expect(code.components(separatedBy: ".pinned {").count - 1 == 4)
+        #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 4)
+        // The entry is main.swift here: the marked lines go above the app's own.
+        let main = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/main.swift"), encoding: .utf8)
+        #expect(main.contains("MCPServer.serveIfRequested(name: \"Desk\""))
+    }
+
+    @Test func aModelWithoutTheFlagKeepsItsOldBinding() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let workspace = try Workspace(root: desk.root.path)
+        let manifest = try workspace.add(AddRequest(candidateID: deskTools[5].id, effect: .read, ergonPath: desk.ergon.path))
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        let code = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
+        #expect(code.contains("return Library().noteTitles"))
+    }
+}
+
+/// Builds the fixture against this checkout's ErgonMCP and runs its self-test, which calls each
+/// generated tool as a client would, approves, and changes the app while the approval is open.
+/// It takes a few minutes and creates invisible off-screen windows, so it runs only with
+/// ERGON_LIVE_BUILD_TESTS=1 (CI sets it).
+@Suite("Desk fixture builds and passes its self-test", .enabled(if: ProcessInfo.processInfo.environment["ERGON_LIVE_BUILD_TESTS"] == "1"))
+struct LiveFixtureBuildTests {
+    @Test func generatedToolsRunOnTheLiveObjects() throws {
+        let desk = try Desk(realErgon: true)
+        defer { desk.cleanUp() }
+        _ = try desk.addAll()
+        let build = try run("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
+        #expect(build.status == 0, "\(build.output.suffix(4000))")
+        let test = try run(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120)
+        #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
+        #expect(!test.output.contains("FAIL"))
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 17, "\(test.output)")
+    }
+
+    /// Runs a process with a deadline; one still running at the deadline is terminated.
+    private func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-desk-\(UUID().uuidString).log")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let handle = try FileHandle(forWritingTo: log)
+        defer { try? FileManager.default.removeItem(at: log) }
+        process.standardOutput = handle
+        process.standardError = handle
+        process.standardInput = FileHandle.nullDevice
+        try process.run()
+        let deadline = Date().addingTimeInterval(timeout)
+        while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+        if process.isRunning {
+            process.terminate()
+            process.waitUntilExit()
+            return (-1, "timed out after \(Int(timeout)) s\n" + ((try? String(contentsOf: log, encoding: .utf8)) ?? ""))
+        }
+        try handle.close()
+        return (process.terminationStatus, (try? String(contentsOf: log, encoding: .utf8)) ?? "")
+    }
+}

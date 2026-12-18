@@ -25,11 +25,21 @@ jobs:
           xcodebuild -version
           swift --version
       - run: swift build --package-path Tools
+      # The root ErgonClient tests drive the ergon just built. Required, so they fail rather than skip.
+      - name: ErgonClient against the built ergon
+        run: |
+          ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" \
+            ERGON_REQUIRE_CLIENT_TESTS=1 swift test --filter ErgonClientTests
       # The Codex tests use a fake codex written in Python, never the real CLI.
-      - run: swift test --package-path Tools
+      # ERGON_REQUIRE_CLIENT_TESTS makes the reference client test fail instead of skip.
+      - run: ERGON_REQUIRE_CLIENT_TESTS=1 swift test --package-path Tools
       # Builds the Xcode fixture projects after `ergon add` with xcodebuild and the real ErgonMCP.
       - name: Build Xcode fixtures with ErgonMCP
         run: ERGON_XCODEBUILD_TESTS=1 swift test --package-path Tools --filter XcodeBuildTests
+      # Builds a fixture app with every kind of live receiver and runs its self-test: each generated
+      # tool is called, approved, and refused when the app changed while the approval was open.
+      - name: Build the live receiver fixture and run its self-test
+        run: ERGON_LIVE_BUILD_TESTS=1 swift test --package-path Tools --filter LiveFixtureBuildTests
       - name: Install with the documented script
         run: |
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"

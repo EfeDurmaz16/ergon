@@ -27,6 +27,9 @@ struct CatalogAccess: Equatable, Sendable {
         var tools: [String]
         /// Whether that is every registered tool.
         var coversAll: Bool
+        /// Whether the user let the catalog open the closed app for a write (`allow --launch`).
+        /// It holds only while the grant's bundle id, app path and socket are the registered ones.
+        var opensApp = false
         var id: String { client ?? "*" }
     }
 
@@ -62,7 +65,12 @@ struct CatalogAccess: Equatable, Sendable {
 
         let grants = current.map { item in
             let served = entry.tools.filter { item.grant.tools[$0.name] == $0.effect }.map(\.name).sorted()
-            return Grant(client: item.client, tools: served, coversAll: served.count == entry.tools.count)
+            // The catalog's `launchTarget` rule: a socket, and a bundle id or an app path to open.
+            let openable = entry.socket?.hasPrefix("/") == true && (entry.bundleID != nil || entry.appPath?.hasPrefix("/") == true)
+            let launch = item.grant.launch
+            let opens = openable && launch != nil && launch?.bundleID == entry.bundleID && launch?.appPath == entry.appPath
+                && launch?.socket == entry.socket
+            return Grant(client: item.client, tools: served, coversAll: served.count == entry.tools.count, opensApp: opens)
         }
         return CatalogAccess(state: .allowed, grants: grants)
     }
@@ -73,6 +81,13 @@ struct CatalogAccess: Equatable, Sendable {
         struct Grant: Decodable {
             var command: [String]
             var tools: [String: String]
+            var launch: Launch?
+        }
+
+        struct Launch: Decodable {
+            var bundleID: String?
+            var appPath: String?
+            var socket: String?
         }
 
         var format: Int

@@ -1,0 +1,44 @@
+name: Helpers
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Helpers:
+    type: application
+    platform: macOS
+    sources: [Helpers]
+    dependencies:
+      - target: Share
+      - target: Launcher
+        embed: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Library/LoginItems
+  Share:
+    type: app-extension
+    platform: macOS
+    sources: [Share]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ergon.fixture.Helpers.Share
+    info:
+      path: Share/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule: "TRUEPREDICATE"
+  Launcher:
+    type: application
+    platform: macOS
+    sources: [Launcher]
+    settings:
+      base:
+        INFOPLIST_KEY_LSBackgroundOnly: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ergon.fixture.Helpers.Launcher

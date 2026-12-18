@@ -23,6 +23,8 @@ struct ActivityItem: Identifiable, Equatable, Sendable {
     var tool: String
     var isWrite: Bool
     var result: Result
+    /// The name the AI app gave for itself, when it gave one. Its own claim, not proof.
+    var client: String?
 }
 
 enum ActivityLog {
@@ -80,7 +82,7 @@ enum ActivityLog {
             }
             return ActivityItem(
                 id: receipt.id, time: receipt.timestamp, tool: receipt.toolName,
-                isWrite: receipt.decision != .autoRead, result: result)
+                isWrite: receipt.decision != .autoRead, result: result, client: receipt.client)
         }
     }
 }

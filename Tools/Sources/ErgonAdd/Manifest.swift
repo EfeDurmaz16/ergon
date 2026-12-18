@@ -35,6 +35,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var project: String?
         /// For an Xcode app target: its executable name (`PRODUCT_NAME`). `name` is the target.
         public var product: String?
+        /// ergon added the target's Frameworks phase, so `remove` takes it out again. nil otherwise.
+        public var addedFrameworksPhase: Bool?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
@@ -53,6 +55,8 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var path: String?
         public var url: String?
         public var from: String?
+        /// A branch of `url` to follow in place of a version, for the time before a release is tagged.
+        public var branch: String?
 
         /// The name a local checkout is declared under: `.package(name: "ergon", path: ...)`.
         /// SwiftPM's identity for a path dependency is the folder name, lowercased, so a checkout

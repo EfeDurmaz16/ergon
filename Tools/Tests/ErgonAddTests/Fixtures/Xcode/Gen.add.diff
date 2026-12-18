@@ -1,0 +1,100 @@
+--- a/Gen.xcodeproj/project.pbxproj
++++ b/Gen.xcodeproj/project.pbxproj
+@@ -7,16 +7,32 @@
+ 	objects = {
+ 
+ /* Begin PBXBuildFile section */
++		3C9D038B6D67BC7CF6CD0CE4 /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 666DFC6AD62BE6C2496D94FC /* ErgonMCP */; };
+ 		765D3ED3D1164E1F42AD0BE1 /* Twice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54752E73FC4F361EE6868C70 /* Twice.swift */; };
++		881AA9972BC32B6DCDBC6206 /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB3C4009F1CC3A853FCB1251 /* ErgonActions.generated.swift */; };
+ 		BE3091918C91A7BF369BB135 /* GenApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E0EA32CB6FEC54E7C419A3C /* GenApp.swift */; };
++		F3BB58C348F0660EEC1E4E37 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A268473041C00607C8285D7 /* ErgonEntry.generated.swift */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
++		3A268473041C00607C8285D7 /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
+ 		54752E73FC4F361EE6868C70 /* Twice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Twice.swift; sourceTree = "<group>"; };
+ 		5E0EA32CB6FEC54E7C419A3C /* GenApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenApp.swift; sourceTree = "<group>"; };
++		BB3C4009F1CC3A853FCB1251 /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
+ 		EFA6372E0DE4EAFEE83761BA /* Gen.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gen.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ /* End PBXFileReference section */
+ 
++/* Begin PBXFrameworksBuildPhase section */
++		F08475A1681982A092848DB9 /* Frameworks */ = {
++			isa = PBXFrameworksBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				3C9D038B6D67BC7CF6CD0CE4 /* ErgonMCP in Frameworks */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
++/* End PBXFrameworksBuildPhase section */
++
+ /* Begin PBXGroup section */
+ 		3498F0E4C861965D82A5F7F3 = {
+ 			isa = PBXGroup;
+@@ -39,6 +55,8 @@
+ 			children = (
+ 				5E0EA32CB6FEC54E7C419A3C /* GenApp.swift */,
+ 				54752E73FC4F361EE6868C70 /* Twice.swift */,
++				BB3C4009F1CC3A853FCB1251 /* ErgonActions.generated.swift */,
++				3A268473041C00607C8285D7 /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Sources;
+ 			sourceTree = "<group>";
+@@ -51,6 +69,7 @@
+ 			buildConfigurationList = 170A47D58C2B5A2F9F7916E4 /* Build configuration list for PBXNativeTarget "Gen" */;
+ 			buildPhases = (
+ 				3220566F08AEBD458276DCE5 /* Sources */,
++				F08475A1681982A092848DB9 /* Frameworks */,
+ 			);
+ 			buildRules = (
+ 			);
+@@ -58,6 +77,7 @@
+ 			);
+ 			name = Gen;
+ 			packageProductDependencies = (
++				666DFC6AD62BE6C2496D94FC /* ErgonMCP */,
+ 			);
+ 			productName = Gen;
+ 			productReference = EFA6372E0DE4EAFEE83761BA /* Gen.app */;
+@@ -83,6 +103,9 @@
+ 			);
+ 			mainGroup = 3498F0E4C861965D82A5F7F3;
+ 			minimizedProjectReferenceProxies = 1;
++			packageReferences = (
++				8FE6218B582151EC4FF824DE /* XCLocalSwiftPackageReference "../ergon" */,
++			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = 3DF05D35B202740B63BC8804 /* Products */;
+ 			projectDirPath = "";
+@@ -100,6 +123,8 @@
+ 			files = (
+ 				BE3091918C91A7BF369BB135 /* GenApp.swift in Sources */,
+ 				765D3ED3D1164E1F42AD0BE1 /* Twice.swift in Sources */,
++				881AA9972BC32B6DCDBC6206 /* ErgonActions.generated.swift in Sources */,
++				F3BB58C348F0660EEC1E4E37 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -277,6 +302,20 @@
+ 			defaultConfigurationName = Debug;
+ 		};
+ /* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		8FE6218B582151EC4FF824DE /* XCLocalSwiftPackageReference "../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../ergon;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		666DFC6AD62BE6C2496D94FC /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
++/* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = 99FBF2F88DE5EFE67AC4B74B /* Project object */;
+ }

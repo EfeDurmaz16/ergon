@@ -3,37 +3,200 @@ import Foundation
 
 /// How each input is typed, limited and decoded.
 extension CodeGenerator {
+    /// How the JSON value of one input becomes the Swift value the app's code takes.
+    enum Conversion {
+        /// The decoded value is the Swift value.
+        case none
+        /// A failable initializer call on one decoded element, such as `Mode(rawValue: x)`.
+        case failable(@Sendable (String) -> String)
+        /// A conversion that always succeeds, such as `Float(x)`.
+        case total(@Sendable (String) -> String)
+        /// An App Entity found by its identifier through the entity's own query.
+        case entity(type: String)
+        /// A Codable value decoded whole from a JSON object.
+        case object
+    }
+
     struct InputPlan {
         enum Mode { case required, passthrough, defaulted }
         var json: String
         var variable: String
         var label: String?
+        /// The Swift type decoded from JSON, such as `String`, `[Date]` or `TimeEntry`.
         var swiftType: String
         var choices: [String]?
+        /// The enum type, for a String enum that is not in an array.
         var enumType: String?
         var mode: Mode
         var limit: ErgonManifest.Limit? = nil
+        /// The JSON-facing type without its optional wrapper.
+        var type: ErgonType = .string(swift: "String", format: nil)
+        /// The Swift type the app's code takes, without its optional wrapper.
+        var valueType: String = "String"
+        var conversion: Conversion = .none
+        var isArray = false
 
-        /// The Swift type the app's check and preview hooks receive.
-        var hookType: String { (enumType ?? swiftType) + (mode == .required ? "" : "?") }
+        /// Whether the value is found with `await`, which a preview cannot do.
+        var isEntity: Bool {
+            if case .entity = conversion { return true }
+            return false
+        }
+
+        /// The Swift type the app's check and preview hooks receive. An entity arrives as its id.
+        var hookType: String { (isEntity ? swiftType : valueType) + (mode == .required ? "" : "?") }
     }
 
-    func inputType(_ type: ErgonType, subject: String) throws -> (swift: String, choices: [String]?, enumType: String?) {
+    private static let integerTypes: Set<String> = ["Int8", "Int16", "Int32", "Int64", "UInt", "UInt8", "UInt16", "UInt32", "UInt64"]
+    private static let numberTypes: Set<String> = ["Float", "CGFloat", "Float32", "Float64", "TimeInterval"]
+
+    /// One element of an input: the wire type, the Swift type, the conversion between them.
+    private func element(_ type: ErgonType, subject: String) throws -> (wire: String, value: String, conversion: Conversion, choices: [String]?) {
         switch type {
-        case let .optional(inner): return try inputType(inner, subject: subject)
-        case .string(swift: "String", format: nil): return ("String", nil, nil)
-        case .boolean: return ("Bool", nil, nil)
-        case .integer(swift: "Int"): return ("Int", nil, nil)
-        case .number(swift: "Double"): return ("Double", nil, nil)
-        case let .enumeration(name, "string", cases): return ("String", cases.map(\.rawValue), name)
-        case let .array(element):
-            if let scalar = scalar(element) { return ("[\(scalar)]", nil, nil) }
-            fallthrough
+        case .string(swift: "String", format: nil): return ("String", "String", .none, nil)
+        case .string(swift: "Substring", format: nil): return ("String", "Substring", .total { "Substring(\($0))" }, nil)
+        case .string(swift: "Date", format: _): return ("Date", "Date", .none, nil)
+        case .string(swift: "URL", format: _): return ("URL", "URL", .none, nil)
+        case .string(swift: "UUID", format: _): return ("UUID", "UUID", .none, nil)
+        case .boolean: return ("Bool", "Bool", .none, nil)
+        case .integer(swift: "Int"): return ("Int", "Int", .none, nil)
+        case let .integer(swift) where Self.integerTypes.contains(swift):
+            return ("Int", swift, .failable { "\(swift)(exactly: \($0))" }, nil)
+        case .number(swift: "Double"): return ("Double", "Double", .none, nil)
+        case let .number(swift) where Self.numberTypes.contains(swift):
+            return ("Double", swift, .total { "\(swift)(\($0))" }, nil)
+        case let .enumeration(name, "string", cases):
+            return ("String", name, .failable { "\(name)(rawValue: \($0))" }, cases.map(\.rawValue))
+        case let .entity(name, _): return ("String", name, .entity(type: name), nil)
+        case let .object(name, _):
+            _ = try objectSchema(type, subject: subject, depth: 0)
+            return (name, name, .object, nil)
         default:
-            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, Int, Double, String enums, and arrays of String, Bool, Int, or Double")
+            throw NotGeneratable(description: "\(subject) is \(type.shortDescription); this version accepts String, Bool, numbers, Date, URL, UUID, String enums, Codable structs, App Entities by id, and arrays of those")
         }
     }
 
+    func inputPlan(json: String, variable: String, label: String?, type: ErgonType, mode: InputPlan.Mode, subject: String) throws -> InputPlan {
+        var bare = type
+        if case let .optional(inner) = bare { bare = inner }
+        var isArray = false
+        if case let .array(inner) = bare { bare = inner; isArray = true }
+        if case .optional = bare { throw NotGeneratable(description: "\(subject) is \(type.shortDescription); optional values inside an array are not accepted") }
+        if case .array = bare { throw NotGeneratable(description: "\(subject) is \(type.shortDescription); arrays of arrays are not accepted") }
+        let part = try element(bare, subject: subject)
+        var enumType: String?
+        if case .enumeration = bare, !isArray { enumType = part.value }
+        var unwrapped = type
+        if case let .optional(inner) = unwrapped { unwrapped = inner }
+        return InputPlan(
+            json: json, variable: variable, label: label, swiftType: isArray ? "[\(part.wire)]" : part.wire,
+            choices: isArray ? nil : part.choices, enumType: enumType, mode: mode, type: unwrapped,
+            valueType: isArray ? "[\(part.value)]" : part.value, conversion: part.conversion, isArray: isArray)
+    }
+
+    // MARK: Schema
+
+    /// The `SchemaProperty` expression for one input. Objects list their properties on their own lines.
+    func schemaEntry(_ plan: InputPlan) -> String {
+        let optional = plan.mode == .required ? "" : ", optional: true"
+        let limits = publishedLimit(plan).map { ", limits: " + limitsLiteral($0) } ?? ""
+        if let choices = plan.choices {
+            return ".choice(\(literal(plan.json)), [\(choices.map(literal).joined(separator: ", "))]\(optional)\(limits))"
+        }
+        return (try? property(plan.json, plan.type, optional: plan.mode != .required, limits: limits, depth: 0))
+            ?? ".input(\(literal(plan.json)), \(plan.swiftType).self\(optional)\(limits))"
+    }
+
+    /// The range of an integer type narrower than `Int`, so the schema says what the conversion takes.
+    private static let integerBounds: [String: (Double, Double?)] = [
+        "Int8": (-128, 127), "Int16": (-32768, 32767), "Int32": (-2_147_483_648, 2_147_483_647),
+        "UInt8": (0, 255), "UInt16": (0, 65535), "UInt32": (0, 4_294_967_295), "UInt": (0, nil), "UInt64": (0, nil),
+    ]
+
+    /// The developer's limit, narrowed to what the Swift type can hold.
+    private func publishedLimit(_ plan: InputPlan) -> ErgonManifest.Limit? {
+        guard !plan.isArray, let (low, high) = Self.integerBounds[plan.valueType] else { return plan.limit }
+        var limit = plan.limit ?? .init()
+        limit.minimum = max(limit.minimum ?? low, low)
+        if let high { limit.maximum = min(limit.maximum ?? high, high) }
+        return limit
+    }
+
+    /// The types `.input(name, T.self)` describes by itself.
+    private func inputTypeName(_ type: ErgonType) -> String? {
+        switch type {
+        case .string(swift: "String", format: nil), .string(swift: "Substring", format: nil): return "String"
+        case .string(swift: "Date", format: _): return "Date"
+        case .string(swift: "URL", format: _): return "URL"
+        case .string(swift: "UUID", format: _): return "UUID"
+        case .boolean: return "Bool"
+        case .integer: return "Int"
+        case .number: return "Double"
+        case .entity: return "String"
+        case let .array(element):
+            if case .array = element { return nil }
+            return inputTypeName(element).map { "[\($0)]" }
+        default: return nil
+        }
+    }
+
+    private func property(_ name: String, _ type: ErgonType, optional: Bool, limits: String = "", depth: Int) throws -> String {
+        let flag = optional ? ", optional: true" : ""
+        var bare = type
+        if case let .optional(inner) = bare { bare = inner }
+        if case let .entity(entity, _) = bare {
+            return ".input(\(literal(name)), String.self, description: \(literal("\(name): the id of a \(entity)"))\(flag)\(limits))"
+        }
+        if case let .array(.entity(entity, _)) = bare {
+            return ".input(\(literal(name)), [String].self, description: \(literal("\(name): ids of \(entity) items"))\(flag)\(limits))"
+        }
+        if let swift = inputTypeName(bare) { return ".input(\(literal(name)), \(swift).self\(flag)\(limits))" }
+        switch bare {
+        case let .enumeration(_, "string", cases):
+            return ".choice(\(literal(name)), [\(cases.map { literal($0.rawValue) }.joined(separator: ", "))]\(flag)\(limits))"
+        case let .object(typeName, _):
+            return ".object(\(literal(name)), type: \(literal(typeName)), [\n" + (try objectFields(bare, subject: name, depth: depth)) + "\n]\(flag))"
+        case let .array(.object(typeName, properties)):
+            return ".objects(\(literal(name)), type: \(literal(typeName)), [\n"
+                + (try objectFields(.object(name: typeName, properties: properties), subject: name, depth: depth)) + "\n]\(flag)\(limits))"
+        case let .array(.enumeration(_, "string", cases)):
+            let choices = cases.map { literal($0.rawValue) }.joined(separator: ", ")
+            return "SchemaProperty(name: \(literal(name)), description: \(literal(name)), schema: .array(of: .string(oneOf: [\(choices)])), isOptional: \(optional)\(limits))"
+        default:
+            throw NotGeneratable(description: "\(name) is \(type.shortDescription), which has no input schema in this version")
+        }
+    }
+
+    private func objectFields(_ type: ErgonType, subject: String, depth: Int) throws -> String {
+        try objectSchema(type, subject: subject, depth: depth).map { "    " + $0.replacingOccurrences(of: "\n", with: "\n    ") + "," }.joined(separator: "\n")
+    }
+
+    /// The property expressions of an object input. A property of a Codable struct is decoded by
+    /// the struct itself, so only shapes that decode exactly as the schema says are accepted.
+    private func objectSchema(_ type: ErgonType, subject: String, depth: Int) throws -> [String] {
+        guard case let .object(name, properties) = type else { return [] }
+        if depth > 8 { throw NotGeneratable(description: "\(subject): \(name) nests too deeply") }
+        if properties.isEmpty { throw NotGeneratable(description: "\(subject): \(name) has no stored properties that decode from JSON") }
+        return try properties.map { item in
+            var bare = item.type
+            var optional = false
+            if case let .optional(inner) = bare { bare = inner; optional = true }
+            var check = bare
+            if case let .array(inner) = check { check = inner }
+            let where_ = "\(subject): field \(name).\(item.name) is \(item.type.shortDescription)"
+            switch check {
+            case .string(swift: "String", format: nil), .string(swift: "Date", format: _), .string(swift: "URL", format: _),
+                 .string(swift: "UUID", format: _), .boolean, .integer, .number, .enumeration(_, "string", _), .object:
+                break
+            case .reference:
+                throw NotGeneratable(description: "\(where_); a type that contains itself has no fixed input schema")
+            case .optional, .array:
+                throw NotGeneratable(description: "\(where_); nested arrays and optional array items are not accepted")
+            default:
+                throw NotGeneratable(description: "\(where_); fields must be String, Bool, numbers, Date, URL, UUID, String enums, Codable structs, or arrays of those")
+            }
+            return try property(item.name, bare, optional: optional, depth: depth + 1)
+        }
+    }
 
     /// Attaches each limit in `action` to its input, after checking it fits the input's type.
     func withLimits(_ plans: [InputPlan], action: ErgonManifest.Action) throws -> [InputPlan] {
@@ -54,26 +217,76 @@ extension CodeGenerator {
         }
     }
 
-    func decode(_ plan: InputPlan) -> [String] {
-        let method = plan.mode == .required ? "required" : "optional"
-        let mark = plan.mode == .required ? "" : "?"
-        guard let enumType = plan.enumType else {
-            return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(literal(plan.json)))"]
-        }
+    // MARK: Decoding
+
+    /// Statements that decode `plan` for the app's check and preview hooks. These run without
+    /// `await`, so an entity stays the id the client sent.
+    func decode(_ plan: InputPlan) -> [String] { decode(plan, lookUpEntities: false) }
+
+    /// Statements that decode `plan` into the value the app's code takes.
+    func decodeForCall(_ plan: InputPlan) -> [String] { decode(plan, lookUpEntities: true) }
+
+    private func decode(_ plan: InputPlan, lookUpEntities: Bool) -> [String] {
+        let required = plan.mode == .required
+        let method = required ? "required" : "optional"
+        let mark = required ? "" : "?"
+        let name = literal(plan.json)
+        let invalid = "throw InputRejected(\(literal(plan.json + " is not a value \(plan.valueType) can hold.")))"
         let raw = plan.variable + "Raw"
-        if plan.mode == .required {
+        switch plan.conversion {
+        case .none:
+            return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(name))"]
+        case .object:
+            return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(required ? "decoded" : "decodedIfPresent")(\(name))"]
+        case let .entity(type):
+            guard lookUpEntities else {
+                return ["let \(plan.variable): \(plan.swiftType)\(mark) = try inputs.\(method)(\(name))"]
+            }
+            let find = plan.isArray
+                ? "try await AppIntentAdapter.entities(\(type).self, ids: \(raw), argument: \(name))"
+                : "try await AppIntentAdapter.entity(\(type).self, id: \(raw), argument: \(name))"
+            if required {
+                return ["let \(raw): \(plan.swiftType) = try inputs.required(\(name))", "let \(plan.variable) = \(find)"]
+            }
             return [
-                "let \(raw): String = try inputs.required(\(literal(plan.json)))",
-                "guard let \(plan.variable) = \(enumType)(rawValue: \(raw)) else { throw ErgonError.generation(\(literal("Invalid argument: " + plan.json + "."))) }",
+                "let \(raw): \(plan.swiftType)? = try inputs.optional(\(name))",
+                "var \(plan.variable): \(plan.valueType)?",
+                "if let \(raw) { \(plan.variable) = \(find) }",
             ]
+        case let .total(make):
+            let one = plan.isArray ? "\(raw).map { \(make("$0")) }" : make(raw)
+            if required {
+                return ["let \(raw): \(plan.swiftType) = try inputs.required(\(name))", "let \(plan.variable) = \(one)"]
+            }
+            let each = plan.isArray ? "$0.map { \(make("$0")) }" : make("$0")
+            return ["let \(raw): \(plan.swiftType)? = try inputs.optional(\(name))", "let \(plan.variable) = \(raw).map { \(each) }"]
+        case let .failable(make):
+            if required, !plan.isArray {
+                return [
+                    "let \(raw): \(plan.swiftType) = try inputs.required(\(name))",
+                    "guard let \(plan.variable) = \(make(raw)) else { \(invalid) }",
+                ]
+            }
+            // `map` on an optional and on an array take the same closure.
+            let convert = [
+                "    guard let value = \(make("raw")) else { \(invalid) }",
+                "    return value",
+                "}",
+            ]
+            if required {
+                return ["let \(raw): \(plan.swiftType) = try inputs.required(\(name))",
+                        "let \(plan.variable): \(plan.valueType) = try \(raw).map { raw in"] + convert
+            }
+            if !plan.isArray {
+                return ["let \(raw): \(plan.swiftType)? = try inputs.optional(\(name))",
+                        "let \(plan.variable): \(plan.valueType)? = try \(raw).map { raw in"] + convert
+            }
+            return [
+                "let \(raw): \(plan.swiftType)? = try inputs.optional(\(name))",
+                "let \(plan.variable): \(plan.valueType)? = try \(raw).map { items in",
+                "    try items.map { raw in",
+            ] + convert.map { "    " + $0 } + ["}"]
         }
-        return [
-            "let \(raw): String? = try inputs.optional(\(literal(plan.json)))",
-            "let \(plan.variable): \(enumType)? = try \(raw).map { raw in",
-            "    guard let value = \(enumType)(rawValue: raw) else { throw ErgonError.generation(\(literal("Invalid argument: " + plan.json + "."))) }",
-            "    return value",
-            "}",
-        ]
     }
 }
 

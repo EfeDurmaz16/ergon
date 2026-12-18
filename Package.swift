@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "ErgonUI", targets: ["ErgonUI"]),
         .library(name: "ErgonMCP", targets: ["ErgonMCP"]),
         .library(name: "ErgonAccess", targets: ["ErgonAccess"]),
+        .library(name: "ErgonClient", targets: ["ErgonClient"]),
         .executable(name: "ErgonShelf", targets: ["ErgonShelf"]),
         .executable(name: "ErgonPlayground", targets: ["ErgonPlayground"]),
         .executable(name: "ErgonMCPServer", targets: ["ErgonMCPServer"]),
@@ -31,6 +32,9 @@ let package = Package(
         .target(name: "ErgonMCP", dependencies: ["ErgonCore"]),
         // The settings pane for the person using the app. SwiftUI, macOS 14, no model.
         .target(name: "ErgonAccess", dependencies: ["ErgonCore", "ErgonMCP"]),
+        // For AI client developers: the catalog entry as typed Swift. Foundation only;
+        // ErgonClientTests fails if it imports anything else.
+        .target(name: "ErgonClient"),
         .target(name: "ErgonPlaygroundKit", dependencies: ["Ergon"]),
         .executableTarget(name: "ErgonShelf", dependencies: ["Ergon", "ErgonMCP"]),
         .executableTarget(name: "ErgonPlayground", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
@@ -39,6 +43,7 @@ let package = Package(
         .testTarget(name: "ErgonTests", dependencies: ["Ergon", "ErgonTools", "ErgonUI"]),
         .testTarget(name: "ErgonMCPTests", dependencies: ["ErgonMCP"]),
         .testTarget(name: "ErgonAccessTests", dependencies: ["ErgonAccess", "ErgonMCP"]),
+        .testTarget(name: "ErgonClientTests", dependencies: ["ErgonClient"]),
         .testTarget(name: "ErgonPlaygroundTests", dependencies: ["Ergon", "ErgonTools", "ErgonPlaygroundKit"]),
     ]
 )

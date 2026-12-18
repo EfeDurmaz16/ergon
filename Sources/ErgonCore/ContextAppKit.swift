@@ -19,6 +19,9 @@ public enum ErgonLiveObject {
     /// - a view controller, view or other responder: the first responder and its chain in the
     ///   front window, so a split editor gives the pane with focus, then the window's view tree
     /// - `NSApplication` and `NSDocumentController`: the shared instance
+    /// - a model object that is not an AppKit class, such as an `@Observable` class a SwiftUI
+    ///   window shows: the one attached to the front window with ``attach(_:to:)``, then the ones
+    ///   attached to the windows behind it
     public static func current<T>(_ type: T.Type = T.self) -> T? {
         guard let app = NSApp else { return nil }
         // Front to back. A sheet stands in for the window it is attached to.
@@ -45,11 +48,61 @@ public enum ErgonLiveObject {
         for window in windows {
             if let match: T = inResponderChain(of: window) ?? inTree(of: window) { return match }
         }
-        // Not an AppKit class, such as a protocol the document adopts.
+        // Not an AppKit class: a model attached to a window, or a protocol the document adopts.
         for window in windows {
+            if let match = attachments.objects(in: window).lazy.compactMap({ $0 as? T }).first { return match }
             if let match = window.windowController as? T ?? window.windowController?.document as? T { return match }
         }
         return documents.lazy.compactMap { $0 as? T }.first
+    }
+
+    // MARK: Model objects
+
+    /// Says that `window` shows `object`, so `current` can find a model that no AppKit object
+    /// leads to. Both are held weakly. In SwiftUI, `.ergonLive(model)` on a view does this.
+    ///
+    /// A window can show several objects, and attaching the same pair twice changes nothing.
+    public static func attach(_ object: AnyObject, to window: NSWindow) {
+        attachments.add(object, window)
+    }
+
+    /// Undoes ``attach(_:to:)`` for every window, or for one.
+    public static func detach(_ object: AnyObject, from window: NSWindow? = nil) {
+        attachments.remove(object, window)
+    }
+
+    /// The window `object` was attached to.
+    static func window(showing object: AnyObject) -> NSWindow? {
+        attachments.window(of: object)
+    }
+
+    private static var attachments = Attachments()
+
+    private struct Attachments {
+        private struct Pair {
+            weak var object: AnyObject?
+            weak var window: NSWindow?
+        }
+        private var pairs: [Pair] = []
+
+        mutating func add(_ object: AnyObject, _ window: NSWindow) {
+            pairs.removeAll { $0.object == nil || $0.window == nil }
+            if !pairs.contains(where: { $0.object === object && $0.window === window }) {
+                pairs.append(Pair(object: object, window: window))
+            }
+        }
+
+        mutating func remove(_ object: AnyObject, _ window: NSWindow?) {
+            pairs.removeAll { $0.object == nil || $0.window == nil || ($0.object === object && (window == nil || $0.window === window)) }
+        }
+
+        func objects(in window: NSWindow) -> [AnyObject] {
+            pairs.filter { $0.window === window }.compactMap(\.object)
+        }
+
+        func window(of object: AnyObject) -> NSWindow? {
+            pairs.first { $0.object === object && $0.window != nil }?.window
+        }
     }
 
     private static func inResponderChain<T>(of window: NSWindow) -> T? {
@@ -76,10 +129,33 @@ public enum ErgonLiveObject {
         return view.subviews.lazy.compactMap { inViews($0) as T? }.first
     }
 
+    /// The view that holds the selection of `object`: a text view or a table.
+    enum SelectionSource {
+        case text(NSTextView)
+        case table(NSTableView)
+    }
+
     /// The text view whose selection stands for `object`: the object itself, or the focused text
-    /// view of its window, or the first one in its views. Field editors do not count.
-    static func textView(for object: Any) -> NSTextView? {
-        if let view = object as? NSTextView { return view }
+    /// view of its window, or the first one in its views. Field editors do not count. A SwiftUI
+    /// `TextEditor` is a text view underneath, so a model attached to its window finds it.
+    public static func textView(for object: Any) -> NSTextView? {
+        if case .text(let view)? = selectionSource(for: object, tables: false) { return view }
+        return nil
+    }
+
+    /// The table whose selected rows stand for `object`, found the same way. An outline view is a
+    /// table, and so is a SwiftUI `List` or `Table` underneath.
+    public static func tableView(for object: Any) -> NSTableView? {
+        if case .table(let view)? = selectionSource(for: object, texts: false) { return view }
+        return nil
+    }
+
+    /// Where the selection of `object` is. The view with focus wins: in a window with a list and
+    /// an editor, the selection the user sees highlighted is the one in the view they clicked
+    /// last. Without focus on either, the first text view, then the first table.
+    static func selectionSource(for object: Any, texts: Bool = true, tables: Bool = true) -> SelectionSource? {
+        if let view = object as? NSTextView { return texts ? .text(view) : nil }
+        if let view = object as? NSTableView { return tables ? .table(view) : nil }
         let window: NSWindow?
         var root: NSView?
         switch object {
@@ -92,20 +168,44 @@ public enum ErgonLiveObject {
         case let view as NSView:
             root = view
             window = view.window
-        default: return nil
+        default:
+            // A model object: the window it was attached to.
+            guard let shown = Self.window(showing: object as AnyObject) else { return nil }
+            window = shown
         }
         var responder = window?.firstResponder
         while let next = responder {
-            if let view = next as? NSTextView, !view.isFieldEditor, root.map(view.isDescendant(of:)) ?? true { return view }
+            if let view = next as? NSView, root.map(view.isDescendant(of:)) ?? true {
+                if texts, let text = view as? NSTextView, !text.isFieldEditor { return .text(text) }
+                if tables, let table = view as? NSTableView { return .table(table) }
+            }
             responder = next.nextResponder
         }
         guard let top = root ?? window?.contentView else { return nil }
-        return firstEditor(in: top)
+        if texts, let text = first(in: top, where: { (view: NSTextView) in !view.isFieldEditor }) { return .text(text) }
+        if tables, let table: NSTableView = first(in: top, where: { _ in true }) { return .table(table) }
+        return nil
     }
 
-    private static func firstEditor(in view: NSView) -> NSTextView? {
-        if let text = view as? NSTextView, !text.isFieldEditor { return text }
-        return view.subviews.lazy.compactMap { firstEditor(in: $0) }.first
+    private static func first<V: NSView>(in view: NSView, where accept: (V) -> Bool) -> V? {
+        if let match = view as? V, accept(match) { return match }
+        for subview in view.subviews { if let match: V = first(in: subview, where: accept) { return match } }
+        return nil
+    }
+
+    /// The text a row shows, cell by cell, for rows whose views are loaded. Empty for a row that
+    /// is scrolled out of sight in a view-based table.
+    static func text(ofRow row: Int, in table: NSTableView) -> [String] {
+        guard row >= 0, row < table.numberOfRows else { return [] }
+        return (0..<max(table.numberOfColumns, 1)).flatMap { column -> [String] in
+            guard let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) else { return [] }
+            return labels(in: cell)
+        }
+    }
+
+    private static func labels(in view: NSView) -> [String] {
+        if let field = view as? NSTextField { return field.stringValue.isEmpty ? [] : [field.stringValue] }
+        return view.subviews.flatMap { labels(in: $0) }
     }
 
     static func identity(_ object: AnyObject) -> String {
@@ -117,23 +217,53 @@ extension ErgonContextToken {
     /// The selection context of a live object, for `--context selection`.
     ///
     /// An object that adopts ``ErgonContextProviding`` answers for itself. Otherwise the token
-    /// comes from a text view: `object` if it is one, else the focused text view of its document,
-    /// window or view. The version is a digest of the whole text, so any edit changes it, an
-    /// undo included. Nil when there is no object or no text view to read.
+    /// comes from the view that holds its selection: `object` if it is a text view or a table,
+    /// else the one with focus in its document, window or view, or in the window a model object
+    /// is attached to.
+    ///
+    /// - Text: the version is a digest of the whole text, so any edit changes it, an undo included.
+    /// - Table, outline, SwiftUI `List`: the selection is the selected rows and the text they
+    ///   show, and the version is the number of rows. So selecting other rows, renaming a selected
+    ///   one, and adding or removing a row all change the token. An edit that changes none of
+    ///   these is not seen: adopt ``ErgonContextProviding`` when that matters.
+    ///
+    /// Nil when there is no object, or nothing to read a selection from.
     @MainActor
     public static func selection(of object: Any?) -> ErgonContextToken? {
         guard let object else { return nil }
-        if let provider = object as? ErgonContextProviding { return provider.contextToken() }
-        guard let view = ErgonLiveObject.textView(for: object) else { return nil }
-        let document: AnyObject = view.window?.windowController?.document as AnyObject? ?? view.textStorage ?? view
+        if let provider = object as? ErgonContextProviding {
+            guard var token = provider.contextToken() else { return nil }
+            // A model does not know its window. With it, another window in front is named as such.
+            if token.window == nil, let window = ErgonLiveObject.window(showing: object as AnyObject) {
+                token.window = ErgonLiveObject.identity(window)
+            }
+            return token
+        }
+        guard let source = ErgonLiveObject.selectionSource(for: object) else { return nil }
+        let view: NSView
+        let version: String
+        let selection: [Selection]
+        var items: [String] = []
+        switch source {
+        case .text(let text):
+            view = text
+            version = Self.version(ofText: text.string)
+            selection = text.selectedRanges.map { Selection(location: $0.rangeValue.location, length: $0.rangeValue.length) }
+        case .table(let table):
+            view = table
+            let rows = table.selectedRowIndexes
+            version = "rows:\(table.numberOfRows)"
+            selection = rows.rangeView.map { Selection(location: $0.lowerBound, length: $0.count) }
+            // What the selected rows show is part of what was approved, so a rename counts.
+            items = rows.map { "\($0):" + ErgonLiveObject.text(ofRow: $0, in: table).joined(separator: "\u{1F}") }
+        }
+        let document: AnyObject = view.window?.windowController?.document as AnyObject?
+            ?? (view as? NSTextView)?.textStorage ?? (object as AnyObject)
         return ErgonContextToken(
             object: ErgonLiveObject.identity(object as AnyObject),
             document: ErgonLiveObject.identity(document),
             window: view.window.map { ErgonLiveObject.identity($0) },
-            version: version(ofText: view.string),
-            selection: view.selectedRanges.map {
-                Selection(location: $0.rangeValue.location, length: $0.rangeValue.length)
-            })
+            version: version, selection: selection, items: items)
     }
 }
 
@@ -142,8 +272,24 @@ extension ActionPreview {
     /// much is selected, and the selected text. Used when the app wrote no preview of its own.
     @MainActor
     public static func selection(_ title: String, of object: Any?, limit: Int = 2000) -> ActionPreview {
-        guard let object, let view = ErgonLiveObject.textView(for: object) else {
+        guard let object, let source = ErgonLiveObject.selectionSource(for: object) else {
             return ActionPreview(title: title, detail: "Runs on the current selection.")
+        }
+        let view: NSTextView
+        switch source {
+        case .text(let text): view = text
+        case .table(let table):
+            let name = (table.window?.windowController?.document as? NSDocument)?.displayName ?? table.window?.title ?? "Untitled"
+            let rows = Array(table.selectedRowIndexes)
+            guard !rows.isEmpty else { return ActionPreview(title: title, detail: "\(name): nothing is selected.") }
+            var lines = rows.prefix(50).map { row -> String in
+                let text = ErgonLiveObject.text(ofRow: row, in: table).joined(separator: "  ")
+                return text.isEmpty ? "Row \(row + 1)" : text
+            }
+            if rows.count > 50 { lines.append("[\(rows.count - 50) more rows]") }
+            return ActionPreview(
+                title: title,
+                detail: "\(name): \(rows.count) \(rows.count == 1 ? "row" : "rows") selected.\n\n" + lines.joined(separator: "\n"))
         }
         let text = view.string as NSString
         let ranges = view.selectedRanges.map(\.rangeValue).filter { NSMaxRange($0) <= text.length }

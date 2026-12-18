@@ -62,7 +62,7 @@ The pane reads the catalog's two files and never writes them: the app's entry `a
 | Nothing, the section is hidden | The app has no entry in the catalog. A sandboxed app is in this case, because it cannot see the shared catalog folder |
 | "Not allowed" | Registered, no grant |
 | "Allowed for another copy" | A grant exists for another executable, so the catalog serves nothing |
-| One row per grant | "Every AI app" for the every-client grant, then one row per client key. A client's own grant replaces the every-client grant for that client |
+| One row per grant | "Every AI app" for the every-client grant, then one row per client key. A client's own grant replaces the every-client grant for that client. A grant made with `allow --launch` adds a line saying the catalog opens the app when a change is asked for while it is closed. The line shows only while the grant's bundle id, app path and socket are the registered ones, the catalog's own rule |
 | "cannot be read" | The entry or `allowed.json` is damaged or has a format the pane does not know. The catalog serves nothing then either |
 
 The switches in the pane also hold for the catalog, because the catalog calls the app's own `mcp` server.
@@ -93,6 +93,6 @@ The entry holds the path the app is running from. If the user moves the app, the
 
 - A sandboxed app cannot read or write the client configs. Every row then offers "Copy Setup" with the text to paste.
 - "Added" means the client's config has the entry. It does not mean the client is running or connected right now.
-- Activity does not say which client made a call, because receipts do not record the client.
+- Activity shows "Asked by" with the name a client gave for itself, when it gave one. A client chooses that name, so it is a label, not proof.
 - Activity reads the end of the receipt log and does not verify the hash chain. `ergon log` does.
 - The pane refreshes every two seconds while it is open.

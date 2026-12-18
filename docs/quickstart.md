@@ -264,14 +264,16 @@ ergon add 'Sources/Editor/EditorTextView.swift#EditorTextView.sortLines(_:)' --w
     --receiver current --context selection
 ```
 
-- `--receiver current` finds the object again on every call: the front document, the front window or its controller, or the view with focus in the front window. It is AppKit only. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
+- `--receiver current` finds the object again on every call: the front document, the front window or its controller, the view with focus in the front window, or the model a SwiftUI view attached with `.ergonLive(model)`. With nothing open the call fails with `No document is open in <App>. Open one first.` and the user is not asked.
 - `--receiver hook` generates an `ErgonReceiver<Type>` protocol instead. Conform `ErgonActions` to it and return the object yourself, or nil when there is none. Use it for UIKit and for objects the front window does not lead to.
 - An `@IBAction` parameter such as `sender: Any?` is not an input. The generated call passes nil.
 - `--check` and `--preview` hooks of such an action get the object as their first parameter, `receiver:`.
 
 `--context selection` pins a write to what the user approved. When the write is staged, Ergon records the document, the window, a hash of the text and the selected ranges. After Approve it reads them again, and once more on the main actor inside the handler, right before your method runs. If anything differs, nothing is written and the client gets the code `context_changed` with the reason: the selection moved, the text was edited, another document or window is in front, or it was closed. The client should read the state again and ask again. The same call on another selection is a new write, not a duplicate.
 
-Without `--preview`, the sheet of a pinned write shows the document name and the selected text.
+Without `--preview`, the sheet of a pinned write shows the document name and the selected text or rows.
+
+A table, a SwiftUI `List` or `TextEditor`, and a model class that a SwiftUI window shows work the same way. [Live writes](live-writes.md) says what each one needs and what the user sees.
 
 ### Approve writes in a hand-written entry
 
@@ -293,7 +295,9 @@ The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporar
 
 ## Connect a client
 
-`ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
+The short way is `ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`, `all`). It adds one `ergon` entry that runs `ergon catalog mcp`, shows the diff, asks before writing and keeps a backup of the client's file. Then allow the app with `ergon catalog allow <app>`, below. `ergon doctor` names what is missing when a call fails. Details are in [connect.md](connect.md). If you build your own client, read [clients.md](clients.md): the contract, a [Python client](../Examples/CatalogClient/catalog_client.py) and a [Swift client](clients.md#swift-client).
+
+To add one app on its own instead, `ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
 
 Codex was tested with these entries. Claude Desktop was not run; its entry follows the documented format but is unchecked.
 
@@ -346,8 +350,9 @@ The diff is 23 added lines in `Maccy.xcodeproj/project.pbxproj` and one removed 
 
 ```sh
 xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
-  -derivedDataPath .build/xcode/DerivedData \
-  PRODUCT_BUNDLE_IDENTIFIER=org.p0deje.Maccy.ergon-test CODE_SIGNING_ALLOWED=NO \
+  -derivedDataPath .build/xcode/DerivedData -clonedSourcePackagesDirPath .build/xcode/SourcePackages \
+  'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))' \
+  'ERGON_BUNDLE_ID_Maccy=org.p0deje.Maccy.ergon-test' CODE_SIGNING_ALLOWED=NO \
   COMPILER_INDEX_STORE_ENABLE=NO SYMROOT=.build/xcode build
 ```
 
@@ -355,7 +360,8 @@ xcodebuild -project Maccy.xcodeproj -scheme Maccy -configuration Debug \
 
 - **Scheme or target.** A shared scheme that runs the app target (`xcshareddata/xcschemes`) is used with `-scheme`. Without one the line uses `-target`.
 - **Workspace.** When an `.xcworkspace` next to the project lists it, as CocoaPods writes one, the line uses `-workspace` with the shared scheme. Only the app project is edited, never `Pods.xcodeproj`. If the workspace has no shared scheme for the app, ergon says so: tick Shared for it in Product > Scheme > Manage Schemes.
-- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks in an Embed Frameworks phase, or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) under the bundle id plus `.ergon-test`. A team needs its certificate; a vendor-signed framework such as Sparkle does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. `ergon add` prints which of these applies.
+- **Signing.** When the target signs with a team (`DEVELOPMENT_TEAM`), embeds frameworks (an Embed Frameworks phase, or a package that ships a binary framework, as Sparkle does), or runs in the App Sandbox, the line builds it unsigned (`CODE_SIGNING_ALLOWED=NO`) with `.ergon-test` added to the app target's bundle id. A team needs its certificate; a vendor-signed framework does not load in an ad hoc signed app; a sandboxed app cannot write its receipt log. The test bundle id keeps the build apart from the app you have installed. Each target reads `ERGON_BUNDLE_ID_<its name>` and keeps its own id when that is not set, so Pods and package resource bundles keep theirs. Extensions and login items whose id starts with the app's move under the test id too (`<app id>.ergon-test.Share`), because Xcode refuses to embed a bundle whose id does not start with the app's. `ergon add` prints which of these applies.
+- **Packages.** Swift packages resolve into `.build/xcode/SourcePackages`. A binary framework is only visible once its package is resolved, so `ergon build` resolves first (`-resolvePackageDependencies`) when the app links remote packages, then prints the line again with what it found. For Maccy that adds Sparkle to the note.
 
 The app lands in `.build/xcode/Debug/<App>.app`, where `ergon call`, `ergon verify` and `ergon doctor` look for it.
 
@@ -363,8 +369,11 @@ Where the project is:
 
 - One `.xcodeproj` in the folder: that one.
 - None in the folder, and exactly one a folder down (such as `sources/App.xcodeproj`): that one. `ergon.json` stays in the folder you ran from. [LocalizationEditor](https://github.com/igorkulman/iOSLocalizationEditor) works this way from its repository root.
-- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project, so pass the same `--project` to later commands.
-- Several app targets: pass `--target <name>`.
+- Several: pass `--project path/to/App.xcodeproj`. `ergon.json` then sits next to that project. Later commands run from the repository root find it there when it is the only `ergon.json` one folder down, so `--project` is needed only on `add`.
+- Several app targets: pass `--target <name>`. A login item or helper app that the app target depends on does not count, so an app with a login item needs no `--target`.
+- A target with no Frameworks phase (XcodeGen leaves it out when nothing is linked) gets one, and `remove` takes it out again.
+
+Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mcp --check` and `remove` back to the same bytes: one SwiftUI app, several app targets, an AppKit `@NSApplicationMain` app with a local package, a project one folder down, a CocoaPods-style workspace, XcodeGen output (SwiftUI, mixed Objective-C and Swift with a bridging header, a menu bar `LSUIElement` app, a sandboxed hardened app, an app with a share extension and a login item) and a project shaped like Tuist output (tuist itself was not run).
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
 
@@ -375,8 +384,17 @@ ergon refuses a target that deploys below macOS 14, builds for another platform,
 This is a draft. No release exists yet, so these commands do not work today.
 
 ```sh
-brew install efedurmaz16/ergon/ergon     # not published
+brew tap efedurmaz16/ergon https://github.com/EfeDurmaz16/ergon.git   # once Formula/ergon.rb is on main
+brew install efedurmaz16/ergon/ergon                                    # needs a tagged release; until then add --HEAD
 ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-from 0.1.0
 ```
 
 With `--ergon-url`, `add` writes `.package(url: "https://github.com/EfeDurmaz16/ergon.git", from: "0.1.0")` into `Package.swift` instead of a path, so the app no longer needs a local checkout.
+
+Until a tag exists, follow a branch instead. This works today, for SwiftPM and Xcode apps alike:
+
+```sh
+ergon add '<id>' --read --ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main
+```
+
+`Package.swift` gets `.package(url: ..., branch: "main")`; an Xcode project gets a package reference with a branch requirement. When ergon.json later names another source (a local checkout, another URL, a version), the next `ergon generate` or `ergon upgrade` replaces the package reference in place and keeps `ErgonMCP` linked to the app target.

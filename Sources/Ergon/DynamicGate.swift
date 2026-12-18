@@ -19,6 +19,9 @@ private func dynamicSchema(for schema: ErgonSchema, named name: String) -> Dynam
         return choices.isEmpty
             ? DynamicGenerationSchema(type: String.self)
             : DynamicGenerationSchema(name: name, anyOf: choices)
+    case .formatted:
+        // The on-device model writes free text; the format is checked when the call arrives.
+        return DynamicGenerationSchema(type: String.self)
     case .number(let minimum, let maximum):
         guard let minimum, let maximum else { return DynamicGenerationSchema(type: Double.self) }
         return DynamicGenerationSchema(type: Double.self, guides: [.range(minimum...maximum)])

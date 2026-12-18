@@ -119,13 +119,14 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
 func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
-                                           "--repeatable", "--window", "--accept-effect"],
+                                           "--repeatable", "--window", "--marked", "--accept-effect"],
                         values: ["--name", "--description", "--target", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--example", "--expect", "--limit", "--receiver", "--context"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
         case "add":
+            if options.flags.contains("--marked") { return try runMarkedAdd(workspace, options: options) }
             if options.positional.isEmpty { return try runInteractiveAdd(workspace, options: options) }
             guard options.positional.count == 1 else { fail("ergon add takes one candidate id\n\n" + usage, code: 64) }
             if options.flags.contains("--read") && options.flags.contains("--write") { fail("Pass --read or --write, not both.", code: 64) }
@@ -147,7 +148,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 candidateID: options.positional[0], name: options.values["--name"], effect: effect,
                 description: options.values["--description"], target: options.values["--target"],
                 ergonPath: options.values["--ergon-path"], ergonURL: options.values["--ergon-url"],
-                ergonFrom: options.values["--ergon-from"], example: example, limits: options.lists["--limit"] ?? [],
+                ergonFrom: options.values["--ergon-from"], ergonBranch: options.values["--ergon-branch"], example: example, limits: options.lists["--limit"] ?? [],
                 check: toggle("--check", "--no-check"), preview: toggle("--preview", "--no-preview"),
                 strong: rules.strong, repeats: rules.repeats,
                 receiver: options.values["--receiver"], context: options.values["--context"])

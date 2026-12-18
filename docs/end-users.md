@@ -66,7 +66,7 @@ For Claude Code, and in apps from the Mac App Store, the pane cannot change the 
 | Failed | The action started and reported an error. |
 | Interrupted | A change started and the app stopped before recording how it ended. Check the app. |
 
-The list shows the action and the time. It never shows what was asked or what was answered, and it does not yet say which AI app made the call.
+The list shows the action and the time, and "Asked by" with the name the AI app gave for itself, if it gave one. An AI app chooses that name, so treat it as a label. The list never shows what was asked or what was answered.
 
 ## The shared catalog
 
@@ -75,6 +75,7 @@ Some people set up one entry, the Ergon catalog, that lets an AI app reach sever
 - "Every AI app" lists what any AI app gets through the catalog.
 - A row with a name, such as "Codex", lists what that one AI app gets instead.
 - "Not allowed" means the catalog passes nothing on for your app.
+- "Opens the app when a change is asked for while it is closed" means the catalog may start your app so that it can show you the approval prompt. The change still waits for your answer. Without this line, a change asked for while the app is closed is refused and the AI app is told to open it.
 
 The catalog is changed in Terminal, with `ergon catalog allow` and `ergon catalog deny`. Your switches in the pane still apply: an action you turned off is off through the catalog too.
 

@@ -22,6 +22,8 @@ public struct AddRequest: Sendable {
     public var ergonPath: String?
     public var ergonURL: String?
     public var ergonFrom: String?
+    /// A branch of `ergonURL` to follow until a release is tagged. Wins over `ergonFrom`.
+    public var ergonBranch: String?
     public var example: ErgonManifest.VerifyExample?
     /// `--limit` values in the order given, each `input=spec`. A later one for the same input wins.
     public var limits: [String]
@@ -49,7 +51,7 @@ public struct AddRequest: Sendable {
 
     public init(candidateID: String, name: String? = nil, effect: ErgonManifest.Action.Effect? = nil,
                 description: String? = nil, target: String? = nil, ergonPath: String? = nil,
-                ergonURL: String? = nil, ergonFrom: String? = nil, example: ErgonManifest.VerifyExample? = nil,
+                ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
                 repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil) {
         self.receiver = receiver
@@ -68,6 +70,7 @@ public struct AddRequest: Sendable {
         self.ergonPath = ergonPath
         self.ergonURL = ergonURL
         self.ergonFrom = ergonFrom
+        self.ergonBranch = ergonBranch
     }
 }
 
@@ -90,9 +93,20 @@ public struct Workspace {
             self.root = (path as NSString).deletingLastPathComponent
             projectHint = (path as NSString).lastPathComponent
         } else {
-            self.root = path
+            self.root = Self.manifestFolder(path)
             projectHint = nil
         }
+    }
+
+    /// `folder`, or the one folder below it that holds the only ergon.json there: where
+    /// `--project path/App.xcodeproj` put it. Only for a folder that is no project itself.
+    static func manifestFolder(_ folder: String) -> String {
+        let manager = FileManager.default
+        let items = (try? manager.contentsOfDirectory(atPath: folder)) ?? []
+        guard !items.contains(ErgonManifest.fileName), !items.contains("Package.swift"),
+              !items.contains(where: { $0.hasSuffix(".xcodeproj") }) else { return folder }
+        let found = items.sorted().filter { !$0.hasPrefix(".") && manager.fileExists(atPath: folder + "/" + $0 + "/" + ErgonManifest.fileName) }
+        return found.count == 1 ? folder + "/" + found[0] : folder
     }
 
     var isSwiftPM: Bool { FileManager.default.fileExists(atPath: root + "/Package.swift") }
@@ -113,9 +127,15 @@ public struct Workspace {
 
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
-            throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url and --ergon-from once a release is tagged).")
+            throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
         }
-        var dependency = ErgonManifest.Dependency(path: nil, url: request.ergonURL, from: request.ergonFrom)
+        if request.ergonPath != nil, request.ergonURL != nil || request.ergonBranch != nil || request.ergonFrom != nil {
+            throw AddError("--ergon-path is a local checkout. It cannot be combined with --ergon-url, --ergon-from or --ergon-branch.")
+        }
+        if request.ergonBranch != nil, request.ergonFrom != nil { throw AddError("Pass --ergon-from <version> or --ergon-branch <name>, not both.") }
+        if request.ergonBranch != nil, request.ergonURL == nil { throw AddError("--ergon-branch needs --ergon-url <repository>.") }
+        var dependency = request.ergonURL.map { ErgonManifest.Dependency.remote(url: $0, from: request.ergonFrom, branch: request.ergonBranch) }
+            ?? .local(path: "")
         if let path = request.ergonPath {
             guard let resolved = realpath(path, nil) else { throw AddError("No such folder: \(path)") }
             dependency.path = String(cString: resolved)
@@ -291,6 +311,7 @@ public struct Workspace {
 
     /// Every change needed to make the project match `manifest`. Pure: reads files, writes none.
     public func plan(_ manifest: ErgonManifest, force: Bool = false) throws -> [FileChange] {
+        var manifest = manifest
         var changes: [FileChange] = []
         func change(_ path: String, _ new: String?, note: String? = nil) {
             let old = read(path)
@@ -358,6 +379,7 @@ public struct Workspace {
 
         if let edit = try xcodeProjectChange(manifest, active: active, actionsPath: actionsPath, entryPath: entryPath) {
             change(edit.path, edit.text, note: edit.note)
+            manifest.target.addedFrameworksPhase = edit.ownsFrameworksPhase ? true : nil
         }
 
         if manifest.target.kind == .swiftpm, active, let name = manifest.target.name, let text = read("Package.swift") {

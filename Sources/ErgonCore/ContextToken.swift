@@ -30,15 +30,44 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     public var window: String?
     /// The content version: a digest of the text or a change counter. It must change on every edit.
     public var version: String
-    /// The selected ranges, in order. Empty when the context has no selection.
+    /// The selected ranges, in order: text ranges, or rows of a table. Empty when the context has
+    /// no such selection.
     public var selection: [Selection]
+    /// The ids of the selected items, for a selection that is a set of things and not a range,
+    /// such as the notes selected in a list. Sorted, so the order of a set does not matter.
+    public var items: [String]
 
-    public init(object: String, document: String, window: String? = nil, version: String, selection: [Selection] = []) {
+    public init(
+        object: String, document: String, window: String? = nil, version: String, selection: [Selection] = [],
+        items: [String] = []
+    ) {
         self.object = object
         self.document = document
         self.window = window
         self.version = version
         self.selection = selection
+        self.items = items.sorted()
+    }
+
+    /// The token of a model object that keeps its own selection, for ``ErgonContextProviding``.
+    ///
+    /// `selected` holds the ids of the selected items. `content` is anything that changes when
+    /// the data the action touches changes: the items themselves, or a change counter.
+    ///
+    ///     extension Library: ErgonContextProviding {
+    ///         func contextToken() -> ErgonContextToken? {
+    ///             .selection(in: self, selected: selection.map(\.uuidString), content: notes)
+    ///         }
+    ///     }
+    public static func selection<Content: Hashable>(
+        in object: AnyObject, selected: some Sequence<String>, content: Content
+    ) -> ErgonContextToken {
+        let identity = String(UInt(bitPattern: ObjectIdentifier(object).hashValue), radix: 16)
+        // Hasher is seeded per process, which is as long as a token lives.
+        var hasher = Hasher()
+        hasher.combine(content)
+        return ErgonContextToken(
+            object: identity, document: identity, version: String(hasher.finalize()), items: Array(selected))
     }
 
     /// A content version for text: the SHA-256 of its UTF-8 bytes.
@@ -50,7 +79,9 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     public var digest: String {
         var material = Data()
         let ranges = selection.map { "\($0.location)+\($0.length)" }.joined(separator: ",")
-        for field in [object, document, window ?? "", version, ranges] {
+        // Each id is length-prefixed too, so ["a,b"] and ["a", "b"] differ.
+        let ids = items.map { "\($0.utf8.count):\($0)" }.joined()
+        for field in [object, document, window ?? "", version, ranges, ids] {
             let bytes = Data(field.utf8)
             material.append(Data("\(bytes.count):".utf8))
             material.append(bytes)
@@ -97,7 +128,7 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
         if current.document != pinned.document || current.object != pinned.object { return ErgonContextChanged(.document) }
         if current.window != pinned.window { return ErgonContextChanged(.window) }
         if current.version != pinned.version { return ErgonContextChanged(.content) }
-        if current.selection != pinned.selection { return ErgonContextChanged(.selection) }
+        if current.selection != pinned.selection || current.items != pinned.items { return ErgonContextChanged(.selection) }
         return nil
     }
 

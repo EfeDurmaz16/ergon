@@ -8,8 +8,9 @@ let usage = """
 usage:
   ergon scan [path] [--json] [--include-tests]
   ergon add [--project path] [--target name-or-folder] [--dry-run]
+  ergon add --marked [--project path] [--target name-or-folder] [--dry-run]
   ergon add <candidate-id> (--read | --write) [--name tool] [--description text] [--target name-or-folder]
-            [--project path] [--ergon-path path | --ergon-url url --ergon-from version]
+            [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--accept-effect] [--receiver current|hook|none]
@@ -34,10 +35,15 @@ usage:
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
+  ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
+                [--dry-run] [--force]
 
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
   add       Without an id: list the candidates, pick by number, and answer read or write for each.
+            --marked: add every declaration with a `// @ErgonAction(.read)` or `(.write)` comment on
+            the line above it. See docs/action-marker.md.
             With an id: select that candidate in ergon.json and regenerate the binding. You must
             say --read or --write.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
@@ -73,7 +79,7 @@ usage:
             walks each write with an example through Deny, Approve and a repeat in the open app;
             you press the buttons, and it changes real data once per write.
   log       Show what AI clients did through an app: time, tool, read or write, result and
-            duration. Arguments and results are never printed. The app is the one named, else
+            duration, and the client's own name for itself when it gave one. Arguments and results are never printed. The app is the one named, else
             the one in this project's ergon.json, else the only app with a log. --dir reads a
             folder directly, for a sandboxed app or a custom receipts folder. Exits 1 when a
             log's hash chain does not verify.
@@ -107,6 +113,15 @@ usage:
   bundle    Write an .mcpb file that Claude Desktop installs on double-click. It holds a manifest
             and a launcher that starts the installed app's `mcp` (--app), the ergon catalog
             (--catalog), or a copy of a plain executable (--embed, the default for a Swift package).
+  ci init   Write .github/workflows/ergon.yml at the repository root. On every pull request it
+            installs ergon, checks the generated files match ergon.json, builds the app and runs
+            `ergon verify --direct`. --ergon-ref pins the ergon version CI builds (default: main).
+            A workflow that ergon did not write is left alone unless you pass --force.
+  upgrade   Bring a project to this ergon: ergon.json to the format it reads, and every generated
+            file rebuilt. With --ergon-url (and --ergon-from or --ergon-branch) or --ergon-path it
+            also moves the app from one source of the Ergon package to another, in ergon.json and
+            in the one .package line of Package.swift. A local checkout cannot be resolved in CI
+            or on another Mac; the URL can. SwiftPM projects only for now.
 
 Every change is printed as a diff before it is written. --dry-run stops after the diff.
 Generated files carry an `ergon:generated` hash line; a hand-edited one is refused unless --force.

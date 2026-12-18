@@ -254,9 +254,14 @@ struct GeneratorTests {
     @Test func notGeneratableIsReportedNotDropped() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
-        let id = "Sources/Timesheet/Timesheet.swift#Timesheet.lastEdit(at:)"
-        #expect { try fixture.add(id, .read) } throws: {
-            ($0 as? AddError)?.description.contains("parameter date is string(date-time)") == true
+        try fixture.write("Sources/Timesheet/Rates.swift", """
+        struct Rates {
+            func total(by table: [String: Int]) -> Int { 0 }
+        }
+
+        """)
+        #expect { try fixture.add("Sources/Timesheet/Rates.swift#Rates.total(by:)", .read) } throws: {
+            ($0 as? AddError)?.description.contains("parameter table") == true
         }
     }
 
@@ -305,6 +310,23 @@ struct GeneratorTests {
         #expect(fixture.read("Sources/Timesheet/App.swift") == appSwift)
         #expect(fixture.read("Sources/Timesheet/ErgonActions.generated.swift") == nil)
         #expect(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift") == nil)
+    }
+}
+
+@Suite("ergon add --ergon-branch")
+struct BranchTests {
+    @Test func swiftPMPackageFollowsTheBranch() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        let url = "https://github.com/EfeDurmaz16/ergon.git"
+        let manifest = try workspace.add(AddRequest(candidateID: hoursID, effect: .read, ergonURL: url, ergonBranch: "main"))
+        #expect(manifest.ergon == .remote(url: url, branch: "main") && manifest.ergon.from == nil)
+        let changes = try workspace.plan(manifest)
+        try workspace.apply(changes, manifest: manifest)
+        let package = try #require(fixture.read("Package.swift"))
+        #expect(package.contains(".package(url: \"\(url)\", branch: \"main\")") && !package.contains("from:"), "\(package)")
+        #expect(try workspace.plan(try #require(try workspace.loadManifest())).isEmpty)
     }
 }
 
@@ -567,17 +589,25 @@ struct IntentGenerationTests {
             "                    return ErgonPickedEntityOutput(value)",
             "    private static func runsInBackground<I: AppIntent>(_ type: I.Type) -> Bool {",
             "    let file: String?",
-            "        file = value.file.map { $0.isFileURL ? $0.path : $0.absoluteString }",
+            "        file = value.file.map { field in ActionValue.text(field) }",
             "        .optional(\"file\", String.self),",
         ] {
             #expect(actions.contains(line + "\n"), "missing: \(line)")
         }
     }
 
-    @Test func writeIntentWithSeveralParametersIsReported() throws {
+    @Test func writeIntentWithSeveralParametersAsksForApproval() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
         try fixture.write("Sources/Timesheet/Pick.swift", pickIntentSwift)
-        #expect(throws: AddError.self) { try fixture.add("Sources/Timesheet/Pick.swift#Pick", .write) }
+        try fixture.add("Sources/Timesheet/Pick.swift#Pick", .write)
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        for line in [
+            "            return DynamicTool.approvalRequired(",
+            "                    intent.label = label",
+            "    static let writes: Set<String> = [\"pick\"]",
+        ] {
+            #expect(actions.contains(line + "\n"), "missing: \(line)")
+        }
     }
 }

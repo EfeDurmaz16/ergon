@@ -42,6 +42,11 @@ struct Timesheet: Sendable {
         Int((hoursLogged(on: project) * Double(hourlyRate)).rounded())
     }
 
+    /// Entries already logged on the same project and day as a proposed entry.
+    func overlapping(with entry: Entry) -> [Entry] {
+        entries.filter { $0.day == entry.day && $0.project.caseInsensitiveCompare(entry.project) == .orderedSame }
+    }
+
     static let sample: [Entry] = [
         Entry(project: "Acme", day: "2026-12-14", minutes: 95, note: "Kickoff and scope"),
         Entry(project: "Acme", day: "2026-12-15", minutes: 160, note: "Billing screen"),

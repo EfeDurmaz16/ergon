@@ -26,12 +26,26 @@ extension Workspace {
     public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let quote = ReportRenderer.shellQuoted
+        var (parts, notes) = xcodeOptions(project: project, target: name)
+        if let signing = xcodeSigning(project: project, target: name) {
+            parts += xcodeTestBundleIDs(signing, target: name)
+            parts.append("CODE_SIGNING_ALLOWED=NO")
+            let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
+            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
+        }
+        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(root + "/" + Self.xcodeBuildFolder), "build"]
+        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
+    }
+
+    /// `xcodebuild` and what it builds (workspace or project, scheme or target), before any build
+    /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
+    private func xcodeOptions(project: String, target name: String) -> (parts: [String], notes: [String]) {
+        let quote = ReportRenderer.shellQuoted
         let output = root + "/" + Self.xcodeBuildFolder
         var notes: [String] = []
         var parts = ["xcodebuild"]
-        let scheme = xcodeScheme(project: project, target: name)
         let workspace = xcodeWorkspace(project: project)
-        if let scheme {
+        if let scheme = xcodeScheme(project: project, target: name) {
             if let workspace {
                 parts += ["-workspace", quote(root + "/" + workspace)]
             } else {
@@ -44,13 +58,8 @@ extension Workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
         }
-        if let signing = xcodeSigning(project: project, target: name) {
-            let bundle = signing.bundleID.map { $0 + ".ergon-test" } ?? "dev.ergon.test.\(manifest.target.product ?? name)"
-            parts += ["PRODUCT_BUNDLE_IDENTIFIER=" + quote(bundle), "CODE_SIGNING_ALLOWED=NO"]
-            notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
-        }
-        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(output), "build"]
-        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
+        parts += ["-clonedSourcePackagesDirPath", quote(output + "/" + Self.sourcePackagesFolder)]
+        return (parts, notes)
     }
 
     /// The executable `xcodeBuild` produces.
@@ -158,7 +167,7 @@ extension Workspace {
 
     /// Why the app target does not build and run with the default signing, and its bundle id,
     /// or nil when it does.
-    func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?)? {
+    func xcodeSigning(project: String, target: String) -> (reason: String, bundleID: String?, others: [String: String])? {
         guard let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: target) else { return nil }
         var reasons: [String] = []
@@ -166,11 +175,65 @@ extension Workspace {
         if let framework = info.embeddedFrameworks.first {
             reasons.append("embeds \(framework), signed by its vendor, which an ad hoc signed app cannot load")
         }
+        for identity in info.remotePackages {
+            guard let framework = binaryFramework(identity) else { continue }
+            reasons.append("links \(framework) from the \(identity) package, a binary framework signed by its vendor, which an ad hoc signed app cannot load")
+            break
+        }
         if let sandbox = xcodeSandbox(info, project: project) {
             reasons.append("runs in the App Sandbox (\(sandbox)), which keeps `mcp` from writing receipts outside its container")
         }
         guard !reasons.isEmpty else { return nil }
-        return (reasons.joined(separator: ", and "), info.bundleID)
+        return (reasons.joined(separator: ", and "), info.bundleID, info.otherBundleIDs)
+    }
+
+    /// Inside `xcodeBuildFolder`: where the build line resolves Swift packages.
+    public static let sourcePackagesFolder = "SourcePackages"
+
+    /// A binary framework the resolved package `identity` ships, such as Sparkle.xcframework.
+    /// SwiftPM unpacks those to SourcePackages/artifacts/<identity>/<target>/<name>.xcframework.
+    private func binaryFramework(_ identity: String) -> String? {
+        let artifacts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/artifacts/" + identity
+        let manager = FileManager.default
+        for target in ((try? manager.contentsOfDirectory(atPath: artifacts)) ?? []).sorted() {
+            let items = ((try? manager.contentsOfDirectory(atPath: artifacts + "/" + target)) ?? []).sorted()
+            if let framework = items.first(where: { $0.hasSuffix(".xcframework") }) { return framework }
+        }
+        return nil
+    }
+
+    /// The command that resolves the app target's remote packages into `xcodeBuildFolder`, when it
+    /// links some and they are not resolved yet. `ergon build` runs it first, so the signing check
+    /// can see binary frameworks before the first build.
+    public func xcodeResolveCommand(_ manifest: ErgonManifest) -> String? {
+        guard let project = manifest.target.project, let name = manifest.target.name,
+              let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
+        let checkouts = root + "/" + Self.xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
+        guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
+        return (xcodeOptions(project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
+    }
+
+    /// Build settings that give the app target a test bundle id. Each target reads
+    /// ERGON_BUNDLE_ID_<its name>, and keeps its own id when that is not set (Pods, packages).
+    /// Targets whose id starts with the app's (extensions, login items) move under the test id
+    /// too, because Xcode refuses to embed a bundle whose id does not start with the app's.
+    func xcodeTestBundleIDs(_ signing: (reason: String, bundleID: String?, others: [String: String]), target name: String) -> [String] {
+        guard let app = signing.bundleID else { return [] }
+        let quote = ReportRenderer.shellQuoted
+        var parts = [quote("PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))"),
+                     quote("ERGON_BUNDLE_ID_\(c99Identifier(name))=\(app).ergon-test")]
+        for (other, id) in signing.others.sorted(by: { $0.key < $1.key }) where id.hasPrefix(app + ".") {
+            parts.append(quote("ERGON_BUNDLE_ID_\(c99Identifier(other))=\(app).ergon-test\(id.dropFirst(app.count))"))
+        }
+        return parts
+    }
+
+    /// Xcode's `c99extidentifier`: letters, digits and underscores, not starting with a digit.
+    func c99Identifier(_ name: String) -> String {
+        var text = String(name.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
+        if let first = text.first, first.isNumber { text = "_" + text }
+        return text
     }
 
     /// Where the App Sandbox is turned on for the target, or nil when it is off.
@@ -218,11 +281,13 @@ extension Workspace {
             }
             chosen = match
         } else {
-            guard targets.count == 1 else {
+            // A login item or helper app that another app target embeds is never the one meant.
+            let main = targets.filter { !$0.isHelper }
+            guard main.count == 1 else {
                 throw AddError(targets.isEmpty ? "\(project) has no macOS app target."
                     : "Pass --target <name>. App targets in \(project): \(targets.map(\.name).joined(separator: ", "))")
             }
-            chosen = targets[0]
+            chosen = main[0]
         }
         if let sdk = chosen.sdk, sdk != "macosx" {
             throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
@@ -261,7 +326,7 @@ extension Workspace {
 
     /// The project.pbxproj change for an Xcode app target, or nil for SwiftPM and plain folders.
     func xcodeProjectChange(_ manifest: ErgonManifest, active: Bool, actionsPath: String, entryPath: String) throws
-        -> (path: String, text: String, note: String)?
+        -> (path: String, text: String, note: String, ownsFrameworksPhase: Bool)?
     {
         guard manifest.target.kind == .xcode, let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let pbxproj = project + "/project.pbxproj"
@@ -272,11 +337,13 @@ extension Workspace {
         var generated = [actionsPath]
         if manifest.entry?.style == .attribute { generated.append(entryPath) }
         let edit = XcodeProjectEdit(targetName: name, dependency: manifest.ergon,
-                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject))
+                                    files: active ? generated.map(inProject) : [], allGenerated: [actionsPath, entryPath].map(inProject),
+                                    ownsFrameworksPhase: manifest.target.addedFrameworksPhase == true)
         let projectName = ((project as NSString).lastPathComponent as NSString).deletingPathExtension
         let edited = try XcodeProjectEditor.apply(edit, to: text, projectFolder: folder, projectName: projectName)
-        return (pbxproj, edited, active
+        return (pbxproj, edited.text, active
             ? "Adds the ergon package, links ErgonMCP to \(name), and puts the generated files in its Sources phase."
-            : "Takes the ergon package and the generated files out of \(name) because no actions are left.")
+            : "Takes the ergon package and the generated files out of \(name) because no actions are left.",
+            edited.ownsFrameworksPhase)
     }
 }
