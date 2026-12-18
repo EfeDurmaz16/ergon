@@ -118,6 +118,7 @@ The check runs before the action. For a write it runs before the approval sheet 
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
 - A denied write does not run and leaves a `denied` receipt. An approved write runs once; the same call again is refused as a duplicate.
 - When the app is closed, `<App> mcp` serves your reads itself and lists no writes. Open the app to use them.
+- The running app serves one AI client at a time. A second client, such as Claude Desktop while Codex is connected, gets an error on its first request that says so. Quit the first client or remove the app from it, then try again.
 
 `ergon add` generates all of this for an AppKit or SwiftUI app: the entry starts the relay, and the app serves its tools once it has launched. You write no Swift. For a friendlier sheet, add `--preview` and conform to the generated `ErgonPreview<Tool>` protocol in your own file. Keep it pure: it runs before the user decides.
 
@@ -139,7 +140,7 @@ MCPServer.serveIfRequested(
     liveSocket: "MyApp", whenAppIsClosed: .readsOnly)
 ```
 
-The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporaryDirectory()`) and serves only peers with the same user id. `mcp` copies bytes both ways and decides nothing. If the client disconnects while the sheet is open, the write is denied and receipted. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. One client is served at a time. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
+The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporaryDirectory()`) and serves only peers with the same user id. `mcp` copies bytes both ways and decides nothing. If the client disconnects while the sheet is open, the write is denied and receipted. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. One client is served at a time; a second one gets error `-32001` with the id of its first request and a message that names the app, and is then closed. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
 
 ## Connect a client
 

@@ -27,6 +27,8 @@ public final class MCPServer {
     /// The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
     public nonisolated static let sdkVersion = "0.1.0"
     private let info: JSONValue
+    /// The name given at init, also `serverInfo.name`.
+    package let name: String
     private let sdk: JSONValue = .object(["version": .string(MCPServer.sdkVersion)])
     private let features: JSONValue = .object(["tools": .object([:])])
 
@@ -50,6 +52,7 @@ public final class MCPServer {
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool
     ) throws {
         info = .object(["name": .string(name), "version": .string(MCPServer.sdkVersion)])
+        self.name = name
         self.confirmWrite = confirmWrite
         guard reads.isDisjoint(with: writes) else { throw ConfigurationError.invalidSelection }
         let names = reads.union(writes)

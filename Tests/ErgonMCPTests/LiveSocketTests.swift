@@ -205,6 +205,26 @@ struct LiveSocketTests {
         #expect(lines.last?.contains("Write not run") == true && lines.last?.contains("isError") == true)
         #expect(host.executions == 0 && !host.prompted)
     }
+
+    @Test func aSecondClientIsToldWhyAndGetsItsOwnRequestID() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        let live = try server(Host()).serveOverSocket(named: "Test", in: base)
+        defer { live.stop() }
+        let first = try LiveSocket.connect(to: live.path)
+        defer { close(first) }
+        try await until { live.hasClient }
+        let second = try LiveSocket.connect(to: live.path)
+        defer { close(second) }
+        let reply = await Task.detached {
+            Client.send(second, #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+            Client.send(second, #"{"jsonrpc":"2.0","id":"init-7","method":"initialize","params":{}}"#)
+            return Client.readLine(second)
+        }.value
+        let line = try #require(reply)
+        #expect(line.contains(#""id":"init-7""#))
+        #expect(line.contains("Test is already serving another AI client") && line.contains("one client at a time"))
+        #expect(live.hasClient)
+    }
 }
 
 /// Pipes for the relay's stdin and stdout, read and written off the main actor.
