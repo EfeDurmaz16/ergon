@@ -1,5 +1,6 @@
 import ErgonAdd
 import ErgonCatalog
+import ErgonConnect
 import ErgonScan
 import ErgonVerify
 import Foundation
@@ -74,11 +75,14 @@ func runVerify(_ arguments: [String]) async {
             command = [binary, "mcp"]
         }
         for line in hooks.lines { FileHandle.standardError.write(Data((line + "\n").utf8)) }
-        if live, let app = manifest?.app, !LiveApp.isListening(app: app, binary: command[0]) {
-            // With the app closed its `mcp` entry may answer reads from a second process, and
-            // that answer would pass for the app's.
-            fail("app_not_running: \(app) is not open, so there is no running app to read from. Nothing was called. "
-                + "Open it (\(LiveApp.openCommand(binary: command[0]))), then run `ergon verify --live` again.")
+        // A live read runs inside the open app, on real data, with nobody asked. What ergon.json
+        // and the scan say about it is the only guard, so without them nothing is called.
+        func openEffects() -> [EffectGate.Finding]? {
+            guard let manifest, let report = try? workspace.scan(manifest) else { return nil }
+            return EffectGate.findings(manifest, report: report)
+        }
+        if live {
+            LiveGate.require(cases.map(\.tool), workspace: workspace, manifest: manifest, binary: command[0], findings: openEffects(), again: "ergon verify --live")
         }
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
@@ -91,13 +95,29 @@ func runVerify(_ arguments: [String]) async {
                                        appIsOpen: LiveApp.isListening(app: app, binary: command[0]))
             (cases, liveCases, notChecked) = (split.closed, split.live, split.notChecked)
         }
+        // The same guard for a read that goes to the open app without the flag.
+        var refusedLive: [String] = []
+        if !liveCases.isEmpty {
+            refusedLive = LiveGate.refused(liveCases.map(\.tool), findings: openEffects())
+            if let app = manifest?.app, let other = LiveApp.otherBuild(app: app, binary: command[0]) {
+                refusedLive = liveCases.map { "refused\t\($0.tool)\tthe \(app) that is open is \(other), not this build" }
+            }
+            if !refusedLive.isEmpty { liveCases = [] }
+        }
 
         var path: VerifyClient = options.flags.contains("--direct") ? .direct : .codex
         let quiet = options.flags.contains("--json")
+        // Asked again right before each live call: the app may quit while Codex starts.
+        func liveCheck(_ live: Bool) -> (@Sendable () -> Bool)? {
+            guard live, let app = manifest?.app else { return nil }
+            let binary = command[0]
+            return { LiveApp.isListening(app: app, binary: binary) }
+        }
         func run(_ cases: [VerifyCase], live: Bool) async throws -> [VerifyResult] {
             guard !cases.isEmpty else { return [] }
             guard path == .codex else {
-                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
+                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
+                                              live: live, liveCheck: liveCheck(live))
             }
             do {
                 // Starting Codex is the slow part, and it says nothing while it does.
@@ -105,16 +125,18 @@ func runVerify(_ arguments: [String]) async {
                 var progress: (@Sendable (String) -> Void)?
                 if !quiet { progress = { line in FileHandle.standardError.write(Data((line + "\n").utf8)) } }
                 return try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
-                                                 live: live, progress: progress)
+                                                 live: live, liveCheck: liveCheck(live), progress: progress)
             } catch let failure as VerifyFailure where failure.kind == .codexMissing {
                 FileHandle.standardError.write(Data("Codex was not found, so this run speaks MCP directly. \(failure.message)\n".utf8))
                 path = .direct
-                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
+                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
+                                              live: live, liveCheck: liveCheck(live))
             }
         }
         var results = try await run(cases, live: live)
         results += try await run(liveCases, live: true)
-        let skipped = notChecked.map { LiveNeed.notCheckedLine($0.tool, open: LiveApp.openCommand(binary: command[0])) }
+        let answering = (live || !liveCases.isEmpty) ? manifest.flatMap { LiveApp.owner(app: $0.app, binary: command[0]) } : nil
+        let skipped = refusedLive + notChecked.map { LiveNeed.notCheckedLine($0.tool, open: LiveApp.openCommand(binary: command[0])) }
         if quiet { for line in skipped { FileHandle.standardError.write(Data((line + "\n").utf8)) } }
 
         if options.flags.contains("--json") {
@@ -126,7 +148,8 @@ func runVerify(_ arguments: [String]) async {
             print("Path: \(path == .codex ? "Codex app-server" + codexVersion : "direct MCP over stdio, not a Codex verification")")
             print("Server: \(command.joined(separator: " "))")
             if live {
-                print("Live: the answers come from the running \(manifest?.app ?? "app"), with its real data. Only reads are called; no write is run or approved.")
+                print("Live: the answers come from the running \(manifest?.app ?? "app"), with its real data, and are printed here as `actual`. Only reads are called; no write is run or approved.")
+                print("The app records each call in its own receipts, as it does for any client.")
             } else if !liveCases.isEmpty {
                 print("Live: \(liveCases.map(\.tool).joined(separator: ", ")) answered from the running \(manifest?.app ?? "app"), which ergon.json says it needs. Only reads are called; no write is run or approved.")
             }
@@ -142,7 +165,7 @@ func runVerify(_ arguments: [String]) async {
                 let wanted = cases.first { $0.tool == result.tool && $0.arguments == result.arguments }?.expectedError
                     .map { "expected error \"\($0)\"" } ?? "expected \(expected)"
                 print("\(mark)\t\(result.tool) \(arguments)\t\(wanted)\tactual \(actual)\t[\(result.client.rawValue)]")
-                if let failure = result.failure { print("\t\(failure.description)") }
+                if let failure = result.failure { print("\t\(printable(failure.description, keeping: ["\n", "\t"]))") }
                 if result.failure?.kind == .appNotRunning {
                     let open = LiveApp.openCommand(binary: command[0])
                     print(live ? "\tOpen the app (\(open)), then run `ergon verify --live` again."
@@ -152,13 +175,16 @@ func runVerify(_ arguments: [String]) async {
             }
             for line in skipped { print(line) }
             let passed = results.filter(\.verified).count
-            print("\(passed)/\(results.count) verified." + (skipped.isEmpty ? "" : " \(skipped.count) not checked: the app is closed."))
+            if let answering { print("Answered by: \(answering)") }
+            print("\(passed)/\(results.count) verified."
+                + (notChecked.isEmpty ? "" : " \(notChecked.count) not checked: the app is closed.")
+                + (refusedLive.isEmpty ? "" : " \(refusedLive.count) refused."))
         }
         if hooks.missingCheck {
             FileHandle.standardError.write(Data("A check ergon.json asks for is not in the app, so its bound is not enforced. See the warning above.\n".utf8))
         }
         // A read that needs the closed app is named above and does not fail the run: nothing about it is known to be wrong.
-        exit(results.allSatisfy(\.verified) && !(results.isEmpty && skipped.isEmpty) && !hooks.missingCheck ? 0 : 1)
+        exit(results.allSatisfy(\.verified) && !(results.isEmpty && skipped.isEmpty) && !hooks.missingCheck && refusedLive.isEmpty ? 0 : 1)
     } catch let failure as VerifyFailure {
         fail(failure.description)
     } catch let error as AddError {
@@ -312,6 +338,91 @@ enum LiveApp {
     /// The catalog's probe: a stale socket file refuses, and a container path longer than a
     /// socket address is reached from inside its folder.
     static func accepts(_ path: String) -> Bool { AppLauncher.socketAccepts(path) }
+
+    /// The executable of the process behind the app's socket, when the system says.
+    static func owner(app: String, binary: String, temporary: String = liveSocketBase()) -> String? {
+        socketPaths(app: app, binary: binary, temporary: temporary).lazy.compactMap(SocketOwner.executable).first
+    }
+
+    /// That executable when it is not `binary`: another copy of the app answers at this path.
+    static func otherBuild(app: String, binary: String, temporary: String = liveSocketBase()) -> String? {
+        guard let owner = owner(app: app, binary: binary, temporary: temporary) else { return nil }
+        return isSameFile(owner, binary) ? nil : owner
+    }
+
+    static func isSameFile(_ a: String, _ b: String) -> Bool {
+        func real(_ path: String) -> String {
+            guard let resolved = realpath(path, nil) else { return URL(fileURLWithPath: path).standardizedFileURL.path }
+            defer { free(resolved) }
+            return String(cString: resolved)
+        }
+        return real(a) == real(b)
+    }
+}
+
+/// What must not run in the open app.
+enum LiveGate {
+    /// Why these tools may not be called in the open app right now, or nil when they may.
+    /// The order is the order a developer fixes them in.
+    static func block(_ tools: [String], manifest: ErgonManifest?, needing: Set<String>, findings: [EffectGate.Finding]?,
+                      isListening: (String) -> Bool, otherBuild: (String) -> String?, binary: String, again: String) -> String? {
+        guard let manifest else {
+            return "--live needs ergon.json: it says which tools are reads, and a live call runs in the open app on real data. "
+                + "Run it in the project folder, or pass the project's path. Nothing was called."
+        }
+        for tool in tools {
+            guard let action = manifest.actions.first(where: { $0.name == tool }) else {
+                return "\(tool) is not in ergon.json, so it is not known to be a read. --live calls only reads ergon.json records. Nothing was called."
+            }
+            if action.effect == .write {
+                return "\(tool) is a write. --live calls reads only; a write is checked with `ergon verify --writes --live`, where you approve it in the app."
+            }
+        }
+        let refused = refused(tools, findings: findings)
+        if !refused.isEmpty { return refused.joined(separator: "\n") + "\nNothing was called." }
+        if !LiveNeed.hasLiveServer(manifest.actions.map { $0.effect == .write }, needing: needing) {
+            // Only an app with a write, or a read that needs the app, serves from the running app.
+            return "\(manifest.app) has no live server: every tool it has is a read that answers without the running app, "
+                + "so it is checked and called without --live. --live is for an app with a write, or a read marked needsApp."
+        }
+        if !isListening(manifest.app) {
+            // With the app closed its `mcp` entry may answer reads from a second process, and
+            // that answer would pass for the app's.
+            return "app_not_running: \(manifest.app) is not open, so there is no running app to read from. Nothing was called. "
+                + "Open it (\(LiveApp.openCommand(binary: binary))), then run `\(again)` again."
+        }
+        if let other = otherBuild(manifest.app) {
+            return "The \(manifest.app) that is open is \(other), not this build (\(binary)). Its answers would be reported as this build's. "
+                + "Quit it and open this project's build. Nothing was called."
+        }
+        return nil
+    }
+
+    /// Stops the command unless the tools may be called in the open app.
+    static func require(_ tools: [String], workspace: Workspace, manifest: ErgonManifest?, binary: String, findings: [EffectGate.Finding]?, again: String) {
+        if let message = block(tools, manifest: manifest, needing: LiveNeed.tools(root: workspace.root), findings: findings,
+                               isListening: { LiveApp.isListening(app: $0, binary: binary) },
+                               otherBuild: { LiveApp.otherBuild(app: $0, binary: binary) }, binary: binary, again: again) {
+            fail(message)
+        }
+    }
+
+    static func findings(_ workspace: Workspace, _ manifest: ErgonManifest?) -> [EffectGate.Finding]? {
+        guard let manifest, let report = try? workspace.scan(manifest) else { return nil }
+        return EffectGate.findings(manifest, report: report)
+    }
+
+    /// One line for each tool that is refused: a read whose function now shows a sign of
+    /// changing something that nobody accepted. `findings` nil means the scan could not run,
+    /// and then nothing is known to be safe, so every tool is refused.
+    static func refused(_ tools: [String], findings: [EffectGate.Finding]?) -> [String] {
+        guard let findings else {
+            return tools.map { "refused\t\($0)\tthe project could not be scanned, so it is not known to be a plain read; it is not run in the open app" }
+        }
+        return tools.compactMap { tool in
+            findings.first { $0.tool == tool }.map { "refused\t\(tool)\tnot run in the open app: \($0.summary)" }
+        }
+    }
 }
 
 /// Reads that answer only from the running app: `"needsApp": true` or a receiver on the action in ergon.json.
@@ -344,6 +455,11 @@ enum LiveNeed {
         let subject = tools.count == 1 ? "1 tool was not checked" : "\(tools.count) tools were not checked"
         return "\(subject) (\(tools.joined(separator: ", "))): \(tools.count == 1 ? "it answers" : "they answer") only from the running \(app), and it is closed. "
             + "Open it (\(open)), then run `ergon verify --live`."
+    }
+
+    /// The generated app serves from the running app only when it has a write or a read that needs it.
+    static func hasLiveServer(_ isWrite: [Bool], needing: Set<String>) -> Bool {
+        isWrite.contains(true) || !needing.isEmpty
     }
 
     static func notCheckedLine(_ tool: String, open: String) -> String {

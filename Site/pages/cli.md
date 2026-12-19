@@ -143,10 +143,10 @@ Builds the app where `ergon call` and `ergon verify` find it: `swift build` for 
 ### `ergon call`
 
 ```usage
-ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
+ergon call <tool> [--arguments '<json>'] [--live] [--project path] [--binary path]
 ```
 
-Run one read through the built app's `mcp` over stdio and print its `structuredContent`, with the `ergon add ... --expect` command that records it as the example.
+Run one read through the built app's `mcp` over stdio and print its `structuredContent`, with the `ergon add ... --expect` command that records it as the example. With `--live` the read is answered by the open app on its real data, under the rules of `ergon verify --live`.
 
 ### `ergon verify`
 
@@ -235,7 +235,7 @@ ergon completions fish > ~/.config/fish/completions/ergon.fish
 ### `ergon connect`
 
 ```usage
-ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
+ergon connect [codex | claude-desktop | claude-code | cursor | gemini | all]... [--per-app] [--project path]
               [--binary path] [--live-list] [--remove] [--dry-run] [--yes] [--json]
 ```
 

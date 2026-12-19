@@ -40,7 +40,11 @@ public func tomlArray(_ values: [String]) -> String {
 public func renderCodexConfig(command: [String], passing extra: [String] = [], liveTemporary: String? = nil) -> String {
     let own = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
     let variables = own.filter { liveTemporary == nil || ($0 != "TMPDIR" && $0 != "ERGON_LOCAL") } + extra.sorted()
-    let live = liveTemporary.map { "env = { TMPDIR = \(tomlString($0)) }\n" } ?? ""
+    // ERGON_SOCKET_DIR is what an app built with it reads; TMPDIR places an older build.
+    let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+    let live = liveTemporary.map {
+        "env = { TMPDIR = \(tomlString($0))" + (moved.map { ", ERGON_SOCKET_DIR = \(tomlString($0))" } ?? "") + " }\n"
+    } ?? ""
     precondition(!command.isEmpty, "command needs an executable")
     return """
         check_for_update_on_startup = false
@@ -82,7 +86,8 @@ struct IsolatedHome {
     /// folder for `ergon catalog mcp`. The caller names each one; nothing else passes through.
     var extra: [String: String] = [:]
     /// Set for a check against the running app: the folder its socket is under (the caller's
-    /// own temporary folder). The server then relays to the app; home and receipts stay isolated.
+    /// own temporary folder). The server then relays to the app. The server's own home and receipt
+    /// folder stay isolated; the running app writes its receipt for each call in its real log.
     var liveTemporary: String?
     var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
 
@@ -165,10 +170,13 @@ struct IsolatedHome {
     func serverEnvironment(path: String) -> [String: String] {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
-        // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
+        // ERGON_LOCAL: without a live check, never relay into the user's running app, even if the socket were reachable.
         var variables = ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": liveTemporary ?? home, "PATH": path,
                          "ERGON_RECEIPTS_DIR": plain(receipts)]
         if liveTemporary == nil { variables["ERGON_LOCAL"] = "1" }
+        if liveTemporary != nil, let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"], !moved.isEmpty {
+            variables["ERGON_SOCKET_DIR"] = moved
+        }
         return extra.merging(variables) { $1 }
     }
 

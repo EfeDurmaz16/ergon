@@ -71,7 +71,7 @@ verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","No
 
 Done. Timesheet answers as timesheet__projects.
 One command left, for the client you use:
-  ergon connect codex          (or claude-desktop, claude-code, cursor)
+  ergon connect codex          (or claude-desktop, claude-code, cursor, gemini)
 ```
 
 That is your first verified call. Run the printed `ergon connect` line for your client, see [Connect a client](#connect-a-client). Check the recorded example in `ergon.json`: `init` keeps what the function returned, so a wrong function gives a wrong example. `init` adds reads only; add a write with `ergon add --write`, see [Writes](#writes). Run `init` again at any time; it keeps what is already added. `--no-catalog` stops after verify, and `--direct` verifies without Codex.
@@ -332,7 +332,7 @@ To see the sheet, start the app with `.build/debug/Timesheet`, then ask your cli
 
 For a friendlier sheet, add `--preview` and conform to the generated `ErgonPreview<Tool>` protocol in your own file. Keep it pure: it runs before the user decides.
 
-`ergon verify` and `ergon call` check reads only, and they never reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. Nothing approves a write for you.
+`ergon verify` and `ergon call` check reads only, and without `--live` they do not reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. (`--live`, and a read marked `needsApp` while the app is open, read from the running app; [connect.md](connect.md) says what that touches.) Nothing approves a write for you.
 
 Writes have their own check, and it runs none of them:
 
@@ -399,7 +399,7 @@ The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporar
 
 ## Connect a client
 
-The short way is `ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`, `all`). It adds one `ergon` entry that runs `ergon catalog mcp`, shows the diff, asks before writing and keeps a backup of the client's file. Then allow the app with `ergon catalog allow <app>`, below. `ergon doctor` names what is missing when a call fails. Details are in [connect.md](connect.md). If you build your own client, read [clients.md](clients.md): the contract, a [Python client](../Examples/CatalogClient/catalog_client.py) and a [Swift client](clients.md#swift-client).
+The short way is `ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`, `gemini`, `all`). It adds one `ergon` entry that runs `ergon catalog mcp`, shows the diff, asks before writing and keeps a backup of the client's file. Then allow the app with `ergon catalog allow <app>`, below. `ergon doctor` names what is missing when a call fails. Details are in [connect.md](connect.md). If you build your own client, read [clients.md](clients.md): the contract, a [Python client](../Examples/CatalogClient/catalog_client.py) and a [Swift client](clients.md#swift-client).
 
 To add one app on its own instead, `ergon add` prints the entries for Codex (`~/.codex/config.toml`) and Claude Desktop (`claude_desktop_config.json`, under `"mcpServers"`). They point at `.build/debug/<App> mcp`. `ergon verify` does not need them. Add one only when you want that client to use the app, and rebuild the app after each change to `ergon.json`.
 

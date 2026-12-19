@@ -66,6 +66,10 @@ public struct DoctorInputs: Sendable {
     public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) -> ProcessOutput?
     /// Whether this Mac can ask for Touch ID or the account password. nil means it was not asked.
     public var deviceOwnerAvailable: (@Sendable () -> Bool)?
+    /// Whether something accepts a connection on a socket path. A file alone does not count.
+    public var socketAccepts: @Sendable (String) -> Bool = AppLauncher.socketAccepts
+    /// The executable of the process that listens on a socket path, when it can be read.
+    public var socketOwner: @Sendable (String) -> String? = SocketOwner.executable
 
     public init(project: String, environment: ClientEnvironment, ergon: String, ergonVersion: String, binary: String? = nil,
                 catalog: URL, temporaryDirectory: String, userID: UInt32,
@@ -95,7 +99,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_paused", "catalog_empty",
-        "deployment_below_pane",
+        "deployment_below_pane", "socket_stale", "live_app_other_build",
     ] + xcodeIDs + policyIDs + markIDs + shippingIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
@@ -209,7 +213,7 @@ public enum Doctor {
                                         "An Xcode build can be anywhere, so the app was not checked.",
                                         fix: "Pass --binary <\(manifest.app).app/Contents/MacOS/\(manifest.app)>"))
             }
-            let socket = checkSocket(manifest: manifest, inputs: inputs)
+            let socket = checkSocket(manifest: manifest, binary: binary, inputs: inputs)
             findings += socket
             findings += checkAccess(manifest: manifest, inputs: inputs)
             findings += checkActions(workspace, manifest: manifest, appOpen: socket.contains { $0.id == "live_app" }, inputs: inputs)
@@ -286,7 +290,7 @@ public enum Doctor {
     }
 
     /// Writes run in the open app, reached over a socket in a private folder.
-    private static func checkSocket(manifest: ErgonManifest, inputs: DoctorInputs) -> [Finding] {
+    private static func checkSocket(manifest: ErgonManifest, binary: String?, inputs: DoctorInputs) -> [Finding] {
         guard manifest.actions.contains(where: { $0.effect == .write }) else { return [] }
         var base = inputs.temporaryDirectory
         while base.count > 1, base.hasSuffix("/") { base.removeLast() }
@@ -304,6 +308,19 @@ public enum Doctor {
         let safe = manifest.app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
         let socket = folder + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
         if lstat(socket, &info) == 0 {
+            // A file with nobody behind it is what an app leaves when it quits without cleaning up.
+            guard inputs.socketAccepts(socket) else {
+                return [Finding("socket_stale", .warning, "live app",
+                                "\(socket) is there, but nothing listens on it: \(manifest.app) is not open (it quit without removing the file). Writes are refused.",
+                                fix: "Open \(manifest.app). Reads work while it is closed.")]
+            }
+            // An app of the same name from another project listens at the same path.
+            let real = { (path: String) in URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+            if let binary, let owner = inputs.socketOwner(socket), real(owner) != real(binary) {
+                return [Finding("live_app_other_build", .warning, "live app",
+                                "An app listens at \(socket), but it is \(owner), not this project's build (\(binary)). Writes and live reads go to that app.",
+                                fix: "Quit that \(manifest.app) and open this project's build.")]
+            }
             return [Finding("live_app", .ok, "live app", "\(manifest.app) listens at \(socket). Writes ask in the app.")]
         }
         return [Finding("app_not_running", .warning, "live app", "\(manifest.app) is not open, so writes are refused.",
@@ -422,5 +439,32 @@ public enum Doctor {
         lines.append("")
         lines.append(failures == 0 && warnings == 0 ? "Everything checked is fine." : "\(failures) failure(s), \(warnings) warning(s).")
         return lines.joined(separator: "\n")
+    }
+}
+
+/// Who listens on a Unix socket.
+public enum SocketOwner {
+    /// The executable path of the process that accepts on `path`, or nil when nothing accepts,
+    /// the path is too long for a socket address, or the system does not say.
+    @Sendable public static func executable(_ path: String) -> String? {
+        var address = sockaddr_un()
+        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else { return nil }
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            for (index, byte) in path.utf8.enumerated() { buffer[index] = byte }
+        }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { return nil }
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        return String(cString: buffer)
     }
 }

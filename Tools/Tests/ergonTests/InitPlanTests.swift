@@ -146,11 +146,20 @@ struct InitPlanTests {
         func named(_ name: String) throws -> Candidate { try #require(report.candidates.first { $0.signature.name == name }) }
 
         #expect(InitPlan.unattended(ranked, source: read).map(\.signature.name) == ["titles"])
-        #expect(try InitPlan.unattendedBlock(named("frontWindowTitle"), source: read("Layout.swift")) == "its file uses AXUIElement")
+        // The scan's own hints name it now; with a scan that had none, the file's words did. Either way it is blocked.
+        #expect(try InitPlan.unattendedBlock(named("frontWindowTitle"), source: read("Layout.swift")) != nil)
+        var unhinted = try named("frontWindowTitle")
+        unhinted.effectHints = []
+        #expect(InitPlan.unattendedBlock(unhinted, source: read("Layout.swift")) == "its file uses AXUIElement")
         #expect(try InitPlan.unattendedBlock(named("count"), source: read("Plain.swift"))?.contains("WindowManager") == true)
         #expect(try InitPlan.unattendedBlock(named("titles"), source: nil) == "its source file could not be read")
         // Whoever picked it, init does not make a new manager to call a function on.
-        #expect(try InitPlan.firstCallBlock(named("count")) == "it would make a new WindowManager to call it on")
+        // The scan no longer offers to create a manager at all; where it does, init refuses the call.
+        let count = try named("count")
+        #expect(count.binding.status != .bindable || InitPlan.firstCallBlock(count) == "it would make a new WindowManager to call it on")
+        var created = count
+        created.binding.receiver.strategies = [.defaultInit]
+        #expect(InitPlan.firstCallBlock(created) == "it would make a new WindowManager to call it on")
         #expect(try InitPlan.firstCallBlock(named("titles")) == nil)
         // With only such candidates there is nothing for --yes to pick.
         let risky = ranked.filter { $0.signature.name != "titles" }
@@ -222,9 +231,63 @@ struct InitPlanTests {
         #expect(closed.closed.map(\.tool) == ["items"] && closed.live.isEmpty && closed.notChecked.map(\.tool) == ["selected"])
         #expect(LiveNeed.notCheckedLine("selected", open: "open X.app").contains("app_not_running"))
         #expect(LiveNeed.initNote([], app: "Feeds", open: "open X.app") == nil)
+        #expect(!LiveNeed.hasLiveServer([false, false], needing: []) && LiveNeed.hasLiveServer([false, true], needing: []))
+        #expect(LiveNeed.hasLiveServer([false], needing: ["selected"]))
         #expect(LiveNeed.initNote(["selected"], app: "Feeds", open: "open X.app")
             == "1 tool was not checked (selected): it answers only from the running Feeds, and it is closed. Open it (open X.app), then run `ergon verify --live`.")
         #expect(LiveNeed.initNote(["a", "b"], app: "Feeds", open: "open X.app")?.hasPrefix("2 tools were not checked (a, b): they answer") == true)
         #expect(liveSocketBase(["ERGON_SOCKET_DIR": "/tmp/x"]) == "/tmp/x" && liveSocketBase(["ERGON_SOCKET_DIR": ""]) == NSTemporaryDirectory())
+    }
+
+    /// Init asks to allow the app itself, so register's "Not allowed yet, run catalog allow" is not shown beside "Allowed".
+    @Test func initLeavesOutRegistersClosingHint() {
+        let register = "Registered pantry in /c/\nitems\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow pantry`.\n"
+        #expect(InitText.without(register, InitText.registerHint) == "Registered pantry in /c/\nitems\tread\n")
+        #expect(InitText.without("a\nb\n", InitText.registerHint) == "a\nb\n")
+    }
+
+    /// Found in review: a read edited to save something ran in the open app after one warning.
+    @Test func aReadThatNowLooksLikeAWriteIsNotRunInTheOpenApp() throws {
+        let hint = try JSONDecoder().decode(EffectHint.self, from: Data(#"{"code":"fileSystemWrite","evidence":"write(to:)","line":3}"#.utf8))
+        let finding = EffectGate.Finding(tool: "title", id: "Doc.swift#Doc.title()", hints: [hint])
+        let refused = LiveGate.refused(["items", "title"], findings: [finding])
+        #expect(refused.count == 1 && refused[0].hasPrefix("refused\ttitle\t") && refused[0].contains("--write"))
+        #expect(LiveGate.refused(["items"], findings: []).isEmpty)
+        // No scan, no proof that anything is a plain read.
+        #expect(LiveGate.refused(["items", "title"], findings: nil).count == 2)
+    }
+
+    @Test func theProcessBehindTheSocketIsComparedAsAFile() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-same-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("App").path, link = folder.appendingPathComponent("Link").path
+        FileManager.default.createFile(atPath: file, contents: Data())
+        try? FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: file)
+        #expect(LiveApp.isSameFile(link, file))
+        #expect(!LiveApp.isSameFile("/Applications/App.app/Contents/MacOS/App", "/tmp/x/App"))
+    }
+
+    /// `ergon call --live` and `ergon verify --live` share one gate; each line is one reason nothing is called.
+    @Test func theLiveGateStopsBeforeAnyCall() throws {
+        let manifest = try JSONDecoder().decode(ErgonManifest.self, from: Data(#"""
+        {"actions":[{"description":"d","effect":"write","id":"S/P.swift#Pantry.add(item:)","name":"add","snapshot":"sha256:1"},
+          {"description":"d","effect":"read","id":"S/P.swift#Pantry.items()","name":"items","snapshot":"sha256:2"}],
+         "app":"Pantry","clientName":"pantry","entry":{"appType":"PantryApp","file":"Sources/Pantry/PantryApp.swift","style":"attribute"},
+         "ergon":{"path":"/e"},"target":{"kind":"swiftpm","name":"Pantry","path":"Sources/Pantry"},"version":1}
+        """#.utf8))
+        func block(_ tool: String, manifest: ErgonManifest? = manifest, findings: [EffectGate.Finding]? = [], open: Bool = true, other: String? = nil) -> String? {
+            LiveGate.block([tool], manifest: manifest, needing: [], findings: findings, isListening: { _ in open },
+                           otherBuild: { _ in other }, binary: "/b/Pantry", again: "ergon call --live \(tool)")
+        }
+        #expect(block("items") == nil)
+        #expect(block("items", manifest: nil)?.contains("needs ergon.json") == true)
+        #expect(block("add")?.contains("is a write") == true)
+        #expect(block("secret")?.contains("not in ergon.json") == true)
+        #expect(block("items", findings: nil)?.contains("could not be scanned") == true)
+        #expect(block("items", open: false)?.hasPrefix("app_not_running") == true && block("items", open: false)?.contains("ergon call --live items") == true)
+        #expect(block("items", other: "/Applications/Pantry")?.contains("/Applications/Pantry") == true)
+        #expect(CallText.needsLive("sel", app: "Pantry", open: true, how: "x").contains("Pantry is open") )
+        #expect(CallText.needsLive("sel", app: "Pantry", open: false, how: "swift run").contains("Open Pantry (swift run)"))
     }
 }

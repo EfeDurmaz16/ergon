@@ -116,6 +116,14 @@ A read's function shows signs of changing something that nobody accepted with `-
 
 The app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only.
 
+### socket_stale
+
+The app's socket file is there but nothing listens on it: the app quit without removing it, and is not open.
+
+### live_app_other_build
+
+An app listens at this app's socket path, but its executable is not this project's build (another copy of the app is open).
+
 ### app_not_running
 
 The app has writes and is not open, so writes are refused.

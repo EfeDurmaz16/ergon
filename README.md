@@ -44,7 +44,7 @@ verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","No
 
 Done. Timesheet answers as timesheet__projects.
 One command left, for the client you use:
-  ergon connect codex          (or claude-desktop, claude-code, cursor)
+  ergon connect codex          (or claude-desktop, claude-code, cursor, gemini)
 ```
 
 You write no Swift for this, and the whole run took 31 s on our Mac. `ergon verify` starts an isolated `codex app-server` and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config. `init` adds reads only; add a write with `ergon add --write`. Every step it runs is a command you can also run by hand: see [what init does, by hand](docs/quickstart.md#what-init-does-by-hand).
@@ -96,7 +96,7 @@ Follow the [quickstart](docs/quickstart.md). It runs `ergon init` on a fresh cop
 
 ## Use it from a client
 
-`ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`) adds one entry named `ergon` that reaches every app you allowed with `ergon catalog allow`. It shows the diff, asks first and keeps a backup. `ergon doctor` names what is missing when a call fails. See [docs/connect.md](docs/connect.md).
+`ergon connect codex` (or `claude-desktop`, `claude-code`, `cursor`, `gemini`) adds one entry named `ergon` that reaches every app you allowed with `ergon catalog allow`. It shows the diff, asks first and keeps a backup. `ergon doctor` names what is missing when a call fails. See [docs/connect.md](docs/connect.md).
 
 To add one app on its own instead, `ergon add` prints both entries. Add one only when you want that client to use the app. `ergon verify` does not need them.
 

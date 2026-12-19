@@ -319,7 +319,9 @@ func runInit(_ arguments: [String]) async {
             exit(0)
         }
         step("Catalog")
-        guard runSelf(["catalog", "register", binary]) == 0 else { fail("\nThe app could not register itself in the catalog.") }
+        // Register ends with "Not allowed yet ... run ergon catalog allow". Init asks that question
+        // itself on the next line, so that sentence is left out here.
+        guard runSelf(["catalog", "register", binary], dropping: InitText.registerHint) == 0 else { fail("\nThe app could not register itself in the catalog.") }
         let store = try CatalogStore.standard()
         // /tmp and /private/tmp are one folder: compare the files, not the spellings.
         let real = { (path: String) in URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
@@ -343,7 +345,7 @@ func runInit(_ arguments: [String]) async {
         }
         if let uncheckedNote { print(uncheckedNote) }
         print("One command left, for the client you use:")
-        print("  ergon connect codex          (or claude-desktop, claude-code, cursor)")
+        print("  ergon connect codex          (or claude-desktop, claude-code, cursor, gemini)")
         exit(0)
     } catch let error as AddError {
         fail(error.description)
@@ -357,12 +359,28 @@ func runInit(_ arguments: [String]) async {
 }
 
 /// Runs this ergon with `arguments`, output to this terminal, and returns its exit status.
-private func runSelf(_ arguments: [String]) -> Int32 {
+/// `dropping` leaves out the output lines it returns true for; the rest is printed when the run ends.
+private func runSelf(_ arguments: [String], dropping: ((String) -> Bool)? = nil) -> Int32 {
     fflush(stdout)
     let process = Process()
     process.executableURL = URL(fileURLWithPath: ergonExecutablePath())
     process.arguments = arguments
+    let pipe = Pipe()
+    if dropping != nil { process.standardOutput = pipe }
     do { try process.run() } catch { fail("Cannot run ergon itself: \(error)") }
+    if let dropping {
+        let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        print(InitText.without(text, dropping), terminator: "")
+    }
     process.waitUntilExit()
     return process.terminationStatus
+}
+
+enum InitText {
+    /// The closing line of `ergon catalog register`, which tells the reader to run `catalog allow`.
+    static func registerHint(_ line: String) -> Bool { line.hasPrefix("Not allowed yet.") }
+
+    static func without(_ text: String, _ dropping: (String) -> Bool) -> String {
+        text.split(separator: "\n", omittingEmptySubsequences: false).filter { !dropping(String($0)) }.joined(separator: "\n")
+    }
 }

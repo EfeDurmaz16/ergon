@@ -39,6 +39,32 @@ private let catalog = ServerEntry.catalog(ergon: "/opt/homebrew/bin/ergon")
 
 @Suite("Connect")
 struct ConnectorTests {
+    /// Gemini CLI keeps its servers in the settings file it keeps everything else in.
+    @Test func geminiGetsItsEntryBesideItsOtherSettingsAndLosesOnlyThat() throws {
+        let home = try FakeHome()
+        defer { home.remove() }
+        #expect(home.file(.gemini).path(percentEncoded: false) == home.root.path(percentEncoded: false) + ".gemini/settings.json")
+        #expect(!home.environment.isInstalled(.gemini))
+        let before = "{\n  \"theme\": \"Default\",\n  \"mcpServers\": {\n    \"notes\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"notes-mcp\"]\n    }\n  }\n}\n"
+        try home.write(.gemini, before)
+        #expect(home.environment.isInstalled(.gemini))
+        _ = try Connector.apply(Connector.plan(.gemini, entry: catalog, environment: home.environment))
+        let after = try JSON.parse(home.read(.gemini))
+        #expect(after["theme"] == "Default" && after["mcpServers"]?["notes"]?["command"] == "npx")
+        #expect(after["mcpServers"]?["ergon"]?["command"] == "/opt/homebrew/bin/ergon")
+        #expect(after["mcpServers"]?["ergon"]?["args"] == ["catalog", "mcp"] && after["mcpServers"]?["ergon"]?["type"] == nil)
+        #expect(try Connector.servers(.gemini, environment: home.environment)["ergon"] == catalog)
+        _ = try Connector.apply(Connector.planRemoval(.gemini, entry: catalog, environment: home.environment))
+        #expect(try home.read(.gemini) == before)
+        // The user's own server of another name is never Ergon's to remove.
+        #expect(throws: ConnectError.self) { try Connector.planRemoval(.gemini, entry: ServerEntry(name: "notes", command: "x", args: []), environment: home.environment) }
+        // A settings file with comments is not plain JSON: refused, and left as it is.
+        let commented = "{\n  // my theme\n  \"theme\": \"Default\"\n}\n"
+        try home.write(.gemini, commented)
+        #expect(throws: ConnectError.self) { try Connector.plan(.gemini, entry: catalog, environment: home.environment) }
+        #expect(try home.read(.gemini) == commented)
+    }
+
     @Test func putsEachClientsFileWhereThatClientReadsIt() throws {
         let home = try FakeHome()
         defer { home.remove() }

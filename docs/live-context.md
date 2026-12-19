@@ -239,7 +239,7 @@ ergon add 'Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()' --read --nee
 
 A tool with `--receiver current`, `hook` or `menu` needs the app without the flag. `ergon add` says so in one line. The app serves its tools from the moment it has finished launching; the generated entry point sets that up, and no code of yours changes.
 
-`ergon call` and `ergon verify` run tools in a process of their own and never reach your open app, so a tool marked this way answers `app_not_running` there.
+`ergon call` and `ergon verify` run tools in a process of their own and do not reach your open app, so a tool marked this way answers `app_not_running` there. With the app open, `ergon call --live <tool>` and `ergon verify --live` read it from the running app; see [connect.md](connect.md).
 
 ## Change text from code
 

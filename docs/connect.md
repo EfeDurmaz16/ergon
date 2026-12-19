@@ -86,6 +86,8 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `manifest_invalid` | FAIL | `ergon.json` cannot be read |
 | `read_with_effect` | warn | a read's function shows signs of changing something that nobody accepted with `--accept-effect` |
 | `deployment_below_pane` | warn | the app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only |
+| `socket_stale` | warn | the app's socket file is there but nothing listens on it: the app quit without removing it, and is not open |
+| `live_app_other_build` | warn | an app listens at this app's socket path, but its executable is not this project's build (another copy of the app is open) |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
 | `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
@@ -189,7 +191,7 @@ $ ergon connect codex           # add the entry to Codex
 $ ergon connect all --dry-run   # show the diffs for every client found, write nothing
 ```
 
-Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the ones found on this Mac.
+Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, `gemini`, or `all` for the ones found on this Mac.
 
 | Client | File |
 |---|---|
@@ -197,6 +199,7 @@ Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the on
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
 | Cursor | `~/.cursor/mcp.json` |
+| Gemini CLI | `~/.gemini/settings.json` |
 
 By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [local-catalog.md](local-catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
 
@@ -285,7 +288,8 @@ build folder, and client config (`ergon connect <client> --remove`).
 ## `ergon verify --live`: reads from the running app
 
 `ergon verify` starts the app's binary as a second process with an empty home, so the open app
-and its data are never touched. A tool that reads what is open in the app (the selected
+and its data are not touched, with one exception: a read marked `needsApp` (or one with a receiver)
+goes to the open app when it is open, under the rules below. A tool that reads what is open in the app (the selected
 document, the front window) has nothing to read there, and the check fails or passes on the
 wrong data.
 
@@ -294,7 +298,23 @@ ergon verify --live                                   # every read with an examp
 ergon verify --live --tool items --expected '["tea"]' # one read
 ```
 
-The check keeps its empty home and its own receipt folder. The one change is that the app's
+What a live read does to your Mac, plainly:
+
+- It runs inside the open app on your real data. The value it returns is printed as `actual`,
+  and is in `--json`.
+- The app records each call in its own real receipts, as it does for any client (through Codex
+  the client name is `codex-mcp-client`; a `--direct` run tags its calls with a
+  `dev.ergon/correlationId` that starts with `ergon-verify-`). `--repeat` multiplies the calls
+  and draws on the app's read allowance.
+- A read whose function now shows a sign of changing something that nobody accepted is refused,
+  not run: nothing is called. So is every live read when the project cannot be scanned, or when
+  there is no `ergon.json`.
+- The app is checked again right before each call. If it quit while Codex was starting, the call
+  is not made.
+- When the process behind the socket is not this project's build, nothing is called, and the
+  message names the executable that is open. `Answered by:` names the process that answered.
+
+The check itself keeps its empty home and its own receipt folder. The one change is that the app's
 `mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
 the app's socket is under. The answers then come from the running app with its real data. It
 calls reads only, refuses a `--tool` that is a write, and approves nothing; a write is checked
@@ -302,6 +322,11 @@ with `ergon verify --writes --live`, where you press the buttons. When the app i
 stops before any call with `app_not_running` and how to open the app, because a closed app's
 entry may answer reads from a second process and that answer would pass for the app's. It works
 through Codex (the default) and with `--direct`.
+
+To see one read's value from the running app without guessing an expected value, use
+`ergon call --live <tool> [--arguments '<json>']`. It follows the same rules: reads `ergon.json`
+records only, a write is refused, and nothing is called when the app is closed, is another build,
+or the read now looks like a write. A needs-app tool called without `--live` says to add it.
 
 When the right answer is a tool error (a module that is off, nothing measured yet), name it
 instead of a value: `ergon verify --live --tool cpu --expected-error 'not measured yet'`. The
