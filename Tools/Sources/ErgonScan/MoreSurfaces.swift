@@ -42,18 +42,47 @@ enum MoreSurfaces {
                       body.range(of: #"func\s+run\s*\("#, options: .regularExpression) != nil else { continue }
                 guard let parser = parser(for: name, types: types, in: files) else { continue }
                 var names: [String] = []
+                var readOnly: [String] = []
                 for type in types {
                     let name = parser.names[type] ?? kebab(type)
                     if !names.contains(name) { names.append(name) }
+                    if onlyReads(type: type, in: files), !readOnly.contains(name) { readOnly.append(name) }
                 }
                 surfaces.append(Surface(
                     id: "commands:\(name)", kind: .commandServer,
                     what: "\(names.count) commands behind \(parser.name), each a type with run(...): one facade function per command",
                     file: file.path, line: line(of: found.range.lowerBound, in: file.text), module: module(file.path), names: names,
-                    type: name, lookup: parser.name, runner: "run"))
+                    type: name, lookup: parser.name, runner: "run", readOnlyNames: readOnly))
             }
         }
         return surfaces
+    }
+
+    /// Whether the code of a command type can be seen to change nothing: no assignment except to
+    /// its own locals, and no call other than initialisers and a short list of pure members. A
+    /// command that calls anything else may write, so it is not offered as a read.
+    static func onlyReads(type: String, in files: [SourceFile]) -> Bool {
+        let pure: Set<String> = ["run", "map", "compactMap", "flatMap", "filter", "sorted", "joined", "contains", "prefix", "suffix",
+                                 "first", "last", "min", "max", "reduce", "encode", "dropFirst", "dropLast", "enumerated", "zip",
+                                 "split", "components", "hasPrefix", "hasSuffix", "lowercased", "uppercased", "trimmingCharacters"]
+        let keywords: Set<String> = ["if", "guard", "switch", "while", "for", "return", "catch", "func", "init", "case", "in", "try", "await"]
+        var seen = false
+        for file in files {
+            let text = withoutLineComments(file.text)
+            for found in ranges("(?m)^[ \\t]*(?:\\w+\\s+)*(?:struct|class|actor|enum|extension)\\s+\(type)\\b[^{\\n]*\\{", in: text) {
+                guard let whole = balanced(text, from: text.index(before: found.range.upperBound), open: "{", close: "}") else { return false }
+                seen = true
+                // Words in string literals are not code.
+                let body = whole.replacingOccurrences(of: #""(?:[^"\\\\\n]|\\\\.)*""#, with: "\"\"", options: .regularExpression)
+                let locals = Set(matches(#"\b(?:let|var)\s+(\w+)"#, in: body).map { $0[1] })
+                let declared = body.replacingOccurrences(of: #"\b(?:let|var)\s+\w+(?:\s*:\s*[^=\n{]+)?\s*="#, with: "", options: .regularExpression)
+                for assigned in matches(#"([A-Za-z_]\w*)[\w.\[\]!?]*\s*(?:[-+*/%]|&&|\|\|)?=(?!=)"#, in: declared.replacingOccurrences(of: #"[=!<>]="#, with: " ", options: .regularExpression)) where !locals.contains(assigned[1]) {
+                    return false
+                }
+                for call in matches(#"\b([a-z_]\w*)\s*\("#, in: body) where !pure.contains(call[1]) && !keywords.contains(call[1]) { return false }
+            }
+        }
+        return seen
     }
 
     /// The function that turns words into a command: named `parse...`, and its text names the

@@ -26,7 +26,12 @@ enum MoreFacades {
     static func pieces(_ surface: Surface, request: FacadeRequest, command: String?, app: String, existing: String?) throws -> FacadePieces? {
         switch surface.kind {
         case .commandServer: return try commandServer(surface, request: request, command: command, app: app, existing: existing)
-        case .postedNotification: return notification(surface, request: request, app: app)
+        case .postedNotification:
+            // Posting makes the app's observer act, so it is never a read.
+            guard request.isWrite else {
+                throw AddError("Posting \(surface.id.dropFirst("notification:".count)) makes \(app) act on it, so it cannot be added as a read. Use --write, which asks for approval.")
+            }
+            return notification(surface, request: request, app: app)
         default: return nil
         }
     }
@@ -41,6 +46,10 @@ enum MoreFacades {
             let list = names.prefix(12).joined(separator: ", ") + (names.count > 12 ? ", and \(names.count - 12) more" : "")
             throw AddError((command.map { "\(surface.id) has no command named \($0)." } ?? "Say which command \(request.name) runs: --over \(surface.id)/<command>.")
                 + " The commands: \(list).")
+        }
+        // A command may change the app. It is a read only where the command's own code shows it changes nothing.
+        if !request.isWrite, !(surface.readOnlyNames ?? []).contains(wanted) {
+            throw AddError("`\(wanted)` cannot be added as a read: its code calls into the app, so it may change something. Use --write, which asks for approval. Commands that only read: \((surface.readOnlyNames ?? []).isEmpty ? "none that scan could prove" : (surface.readOnlyNames ?? []).joined(separator: ", ")).")
         }
         let parser = surface.lookup ?? "the app's parser"
         let proto = surface.type ?? "command"

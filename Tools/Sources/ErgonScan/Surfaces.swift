@@ -65,6 +65,9 @@ public struct Surface: Codable, Sendable, Equatable {
     public var runtimeList: String? = nil
     /// For a command list: whether a case's name is its String raw value.
     public var rawString: Bool? = nil
+    /// For a command server: the commands whose own code only reads (MoreSurfaces.swift). Only these
+    /// may be bound as reads.
+    public var readOnlyNames: [String]? = nil
 }
 
 public struct AppSurfaces: Codable, Sendable, Equatable {

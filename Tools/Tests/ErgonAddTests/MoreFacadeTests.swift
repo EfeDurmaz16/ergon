@@ -42,11 +42,23 @@ struct MoreFacadeTests {
         #expect(second.candidateID.hasSuffix("#PaneldAnswers.focusPane(paneId:)"))
     }
 
+    @Test func aCommandThatChangesTheAppIsRefusedAsARead() throws {
+        let server = try #require(try surfaces("Paneld").surfaces.first { $0.kind == .commandServer })
+        // list-panes and focused only read the tree. workspace and focus call Tree.shared.focus(...).
+        #expect(server.readOnlyNames == ["list-panes", "focused"])
+        #expect { try plan("Paneld", FacadeRequest(name: "focusPane", over: "commands:Command/focus", parameters: "paneId: Int")) } throws: {
+            "\($0)".contains("cannot be added as a read") && "\($0)".contains("list-panes, focused")
+        }
+        #expect { try plan("Gauges", FacadeRequest(name: "switchModule", over: "notification:toggleModule")) } throws: {
+            "\($0)".contains("cannot be added as a read")
+        }
+    }
+
     @Test func aCommandThatIsNotThereIsRefusedWithTheList() throws {
-        #expect { try plan("Paneld", FacadeRequest(name: "reload", over: "commands:Command")) } throws: { error in
+        #expect { try plan("Paneld", FacadeRequest(name: "reload", over: "commands:Command", isWrite: true)) } throws: { error in
             "\(error)".contains("--over commands:Command/<command>") && "\(error)".contains("list-panes, focused, workspace, focus")
         }
-        #expect { try plan("Paneld", FacadeRequest(name: "x", over: "commands:Command/quit")) } throws: { "\($0)".contains("no command named quit") }
+        #expect { try plan("Paneld", FacadeRequest(name: "x", over: "commands:Command/quit", isWrite: true)) } throws: { "\($0)".contains("no command named quit") }
     }
 
     @Test func aNotificationWithUserInfoBecomesAPostWithTypedParameters() throws {
