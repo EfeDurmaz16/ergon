@@ -46,6 +46,8 @@ import Testing
         #expect(engine.undoable.isEmpty)
         #expect(receipt.decision == .undone)
         #expect(receipt.outcome == .success("undid one"))
+        // The undo's receipt names the action it took back, so a history can pair the two.
+        #expect(receipt.undoOf == action.receiptID && receipt.id != action.receiptID)
     }
 
     /// Two taps on the undo button, or a tap racing a retry, must not run the
