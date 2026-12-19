@@ -332,7 +332,7 @@ To see the sheet, start the app with `.build/debug/Timesheet`, then ask your cli
 
 For a friendlier sheet, add `--preview` and conform to the generated `ErgonPreview<Tool>` protocol in your own file. Keep it pure: it runs before the user decides.
 
-`ergon verify` and `ergon call` check reads only, and they never reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. Nothing approves a write for you.
+`ergon verify` and `ergon call` check reads only, and without `--live` they do not reach your running app: they set `ERGON_LOCAL=1`, which makes `<App> mcp` serve reads from its own process. (`--live`, and a read marked `needsApp` while the app is open, read from the running app; [connect.md](connect.md) says what that touches.) Nothing approves a write for you.
 
 Writes have their own check, and it runs none of them:
 

@@ -82,27 +82,7 @@ func runVerify(_ arguments: [String]) async {
             return EffectGate.findings(manifest, report: report)
         }
         if live {
-            guard manifest != nil else {
-                fail("--live needs ergon.json: it says which tools are reads, and a live call runs in the open app on real data. "
-                    + "Run it in the project folder, or pass --path. Nothing was called.")
-            }
-            let refused = LiveGate.refused(cases.map(\.tool), findings: openEffects())
-            if !refused.isEmpty { fail(refused.joined(separator: "\n") + "\nNothing was called.") }
-        }
-        if live, let manifest, !LiveNeed.hasLiveServer(manifest.actions.map { $0.effect == .write }, needing: LiveNeed.tools(root: workspace.root)) {
-            // Only an app with a write, or a read that needs the app, serves from the running app.
-            fail("\(manifest.app) has no live server: every tool it has is a read that answers without the running app, "
-                + "so `ergon verify` already checks all of it. --live is for an app with a write, or a read marked needsApp.")
-        }
-        if live, let app = manifest?.app, !LiveApp.isListening(app: app, binary: command[0]) {
-            // With the app closed its `mcp` entry may answer reads from a second process, and
-            // that answer would pass for the app's.
-            fail("app_not_running: \(app) is not open, so there is no running app to read from. Nothing was called. "
-                + "Open it (\(LiveApp.openCommand(binary: command[0]))), then run `ergon verify --live` again.")
-        }
-        if live, let app = manifest?.app, let other = LiveApp.otherBuild(app: app, binary: command[0]) {
-            fail("The \(app) that is open is \(other), not this build (\(command[0])). Its answers would be reported as this build's. "
-                + "Quit it and open this project's build. Nothing was called.")
+            LiveGate.require(cases.map(\.tool), workspace: workspace, manifest: manifest, binary: command[0], findings: openEffects(), again: "ergon verify --live")
         }
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
@@ -382,6 +362,56 @@ enum LiveApp {
 
 /// What must not run in the open app.
 enum LiveGate {
+    /// Why these tools may not be called in the open app right now, or nil when they may.
+    /// The order is the order a developer fixes them in.
+    static func block(_ tools: [String], manifest: ErgonManifest?, needing: Set<String>, findings: [EffectGate.Finding]?,
+                      isListening: (String) -> Bool, otherBuild: (String) -> String?, binary: String, again: String) -> String? {
+        guard let manifest else {
+            return "--live needs ergon.json: it says which tools are reads, and a live call runs in the open app on real data. "
+                + "Run it in the project folder, or pass the project's path. Nothing was called."
+        }
+        for tool in tools {
+            guard let action = manifest.actions.first(where: { $0.name == tool }) else {
+                return "\(tool) is not in ergon.json, so it is not known to be a read. --live calls only reads ergon.json records. Nothing was called."
+            }
+            if action.effect == .write {
+                return "\(tool) is a write. --live calls reads only; a write is checked with `ergon verify --writes --live`, where you approve it in the app."
+            }
+        }
+        let refused = refused(tools, findings: findings)
+        if !refused.isEmpty { return refused.joined(separator: "\n") + "\nNothing was called." }
+        if !LiveNeed.hasLiveServer(manifest.actions.map { $0.effect == .write }, needing: needing) {
+            // Only an app with a write, or a read that needs the app, serves from the running app.
+            return "\(manifest.app) has no live server: every tool it has is a read that answers without the running app, "
+                + "so it is checked and called without --live. --live is for an app with a write, or a read marked needsApp."
+        }
+        if !isListening(manifest.app) {
+            // With the app closed its `mcp` entry may answer reads from a second process, and
+            // that answer would pass for the app's.
+            return "app_not_running: \(manifest.app) is not open, so there is no running app to read from. Nothing was called. "
+                + "Open it (\(LiveApp.openCommand(binary: binary))), then run `\(again)` again."
+        }
+        if let other = otherBuild(manifest.app) {
+            return "The \(manifest.app) that is open is \(other), not this build (\(binary)). Its answers would be reported as this build's. "
+                + "Quit it and open this project's build. Nothing was called."
+        }
+        return nil
+    }
+
+    /// Stops the command unless the tools may be called in the open app.
+    static func require(_ tools: [String], workspace: Workspace, manifest: ErgonManifest?, binary: String, findings: [EffectGate.Finding]?, again: String) {
+        if let message = block(tools, manifest: manifest, needing: LiveNeed.tools(root: workspace.root), findings: findings,
+                               isListening: { LiveApp.isListening(app: $0, binary: binary) },
+                               otherBuild: { LiveApp.otherBuild(app: $0, binary: binary) }, binary: binary, again: again) {
+            fail(message)
+        }
+    }
+
+    static func findings(_ workspace: Workspace, _ manifest: ErgonManifest?) -> [EffectGate.Finding]? {
+        guard let manifest, let report = try? workspace.scan(manifest) else { return nil }
+        return EffectGate.findings(manifest, report: report)
+    }
+
     /// One line for each tool that is refused: a read whose function now shows a sign of
     /// changing something that nobody accepted. `findings` nil means the scan could not run,
     /// and then nothing is known to be safe, so every tool is refused.

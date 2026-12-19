@@ -267,4 +267,27 @@ struct InitPlanTests {
         #expect(LiveApp.isSameFile(link, file))
         #expect(!LiveApp.isSameFile("/Applications/App.app/Contents/MacOS/App", "/tmp/x/App"))
     }
+
+    /// `ergon call --live` and `ergon verify --live` share one gate; each line is one reason nothing is called.
+    @Test func theLiveGateStopsBeforeAnyCall() throws {
+        let manifest = try JSONDecoder().decode(ErgonManifest.self, from: Data(#"""
+        {"actions":[{"description":"d","effect":"write","id":"S/P.swift#Pantry.add(item:)","name":"add","snapshot":"sha256:1"},
+          {"description":"d","effect":"read","id":"S/P.swift#Pantry.items()","name":"items","snapshot":"sha256:2"}],
+         "app":"Pantry","clientName":"pantry","entry":{"appType":"PantryApp","file":"Sources/Pantry/PantryApp.swift","style":"attribute"},
+         "ergon":{"path":"/e"},"target":{"kind":"swiftpm","name":"Pantry","path":"Sources/Pantry"},"version":1}
+        """#.utf8))
+        func block(_ tool: String, manifest: ErgonManifest? = manifest, findings: [EffectGate.Finding]? = [], open: Bool = true, other: String? = nil) -> String? {
+            LiveGate.block([tool], manifest: manifest, needing: [], findings: findings, isListening: { _ in open },
+                           otherBuild: { _ in other }, binary: "/b/Pantry", again: "ergon call --live \(tool)")
+        }
+        #expect(block("items") == nil)
+        #expect(block("items", manifest: nil)?.contains("needs ergon.json") == true)
+        #expect(block("add")?.contains("is a write") == true)
+        #expect(block("secret")?.contains("not in ergon.json") == true)
+        #expect(block("items", findings: nil)?.contains("could not be scanned") == true)
+        #expect(block("items", open: false)?.hasPrefix("app_not_running") == true && block("items", open: false)?.contains("ergon call --live items") == true)
+        #expect(block("items", other: "/Applications/Pantry")?.contains("/Applications/Pantry") == true)
+        #expect(CallText.needsLive("sel", app: "Pantry", open: true, how: "x").contains("Pantry is open") )
+        #expect(CallText.needsLive("sel", app: "Pantry", open: false, how: "swift run").contains("Open Pantry (swift run)"))
+    }
 }

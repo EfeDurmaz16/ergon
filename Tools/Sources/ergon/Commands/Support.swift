@@ -27,7 +27,7 @@ usage:
   ergon generate [--project path] [--about text] [--call-limits reads=N/M,writes=N/M] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
-  ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
+  ergon call <tool> [--arguments '<json>'] [--live] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
                [--tool name --arguments '<json>' --expected-error '<code or words>']
                [--direct] [--live] [--repeat N] [--json]

@@ -323,6 +323,11 @@ stops before any call with `app_not_running` and how to open the app, because a 
 entry may answer reads from a second process and that answer would pass for the app's. It works
 through Codex (the default) and with `--direct`.
 
+To see one read's value from the running app without guessing an expected value, use
+`ergon call --live <tool> [--arguments '<json>']`. It follows the same rules: reads `ergon.json`
+records only, a write is refused, and nothing is called when the app is closed, is another build,
+or the read now looks like a write. A needs-app tool called without `--live` says to add it.
+
 When the right answer is a tool error (a module that is off, nothing measured yet), name it
 instead of a value: `ergon verify --live --tool cpu --expected-error 'not measured yet'`. The
 case passes when the tool fails with that `dev.ergon/error` code or with a sentence that
