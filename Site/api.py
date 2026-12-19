@@ -15,6 +15,7 @@ is new must be documented, and a line whose symbol is now documented or gone mus
 from __future__ import annotations
 
 import argparse
+import difflib
 import json
 import sys
 from pathlib import Path
@@ -205,8 +206,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         for module, text in pages.items():
             page = OUT_DIR / f"{module}.md"
-            if not page.is_file() or page.read_text(encoding="utf-8") != text:
+            old = page.read_text(encoding="utf-8") if page.is_file() else ""
+            if old != text:
                 problems.append(f"docs/api/{module}.md is not what the sources give. Run scripts/render-api-docs.sh.")
+                # On CI the toolchain can differ from the one that rendered the page; show how.
+                diff = difflib.unified_diff(old.splitlines(), text.splitlines(), f"docs/api/{module}.md", "sources", lineterm="")
+                print("\n".join(list(diff)[:60]), file=sys.stderr)
     else:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         for module, text in pages.items():
