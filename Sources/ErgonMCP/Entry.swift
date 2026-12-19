@@ -202,8 +202,13 @@ extension MCPServer {
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
             }
-            for await line in StandardInput.lines() {
-                guard let response = await server.handle(line) else { continue }
+            for await item in StandardInput.lines() {
+                let answer: String?
+                switch item {
+                case .line(let line): answer = await server.handle(line)
+                case .tooLong: answer = BoundedLineReader.refusal
+                }
+                guard let response = answer else { continue }
                 do {
                     try out.write(contentsOf: Data((response + "\n").utf8))
                 } catch {
@@ -340,15 +345,88 @@ extension MCPServer {
 
 /// Reads stdin on its own thread so the main queue stays free for MainActor work.
 private enum StandardInput {
-    static func lines() -> AsyncStream<String> {
+    static func lines() -> AsyncStream<BoundedLineReader.Item> {
         AsyncStream { continuation in
             let thread = Thread {
-                while let line = readLine(strippingNewline: true) {
-                    continuation.yield(line)
-                }
+                var reader = BoundedLineReader(fd: STDIN_FILENO)
+                while let item = reader.next() { continuation.yield(item) }
                 continuation.finish()
             }
             thread.start()
+        }
+    }
+}
+
+/// Lines from a file descriptor, none longer than `maximum` bytes. A longer one is dropped as
+/// it arrives, so it never sits in memory, and is reported once as ``Item/tooLong``; reading
+/// goes on with the line after it. The app's socket has the same limit and drops the peer.
+package struct BoundedLineReader {
+    package enum Item: Equatable, Sendable {
+        case line(String)
+        case tooLong
+    }
+
+    /// The same 8 MiB as a line on the live socket.
+    package static let maximumLine = 8 << 20
+    /// What a client is told about a line over the limit. It has no id to answer: the line was not read.
+    package static let refusal =
+        #"{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Request too large: one line may be at most 8 MiB. It was not read."}}"#
+
+    private let fd: Int32
+    private let maximum: Int
+    private var buffer: [UInt8] = []
+    private var scanned = 0
+    private var discarding = false
+    private var ended = false
+    /// The most bytes held at once, for tests.
+    package private(set) var peak = 0
+
+    package init(fd: Int32, maximum: Int = BoundedLineReader.maximumLine) {
+        self.fd = fd
+        self.maximum = maximum
+    }
+
+    /// The next line or refusal, or nil when the input has ended.
+    package mutating func next() -> Item? {
+        var chunk = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            if let newline = buffer[scanned...].firstIndex(of: 0x0A) {
+                var end = newline
+                if end > 0, buffer[end - 1] == 0x0D { end -= 1 }
+                // A long line can arrive whole in one read, newline included.
+                let tooLong = !discarding && newline > maximum
+                let line = discarding || tooLong ? nil : String(decoding: buffer[..<end], as: UTF8.self)
+                buffer.removeSubrange(...newline)
+                scanned = 0
+                discarding = false
+                if tooLong { return .tooLong }
+                if let line { return .line(line) }
+                continue
+            }
+            scanned = buffer.count
+            if discarding {
+                buffer.removeAll(keepingCapacity: true)
+                scanned = 0
+            } else if buffer.count > maximum {
+                buffer.removeAll(keepingCapacity: false)
+                scanned = 0
+                discarding = true
+                return .tooLong
+            }
+            if ended { return nil }
+            let count = read(fd, &chunk, chunk.count)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else {
+                ended = true
+                // Like `readLine`: text after the last newline is a line too.
+                guard !discarding, !buffer.isEmpty else { return nil }
+                let line = String(decoding: buffer, as: UTF8.self)
+                buffer.removeAll()
+                scanned = 0
+                return .line(line)
+            }
+            buffer.append(contentsOf: chunk[0..<count])
+            peak = max(peak, buffer.count)
         }
     }
 }

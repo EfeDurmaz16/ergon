@@ -57,6 +57,20 @@ struct EntryPathTests {
         #expect(answer.contains(#""text":"main""#), "\(answer)")
     }
 
+    /// One endless line must not grow the helper process: past the limit it is dropped as it
+    /// arrives, the client is told once, and the next line is served.
+    @Test func aLineOverTheLimitIsRefusedAndTheNextOneIsServed() throws {
+        let long = #"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"mainThread","arguments":{"pad":""#
+            + String(repeating: "A", count: 9 << 20) + #""}}}"#
+        let run = try Self.run(["mcp"], sending: [Self.initialize, Self.initialized, long, Self.call])
+        let refusal = try #require(run.output.first { $0.contains("-32600") }, "no refusal. stdout: \(run.output.map { $0.prefix(200) })")
+        #expect(refusal.contains(#""id":null"#) && refusal.contains("8 MiB"))
+        #expect(!run.output.contains { $0.contains(#""id":9"#) }, "the long line was parsed")
+        let answer = try #require(run.output.last { $0.contains(#""id":2"#) }, "the line after the long one was not served")
+        #expect(answer.contains(#""text":"main""#))
+        #expect(run.output.count == 3)
+    }
+
     @Test func whatTheAppPrintsStaysOutOfTheProtocolStream() throws {
         let run = try Self.run(["mcp"], sending: [Self.initialize, Self.initialized, Self.call])
         for line in run.output {
