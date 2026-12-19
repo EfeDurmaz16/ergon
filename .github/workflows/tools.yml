@@ -15,11 +15,14 @@ concurrency:
 jobs:
   ergon-cli:
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     # Nothing a job runs may write the runner user's own Ergon folders: apps and `ergon` started
     # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
     env:
       ERGON_CATALOG_REGISTER: "0"
+      # Waits for a started process are four times as long as on a developer's Mac. The runner
+      # has three cores and runs every suite at once.
+      ERGON_TIMEOUT_SCALE: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +54,11 @@ jobs:
       # tool is called, approved, and refused when the app changed while the approval was open.
       - name: Build the live receiver fixture and run its self-test
         run: ERGON_LIVE_BUILD_TESTS=1 swift test --package-path Tools --filter LiveFixtureBuildTests
+      # Four small apps, each one way a real Mac app keeps its state, each with a hand-written facade.
+      # Every app is launched with nothing on screen and its tools are called through `<App> mcp`,
+      # so the answers come from the running app.
+      - name: Build the facade shape fixtures and call them in the running app
+        run: ERGON_SHAPE_TESTS=1 swift test --package-path Tools --filter ShapeFixtureTests
       - name: Install with the documented script
         run: |
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"
@@ -62,5 +70,14 @@ jobs:
       # The app is never opened here (`--gui` does that locally) and no write is called.
       - name: Signed sandboxed app end to end
         run: ./scripts/sandbox-check.sh "$(swift build --package-path Tools --show-bin-path)/ergon"
+      # The lowest deployment target ErgonMCP supports, as a SwiftPM package and as an Xcode
+      # project, in Swift 5 and in Swift 6 with complete concurrency checking: ergon add, a build
+      # with no warning in the generated files, and ergon verify --direct and --writes.
+      - name: Lowest deployment target, Swift 5 and Swift 6
+        run: |
+          ergon="$(swift build --package-path Tools --show-bin-path)/ergon"
+          for shape in package project; do
+            for mode in 5 6; do ./scripts/deployment-check.sh "$ergon" "$shape" 13.0 "$mode"; done
+          done
       - name: Real Ergon folders untouched
         run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"

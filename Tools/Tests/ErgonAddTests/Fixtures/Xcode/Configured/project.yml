@@ -1,0 +1,15 @@
+name: Configured
+options:
+  bundleIdPrefix: dev.ergon.fixture
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Configured:
+    type: application
+    platform: macOS
+    sources: [Configured]
+    configFiles:
+      Debug: Configs/App.xcconfig
+      Release: Configs/App.xcconfig

@@ -36,6 +36,14 @@ ergon scan [path] [--json] [--include-tests]
 
 Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions, methods, computed properties, and App Intents that could become MCP tools.
 
+### `ergon menus`
+
+```usage
+ergon menus [path] [--filter text] [--json]
+```
+
+List the commands of the app's main menu that a storyboard, a xib or SwiftUI `Commands` declare (files only). `ergon add "menu:File > Export" --write` exposes one as a tool: the app asks Approve or Deny, runs it as if it was chosen from the menu, and refuses while the menu item is disabled. See [menu commands](../../docs/live-context.md#menu-commands).
+
 ### `ergon add`
 
 ```usage
@@ -95,6 +103,25 @@ ergon generate [--project path] [--dry-run] [--force]
 
 Rebuild generated files from `ergon.json` and the current sources.
 
+### `ergon describe`
+
+```usage
+ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+```
+
+Ask a model to draft one tool's description, through your own `codex` or `claude` command line login. Ergon holds no key. The model sees the declaration, its doc comment and body, and up to five callers, and runs in an empty folder with its tools off. The draft is printed next to the description built from the declaration; it is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is never changed, and it never runs on its own or in CI.
+
+### `ergon facade`
+
+```usage
+ergon facade [--project path] [--json]
+ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
+            [--returns Type] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--dry-run] [--add]
+```
+
+`ergon facade` lists what the app keeps and answers to. `ergon facade new <name>` writes one Swift function over one of them, so `ergon add` can expose it.
+
 ### `ergon list`
 
 ```usage
@@ -125,7 +152,8 @@ Run one read through the built app's `mcp` over stdio and print its `structuredC
 
 ```usage
 ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
-             [--direct] [--repeat N] [--json]
+             [--tool name --arguments '<json>' --expected-error '<code or words>']
+             [--direct] [--live] [--repeat N] [--json]
 ergon verify --writes [--live] [--project path] [--binary path] [--json]
 ```
 
@@ -177,10 +205,32 @@ The apps on this Mac that a client may reach through one MCP entry. The catalog 
 ### `ergon doctor`
 
 ```usage
-ergon doctor [--project path] [--binary path] [--json] [--fix [--clients] [--yes] [--dry-run]]
+ergon doctor [--project path] [--binary path] [--json | --report] [--fix [--clients] [--yes] [--dry-run]]
 ```
 
 Check the toolchain, `ergon.json`, generated files, the built app (`mcp --check`), the live app, the catalog and each client's config. Every problem has a name and a one-line fix. Changes nothing. Exits 1 when a check fails. The names are listed in [Connect a client](../../docs/connect.md#ergon-doctor).
+
+### `ergon version`
+
+```usage
+ergon version [--check [--project path] [--json]]
+```
+
+Print this CLI's version. `--check` compares it with the Ergon package the project's app builds with and prints the one command that brings them together when they differ.
+
+### `ergon completions`
+
+```usage
+ergon completions [zsh | bash | fish]
+```
+
+Print the completion script for a shell. It is made from the usage text, so it lists exactly the commands and flags this `ergon` takes.
+
+```sh
+ergon completions zsh > ~/.zsh/completions/_ergon      # a folder on $fpath
+ergon completions bash > ~/.ergon-completion.bash      # then source it from ~/.bashrc
+ergon completions fish > ~/.config/fish/completions/ergon.fish
+```
 
 ### `ergon connect`
 

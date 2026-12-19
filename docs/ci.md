@@ -47,7 +47,7 @@ updates the file. With nothing to change it says so and writes nothing.
 
 ## Limits
 
-- The first step builds the ergon CLI from source, swift-syntax included. Expect a few minutes per run.
+- The first step builds the ergon CLI from source, swift-syntax included. Expect a minute or two on Apple silicon, more on a hosted runner.
 - A write is never called in CI. Writes need the open app and an approval from a person.
 - An Xcode app that signs with a team, embeds frameworks or runs in the App Sandbox is built
   unsigned under a test bundle id, as `ergon build` does locally. If it needs entitlements at

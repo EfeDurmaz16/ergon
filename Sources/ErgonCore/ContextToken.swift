@@ -19,9 +19,12 @@ import SwiftData
 public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     /// A UTF-16 range, like `NSRange`.
     public struct Selection: Sendable, Equatable, Hashable, Codable {
+        /// Where the range starts, in UTF-16 units, or the first row.
         public var location: Int
+        /// How many units or rows it covers.
         public var length: Int
 
+        /// A range from its start and length.
         public init(location: Int, length: Int) {
             self.location = location
             self.length = length
@@ -43,6 +46,7 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     /// such as the notes selected in a list. Sorted, so the order of a set does not matter.
     public var items: [String]
 
+    /// A token from its parts. `items` are sorted, so the order you pass them in does not matter.
     public init(
         object: String, document: String, window: String? = nil, version: String, selection: [Selection] = [],
         items: [String] = []
@@ -64,7 +68,7 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
             let name = String(reflecting: type(of: object))
             return ErgonContextToken(object: name, document: name, window: nil, version: "", selection: [])
         }
-        let identity = String(UInt(bitPattern: ObjectIdentifier(object as AnyObject).hashValue), radix: 16)
+        let identity = ErgonObjectIdentity.of(object as AnyObject)
         // Another document, view or model in front is "another document". Another stored record
         // is not: the user selected another row of the same window.
         return ErgonContextToken(object: identity, document: isStoredRecord(object) ? "" : identity, window: nil, version: "", selection: [])
@@ -83,7 +87,7 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     public static func selection<Content: Hashable>(
         in object: AnyObject, selected: some Sequence<String>, content: Content
     ) -> ErgonContextToken {
-        let identity = String(UInt(bitPattern: ObjectIdentifier(object).hashValue), radix: 16)
+        let identity = ErgonObjectIdentity.of(object)
         // Hasher is seeded per process, which is as long as a token lives.
         var hasher = Hasher()
         hasher.combine(content)
@@ -115,7 +119,29 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
 /// canvas or table conforms and returns the document, a version that changes on every edit, and
 /// the selection.
 public protocol ErgonContextProviding {
+    /// The context as it is now, or nil when the object has none, such as after its window closed.
     @MainActor func contextToken() -> ErgonContextToken?
+}
+
+/// A name for one object that no other object gets in this launch.
+///
+/// An address is not one: after a document closes, the next one opened is often allocated where
+/// the old one was. A write on the new document would then look like a repeat of the same write
+/// on the old one and be refused as a duplicate, and a pin could match an object that is gone.
+enum ErgonObjectIdentity {
+    private nonisolated(unsafe) static var key: UInt8 = 0
+    private nonisolated(unsafe) static var last: UInt64 = 0
+    private static let lock = NSLock()
+
+    static func of(_ object: AnyObject) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if let known = objc_getAssociatedObject(object, &key) as? NSNumber { return String(known.uint64Value, radix: 16) }
+        last += 1
+        // The number lives and dies with the object.
+        objc_setAssociatedObject(object, &key, NSNumber(value: last), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return String(last, radix: 16)
+    }
 }
 
 /// A SwiftData model or a Core Data object.
@@ -124,13 +150,14 @@ private func isStoredRecord(_ object: Any) -> Bool {
     if object is NSManagedObject { return true }
     #endif
     #if canImport(SwiftData)
-    if object is any PersistentModel { return true }
+    if #available(macOS 14, iOS 17, *), object is any PersistentModel { return true }
     #endif
     return false
 }
 
 /// The context a write was approved for is not the current one. Nothing was written.
 public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertible {
+    /// What differs between the context a write was approved for and the current one.
     public enum Cause: String, Sendable, Equatable {
         /// The object is gone: its document or window was closed.
         case closed
@@ -151,9 +178,12 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
     /// The code a client can match on.
     public static let code = "context_changed"
 
+    /// What differs.
     public let cause: Cause
+    /// The code a client gets: `context_changed`.
     public var code: String { Self.code }
 
+    /// A refusal for this cause.
     public init(_ cause: Cause) {
         self.cause = cause
     }

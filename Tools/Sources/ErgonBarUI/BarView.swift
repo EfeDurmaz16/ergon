@@ -80,9 +80,8 @@ public struct BarView: View {
                             model.setPaused(!access.paused, app: app.id, for: access.client)
                         }
                     } else if app.installed {
-                        action("Allow this copy") {
-                            model.allow(app.id, for: access.client, writes: !access.writes.isEmpty)
-                        }
+                        // Keeps the grant as it was (tools, pause, launch); only the new copy is accepted.
+                        action("Allow this copy") { model.acceptCommand(app.id, for: access.client) }
                     }
                     action("Revoke") { model.revoke(app.id, for: access.client) }
                 }

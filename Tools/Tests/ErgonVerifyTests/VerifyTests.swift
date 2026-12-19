@@ -3,14 +3,13 @@ import Testing
 @testable import ErgonVerify
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 private func server(_ scenario: String) -> [String] {
     [python, "-I", fixtures.appending(path: "fake_mcp_server.py").path(percentEncoded: false), scenario]
 }
 
-@Suite("Direct MCP verification", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Direct MCP verification", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct DirectTests {
     @Test func verifiesAcrossPagesWithTimings() async throws {
         let cases = [
@@ -111,7 +110,7 @@ struct DirectTests {
 }
 
 /// The Codex wire protocol, isolation and failure reporting, against a fake `codex`.
-@Suite("Codex verification with a fake codex", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("Codex verification with a fake codex", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct FakeCodexTests {
     static func fakeCodex() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-fake-codex-\(UUID().uuidString)")
@@ -204,7 +203,7 @@ struct RealCodexTests {
     }
 }
 
-@Suite("ergon call", .enabled(if: hasPython, "needs /usr/bin/python3"))
+@Suite("ergon call", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"))
 struct CallTests {
     @Test func returnsTheRealValueToPasteIntoExpect() async throws {
         let entry = try await callDirect(command: server("ok"), tool: "entry")
@@ -224,5 +223,60 @@ struct CallTests {
         #expect(fails.failure?.kind == .toolError)
         // The app's own error text reaches the developer.
         #expect(fails.failure?.message == "The tool returned an error: failed")
+    }
+}
+
+@Suite("Failure text")
+struct FailureTextTests {
+    /// A crash names its reason once, at the top, and then prints a trace that pushes it out of
+    /// the last lines. The reason is shown first.
+    @Test func theReasonOfACrashComesBeforeItsTrace() {
+        let trace = (0..<12).map { "\($0)  AppKit  0x000000018 -[NSApplication run] + \($0)" }
+        let reason = "*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'NSWindow should only be instantiated on the main thread!'"
+        let failure = VerifyFailure(.serverFailedToStart, "The server exited with status 6 during tools/call.", stderr: [reason] + trace)
+        let lines = failure.description.split(separator: "\n").map(String.init)
+        #expect(lines[1] == "Reason: " + reason)
+        #expect(lines[2] == "Last stderr lines:" && lines.count == 3 + trace.count)
+        #expect(CrashReason.find(in: ["  Fatal error: Unexpectedly found nil  "]) == "Fatal error: Unexpectedly found nil")
+        #expect(CrashReason.find(in: trace) == nil)
+        #expect(VerifyFailure(.timeout, "Timed out.", stderr: ["a", "b"]).description == "Timed out.\nLast stderr lines:\na\nb")
+    }
+
+    /// A check against the running app keeps the empty home and lets the server reach the app:
+    /// no ERGON_LOCAL, and the folder the app's socket is under as its TMPDIR.
+    @Test func aLiveCheckReachesTheAppAndKeepsTheHomeIsolated() throws {
+        var home = try IsolatedHome.create()
+        defer { try? home.remove() }
+        let closed = home.serverEnvironment(path: "/usr/bin")
+        #expect(closed["ERGON_LOCAL"] == "1" && closed["TMPDIR"] == closed["HOME"])
+        home.liveTemporary = "/var/folders/x/T/"
+        let live = home.serverEnvironment(path: "/usr/bin")
+        #expect(live["ERGON_LOCAL"] == nil && live["TMPDIR"] == "/var/folders/x/T/")
+        #expect(live["HOME"] == closed["HOME"] && live["ERGON_RECEIPTS_DIR"] == closed["ERGON_RECEIPTS_DIR"])
+        let config = renderCodexConfig(command: ["/a/App", "mcp"], liveTemporary: "/var/folders/x/T/")
+        #expect(config.contains(#"env_vars = ["HOME", "CFFIXED_USER_HOME", "ERGON_RECEIPTS_DIR"]"#))
+        #expect(config.contains(#"env = { TMPDIR = "/var/folders/x/T/" }"#))
+        #expect(renderCodexConfig(command: ["/a/App", "mcp"]).contains(#""TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]"#))
+        // A tool that answers only from the running app says so with a code, and that is named.
+        let refused: [String: JSON] = ["isError": true, "content": [], "_meta": ["dev.ergon/error": ["code": "app_not_running"]]]
+        #expect(evaluate(refused, expected: 1).failure?.kind == .appNotRunning)
+    }
+
+    /// A read whose right answer is a tool error is a verified line, by code or by words.
+    @Test func anExpectedToolErrorIsVerified() throws {
+        let off: [String: JSON] = ["isError": true, "content": [["type": "text", "text": "The CPU module is off, so nothing is measured yet."]],
+                                   "_meta": ["dev.ergon/error": ["code": "module_off"]]]
+        #expect(evaluate(off, expected: .null, expectedError: "module_off").failure == nil)
+        #expect(evaluate(off, expected: .null, expectedError: "nothing is MEASURED yet").failure == nil)
+        #expect(evaluate(off, expected: .null, expectedError: "module_off").source == "error")
+        #expect(evaluate(off, expected: .null, expectedError: "no network").failure?.kind == .wrongValue)
+        #expect(evaluate(off, expected: .null, expectedError: " ").failure?.kind == .wrongValue)
+        let answered: [String: JSON] = ["structuredContent": ["value": 3]]
+        #expect(evaluate(answered, expected: .null, expectedError: "module_off").failure?.message.contains("answered with a result") == true)
+        // Without it an error stays a failure.
+        #expect(evaluate(off, expected: 3).failure?.kind == .toolError)
+        let decoded = try JSONDecoder().decode(VerifyCase.self, from: Data(#"{"tool":"cpu","expectedError":"module_off"}"#.utf8))
+        #expect(decoded.expectedError == "module_off" && decoded.expected == .null)
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(VerifyCase.self, from: Data(#"{"tool":"cpu"}"#.utf8)) }
     }
 }

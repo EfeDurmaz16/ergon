@@ -1,0 +1,50 @@
+diff --git a/Sources/AppBundle/AeroSpaceAnswers.swift b/Sources/AppBundle/AeroSpaceAnswers.swift
+new file mode 100644
+index 0000000..c092aca
+--- /dev/null
++++ b/Sources/AppBundle/AeroSpaceAnswers.swift
+@@ -0,0 +1,44 @@
++import Common
++import Foundation
++
++/// What an AI client may ask AeroSpace, bound with `ergon add`. Each call runs one AeroSpace command
++/// in the running app, the way the `aerospace` command line client does over its socket.
++public enum AeroSpaceAnswers {
++    public struct CommandFailed: Error, CustomStringConvertible {
++        public var description: String
++    }
++
++    /// Every window AeroSpace manages, as the JSON that `aerospace list-windows --all --json` prints.
++    public static func listWindows() async throws -> String {
++        try await run(["list-windows", "--all", "--json"])
++    }
++
++    /// Switches to a workspace by name, like `aerospace workspace <name>`.
++    public static func focusWorkspace(name: String) async throws -> String {
++        try await run(["workspace", name])
++    }
++
++    /// Focuses one window by the id that listWindows returned, like `aerospace focus --window-id <id>`.
++    public static func focusWindow(id: Int) async throws -> String {
++        try await run(["focus", "--window-id", String(id)])
++    }
++
++    private static func run(_ args: [String]) async throws -> String {
++        let parsed = parseCommand(args)
++        guard let token: RunSessionGuard = await .isServerEnabled(orIsEnableCommand: parsed.cmdOrNil) else {
++            throw CommandFailed(description: "AeroSpace is disabled and does not accept commands.")
++        }
++        switch parsed {
++            case .help(let help): return help
++            case .failure(let error): throw CommandFailed(description: error.msg)
++            case .cmd(let command):
++                let result = try await runLightSession(.socketServer(command.args), token) { () throws in
++                    await command.run(.defaultEnv, CmdStdin(""))
++                }
++                guard result.exitCode.rawValue == 0 else {
++                    throw CommandFailed(description: result.stderr.joined(separator: "\n"))
++                }
++                return result.stdout.joined(separator: "\n")
++        }
++    }
++}

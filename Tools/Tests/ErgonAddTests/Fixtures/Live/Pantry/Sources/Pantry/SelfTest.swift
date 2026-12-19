@@ -68,15 +68,6 @@ enum SelfTest {
         try? await Task.sleep(for: .milliseconds(30))
     }
 
-    /// Edit > Undo, as the user would after a write. About one time in fifty SwiftData splits one
-    /// change over two undo groups, the named one on top and the change below it, so the user
-    /// needs Undo twice. That is the store's doing and the same for the user's own edits, so a
-    /// second Undo is allowed here and nowhere else.
-    private static func undoWrite(_ undo: UndoManager?, done: () -> Bool) {
-        undo?.undo()
-        if !done() { undo?.undo() }
-    }
-
     private static func run() async {
         do {
             server = try MCPServer(
@@ -91,6 +82,9 @@ enum SelfTest {
         } catch {
             return check("server starts", false, "\(error)")
         }
+        // The scenarios call faster than any client would. The call limit has its own tests.
+        server.limits.reads = nil
+        server.limits.writes = nil
         _ = await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"self-test","version":"1"}}}"#)
         _ = await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
 
@@ -136,7 +130,7 @@ enum SelfTest {
         check("list: approved delete removes the stored row", result.code == nil && names() == ["Apples", "Bread", "Coffee"], result.text + " / \(names())")
         await settle()
         check("undo: the stored delete is a named step", undo?.undoMenuItemTitle == "Undo Delete Selected Items", undo?.undoMenuItemTitle ?? "none")
-        undoWrite(undo) { names().count == 4 }
+        undo?.undo()
         check("undo: Undo brings the stored row back", names() == ["Apples", "Bread", "Coffee", "Dates"], "\(names())")
 
         select("Coffee")
@@ -175,7 +169,7 @@ enum SelfTest {
         check("record: approved write on the selected record", result.code == nil && item("Bread")?.bought == true && item("Apples")?.bought == false, result.text)
         await settle()
         check("undo: the change of a stored value is a named step", undo?.undoMenuItemTitle == "Undo Mark Bought", undo?.undoMenuItemTitle ?? "none")
-        undoWrite(undo) { item("Bread")?.bought == false }
+        undo?.undo()
         check("undo: Undo takes the stored value back", item("Bread")?.bought == false, "\(String(describing: item("Bread")?.bought))")
 
         select("Coffee")

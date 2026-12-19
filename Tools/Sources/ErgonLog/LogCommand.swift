@@ -33,7 +33,7 @@ public enum LogCommand {
         return Output(text: text, verified: report.verified)
     }
 
-    static func resolve(app: String?, directory: String?, environment: [String: String], home: URL) throws -> URL {
+    public static func resolve(app: String?, directory: String?, environment: [String: String], home: URL) throws -> URL {
         if let app {
             return ReceiptLogReader.directory(app: app, override: directory, environment: environment, home: home)
         }

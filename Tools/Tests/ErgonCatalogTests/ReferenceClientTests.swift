@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 private let tests = URL(filePath: #filePath).deletingLastPathComponent()
-private let python = "/usr/bin/python3"
 private let client = tests.appending(path: "../../../Examples/CatalogClient/catalog_client.py").standardizedFileURL
 
 private final class Marker {}

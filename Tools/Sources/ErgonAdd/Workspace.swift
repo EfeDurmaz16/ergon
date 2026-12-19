@@ -43,6 +43,8 @@ public struct AddRequest: Sendable {
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
     public var readContext: Bool?
+    /// `--needs-app` (true), `--no-needs-app` (false), or neither.
+    public var needsApp: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -50,6 +52,8 @@ public struct AddRequest: Sendable {
     /// `--about <text>`: what the app is, for the about resource. Empty removes it. nil keeps
     /// what ergon.json has.
     public var about: String?
+    /// `--call-limits`: see ``Workspace/callLimits(_:existing:)``. nil keeps what ergon.json has.
+    public var callLimits: String?
     /// `--prompt`: something a person might type that this tool should be chosen for.
     public var prompt: String? = nil
 
@@ -65,7 +69,8 @@ public struct AddRequest: Sendable {
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
                 repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
-                readContext: Bool? = nil) {
+                readContext: Bool? = nil, callLimits: String? = nil) {
+        self.callLimits = callLimits
         self.showChanges = showChanges
         self.readContext = readContext
         self.receiver = receiver
@@ -139,6 +144,21 @@ public struct Workspace {
 
     // MARK: New manifest
 
+    /// SwiftPM refuses a dependency whose platforms are newer than the package's, after `ergon add`
+    /// has edited it. Say so before anything is written.
+    func checkPackagePlatform(_ package: String) throws {
+        let pattern = #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#
+        guard let match = package.range(of: pattern, options: .regularExpression) else {
+            throw AddError("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13, and ErgonMCP needs macOS \(Self.minimumMacOS). Add `platforms: [.macOS(.v\(Self.minimumMacOS.split(separator: ".")[0]))]` to Package.swift, then run ergon add again.")
+        }
+        let text = String(package[match])
+        let version = text.replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if versionLess(version, Self.minimumMacOS) {
+            throw AddError("Package.swift declares macOS \(version) (\(text)), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the platform in Package.swift, then run ergon add again.")
+        }
+    }
+
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
             throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
@@ -165,6 +185,7 @@ public struct Workspace {
 
         let target: ErgonManifest.TargetInfo
         if isSwiftPM {
+            try checkPackagePlatform(read("Package.swift") ?? "")
             let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
             let chosen: PackageTarget
             if let name = request.target {
@@ -231,19 +252,29 @@ public struct Workspace {
 
     public func scan(_ manifest: ErgonManifest) throws -> ScanReport {
         var report = try ErgonScanner.scan(root: root, options: ScanOptions(targetModule: manifest.target.module))
-        guard manifest.target.kind == .xcode, let project = manifest.target.project else { return report }
+        // A menu command has no declaration to scan: its id is its place in the menu.
+        let menus = manifest.actions.compactMap { MenuCommands.path(ofID: $0.id).map(MenuCommands.candidate) }
+        guard manifest.target.kind == .xcode, let project = manifest.target.project else {
+            report.candidates += menus
+            return report
+        }
         // In an Xcode project the module is the target that compiles the file, not a path guess:
         // a file of a framework target is in that framework, every other file in the app.
         let modules = xcodeLibraryModules(project)
         for index in report.candidates.indices {
-            report.candidates[index].moduleHint = modules[report.candidates[index].file]
+            let file = report.candidates[index].file
+            report.candidates[index].moduleHint = modules[file]
+                ?? modules.filter { $0.key.hasSuffix("/") && file.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }?.value
         }
+        report.candidates += menus
         return report
     }
 
     /// A declaration in a framework of the Xcode project must be public for the app to call it.
     func checkVisible(_ candidate: Candidate, _ manifest: ErgonManifest) throws {
         guard manifest.target.kind == .xcode, let project = manifest.target.project else { return }
+        // A menu command is no declaration: the generated code names no symbol of the app.
+        guard MenuCommands.path(ofID: candidate.id) == nil else { return }
         guard let module = candidate.moduleHint else {
             // Not in a framework: then it must be one of the app target's own files.
             guard let name = manifest.target.name, let app = try xcodeTargets(project).first(where: { $0.name == name }) else { return }
@@ -266,7 +297,50 @@ public struct Workspace {
         return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
     }
 
+    /// Whether the action is stored as needing the running app. A live receiver says it already.
+    /// Nothing else sets it without being asked: `ergon call` and `ergon verify` run a tool in
+    /// their own process, and a tool marked this way refuses there.
+    func needsApp(_ request: AddRequest, existing: ErgonManifest.Action?, candidate: Candidate,
+                  receiver: ErgonManifest.Action.LiveReceiver?) throws -> Bool? {
+        if receiver != nil {
+            if request.needsApp == false {
+                throw AddError("A tool with --receiver runs on an object of the running app, so it always needs the app. Leave --no-needs-app out.")
+            }
+            return nil
+        }
+        if let asked = request.needsApp { return asked ? true : nil }
+        return existing?.needsApp == true ? true : nil
+    }
+
+    /// The object the tool runs on, when it is one the app keeps for its whole run, such as
+    /// `Player.shared`. In the `mcp` process that expression makes a second object.
+    public static func appOwnedObject(_ candidate: Candidate) -> String? {
+        let receiver = candidate.binding.receiver
+        guard receiver.strategies.first == .sharedInstance, let type = receiver.type else { return nil }
+        return "\(type).\(receiver.instanceName ?? "shared")"
+    }
+
     // MARK: Add and remove
+
+    /// `--call-limits reads=60/600,writes=5/30`: calls at once, then calls a minute. One side may
+    /// be given alone. `standard` returns nil, which removes the app's own numbers.
+    public static func callLimits(_ text: String, existing: ErgonManifest.CallLimits? = nil) throws -> ErgonManifest.CallLimits? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed == "standard" || trimmed.isEmpty { return nil }
+        var limits = existing ?? ErgonManifest.CallLimits()
+        for part in trimmed.split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let numbers = pair.count == 2 ? pair[1].split(separator: "/").map { Int($0) } : []
+            guard pair.count == 2, ["reads", "writes"].contains(pair[0]), numbers.count == 2,
+                let burst = numbers[0], let perMinute = numbers[1], (1...100_000).contains(burst), (1...1_000_000).contains(perMinute)
+            else {
+                throw AddError("--call-limits takes reads=AT_ONCE/PER_MINUTE, writes=AT_ONCE/PER_MINUTE or both with a comma, such as reads=120/1200,writes=5/30, or the word standard. Got \(part).")
+            }
+            let rate = ErgonManifest.CallLimits.Rate(burst: burst, perMinute: perMinute)
+            if pair[0] == "reads" { limits.reads = rate } else { limits.writes = rate }
+        }
+        return limits
+    }
 
     /// The text to record for `--about`, or nil when it is empty. The server cuts and cleans
     /// the text again; refusing here tells the developer instead of cutting silently.
@@ -304,7 +378,14 @@ public struct Workspace {
         }
         try checkInside(manifest.target.path)
         let report = try scan(manifest)
-        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) else {
+        let menuPath = MenuCommands.path(ofID: request.candidateID)
+        if request.candidateID.hasPrefix(MenuCommands.idPrefix), menuPath == nil {
+            throw AddError("A menu command is named by its titles from the menu bar down, such as \"menu:File > Export\". Run `ergon menus` to list the ones this project declares.")
+        }
+        if menuPath != nil, effect != .write {
+            throw AddError("A menu command returns nothing to read and may change anything, so it is a write: pass --write. The app asks Approve or Deny before it runs.")
+        }
+        guard let candidate = report.candidates.first(where: { $0.id == request.candidateID }) ?? menuPath.map(MenuCommands.candidate) else {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
@@ -315,6 +396,10 @@ public struct Workspace {
         }
         if let clash = manifest.actions.first(where: { $0.name == name && $0.id != candidate.id }) {
             throw AddError("The name \(name) is already used by \(clash.id). Pass --name.")
+        }
+        // A write added with --read-context also owns the name of its read.
+        if let clash = manifest.actions.first(where: { $0.readContext == true && $0.name + "Context" == name && $0.id != candidate.id }) {
+            throw AddError("The name \(name) is already used by the read that --read-context generated for \(clash.name). Pass --name.")
         }
         let existing = manifest.actions.first { $0.id == candidate.id }
         let fallback = "Calls \(candidate.qualifiedName) in \(manifest.app)."
@@ -341,6 +426,15 @@ public struct Workspace {
             throw AddError("--read-context is for writes with --context selection: it adds a read of what the write is pinned to.")
         }
         let readContext = effect == .write && live.context == .selection && (request.readContext ?? existing?.readContext) == true
+        if readContext {
+            let readName = name + "Context"
+            if let clash = manifest.actions.first(where: { ($0.name == readName || ($0.readContext == true && $0.name + "Context" == readName)) && $0.id != candidate.id }) {
+                throw AddError("--read-context would add a read named \(readName), and \(clash.name == readName ? clash.id : "the read of \(clash.name)") already has that name. Pass --name for this write, or --no-read-context.")
+            }
+            guard readName.count <= 64 else {
+                throw AddError("--read-context would add a read named \(readName), which is longer than 64 characters. Pass a shorter --name.")
+            }
+        }
         let showChanges = effect == .write && live.receiver != nil && (request.showChanges ?? existing?.showChanges) == true
         if request.strong == true, effect != .write {
             throw AddError("--strong is for writes: it asks for Touch ID or the password before the write runs. Reads never ask.")
@@ -350,12 +444,22 @@ public struct Workspace {
         }
         let accepted = try EffectGate.accepted(
             candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
-        let repeats: ErgonManifest.Action.Repeats?
+        var repeats: ErgonManifest.Action.Repeats?
+        var repeatsInferred: Bool?
         switch request.repeats {
         case .window?: repeats = nil
         case .exactlyOnce?: repeats = .exactlyOnce
         case .repeatable?: repeats = .repeatable
-        case nil: repeats = existing?.repeats
+        case nil:
+            repeats = existing?.repeats
+            repeatsInferred = existing?.repeatsInferred
+            // A write with no arguments is a command on the app as it is now ("move the window
+            // left", "restore"). Nothing in the call tells a retry from a new request, so the 10
+            // minute rule would refuse normal use. It still asks for approval every time.
+            if existing == nil, effect == .write, candidate.binding.inputs.isEmpty {
+                repeats = .repeatable
+                repeatsInferred = true
+            }
         }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
                                           snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
@@ -366,12 +470,15 @@ public struct Workspace {
                                           strong: effect == .write && (request.strong ?? existing?.strong) == true ? true : nil,
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
-                                          prompt: Self.promptText(request.prompt) ?? existing?.prompt)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+                                          prompt: Self.promptText(request.prompt) ?? existing?.prompt,
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil,
+                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
+        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
         if let about = request.about { manifest.about = try Self.aboutText(about) }
+        if let limits = request.callLimits { manifest.callLimits = try Self.callLimits(limits, existing: manifest.callLimits) }
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
@@ -408,6 +515,9 @@ public struct Workspace {
         // The same text scan judges: an intent's description, title and summary, or the doc
         // comment's first paragraph and what it says is returned.
         // Thin text is filled out with what the declaration shows.
+        if MenuCommands.path(ofID: candidate.id) != nil {
+            return "Ask the user to run the menu command \(candidate.qualifiedName) in \(app). It runs only if the user clicks Approve, and not while the menu item is disabled."
+        }
         if let proposed = candidate.proposedDescription { return proposed }
         if let text = Descriptions.text(for: candidate).description { return text }
         return "Calls \(candidate.qualifiedName) in \(app)."
@@ -438,7 +548,9 @@ public struct Workspace {
         }
 
         let active = !manifest.actions.isEmpty
-        let live = manifest.actions.contains { $0.effect == .write }
+        // The running app serves every write, for the approval, and every tool that answers from
+        // what the app holds in memory.
+        let live = manifest.actions.contains { $0.effect == .write || $0.needsRunningApp }
         var actionsText: String?
         if active {
             let report = try scan(manifest)
@@ -456,7 +568,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -466,7 +578,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)
@@ -476,7 +588,7 @@ public struct Workspace {
                     : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
-                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about), note: active
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about, limits: CodeGenerator.limitsArgument(manifest.callLimits)), note: active
                     ? (live ? "Three marked lines start the MCP server for `\(manifest.app) mcp` and, once the app has launched, serve its writes for approval."
                         : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")

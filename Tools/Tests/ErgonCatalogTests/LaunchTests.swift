@@ -5,12 +5,11 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// `allow --writes --launch`, headless: the launcher is a closure that binds a Unix socket, the
 /// stand-in for an app opening. No real app is opened and no approval UI is shown.
-@Suite("Opening a closed app for a write", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Opening a closed app for a write", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct LaunchTests {
     final class Recorder: @unchecked Sendable {
         private let lock = NSLock()
@@ -88,13 +87,17 @@ struct LaunchTests {
             bundleID: bundleID, appPath: "/Applications/Fake.app", socket: socket ?? socketPath)
     }
 
-    func server(_ recorder: Recorder, timeout: Duration = .seconds(5), opens: Bool = true) async throws -> CatalogServer {
+    func server(
+        _ recorder: Recorder, timeout: Duration = .seconds(5), opens: Bool = true,
+        whileOpening: @escaping @Sendable () throws -> Void = {}
+    ) async throws -> CatalogServer {
         let path = socketPath
         let server = CatalogServer(
             store: catalog.store, environment: ["PATH": "/usr/bin:/bin", "FAKE_APP_SOCKET": path], callTimeout: .seconds(10),
             notify: { _ in }, log: { _ in }, openExecutables: { recorder.open },
             launcher: { target in
                 recorder.record(target)
+                try whileOpening()
                 guard opens else { return }
                 try recorder.listen(at: path)
                 recorder.open = [RunningApps.resolved(python)]
@@ -125,6 +128,33 @@ struct LaunchTests {
     func cleanUp(_ recorder: Recorder, _ server: CatalogServer) async {
         await server.shutdown()
         recorder.close()
+        removeSocket()
+        catalog.remove()
+    }
+
+    /// The grant is checked again right before the call goes to the app: a pause, a revoke or a
+    /// narrower grant while the app was opening wins over the check made before it.
+    @Test func aPauseWhileTheAppOpensStopsTheWrite() async throws {
+        let store = catalog.store
+        for change in ["pause", "deny", "reads only"] {
+            try? FileManager.default.removeItem(at: log)
+            try store.allow("fake", writes: true, launch: true)
+            let recorder = Recorder()
+            let server = try await server(recorder, whileOpening: {
+                switch change {
+                case "pause": try store.setPaused(true, app: "fake")
+                case "deny": try store.deny("fake")
+                default: try store.allow("fake")
+                }
+            })
+            let reply = try await call(server, 2, "tools/call", ["name": "fake__save", "arguments": ["text": "x"]])
+            #expect(recorder.launched.count == 1, "\(change)")
+            #expect(reply["error"]?["code"] == -32602, "\(change)")
+            #expect(!appCalls().contains("save"), "\(change): nothing reached the app")
+            await server.shutdown()
+            recorder.close()
+            try? FileManager.default.removeItem(atPath: socketPath)
+        }
         removeSocket()
         catalog.remove()
     }

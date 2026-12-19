@@ -68,7 +68,7 @@ func runCatalog(_ arguments: [String]) async {
                 print(String(decoding: data, as: UTF8.self), terminator: "")
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
-            if let entry = try store.registerPrinted(data) {
+            if let entry = try store.registerPrinted(data, binary: binary) {
                 print("Registered \(entry.id) in \(store.directory.path(percentEncoded: false))")
                 for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
                 print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
@@ -106,6 +106,26 @@ func runCatalog(_ arguments: [String]) async {
             }
             let client = options.values["--client"]
             print(try store.deny(id, client: client) ? "Denied \(id)\(client.map { " for \($0)" } ?? "")." : "\(id) was not allowed.")
+        case "expose":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let word = rest.first, options.positional.isEmpty, word == "lazy" || word == "eager" || word == "default" else {
+                fail("ergon catalog expose lazy|eager|default [--client name]", code: 64)
+            }
+            let client = options.values["--client"]
+            let mode = Exposure(rawValue: word)
+            try store.setExposure(mode, client: client)
+            let who = client.map { " for \($0)" } ?? " for every client"
+            print(mode.map { "ergon catalog mcp now lists tools \($0 == .lazy ? "lazily" : "eagerly")\(who). A running session picks it up on its next tools/list." }
+                ?? "Removed the exposure setting\(who).")
+        case "accept":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog accept takes one app id.", code: 64)
+            }
+            let changed = try store.acceptCommand(id, client: options.values["--client"])
+            print(changed == 0
+                ? "Every grant for \(id) already names the command it registers now."
+                : "Accepted the command \(id) registers now for \(changed) grant\(changed == 1 ? "" : "s"). What each grant allows is unchanged.")
         case "pause", "resume":
             let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
@@ -118,8 +138,11 @@ func runCatalog(_ arguments: [String]) async {
                 ? (command == "pause" ? "Paused \(id)\(who). Its grant is kept; resume it with `ergon catalog resume \(id)\(client.map { " --client \($0)" } ?? "")`." : "Resumed \(id)\(who).")
                 : "\(id) was already \(command == "pause" ? "paused" : "active")\(who).")
         case "mcp":
-            guard rest.isEmpty else { fail("ergon catalog mcp takes no arguments.", code: 64) }
-            await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment)
+            guard rest.count <= 1, rest.allSatisfy({ $0 == "--lazy" || $0 == "--eager" }) else {
+                fail("ergon catalog mcp takes only --lazy or --eager.", code: 64)
+            }
+            let forced: Exposure? = rest.first.map { $0 == "--lazy" ? .lazy : .eager }
+            await CatalogServer.serve(store: store, environment: ProcessInfo.processInfo.environment, exposure: forced)
             exit(0)
         default:
             fail(usage, code: 64)

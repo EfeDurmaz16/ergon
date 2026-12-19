@@ -9,6 +9,13 @@ struct CommandOutputTests {
     private let commands = ["scan", "add", "remove", "generate", "list", "build", "call", "verify", "log", "catalog", "doctor",
                             "connect", "bundle", "ci", "upgrade", "describe"]
 
+    /// `--limit` is a list option for other commands, so the parser files it under lists. `ergon
+    /// log --limit 2` read it from the single values and showed every row.
+    @Test func theLogCommandReadsItsLimit() {
+        let options = parse(["Notes", "--limit", "2"], flags: [], values: ["--limit"])
+        #expect(logLimitText(options) == "2")
+    }
+
     @Test func everyCommandHasItsOwnHelpAndOnlyItsOwn() throws {
         for command in commands {
             let text = try #require(help(for: command), "\(command)")

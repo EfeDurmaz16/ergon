@@ -82,6 +82,25 @@ struct ContextUndoTests {
         #expect(asked.prompts.last == "Can be undone: Edit > Undo Add One.")
     }
 
+    @Test func aGroupClosedBeforeTheWriteReturnsStillCarriesTheNameAndIsOneStep() async throws {
+        // What the run loop does between the passes of an async write: the group is closed by
+        // the time Ergon looks again.
+        let counter = Counter()
+        counter.manager.groupsByEvent = false
+        let asked = Asked()
+        let server = try server("addClosed", on: counter, asked: asked) {
+            counter.manager.beginUndoGrouping()
+            counter.add()
+            counter.manager.endUndoGrouping()
+        }
+        await call(server, "addClosed", id: 2)
+        #expect(counter.manager.groupingLevel == 0)
+        #expect(counter.manager.undoMenuItemTitle == "Undo Add One")
+        counter.manager.undo()
+        #expect(counter.value == 0)
+        #expect(!counter.manager.canUndo)
+    }
+
     @Test func theAppsOwnNameIsKeptAndShown() async throws {
         let counter = Counter()
         let asked = Asked()

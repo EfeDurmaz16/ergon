@@ -26,6 +26,10 @@ public final class BarModel {
         change { try $0.allow(app, for: client, writes: writes) }
     }
 
+    public func acceptCommand(_ app: String, for client: BarClient) {
+        change { _ = try $0.acceptCommand(app, for: client) }
+    }
+
     public func revoke(_ app: String, for client: BarClient) {
         change { try $0.revoke(app, for: client) }
     }

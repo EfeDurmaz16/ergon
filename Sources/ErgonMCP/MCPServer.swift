@@ -8,10 +8,34 @@ public enum MCPCaller {
     @TaskLocal public static var name: String?
 }
 
+/// The other writes waiting behind the one the app is asking about, readable from inside
+/// `confirmWrite` as ``current``. A prompt can show ``waiting`` and offer ``denyAll()``.
+@MainActor
+public final class PendingWrites {
+    /// The line of the server whose write is being confirmed in this task.
+    @TaskLocal public static var current: PendingWrites?
+
+    /// Requests waiting their turn, not counting the one being asked about.
+    public fileprivate(set) var waiting = 0 {
+        didSet { if waiting != oldValue { changed?() } }
+    }
+    /// Called when ``waiting`` changes, so an open prompt can show the new number.
+    public var changed: (@MainActor () -> Void)?
+    fileprivate var denyEverything: @MainActor () -> Void = {}
+    /// True once the request being asked about has run out of time. A prompt with its own timer
+    /// sets it before it answers `false`, so the server records "expired" and not "denied"; the
+    /// server sets it when its own timer ends first, so the prompt can tell the person.
+    public var expired = false
+
+    /// Deny the write being asked about and every write waiting behind it. None of them runs,
+    /// and the waiting ones are never shown. Requests that arrive later are asked as usual.
+    public func denyAll() { denyEverything() }
+}
+
 /// Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
 /// `isError: true`. The text in `content` is for people and models and may change; the code is
 /// for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
-public enum ToolErrorCode: String, Sendable, CaseIterable {
+enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The app is closed, and this call needs it open.
     case appNotRunning = "app_not_running"
     /// The arguments do not match the schema, or the tool's own check refused them.
@@ -39,14 +63,23 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The user turned AI access, or this tool, off in the app's settings. Do not retry; the
     /// text says where the switch is.
     case accessOff = "access_off"
+    /// The user paused AI access to the app. Do not retry until they resume it.
+    case paused
+    /// Too many calls in a short time. Retry after `retryAfterSeconds`.
+    case rateLimited = "rate_limited"
 }
 
 /// The host chooses the tools and owns all write confirmations. One server can answer several
 /// peers, each through its own ``Session``; at most one write waits for a decision at a time.
 @MainActor
 public final class MCPServer {
+    /// Why a set of tools cannot be served. Thrown when the server is made.
     public enum ConfigurationError: Error, Equatable {
+        /// The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
         case invalidSelection
+        /// The tool cannot be served: its effect does not match how it was listed, its name or input
+        /// schema is not one a client can use, or its result did not match its output schema. The
+        /// value is its name.
         case unsupportedTool(String)
     }
 
@@ -62,7 +95,11 @@ public final class MCPServer {
         package fileprivate(set) var writing = false
         /// `clientInfo.name` from the peer's `initialize`, exactly as the peer stated it.
         public fileprivate(set) var clientName: String?
+        /// This peer's own allowances. See ``CallLimits``.
+        fileprivate var readBucket: CallBucket?
+        fileprivate var writeBucket: CallBucket?
 
+        /// A peer that has not said hello yet.
         public init() {}
     }
 
@@ -71,12 +108,30 @@ public final class MCPServer {
     /// How long a write waits for the host's answer, and then for the device owner, before it
     /// is denied. This holds even when the host's `confirmWrite` never returns.
     public var approvalTimeout: Duration = .seconds(300)
+    /// How often clients may call. Set it before serving.
+    public var limits = CallLimits.standard {
+        didSet { (sharedReads, sharedWrites) = (nil, nil) }
+    }
+    /// The clock the limits use. Tests replace it.
+    package var now: () -> Date = { Date() }
+    /// What all clients together have left.
+    private var sharedReads: CallBucket?
+    private var sharedWrites: CallBucket?
     private let runtime: ActionRuntime
     private let tools: [ActionRuntime.Action]
     private let confirmWrite: @MainActor @Sendable (Approval) async -> Bool
     private let deviceOwner: DeviceOwnerCheck
     /// True while a write from any peer waits for its decision or runs.
     package private(set) var writing = false
+    /// The writes waiting behind the one being decided. See ``PendingWrites``.
+    let pendingWrites = PendingWrites()
+    /// How many writes may wait. One more is refused with `write_pending`.
+    public var maximumWaitingWrites = 8
+    private enum Turn { case go, deniedWithAll, left }
+    private var waiters: [(ticket: UInt64, continuation: CheckedContinuation<Turn, Never>)] = []
+    private var lastTicket: UInt64 = 0
+    /// The question on screen, for ``PendingWrites/denyAll()``.
+    private var asking: Question?
     /// The stdio peer stopped sending. See ``Session/inputClosed``.
     package var inputClosed: Bool {
         get { stdio.inputClosed }
@@ -88,6 +143,10 @@ public final class MCPServer {
     /// When set, writes stay listed but every write call fails with this text before anything
     /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
     package var writesUnavailableMessage: String?
+    /// When set, this process is not the running app: a tool marked
+    /// ``DynamicTool/runningAppOnly()`` stays listed, and every call to it fails with this text
+    /// before anything of the tool runs. The `mcp` relay sets it while the app is closed.
+    package var appClosedMessage: String?
     /// The app's name, for messages a client shows its user.
     let appName: String
     /// Where the user's own choices live. See ``AccessSettings``.
@@ -168,10 +227,34 @@ public final class MCPServer {
 
     /// Like ``handle(_:)`` for one of several peers. Give each connection its own session.
     public func handle(_ line: String, session: Session) async -> String? {
-        // Every receipt this request writes names the client, as the client named itself.
-        await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await respond(line, session: session)
+        let value = JSONValue(jsonString: line)
+        // 2026-07-28 has no handshake: a client says who it is on each request. Like the name in
+        // `initialize`, this is the client's own claim.
+        if case .object(let request)? = value, case .object(let params)? = request["params"],
+            case .object(let meta)? = params["_meta"], meta[Self.versionField] != nil,
+            case .object(let client)? = meta["io.modelcontextprotocol/clientInfo"],
+            let name = client["name"]?.stringValue, !name.isEmpty
+        {
+            session.clientName = name
         }
+        // Every receipt this request writes names the client, as the client named itself,
+        // and, for a call that carries one, its correlation id.
+        return await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
+            await ReceiptCorrelation.$id.withValue(Self.correlation(in: value)) {
+                await respond(value, session: session)
+            }
+        }
+    }
+
+    /// A valid `_meta["dev.ergon/correlationId"]` of a `tools/call`, or nil. An invalid one is
+    /// refused in ``respond(_:session:)`` before anything runs.
+    /// Takes the request already parsed by ``handle(_:session:)``, so a line is parsed once.
+    static func correlation(in value: JSONValue?) -> String? {
+        guard case .object(let request)? = value, request["method"] == .string("tools/call"),
+            case .object(let params)? = request["params"], case .object(let meta)? = params["_meta"],
+            let id = meta[correlationField]?.stringValue, ReceiptCorrelation.isValid(id)
+        else { return nil }
+        return id
     }
 
     /// One line, no invisible characters, at most 64 characters, or nil when there is no name.
@@ -181,8 +264,10 @@ public final class MCPServer {
         return String(PreviewText.visible(String(line)).prefix(64))
     }
 
-    private func respond(_ line: String, session: Session) async -> String? {
-        guard let value = JSONValue(jsonString: line) else { return failure(.null, -32700, "Parse error") }
+    private nonisolated static let versionField = "io.modelcontextprotocol/protocolVersion"
+
+    private func respond(_ value: JSONValue?, session: Session) async -> String? {
+        guard let value else { return failure(.null, -32700, "Parse error") }
         guard case .object(let request) = value, request["jsonrpc"] == .string("2.0"),
             let method = request["method"]?.stringValue
         else {
@@ -202,7 +287,7 @@ public final class MCPServer {
         else {
             return failure(id, -32602, "Invalid params")
         }
-        let version = meta["io.modelcontextprotocol/protocolVersion"]
+        let version = meta[Self.versionField]
         let versions: JSONValue = .array([.string(modern), .string(legacy)])
         var result: [String: JSONValue] = [:]
         if let version {
@@ -220,6 +305,10 @@ public final class MCPServer {
                 result["ttlMs"] = .number(0)
                 result["cacheScope"] = .string("private")
             }
+        } else if meta["io.modelcontextprotocol/clientCapabilities"] != nil || meta["io.modelcontextprotocol/clientInfo"] != nil {
+            // The per-request fields of 2026-07-28 without the one that is required. Other keys
+            // under that prefix exist in 2025-11-25 too, so they decide nothing.
+            return failure(id, -32602, "Missing \(Self.versionField)")
         } else if method == "initialize" {
             guard session.handshake == .new, params["protocolVersion"]?.stringValue != nil,
                 case .object = params["capabilities"], case .object(let client) = params["clientInfo"],
@@ -257,28 +346,15 @@ public final class MCPServer {
             guard case .object(let arguments) = params["arguments"] ?? .object([:]) else {
                 return failure(id, -32602, "Expected an arguments object")
             }
-            let text: String
-            var problem: Problem?
-            var pageNote: String?
-            if let refusal = accessRefusal(name, access) {
-                // The user turned this off in the app's settings. Its own code, so a client does not
-                // ask again as it might after a refused prompt.
-                problem = Problem(.accessOff)
-                text = refusal
-            } else if let unavailableMessage {
-                problem = Problem(.appNotRunning)
-                text = unavailableMessage
-            } else if tool.effect == .irreversible, let writesUnavailableMessage {
-                problem = Problem(.appNotRunning)
-                text = writesUnavailableMessage
-            } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
-                problem = Problem(.inputRejected)
-                text = "Arguments do not match the tool schema: " + violation
-            } else if tool.effect == .irreversible {
+            if let sent = meta[Self.correlationField], !(sent.stringValue.map(ReceiptCorrelation.isValid) ?? false) {
+                return failure(id, -32602, "Invalid \(Self.correlationField): send 1 to 128 visible ASCII characters")
+            }
+            // A malformed write is a client bug. Say so before anything else is decided or counted.
+            var clientKey: String?
+            if tool.effect == .irreversible {
                 guard params.keys.allSatisfy({ ["name", "arguments", "_meta"].contains($0) }) else {
                     return failure(id, -32602, "Unexpected write parameters")
                 }
-                var clientKey: String?
                 if let sent = meta[Self.idempotencyKeyField] {
                     // A key is a short opaque token. Anything else is a client bug, so say so.
                     guard let key = sent.stringValue, (1...128).contains(key.utf8.count),
@@ -289,6 +365,36 @@ public final class MCPServer {
                     }
                     clientKey = key
                 }
+            }
+            let text: String
+            var problem: Problem?
+            var pageNote: String?
+            if let refusal = accessRefusal(name, access) {
+                // The user turned this off in the app's settings. Its own code, so a client does not
+                // ask again as it might after a refused prompt.
+                problem = Problem(.accessOff)
+                text = refusal
+            } else if AIPause.isPaused(in: accessDirectory) {
+                problem = Problem(.paused)
+                text = "AI access to \(appName) is paused. Resume it in \(appName), then try again."
+            } else if let unavailableMessage {
+                problem = Problem(.appNotRunning)
+                text = unavailableMessage
+            } else if tool.effect == .irreversible, let writesUnavailableMessage {
+                problem = Problem(.appNotRunning)
+                text = writesUnavailableMessage
+            } else if tool.needsRunningApp, let appClosedMessage {
+                problem = Problem(.appNotRunning)
+                text = appClosedMessage
+            } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
+                problem = Problem(.inputRejected)
+                text = "Arguments do not match the tool schema: " + violation
+            // Counted last, so only a call that would otherwise run uses up the allowance.
+            } else if let wait = rateWait(write: tool.effect == .irreversible, session: session) {
+                let seconds = max(1, Int(wait.rounded(.up)))
+                problem = Problem(.rateLimited, ["retryAfterSeconds": .number(Double(seconds))])
+                text = "\(appName) is getting calls too fast. Try again in \(seconds) \(seconds == 1 ? "second" : "seconds")."
+            } else if tool.effect == .irreversible {
                 (text, problem) = await write(tool, arguments: .object(arguments), clientKey: clientKey, session: session)
             } else {
                 do {
@@ -371,13 +477,35 @@ public final class MCPServer {
 
     /// `_meta` key of a write call's optional client key. See ``ActionRuntime/stage(named:argumentsJSON:clientKey:)``.
     public nonisolated static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// `_meta` key of a call's optional correlation id: one id for every call of one client turn,
+    /// written into each receipt the call produces, in whichever app it runs.
+    public nonisolated static let correlationField = "dev.ergon/correlationId"
     /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
     /// remain, `nextOffset`. See ``ResultPage``.
-    public nonisolated static let pageField = "dev.ergon/page"
+    nonisolated static let pageField = "dev.ergon/page"
     /// `_meta` key of a failed call's ``ToolErrorCode``.
-    public nonisolated static let errorField = "dev.ergon/error"
+    nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
-    public nonisolated static let writeField = "dev.ergon/write"
+    nonisolated static let writeField = "dev.ergon/write"
+    /// `_meta` key on a listed tool that only the running app serves: `true`. With the app closed
+    /// a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
+    nonisolated static let needsAppField = "dev.ergon/needsApp"
+
+    /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
+    /// against the peer and against the app's total.
+    private func rateWait(write: Bool, session: Session) -> Double? {
+        guard let rate = write ? limits.writes : limits.reads else { return nil }
+        let now = now()
+        var own = (write ? session.writeBucket : session.readBucket) ?? CallBucket(rate, now: now)
+        var shared = (write ? sharedWrites : sharedReads) ?? CallBucket(rate, factor: CallLimits.sharedFactor, now: now)
+        let waits = [own.wait(now: now), shared.wait(now: now)].compactMap { $0 }
+        if waits.isEmpty {
+            own.take()
+            shared.take()
+        }
+        if write { (session.writeBucket, sharedWrites) = (own, shared) } else { (session.readBucket, sharedReads) = (own, shared) }
+        return waits.max()
+    }
 
     /// Why a call failed, for `_meta["dev.ergon/error"]`.
     private struct Problem {
@@ -423,7 +551,11 @@ public final class MCPServer {
                         "readOnlyHint": .bool(false), "destructiveHint": .bool(true), "idempotentHint": .bool(false),
                     ]),
         ]
-        if tool.effect == .irreversible { description["_meta"] = .object([writeField: writeRules(tool)]) }
+        var meta: [String: JSONValue] = [:]
+        if tool.effect == .irreversible { meta[writeField] = writeRules(tool) }
+        // Says so in the list, so a client can tell the user to open the app before it calls.
+        if tool.needsRunningApp { meta[needsAppField] = .bool(true) }
+        if !meta.isEmpty { description["_meta"] = .object(meta) }
         if tool.effect == .read, let schema = tool.outputSchema, supportsOutput(schema) {
             description["outputSchema"] = .object([
                 "type": .string("object"), "additionalProperties": .bool(false),
@@ -505,17 +637,52 @@ public final class MCPServer {
         guard !session.inputClosed else {
             return ("The client closed its input. Write not run.", Problem(.clientClosed))
         }
-        guard !writing else {
-            return (
-                "Another write is waiting for a decision in \(self.name). Try again once it is decided.",
-                Problem(.writePending)
-            )
-        }
-        writing = true
         session.writing = true
+        defer { session.writing = false }
+        if writing {
+            // One prompt at a time. This write waits in line; its preview is made when its turn
+            // comes, so it shows the app as it is then.
+            guard waiters.count < maximumWaitingWrites else {
+                let count = waiters.count
+                return (
+                    "\(count) other \(count == 1 ? "write is" : "writes are") already waiting for a decision in \(self.name). "
+                        + "Try again once they are decided.",
+                    Problem(.writePending)
+                )
+            }
+            lastTicket += 1
+            let ticket = lastTicket
+            let turn = await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    waiters.append((ticket, continuation))
+                    pendingWrites.waiting = waiters.count
+                }
+            } onCancel: {
+                Task { @MainActor in self.leave(ticket) }
+            }
+            switch turn {
+            case .go: break
+            case .left:
+                return ("The client went away while its write was waiting. Write not run.", Problem(.denied))
+            case .deniedWithAll:
+                // Receipted like any denial. It never held the turn, so it does not pass it on.
+                if let action = try? await runtime.stage(named: name, argumentsJSON: arguments.jsonString, clientKey: clientKey) {
+                    _ = try? await runtime.deny(action.id)
+                }
+                return ("Write denied by host, with the other waiting requests.", Problem(.denied))
+            }
+        } else {
+            writing = true
+        }
+        // Hand the turn to the next in line, or free it.
         defer {
-            writing = false
-            session.writing = false
+            if waiters.isEmpty {
+                writing = false
+            } else {
+                let next = waiters.removeFirst()
+                pendingWrites.waiting = waiters.count
+                next.continuation.resume(returning: .go)
+            }
         }
         do {
             let action: Approval
@@ -526,7 +693,9 @@ public final class MCPServer {
                 var detail: [String: JSONValue] = [:]
                 if case .within(let seconds) = tool.duplicates, clientKey == nil { detail["windowSeconds"] = .number(seconds) }
                 return (
-                    "Duplicate write. The same call already ran recently, so it was not run again.",
+                    "Duplicate write. The same call already ran recently, so it was not run again."
+                        + (clientKey == nil && detail["windowSeconds"] != nil
+                            ? " If repeating this call is normal for \(name), its developer can mark it repeatable (ergon add --write --repeatable)." : ""),
                     Problem(.duplicate, detail)
                 )
             } catch ActionRuntime.InvocationError.unresolved {
@@ -537,7 +706,9 @@ public final class MCPServer {
                     Problem(.unverified)
                 )
             } catch let refusal as any ToolRefusal {
-                return (refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail["stage"] = .string("refused")
+                return (refusal.reason, problem)
             }
             switch await decide(action, strong: tool.approval == .deviceOwner, session: session) {
             case .approved: break
@@ -545,7 +716,7 @@ public final class MCPServer {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", Problem(.denied))
             case .timedOut:
-                try await runtime.deny(action.id)
+                try await runtime.expire(action.id)
                 let seconds = max(1, Int(approvalTimeout.components.seconds))
                 return (
                     "Nobody answered in \(self.name) within \(seconds) seconds. Write denied.",
@@ -558,22 +729,62 @@ public final class MCPServer {
                     Problem(.strongAuthFailed)
                 )
             }
+            // Three ways an approved write can end without its result, told apart in words and
+            // in `stage`: the app's check refused after the approval and nothing ran (`not_run`),
+            // the write refused on purpose, which by contract changes nothing (`not_run`), or the
+            // app's own code ran and failed, which may have changed something (`ran`).
+            let notRun: [String: JSONValue] = ["stage": .string("not_run")]
+            let ran: [String: JSONValue] = ["stage": .string("ran")]
             let receipt: Receipt
             let output: String?
+            let failure: (any ToolRefusal)?
             do {
-                (receipt, output) = try await runtime.approveReturningOutput(action.id)
+                (receipt, output, failure) = try await runtime.approveReportingFailure(action.id)
             } catch let rejected as InputRejected {
                 // The app's own check passed before the prompt and fails now: its state changed.
-                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged))
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
             } catch let refusal as any ToolRefusal {
-                return ("Approved, but not run: " + refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail = notRun
+                return ("Approved, but not run: " + refusal.reason, problem)
             }
-            guard case .success = receipt.outcome, let output else { return ("Write failed.", Problem(.toolFailed)) }
+            if let failure = failure as? ToolFailure {
+                // What the app's code threw, as `ToolFailure.report` allows it to be told.
+                var problem = Problem(failure)
+                problem.detail = ran
+                return ("Approved and run in \(self.name), but it failed: " + failure.reason, problem)
+            } else if let rejected = failure as? InputRejected {
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
+            } else if let failure {
+                var problem = Problem(failure)
+                problem.detail = notRun
+                return ("Approved, but not run: " + failure.reason, problem)
+            }
+            guard case .success = receipt.outcome, let output else {
+                return ("Approved and run in \(self.name), but it failed. \(self.name) gave no reason to pass on.", Problem(.toolFailed, ran))
+            }
             return (output, nil)
         } catch {
             for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }
             return ("Write outcome could not be verified.", Problem(.unverified))
         }
+    }
+
+    /// A waiting client went away: give up its place.
+    private func leave(_ ticket: UInt64) {
+        guard let index = waiters.firstIndex(where: { $0.ticket == ticket }) else { return }
+        let waiter = waiters.remove(at: index)
+        pendingWrites.waiting = waiters.count
+        waiter.continuation.resume(returning: .left)
+    }
+
+    private func denyAllPending() {
+        let waiting = waiters
+        waiters = []
+        pendingWrites.waiting = 0
+        for waiter in waiting { waiter.continuation.resume(returning: .deniedWithAll) }
+        asking?.work?.cancel()
+        asking?.finish(false)
     }
 
     private enum Decision { case approved, denied, timedOut, ownerFailed }
@@ -584,10 +795,19 @@ public final class MCPServer {
     private func decide(_ action: Approval, strong: Bool, session: Session) async -> Decision {
         guard !Task.isCancelled else { return .denied }
         let confirm = confirmWrite
+        pendingWrites.denyEverything = { [weak self] in self?.denyAllPending() }
+        pendingWrites.expired = false
+        let line = pendingWrites
         let host = await MCPCaller.$name.withValue(session.clientName) {
-            await answer { await confirm(action) }
+            await PendingWrites.$current.withValue(line) {
+                await answer(deniable: true) { await confirm(action) }
+            }
         }
+        // A prompt that is gone must not be told about later changes.
+        pendingWrites.changed = nil
         guard let host else { return .timedOut }
+        // The prompt's own timer ended first: nobody said no.
+        if !host, line.expired, !Task.isCancelled { return .timedOut }
         guard host, !Task.isCancelled else { return .denied }
         guard strong else { return .approved }
         let check = deviceOwner
@@ -614,9 +834,11 @@ public final class MCPServer {
     /// The question's answer, or nil when `approvalTimeout` passed first. The question runs in
     /// its own task, so a host that never answers and ignores cancellation cannot hold the write
     /// open: the timeout answers for it, and a late answer is dropped.
-    private func answer(_ question: @escaping @MainActor @Sendable () async -> Bool) async -> Bool? {
+    private func answer(deniable: Bool = false, _ question: @escaping @MainActor @Sendable () async -> Bool) async -> Bool? {
         let pending = Question()
         let timeout = approvalTimeout
+        if deniable { asking = pending }
+        defer { if asking === pending { asking = nil } }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 pending.continuation = continuation
@@ -627,6 +849,7 @@ public final class MCPServer {
                 pending.timer = Task { @MainActor in
                     try? await Task.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
+                    if deniable { self.pendingWrites.expired = true }
                     pending.work?.cancel()
                     pending.finish(nil)
                 }

@@ -1,0 +1,2 @@
+# Public symbols that had no doc comment when the check was added. One per line: module, tab, symbol.
+# This list may only get shorter. Document a symbol, then delete its line.

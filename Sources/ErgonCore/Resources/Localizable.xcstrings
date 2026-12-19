@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%1$@ asked %2$@ for \"%3$@\". Nobody answered in time, so it was not run. Nothing changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@ uygulamasından \"%3$@\" istedi. Zamanında yanıt verilmediği için çalıştırılmadı. Hiçbir şey değişmedi."
+          }
+        }
+      }
+    },
     "%1$@ asked %2$@ to do this. Nothing changes unless you approve.": {
       "localizations": {
         "tr": {
@@ -61,12 +71,12 @@
         }
       }
     },
-    "%@ cannot be read.": {
+    "%@ cannot be read, so this panel cannot change it. Use Copy Setup and add the text yourself.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ okunamıyor."
+            "value": "%@ okunamıyor, bu yüzden bu panel onu değiştiremez. Kurulumu Kopyala'yı kullanın ve metni kendiniz ekleyin."
           }
         }
       }
@@ -91,12 +101,12 @@
         }
       }
     },
-    "%@ could not be changed safely, so it was left as it is.": {
+    "%@ could not be changed safely, so it was left as it is. Use Copy Setup and add the text yourself.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ güvenli biçimde değiştirilemedi, bu yüzden olduğu gibi bırakıldı."
+            "value": "%@ güvenli biçimde değiştirilemedi, bu yüzden olduğu gibi bırakıldı. Kurulumu Kopyala'yı kullanın ve metni kendiniz ekleyin."
           }
         }
       }
@@ -111,12 +121,12 @@
         }
       }
     },
-    "%@ is not valid JSON.": {
+    "%@ is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ geçerli bir JSON değil."
+            "value": "%@ geçerli bir JSON değil, bu yüzden bu panel onu değiştirmez. Dosyayı düzeltin ya da Kurulumu Kopyala'yı kullanıp metni kendiniz ekleyin."
           }
         }
       }
@@ -191,6 +201,16 @@
         }
       }
     },
+    "%lld more requests are waiting. Deny All denies this one and all of those.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld istek daha bekliyor. Tümünü Reddet, bunu ve onların hepsini reddeder."
+          }
+        }
+      }
+    },
     "%lld not completed": {
       "localizations": {
         "tr": {
@@ -217,6 +237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld okuma"
+          }
+        }
+      }
+    },
+    "%lld requests expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld isteğin süresi doldu"
           }
         }
       }
@@ -291,12 +321,42 @@
         }
       }
     },
+    "1 more request is waiting. Deny All denies this one and that one.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 istek daha bekliyor. Tümünü Reddet, bunu ve onu reddeder."
+          }
+        }
+      }
+    },
+    "A request expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir isteğin süresi doldu"
+          }
+        }
+      }
+    },
     "AI Apps": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
             "value": "Yapay Zeka Uygulamaları"
+          }
+        }
+      }
+    },
+    "AI access to %@": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ için yapay zeka erişimi"
           }
         }
       }
@@ -337,6 +397,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Eklediğiniz yapay zeka uygulamaları %1$@ verilerini okuyabilir. Verilerinizi değiştiren her işlem önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "AI clients asked %1$@ for: %2$@. Nobody answered in time, so none of them ran. Nothing changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zekâ istemcileri %1$@ uygulamasından şunları istedi: %2$@. Zamanında yanıt verilmediği için hiçbiri çalıştırılmadı. Hiçbir şey değişmedi."
           }
         }
       }
@@ -571,6 +641,16 @@
         }
       }
     },
+    "Deny All": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü Reddet"
+          }
+        }
+      }
+    },
     "Each name is what the AI app calls itself. %@ cannot check it.": {
       "localizations": {
         "tr": {
@@ -617,6 +697,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yarıda kesildi"
+          }
+        }
+      }
+    },
+    "It started and reported an error, so it should have changed nothing. If you are unsure, check in %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Başladı ve bir hata bildirdi, bu yüzden hiçbir şeyi değiştirmemiş olmalı. Emin değilseniz %@ içinde kontrol edin."
+          }
+        }
+      }
+    },
+    "It was asked for and did not run: it repeated an earlier change, or %@ refused what was sent. Nothing changed.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstendi ama çalıştırılmadı: önceki bir değişikliğin tekrarıydı ya da %@ gönderileni kabul etmedi. Hiçbir şey değişmedi."
           }
         }
       }
@@ -737,6 +837,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tamam"
+          }
+        }
+      }
+    },
+    "On this Mac, an AI app can reach %1$@ only if you added %1$@ to it. Anything that changes your data still asks you first, here in %1$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'te bir yapay zeka uygulaması %1$@ uygulamasına yalnızca siz %1$@ uygulamasını ona eklediyseniz ulaşabilir. Verilerinizi değiştiren her işlem yine önce burada, %1$@ içinde size sorar."
+          }
+        }
+      }
+    },
+    "On this Mac, an AI app can reach %1$@ only if you added %1$@ to it. It can only read.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Mac'te bir yapay zeka uygulaması %1$@ uygulamasına yalnızca siz %1$@ uygulamasını ona eklediyseniz ulaşabilir. Yalnızca okuyabilir."
           }
         }
       }
@@ -881,12 +1001,12 @@
         }
       }
     },
-    "The catalog's files cannot be read, so nothing is shared this way.": {
+    "The catalog's files cannot be read, so nothing is shared this way. To see why, run “ergon catalog doctor” in Terminal.": {
       "localizations": {
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Katalog dosyaları okunamıyor, bu yüzden bu yolla hiçbir şey paylaşılmıyor."
+            "value": "Katalog dosyaları okunamıyor, bu yüzden bu yolla hiçbir şey paylaşılmıyor. Nedenini görmek için Terminal'de “ergon catalog doctor” komutunu çalıştırın."
           }
         }
       }
@@ -911,6 +1031,16 @@
         }
       }
     },
+    "The switches and the history for AI apps need macOS 14 or later.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yapay zeka uygulamaları için anahtarlar ve geçmiş, macOS 14 veya sonrasını gerektirir."
+          }
+        }
+      }
+    },
     "This adds one entry for %1$@ to %2$@. The file is copied first and nothing else in it changes. Restart %3$@ afterwards.": {
       "localizations": {
         "tr": {
@@ -927,6 +1057,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bu işlem hiçbir şeyi değiştirmez."
+          }
+        }
+      }
+    },
+    "To turn it off, remove %@ from the AI app's own settings.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapatmak için %@ uygulamasını yapay zeka uygulamasının kendi ayarlarından kaldırın."
           }
         }
       }
@@ -987,6 +1127,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nereden değiştirilir"
+          }
+        }
+      }
+    },
+    "You approved it, and %1$@ quit before it finished. Check in %1$@ whether the change was made. It will not run again on its own.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz onayladınız, ama %1$@ işlem bitmeden kapandı. Değişikliğin yapılıp yapılmadığını %1$@ içinde kontrol edin. Kendiliğinden yeniden çalıştırılmaz."
           }
         }
       }

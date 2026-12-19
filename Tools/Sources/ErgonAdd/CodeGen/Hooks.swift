@@ -34,8 +34,9 @@ extension CodeGenerator {
     /// `.requiringDeviceOwner()`, `.exactlyOnce()` or `.repeatable()` after a write, for `--strong`
     /// and the repeat rule. The default rule, a 10 minute duplicate window, needs no line.
     func writeRuleModifiers(_ action: ErgonManifest.Action) -> [String] {
-        guard action.effect == .write else { return [] }
-        var lines: [String] = []
+        // Served by the running app only: the `mcp` process would answer from a copy of its own.
+        var lines: [String] = action.needsRunningApp ? [".runningAppOnly()"] : []
+        guard action.effect == .write else { return lines }
         if action.strong == true { lines.append(".requiringDeviceOwner()") }
         switch action.repeats {
         case .exactlyOnce?: lines.append(".exactlyOnce()")

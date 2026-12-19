@@ -71,9 +71,17 @@ func initOfferWrite(workspace: Workspace, manifest: ErgonManifest, report: ScanR
                     confirm: (String) -> Bool) throws -> ErgonManifest? {
     let yes = options.flags.contains("--yes")
     let existing = Set(manifest.actions.map(\.id))
-    let marks = MarkedCandidates.find(in: report, files: MarkedCandidates.swiftFiles(under: workspace.root)) { file in
+    let marked = MarkedCandidates.find(in: report, files: MarkedCandidates.swiftFiles(under: workspace.root)) { file in
         try? String(contentsOfFile: workspace.root + "/" + file, encoding: .utf8)
-    }.matches
+    }
+    // A mark with a typo is not read as no mark: its function would be offered without what the
+    // mark asks for, such as `strong: true`.
+    guard marked.problems.isEmpty else {
+        print("No write is offered until these marks are fixed:")
+        for problem in marked.problems { print("  " + problem.description) }
+        return nil
+    }
+    let marks = marked.matches
     let offered = InitPlan.writes(report, marks: marks, existing: existing)
 
     var chosen: InitWrite
@@ -122,6 +130,9 @@ func initOfferWrite(workspace: Workspace, manifest: ErgonManifest, report: ScanR
         print("No write added. Later: ergon add \(ReportRenderer.shellQuoted(chosen.candidate.id)) \(chosen.flags.joined(separator: " "))")
         return nil
     }
-    let result = try addEach([(ReportRenderer.shellQuoted(chosen.candidate.id), chosen.request)], workspace: workspace, options: options)
+    let items = [(label: ReportRenderer.shellQuoted(chosen.candidate.id), request: chosen.request)]
+    var ask: ((String) -> String?)?
+    if !yes { ask = askForDescription }
+    let result = try addEach(items, workspace: workspace, options: options, replaceDescription: ask)
     return result.manifest
 }

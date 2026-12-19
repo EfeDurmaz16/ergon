@@ -14,14 +14,18 @@ public struct VerifyCase: Codable, Sendable, Equatable {
     public var arguments: JSON
     /// Compared against `structuredContent.value` with exact JSON types.
     public var expected: JSON
+    /// Set when the right answer is a tool error (a module that is off, nothing measured yet):
+    /// the error's `dev.ergon/error` code, or words its sentence contains. `expected` is then unused.
+    public var expectedError: String?
 
-    public init(tool: String, arguments: JSON = .object([:]), expected: JSON) {
+    public init(tool: String, arguments: JSON = .object([:]), expected: JSON, expectedError: String? = nil) {
         self.tool = tool
         self.arguments = arguments
         self.expected = expected
+        self.expectedError = expectedError
     }
 
-    private enum CodingKeys: String, CodingKey { case tool, arguments, input, expected }
+    private enum CodingKeys: String, CodingKey { case tool, arguments, input, expected, expectedError }
 
     /// Also accepts Connect's `case.json`, which names the arguments `input`.
     public init(from decoder: Decoder) throws {
@@ -30,7 +34,11 @@ public struct VerifyCase: Codable, Sendable, Equatable {
         arguments =
             try c.decodeIfPresent(JSON.self, forKey: .arguments)
             ?? c.decodeIfPresent(JSON.self, forKey: .input) ?? .object([:])
-        expected = try c.decode(JSON.self, forKey: .expected)
+        expectedError = try c.decodeIfPresent(String.self, forKey: .expectedError)
+        expected = try c.decodeIfPresent(JSON.self, forKey: .expected) ?? .null
+        if expectedError == nil, !c.contains(.expected) {
+            throw DecodingError.keyNotFound(CodingKeys.expected, .init(codingPath: c.codingPath, debugDescription: "A case needs expected or expectedError."))
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -38,6 +46,7 @@ public struct VerifyCase: Codable, Sendable, Equatable {
         try c.encode(tool, forKey: .tool)
         try c.encode(arguments, forKey: .arguments)
         try c.encode(expected, forKey: .expected)
+        try c.encodeIfPresent(expectedError, forKey: .expectedError)
     }
 }
 
@@ -60,6 +69,8 @@ public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringCo
         case protocolError
         /// A write is listed, annotated or refused in a way that breaks the write contract.
         case writeContract
+        /// The tool answers only from the running app, and the app is closed.
+        case appNotRunning
     }
 
     public var kind: Kind
@@ -77,7 +88,11 @@ public struct VerifyFailure: Error, Codable, Sendable, Equatable, CustomStringCo
     }
 
     public var description: String {
-        stderr.isEmpty ? message : message + "\nLast stderr lines:\n" + stderr.joined(separator: "\n")
+        guard !stderr.isEmpty else { return message }
+        // Why it stopped comes before where: the trace below it is for looking things up.
+        let reason = CrashReason.find(in: stderr)
+        let rest = stderr.filter { $0 != reason }
+        return message + (reason.map { "\nReason: \($0)" } ?? "") + (rest.isEmpty ? "" : "\nLast stderr lines:\n" + rest.joined(separator: "\n"))
     }
 }
 
@@ -119,9 +134,14 @@ public let testedCodexVersionPrefix = "0.172."
 /// `mcpServer/tool/call`. No model turn runs and `~/.codex` is never read.
 ///
 /// Only run trusted local servers: annotations are declarations, not sandboxing.
+///
+/// Starting Codex has its own budget, `startupTimeout`: it covers `initialize` and
+/// `thread/start`, during which Codex starts the server under test, and on a busy Mac that alone
+/// took 30 to 40 seconds. `progress` gets a line every ten seconds of that wait.
 public func verifyWithCodex(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
-    codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:]
+    startupTimeout: Duration = .seconds(180), codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:],
+    live: Bool = false, progress: (@Sendable (String) -> Void)? = nil
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -130,6 +150,7 @@ public func verifyWithCodex(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
         try home.writeCodexConfig(command: command)
     } catch {
@@ -137,7 +158,7 @@ public func verifyWithCodex(
     }
     var results = await CodexRun(
         codex: codex, home: home, path: path, command: command, cases: cases, repeatCount: repeatCount,
-        timeout: timeout
+        timeout: timeout, startupTimeout: startupTimeout, progress: progress
     ).run()
     cleanUp(home, &results)
     return results
@@ -148,7 +169,7 @@ public func verifyWithCodex(
 /// cannot drive. Results are labeled `.direct`; this never claims a Codex verification.
 public func verifyDirect(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30),
-    serverEnvironment: [String: String] = [:]
+    serverEnvironment: [String: String] = [:], live: Bool = false
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -156,6 +177,7 @@ public func verifyDirect(
     do {
         var created = try IsolatedHome.create(command: command)
         created.extra = serverEnvironment
+        if live { created.liveTemporary = liveSocketBase() }
         home = created
     } catch {
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
@@ -272,7 +294,7 @@ final class RPC: @unchecked Sendable {
 
     init(process: LineProcess, timeout: Duration, jsonrpc: Bool, answerServerRequests: Bool) {
         self.process = process
-        self.timeout = timeout
+        self.timeout = timeout * WaitScale.current
         self.jsonrpc = jsonrpc
         self.answerServerRequests = answerServerRequests
     }
@@ -287,7 +309,9 @@ final class RPC: @unchecked Sendable {
         do { try process.send(frame(["method": .string(method), "params": params])) } catch { throw .line(error) }
     }
 
-    func request(_ method: String, _ params: JSON) async throws(RPCError) -> [String: JSON] {
+    /// `timeout` replaces this client's own wait for the one request, scaled the same way.
+    func request(_ method: String, _ params: JSON, timeout override: Duration? = nil) async throws(RPCError) -> [String: JSON] {
+        let timeout = override.map { $0 * WaitScale.current } ?? self.timeout
         lastID += 1
         let id = lastID
         do {
@@ -348,9 +372,39 @@ struct Outcome {
     var warning: String?
 }
 
+/// The sentences of a tool result's text content, joined.
+func saidText(_ result: [String: JSON]) -> String {
+    (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
+        guard case .string(let text)? = item.objectValue?["text"] else { return nil }
+        return text
+    }.joined(separator: " ")
+}
+
+/// A case whose right answer is a tool error: the result must be an error whose code is
+/// `expected`, or whose sentence contains it (case and surrounding space ignored).
+func evaluateError(_ result: [String: JSON], expected: String) -> Outcome {
+    let said = saidText(result)
+    let isError = result["isError"].map { $0 != .null && $0 != .bool(false) } ?? false
+    guard isError else {
+        return Outcome(failure: VerifyFailure(.wrongValue, "Expected the tool error \"\(expected)\", and the tool answered with a result instead."))
+    }
+    let code = errorCode(result)
+    let actual = JSON.string(code.map { "\($0): \(said)" } ?? said)
+    let wanted = expected.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !wanted.isEmpty, code == wanted || said.range(of: wanted, options: .caseInsensitive) != nil {
+        return Outcome(actual: actual, source: "error")
+    }
+    return Outcome(actual: actual, source: "error", failure: VerifyFailure(
+        .wrongValue, "Expected the tool error \"\(expected)\". The tool's error was: \(code.map { "[\($0)] " } ?? "")\(String(said.prefix(300)))"))
+}
+
 /// Reads a `tools/call`-shaped result and compares it with the expectation.
-func evaluate(_ result: [String: JSON], expected: JSON) -> Outcome {
+func evaluate(_ result: [String: JSON], expected: JSON, expectedError: String? = nil) -> Outcome {
+    if let expectedError { return evaluateError(result, expected: expectedError) }
     if let flag = result["isError"], flag != .null, flag != .bool(false) {
+        if errorCode(result) == "app_not_running" {
+            return Outcome(failure: VerifyFailure(.appNotRunning, "The app is not running, and this tool answers only from the running app."))
+        }
         // The app wrote this text for the developer running the check, so show it, cut short.
         let said = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
             guard case .string(let text)? = item.objectValue?["text"] else { return nil }
@@ -468,7 +522,7 @@ struct CaseRunner {
                 break
             }
             times.append((clock.now - before).milliseconds)
-            let outcome = evaluate(result, expected: c.expected)
+            let outcome = evaluate(result, expected: c.expected, expectedError: c.expectedError)
             r.actual = outcome.actual
             r.actualSource = outcome.source
             if let warning = outcome.warning, !r.warnings.contains(warning) { r.warnings.append(warning) }
@@ -496,6 +550,8 @@ struct CodexRun {
     var cases: [VerifyCase]
     var repeatCount: Int
     var timeout: Duration
+    var startupTimeout: Duration = .seconds(180)
+    var progress: (@Sendable (String) -> Void)?
 
     func run() async -> [VerifyResult] {
         var runner = CaseRunner(
@@ -528,13 +584,14 @@ struct CodexRun {
         }
         let rpc = RPC(process: process, timeout: timeout, jsonrpc: false, answerServerRequests: false)
 
-        func failure(_ error: RPCError, during method: String, kind: VerifyFailure.Kind = .codexFailed) async
-            -> VerifyFailure
-        {
+        func failure(
+            _ error: RPCError, during method: String, kind: VerifyFailure.Kind = .codexFailed, budget: Duration? = nil
+        ) async -> VerifyFailure {
             if case .line(.timeout) = error {
                 await process.shutdown(grace: .zero)
+                let waited = Int(((budget ?? timeout) * WaitScale.current).seconds)
                 return VerifyFailure(
-                    .timeout, "Timed out after \(Int(timeout.seconds)) seconds during \(method). Check local Codex and server startup.",
+                    .timeout, "Timed out after \(waited) seconds during \(method). Check local Codex and server startup.",
                     stderr: process.stderrLines())
             }
             if case .line(.ended) = error { await process.shutdown(grace: .milliseconds(200)) }
@@ -553,17 +610,34 @@ struct CodexRun {
         var results: [VerifyResult]
         sessions: do {
             let threadID: String
+            // Which startup request is waiting, for the message when the budget runs out.
+            let phase = StartupPhase()
+            let ticker = progress.map { report in
+                Task {
+                    var waited = 0
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(10))
+                        guard !Task.isCancelled else { return }
+                        waited += 10
+                        report("Codex is still starting (\(phase.name), \(waited) s of at most \(Int((startupTimeout * WaitScale.current).seconds)) s).")
+                    }
+                }
+            }
+            defer { ticker?.cancel() }
             do {
                 _ = try await rpc.request(
                     "initialize",
-                    ["clientInfo": ["name": "ergon_verify", "version": "1"], "capabilities": ["experimentalApi": true]])
+                    ["clientInfo": ["name": "ergon_verify", "version": "1"], "capabilities": ["experimentalApi": true]],
+                    timeout: startupTimeout)
                 try rpc.notify("initialized")
+                phase.name = "thread/start, where Codex starts the app's server"
                 let started = try await rpc.request(
                     "thread/start",
                     [
                         "ephemeral": true, "cwd": .string(home.plain(home.root)),
                         "sandbox": "read-only", "baseInstructions": "Local tool verification only.",
-                    ])
+                    ], timeout: startupTimeout)
+                ticker?.cancel()
                 guard let id = started["thread"]?["id"]?.stringValue, !id.isEmpty else {
                     results = runner.failed(
                         cases, VerifyFailure(.codexFailed, "thread/start returned no thread id.", stderr: process.stderrLines()))
@@ -571,7 +645,8 @@ struct CodexRun {
                 }
                 threadID = id
             } catch {
-                results = runner.failed(cases, await failure(error, during: "Codex startup"))
+                ticker?.cancel()
+                results = runner.failed(cases, await failure(error, during: "Codex startup (\(phase.name))", budget: startupTimeout))
                 break sessions
             }
             runner.startupMs = (clock.now - start).milliseconds
@@ -754,4 +829,41 @@ struct DirectRun {
         await process.shutdown()
         return results
     }
+}
+
+/// ERGON_TIMEOUT_SCALE multiplies every wait for a server's answer. Unset, the waits are as
+/// written. CI sets it: a hosted runner with three cores that builds and tests at once can take
+/// longer to start a process than a developer's Mac takes for the whole check.
+enum WaitScale {
+    static var current: Int {
+        guard let text = ProcessInfo.processInfo.environment["ERGON_TIMEOUT_SCALE"], let scale = Int(text), (1...20).contains(scale) else { return 1 }
+        return scale
+    }
+}
+
+/// The line of a process's standard error that says why it stopped.
+enum CrashReason {
+    static let marks = ["Fatal error:", "*** Terminating app due to uncaught exception", "Precondition failed:", "Assertion failed:",
+                        "Thread 1: Fatal error", "terminating with uncaught exception", "Swift runtime failure:", "dyld[", "Could not cast value"]
+
+    static func find(in lines: [String]) -> String? {
+        lines.first { line in marks.contains { line.contains($0) } }.map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+}
+
+/// The startup request a Codex run is waiting on, read by its progress lines.
+final class StartupPhase: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = "initialize"
+    var name: String {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
+    }
+}
+
+/// The folder a running app's live socket folder is under: ERGON_SOCKET_DIR when a test run
+/// moved it, else this user's temporary folder. The app's `mcp` entry gets it as TMPDIR, which
+/// puts an entry built before ERGON_SOCKET_DIR existed in the same place.
+public func liveSocketBase(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
+    environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
 }

@@ -2,12 +2,15 @@ import Foundation
 
 /// A result whose JSON representation can be described before running the action.
 public protocol ActionOutput: Encodable, Sendable {
+    /// The JSON Schema of the encoded value, published as the tool's output schema.
     static var actionOutputSchema: JSONValue { get }
 }
 
 /// One required field. Decoding must be pure and reject values outside the advertised schema.
 public protocol ActionInput: ActionOutput {
+    /// What kind of argument this type is, published in the tool's input schema.
     static var actionInputSchema: ErgonSchema { get }
+    /// The value for an argument a client sent, or nil when it is not one this type accepts.
     static func decodeActionInput(_ value: JSONValue) -> Self?
 }
 
@@ -102,14 +105,17 @@ extension Array: ActionInput where Element: ActionInput {
 public struct OutputField: Sendable, Equatable {
     /// The encoded key. With custom `CodingKeys`, use the coded name.
     public let name: String
+    /// The JSON Schema of the field's value.
     public let schema: JSONValue
     /// Optional fields may be missing or `null`. `JSONEncoder` omits `nil`.
     public let isOptional: Bool
 
+    /// A field that is always present.
     public static func required<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
         Self(name: name, schema: type.actionOutputSchema, isOptional: false)
     }
 
+    /// A field that may be missing or `null`.
     public static func optional<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
         Self(name: name, schema: nullable(type.actionOutputSchema), isOptional: true)
     }
@@ -140,10 +146,12 @@ public struct OutputField: Sendable, Equatable {
 /// }
 /// ```
 public protocol ActionOutputObject: ActionOutput {
+    /// The fields of the encoded object, by their coded names.
     static var actionOutputFields: [OutputField] { get }
 }
 
 extension ActionOutputObject {
+    /// An object schema made from ``actionOutputFields``. You do not write this yourself.
     public static var actionOutputSchema: JSONValue {
         let fields = actionOutputFields
         return .object([
@@ -163,6 +171,7 @@ extension DynamicTool {
         action(name, description, [], decode: { _ in () }, run: { _ in try await run() })
     }
 
+    /// A read with one argument, named `argument` in the schema.
     public static func read<Input: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, argument: String,
         run: @escaping @Sendable (Input) async throws -> Output
@@ -170,6 +179,7 @@ extension DynamicTool {
         action(name, description, [field(argument, Input.self)], decode: { try $0.value(argument) }, run: run)
     }
 
+    /// A read with two arguments, named by `arguments` in that order.
     public static func read<A: ActionInput, B: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, arguments: (String, String),
         run: @escaping @Sendable (A, B) async throws -> Output
@@ -188,6 +198,8 @@ extension DynamicTool {
         action(name, description, [], decode: { _ in () }, preview: { _ in preview() }, run: { _ in try await run() })
     }
 
+    /// A write with one argument. The preview is pure; the handler runs only after approval and
+    /// must throw only if nothing was changed.
     public static func approvalRequired<Input: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview,
         run: @escaping @Sendable (Input) async throws -> Output
@@ -197,6 +209,8 @@ extension DynamicTool {
             preview: preview, run: run)
     }
 
+    /// A write with two arguments. The preview is pure; the handler runs only after approval and
+    /// must throw only if nothing was changed.
     public static func approvalRequired<A: ActionInput, B: ActionInput, Output: ActionOutput>(
         _ name: String, description: String, arguments: (String, String),
         preview: @escaping @Sendable (A, B) -> ActionPreview,

@@ -40,6 +40,49 @@ local tools can see; nothing was sent to Apple.
 Gatekeeper accepts only a Developer ID signature that Apple notarized, and an ad hoc signature has
 no identity. It printed no `source=` line for these builds.
 
+## Deployment targets and Swift language modes
+
+The ergon package declares `platforms: [.iOS(.v17), .macOS(.v13)]`. ErgonAccess is marked
+`@available(macOS 14, *)`. An app whose deployment
+target is lower cannot link ErgonMCP: SwiftPM refuses the dependency, and Xcode refuses the
+product. `ergon add` checks this before it writes anything, for an Xcode target
+(`MACOSX_DEPLOYMENT_TARGET`) and for a SwiftPM package (`platforms` in Package.swift; none
+declared means macOS 10.13), and prints the minimum.
+
+What raises each module's floor, found by building every module with `platforms` set to macOS 13:
+
+| Module | Lowest macOS that builds | What needs more |
+|---|---|---|
+| ErgonCore | 13 | nothing |
+| ErgonMCP (what `ergon add` links) | 13 with one `#available` | `NSApp.activate()` in the approval panel is macOS 14; macOS 13 has `activate(ignoringOtherApps:)`, which does the same here |
+| ErgonClient | 13 | nothing |
+| ErgonAccess (the settings pane) | 14, marked `@available(macOS 14, *)` so the package builds for 13 | `@Observable` (Observation) is macOS 14 |
+| Ergon, ErgonTools, ErgonUI | 13 for the core; everything that drives FoundationModels is already marked available from macOS 26 | FoundationModels |
+
+What runs, checked by `scripts/deployment-check.sh` (in the Tools CI job, at macOS 13). Each run does
+`ergon add` with a read and a write, builds with the real ErgonMCP, fails on any warning in a
+generated file, and runs `ergon verify --direct` and `ergon verify --writes` on the binary. The
+write is not approved: with the app closed it is refused, so no approval UI is shown.
+
+| Deployment target | Shape | Swift 5 mode | Swift 6 mode, complete concurrency checking |
+|---|---|---|---|
+| macOS 14 | SwiftPM package | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 14 | Xcode project (XcodeGen) | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 13 | SwiftPM package | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 13 | Xcode project (XcodeGen) | Builds, no warning, verified | Builds, no warning, verified |
+| macOS 12 | either | `ergon add` refuses: "declares macOS 12 ..., and ErgonMCP needs macOS 13.0" | same |
+
+The Desk live fixture (every live receiver kind, `--show-changes`, pinned context) also builds in
+both language modes with no warning in a generated file, and passes its self-test.
+
+All runs were on macOS 27.2. A build for an older deployment target was not run on an older macOS.
+
+In short, for an app that deploys to macOS 13:
+
+- ErgonMCP, the live socket, approvals and receipts work.
+- The access pane (ErgonAccess) needs macOS 14. Show it inside `if #available(macOS 14, *)`. `ergon add` says so when the app deploys below macOS 14.
+- macOS 13 support was built and verified on macOS 27.2 only. It has not been run on a real macOS 13 machine.
+
 ## What was wrong and is fixed
 
 - **Socket path longer than `sun_path`.** `sun_path` holds 104 bytes. A container path is longer:
@@ -51,7 +94,8 @@ no identity. It printed no `source=` line for these builds.
 - **`ergon catalog register` for a sandboxed app.** The app may not write the shared catalog, even
   when the caller sets `ERGON_CATALOG_DIR`: it reads the variable and is denied
   (`NSCocoaErrorDomain Code=513`). `register` now sets `ERGON_CATALOG_PRINT=1`; the app prints its
-  entry and `ergon` writes it, byte for byte. An app built with an older Ergon still writes its own.
+  entry and `ergon` writes it, byte for byte, once the entry's command starts that same binary
+  (symlinks resolved); an entry for another program is refused and nothing is written. An app built with an older Ergon still writes its own.
 - **Where a sandboxed app registers on its own.** On a normal launch it writes its entry inside its
   container, `~/Library/Containers/<id>/Data/Library/Application Support/Ergon/Catalog/apps`, which
   no client reads. Register it with `ergon catalog register` after each install.

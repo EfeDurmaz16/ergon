@@ -59,6 +59,9 @@ public struct DoctorInputs: Sendable {
     /// Where apps put their live socket folder: the process temporary directory.
     public var temporaryDirectory: String
     public var userID: UInt32
+    /// The account's own home folder, where macOS keeps sandbox containers. It is not $HOME:
+    /// a shell that sets HOME elsewhere does not move the containers. nil means the same as HOME.
+    public var accountHome: String?
     /// Runs a program with a hard timeout. Injected so tests never start real tools.
     public var run: @Sendable (_ executable: String, _ arguments: [String], _ environment: [String: String]) -> ProcessOutput?
     /// Whether this Mac can ask for Touch ID or the account password. nil means it was not asked.
@@ -92,6 +95,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_paused", "catalog_empty",
+        "deployment_below_pane",
     ] + xcodeIDs + policyIDs + markIDs + shippingIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
@@ -179,6 +183,7 @@ public enum Doctor {
             }
 
             findings += checkDependency(workspace, manifest: manifest)
+            findings += checkDeployment(workspace, manifest: manifest)
             findings += checkXcode(workspace, manifest: manifest)
 
             // Built app.
@@ -229,6 +234,16 @@ public enum Doctor {
 
     /// `<binary> mcp --check` prints one `tool<TAB>read|write` line per tool and exits 65 when
     /// a check the manifest asks for is missing from the app.
+    /// An app that deploys below macOS 14 can use ErgonMCP, but not the access pane as it is.
+    static func checkDeployment(_ workspace: Workspace, manifest: ErgonManifest) -> [Finding] {
+        let notes = workspace.deploymentNotes(manifest)
+        guard !notes.isEmpty else { return [] }
+        return [Finding("deployment_below_pane", .warning, "deployment target",
+                        "The access pane needs macOS 14; show it inside if #available(macOS 14, *). "
+                            + "macOS 13 support was built and verified on macOS 27.2 only.",
+                        fix: "Wrap the pane where you show it: if #available(macOS 14, *) { ErgonAccessView(...) }")]
+    }
+
     private static func checkBuiltApp(_ binary: String, manifest: ErgonManifest, inputs: DoctorInputs) -> [Finding] {
         guard let output = inputs.run(binary, ["mcp", "--check"], ["ERGON_LOCAL": "1"]) else {
             return [Finding("mcp_check_timeout", .failure, "mcp --check", "\(binary) mcp --check did not finish.",
@@ -338,7 +353,7 @@ public enum Doctor {
         case .commandChanged:
             findings.append(Finding("catalog_command_changed", .warning, "catalog",
                                     "\(status.entry.id) registered again from another path, so its grant no longer applies.",
-                                    fix: "ergon catalog allow \(status.entry.id)"))
+                                    fix: "ergon catalog accept \(status.entry.id)"))
         }
         return findings
     }
@@ -355,10 +370,13 @@ public enum Doctor {
                 return Finding("client_config_invalid", .failure, subject, describe(error),
                                fix: "Fix the file by hand. ergon connect will not edit a file it cannot read.")
             }
-            let mine = servers.values.filter { $0.isCatalog || $0.name == appName || (binary != nil && $0.command == binary) }
+            // Only entries of the form ergon connect writes. A server of the user's own that
+            // happens to carry the app's name (run through npx, say) is not judged or repaired.
+            let mine = servers.values.filter { $0.isErgons && ($0.isCatalog || $0.name == appName || (binary != nil && $0.command == binary)) }
                 .sorted { $0.name < $1.name }
             guard !mine.isEmpty else {
-                return Finding("client_entry_missing", .warning, subject, "No Ergon entry.", fix: "ergon connect \(client.rawValue)")
+                let taken = appName.flatMap { servers[$0] }.map { " A server named \"\($0.name)\" is there, but Ergon did not write it, so it is left alone." } ?? ""
+                return Finding("client_entry_missing", .warning, subject, "No Ergon entry.\(taken)", fix: "ergon connect \(client.rawValue)")
             }
             if let broken = mine.first(where: { !FileManager.default.isExecutableFile(atPath: $0.command) }) {
                 return Finding("client_entry_broken", .failure, subject,

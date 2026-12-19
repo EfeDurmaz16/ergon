@@ -88,6 +88,11 @@ extension ServiceDescriptor {
         guard let baseURL = URL(string: rawURL) else {
             throw DescriptorError("baseURL", "'\(rawURL)' is not a URL")
         }
+        // A descriptor is data and may come from anywhere. It never points at plain HTTP, where
+        // arguments and secrets would be readable on the way, except at a server on this Mac.
+        guard ServiceDescriptor.isSafeBase(baseURL) else {
+            throw DescriptorError("baseURL", "'\(rawURL)' must be an https URL with no user name or password")
+        }
         let operations = try cursor.child("operations").array().map(ServiceOperation.init(cursor:))
         guard !operations.isEmpty else {
             throw DescriptorError("operations", "a service with no operations is not a service")
@@ -97,6 +102,8 @@ extension ServiceDescriptor {
                   authentication: try ServiceAuthentication(cursor: cursor.child("auth")),
                   headers: try cursor.child("headers").stringMap(),
                   operations: operations)
+        // Read from data, so a secret it names must be bound to this host (see `HTTPExecutor`).
+        self.isLoaded = true
     }
 }
 

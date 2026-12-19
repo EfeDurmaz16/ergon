@@ -16,24 +16,36 @@ public actor CatalogServer {
     public static let serverName = "ergon-catalog"
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
-    private let store: CatalogStore
+    let store: CatalogStore
     private let environment: [String: String]
-    private let notify: @Sendable (String) -> Void
+    let notify: @Sendable (String) -> Void
     private let log: @Sendable (String) -> Void
     func logLine(_ line: String) { log(line) }
     private let callTimeout: Duration
     private var processes: [String: AppProcess] = [:]
     private var starting: [String: Task<AppProcess, Error>] = [:]
-    private var initialized = false
+    var initialized = false
     private var fingerprint: Data
-    /// `clientInfo.name` from `initialize`, which selects per-client grants.
-    private(set) var clientName: String?
+    /// `clientInfo.name` from `initialize`, which selects per-client grants for 2025-11-25.
+    private var legacyClientName: String?
+    /// The client this request is for: on 2026-07-28 the `clientInfo.name` of the request
+    /// itself, on 2025-11-25 the name from `initialize`.
+    var clientName: String? {
+        if let modern = ModernRequest.current { return modern.clientName }
+        return legacyClientName
+    }
+    /// Open `subscriptions/listen` streams, 2026-07-28 only. See Modern.swift.
+    var subscriptions: [Subscription] = []
     /// Executables of allowed apps that are open, from the last check.
     private var open: Set<String> = []
     private let openExecutables: @Sendable () -> Set<String>
     private let launcher: @Sendable (LaunchTarget) async throws -> Void
     private let socketReady: @Sendable (_ socket: String) -> Bool
     private let launchTimeout: Duration
+    /// Set by `ergon catalog mcp --lazy` or `--eager`; nil follows `exposure` in allowed.json.
+    let forcedExposure: Exposure?
+    /// Lazy mode: apps whose tools this session lists, in the order they were activated.
+    var active: [String] = []
 
     /// - Parameters:
     ///   - environment: passed to every app process. The catalog's own caller decides it.
@@ -49,8 +61,10 @@ public actor CatalogServer {
         openExecutables: @escaping @Sendable () -> Set<String> = RunningApps.openExecutables,
         launcher: @escaping @Sendable (LaunchTarget) async throws -> Void = AppLauncher.open,
         socketReady: @escaping @Sendable (String) -> Bool = AppLauncher.socketAccepts,
-        launchTimeout: Duration = .seconds(30)
+        launchTimeout: Duration = .seconds(30),
+        exposure: Exposure? = nil
     ) {
+        self.forcedExposure = exposure
         self.openExecutables = openExecutables
         self.launcher = launcher
         self.socketReady = socketReady
@@ -70,6 +84,11 @@ public actor CatalogServer {
 
     /// One JSON-RPC line in, at most one line out.
     public func handle(_ line: String) async -> String? {
+        await modernHandle(line)
+    }
+
+    /// One request of 2025-11-25, or one of 2026-07-28 once Modern.swift checked its `_meta`.
+    func respond(_ line: String) async -> String? {
         guard let message = try? JSON.parse(line), let fields = message.objectValue else {
             return Self.failure(.null, -32700, "Parse error")
         }
@@ -78,13 +97,32 @@ public actor CatalogServer {
         }
         guard let id = fields["id"] else {
             if method == "notifications/initialized" { initialized = true }
+            if method == "notifications/cancelled", let request = fields["params"]?["requestId"] { endSubscription(request) }
             return nil
         }
         let params = fields["params"]?.objectValue ?? [:]
+        let modern = ModernRequest.current != nil
+        switch method {
+        case "server/discover" where modern:
+            return Self.success(id, [
+                "supportedVersions": .array(Self.modernVersions.map(JSON.string)),
+                "capabilities": ["tools": ["listChanged": true], "resources": ["listChanged": true]],
+                "instructions": .string(Self.instructions),
+            ])
+        case "subscriptions/listen" where modern:
+            return listen(id: id, params: params)
+        case "initialize" where !modern, "ping" where !modern:
+            break
+        case "initialize", "ping":
+            // 2026-07-28 removed both.
+            return Self.failure(id, -32601, "Method not found")
+        default:
+            break
+        }
         switch method {
         case "initialize":
             let requested = params["protocolVersion"]?.stringValue ?? ""
-            clientName = params["clientInfo"]?["name"]?.stringValue
+            legacyClientName = params["clientInfo"]?["name"]?.stringValue
             log("ergon catalog: client \(clientName.map { "\"\($0)\"" } ?? "without a name") connected.")
             return Self.success(
                 id,
@@ -92,12 +130,7 @@ public actor CatalogServer {
                     "protocolVersion": .string(Self.versions.contains(requested) ? requested : Self.versions[0]),
                     "capabilities": ["tools": ["listChanged": true], "resources": ["listChanged": true]],
                     "serverInfo": ["name": .string(Self.serverName), "version": "0.1.0"],
-                    "instructions": .string("""
-                        Actions of local Mac apps the user allowed with `ergon catalog allow`. Each tool is named \
-                        <app>__<tool>. Each app checks its own inputs and asks the user in the app before any write. \
-                        `\(Self.appsTool)` lists the apps and whether each is open. Resources are \
-                        `ergon://<app>/...`, such as an app's `about` page; reading one never opens or changes the app.
-                        """),
+                    "instructions": .string(Self.instructions),
                 ])
         case "ping":
             return Self.success(id, [:])
@@ -119,6 +152,13 @@ public actor CatalogServer {
         }
     }
 
+    static let instructions = """
+        Actions of local Mac apps the user allowed with `ergon catalog allow`. Each tool is named \
+        <app>__<tool>. Each app checks its own inputs and asks the user in the app before any write. \
+        `\(appsTool)` lists the apps and whether each is open. Resources are \
+        `ergon://<app>/...`, such as an app's `about` page; reading one never opens or changes the app.
+        """
+
     // MARK: - Listing
 
     private func allowedApps() -> [AllowedApp] {
@@ -138,29 +178,42 @@ public actor CatalogServer {
     /// Each allowed app's allowed tools, renamed. An app that fails to start is left out and
     /// logged, so one broken app does not hide the others.
     private func listTools() async -> [JSON] {
-        var listed: [JSON] = [Self.appsDescriptor]
-        for app in allowedApps() {
-            guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
-                log("ergon catalog: \(app.id) left out of the list. \(app.command[0]) is gone.")
-                continue
-            }
-            do {
-                let tools = try await process(for: app).listTools()
-                for (name, descriptor) in tools.sorted(by: { $0.key < $1.key }) {
-                    guard let effect = app.tools[name], Self.effect(of: descriptor) == effect,
-                        let exposed = CatalogName.compose(app: app.id, tool: name),
-                        case .object(var fields) = descriptor
-                    else { continue }
-                    fields["name"] = .string(exposed)
-                    fields["description"] = .string("[\(app.name)] " + (fields["description"]?.stringValue ?? ""))
-                    fields["title"] = nil
-                    listed.append(.object(fields))
-                }
-            } catch {
-                log("ergon catalog: \(app.id) left out of the list. \(error)")
-            }
+        let lazy = exposure() == .lazy
+        var listed: [JSON] = lazy ? [Self.appsDescriptor, Self.searchDescriptor, Self.activateDescriptor] : [Self.appsDescriptor]
+        // 2026-07-28 forbids a list that changes as a side effect of other requests, so there a
+        // lazy list is always the three catalog tools. See Modern.swift.
+        let modern = ModernRequest.current != nil
+        for app in allowedApps() where !lazy || (!modern && active.contains(app.id)) {
+            listed += await descriptors(of: app)
         }
         return listed
+    }
+
+    /// One allowed app's allowed tools as listed: renamed, described with the app's name.
+    /// Empty, and logged, when the app is gone or does not start.
+    func descriptors(of app: AllowedApp) async -> [JSON] {
+        guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
+            log("ergon catalog: \(app.id) left out of the list. \(app.command[0]) is gone.")
+            return []
+        }
+        do {
+            var listed: [JSON] = []
+            let tools = try await process(for: app).listTools()
+            for (name, descriptor) in tools.sorted(by: { $0.key < $1.key }) {
+                guard let effect = app.tools[name], Self.effect(of: descriptor) == effect,
+                    let exposed = CatalogName.compose(app: app.id, tool: name),
+                    case .object(var fields) = descriptor
+                else { continue }
+                fields["name"] = .string(exposed)
+                fields["description"] = .string("[\(app.name)] " + (fields["description"]?.stringValue ?? ""))
+                fields["title"] = nil
+                listed.append(.object(fields))
+            }
+            return listed
+        } catch {
+            log("ergon catalog: \(app.id) left out of the list. \(error)")
+            return []
+        }
     }
 
     static func effect(of descriptor: JSON) -> Effect {
@@ -171,6 +224,10 @@ public actor CatalogServer {
 
     private func call(id: JSON, params: [String: JSON]) async -> String {
         if params["name"]?.stringValue == Self.appsTool { return await appsResult(id) }
+        if exposure() == .lazy {
+            if params["name"]?.stringValue == Self.searchTool { return search(id, params["arguments"]) }
+            if params["name"]?.stringValue == Self.activateTool { return await activate(id, params["arguments"]) }
+        }
         guard let exposed = params["name"]?.stringValue, let (appID, tool) = CatalogName.parse(exposed) else {
             return Self.unknownTool(id)
         }
@@ -181,6 +238,8 @@ public actor CatalogServer {
         }
         let arguments = params["arguments"] ?? .object([:])
         guard case .object = arguments else { return Self.failure(id, -32602, "Expected an arguments object") }
+        // Lazy mode lists fewer tools; it never refuses a granted one. Calling it activates its app.
+        if exposure() == .lazy { activateApps([app.id]) }
         guard FileManager.default.isExecutableFile(atPath: app.command[0]) else {
             return Self.toolError(
                 id,
@@ -205,8 +264,22 @@ public actor CatalogServer {
             var forwarded: [String: JSON] = ["name": .string(tool), "arguments": arguments]
             // The one client field an app acts on: the name a client gives one write, so its retry
             // is the same operation. Nothing else from the client's `_meta` is passed on.
-            if let key = params["_meta"]?[Self.idempotencyKeyField] {
-                forwarded["_meta"] = [Self.idempotencyKeyField: key]
+            // Only Ergon's own call fields reach the app: the idempotency key and the correlation id.
+            var meta: [String: JSON] = [:]
+            for field in [Self.idempotencyKeyField, Self.correlationField] {
+                if let value = params["_meta"]?[field] { meta[field] = value }
+            }
+            if !meta.isEmpty {
+                forwarded["_meta"] = .object(meta)
+            }
+            // Opening the app and starting its `mcp` can take most of a minute. The user may have
+            // paused, revoked or narrowed the grant meanwhile, so it is checked again right before
+            // the call leaves: the grant as it is now decides, not the one read at the start.
+            let current: [AllowedApp]
+            do { current = try allowedAppsOrError() } catch { return Self.allowlistUnreadable(id, error) }
+            guard let now = current.first(where: { $0.id == appID }), now.tools[tool] == effect, now.command == app.command else {
+                log("ergon catalog: \(exposed) was not sent. Its grant changed while \(app.name) was starting.")
+                return refusal(id, appID: appID, tool: tool)
             }
             let reply = try await process.request("tools/call", .object(forwarded), timeout: callTimeout)
             if case .object(let result)? = reply["result"] { return Self.success(id, result) }
@@ -261,7 +334,7 @@ public actor CatalogServer {
             let command = entries.first { $0.id == appID }?.command.joined(separator: " ") ?? ""
             return Self.refused(
                 id, ErrorCode.commandChanged,
-                "\(appID) registered again from another place (\(command)), so its grant no longer applies. Nothing ran. Run `ergon catalog allow \(appID)` to allow this copy.")
+                "\(appID) registered again from another place (\(command)), so its grant no longer applies. Nothing ran. Run `ergon catalog accept \(appID)` to allow this copy with the same grants.")
         case .effectChanged:
             let now = entries.first { $0.id == appID }?.tools.first { $0.name == tool }?.effect.rawValue ?? "write"
             return Self.refused(
@@ -307,6 +380,8 @@ public actor CatalogServer {
     public static let appsTool = "ergon_apps"
     /// Same field as `MCPServer.idempotencyKeyField` in ErgonMCP.
     static let idempotencyKeyField = "dev.ergon/idempotencyKey"
+    /// Same field as `MCPServer.correlationField` in ErgonMCP.
+    static let correlationField = "dev.ergon/correlationId"
 
     /// The name an app is given for a client that reaches it through the catalog.
     public static func relayedName(_ client: String?) -> String { AppProcess.relayedName(client) }
@@ -335,6 +410,7 @@ public actor CatalogServer {
                             "id": ["type": "string"], "name": ["type": "string"],
                             "tools": ["type": "integer"], "running": ["type": "boolean"],
                             "installed": ["type": "boolean"],
+                            "active": ["type": "boolean"],
                             "writes": ["type": "array", "items": ["type": "string"]],
                             "writesWhenClosed": ["type": "string", "enum": ["fail", "open", "run", "none"]],
                         ],
@@ -357,17 +433,20 @@ public actor CatalogServer {
             return Self.toolError(id, Self.allowlistText(error), code: ErrorCode.allowlistUnreadable)
         }
         let openNow = openExecutables()
+        let lazy = exposure() == .lazy
         let apps: [JSON] = allowed.map { app in
             let writes = app.tools.filter { $0.value == .write }.keys.sorted().compactMap {
                 CatalogName.compose(app: app.id, tool: $0)
             }
             let whenClosed = Self.writesWhenClosed(app)
-            return [
+            var fields: [String: JSON] = [
                 "id": .string(app.id), "name": .string(app.name), "tools": .integer(Int64(app.tools.count)),
                 "running": .bool(openNow.contains(RunningApps.resolved(app.command[0]))),
                 "writes": .array(writes.map(JSON.string)), "writesWhenClosed": .string(whenClosed),
                 "installed": .bool(FileManager.default.isExecutableFile(atPath: app.command[0])),
             ]
+            if lazy, ModernRequest.current == nil { fields["active"] = .bool(active.contains(app.id)) }
+            return .object(fields)
         }
         let value = JSON.array(apps)
         return Self.success(
@@ -402,9 +481,11 @@ public actor CatalogServer {
             notify(Self.encode(["jsonrpc": "2.0", "method": "notifications/tools/list_changed"]))
             notify(Self.encode(["jsonrpc": "2.0", "method": "notifications/resources/list_changed"]))
         }
+        notifySubscribers(tools: true, resources: true)
     }
 
     public func shutdown() async {
+        closeSubscriptions()
         for process in processes.values { await process.stop() }
         processes = [:]
     }
@@ -475,6 +556,7 @@ public actor CatalogServer {
         /// Nothing ran.
         public static let effectChanged = "effect_changed"
         public static let appPaused = "app_paused"
+        public static let unknownApp = "unknown_app"
         /// `resources/read` of an address this client cannot reach: not `ergon://<app>/...`, an app
         /// it may not use, or a resource the app does not list. JSON-RPC error `-32002`. Nothing ran.
         public static let unknownResource = "unknown_resource"
@@ -486,10 +568,10 @@ public actor CatalogServer {
 
 extension CatalogServer {
     /// Serves stdin and stdout until stdin closes.
-    public static func serve(store: CatalogStore, environment: [String: String]) async {
+    public static func serve(store: CatalogStore, environment: [String: String], exposure: Exposure? = nil) async {
         signal(SIGPIPE, SIG_IGN)
         let output = LineOutput()
-        let server = CatalogServer(store: store, environment: environment, notify: { output.write($0) })
+        let server = CatalogServer(store: store, environment: environment, notify: { output.write($0) }, exposure: exposure)
         let poll = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))

@@ -2,7 +2,27 @@
 
 `ErgonAccessView` is a SwiftUI settings pane for the person who uses your app. They never install the `ergon` CLI, so this is where they see what AI clients can reach in your app and where they turn it off.
 
-It needs macOS 14 and no model. It is in the `ErgonAccess` library.
+It needs macOS 14 and no model; in an app that deploys to macOS 13, use `ErgonAccessPane` (next section), which makes that check for you. It is in the `ErgonAccess` library.
+
+## An app that also runs on macOS 13
+
+Ergon itself runs on macOS 13. The pane does not: `ErgonAccessView` is marked `@available(macOS 14, *)`, so an app with a macOS 13 deployment target cannot name it without a check. Use `ErgonAccessPane` with the same arguments:
+
+```swift
+Settings {
+    ErgonAccessPane(
+        name: "Timesheet", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes)
+}
+```
+
+| macOS | What `ErgonAccessPane` shows |
+|---|---|
+| 14 and later | `ErgonAccessView`: everything on this page |
+| 13 | A short note (below): the switches and the history need macOS 14, an AI app can reach the app only if the user added it, a change still asks first, and removing the app from the AI app turns it off |
+
+On macOS 13 there are no switches and no history in the app. Everything else is the same: reads answer, a write asks in the app, and receipts are written, so `ergon log` shows the history from Terminal. ![What the pane shows on macOS 13: a heading and three sentences](images/access-macos13.png)
+
+The [first-run explainer](first-run.md) works on macOS 13 as it is.
 
 The pictures on this page are drawn from the code by `scripts/render-doc-images.sh`, off screen. Run it after changing the pane.
 

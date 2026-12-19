@@ -39,6 +39,37 @@ public enum CatalogAbout {
         return false
     }
 
+    /// App text made safe for one line of a page the catalog writes in its own voice: every line
+    /// break and control character becomes a space, runs of spaces become one, and the markdown
+    /// markers that start a heading, list item, quote or numbered item are escaped, so the text
+    /// can neither start a line of its own nor make one look like the catalog's.
+    static func inline(_ text: String) -> String {
+        var folded = ""
+        var space = false
+        for scalar in text.unicodeScalars {
+            let breaks = CharacterSet.newlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar)
+                || CharacterSet.whitespaces.contains(scalar)
+            if breaks {
+                space = !folded.isEmpty
+                continue
+            }
+            if space { folded.append(" ") }
+            space = false
+            folded.unicodeScalars.append(scalar)
+        }
+        var out = ""
+        for character in folded {
+            if "\\#".contains(character) { out.append("\\") }
+            out.append(character)
+        }
+        // A leading quote, list or numbered-item marker: `> `, `- `, `* `, `+ `, `1. `.
+        if let first = out.first, ">-*+".contains(first) { out = "\\" + out }
+        if let dot = out.firstIndex(of: "."), dot != out.startIndex, out[..<dot].allSatisfy(\.isNumber) {
+            out.insert("\\", at: dot)
+        }
+        return out
+    }
+
     /// The page for one client.
     /// - Parameters:
     ///   - descriptors: the app's own `tools/list`, by tool name.
@@ -54,15 +85,17 @@ public enum CatalogAbout {
         let hidden = Set(descriptors.keys).subtracting(served.keys)
         func mentionsHidden(_ text: String) -> Bool { hidden.contains { names(text, $0) } }
 
+        // Every piece of app text goes through `inline`, so only the catalog starts a line.
+        let appName = inline(appName)
         var out = ["# \(appName)", ""]
         if let summary = summary(fromAppPage: appPage), !mentionsHidden(summary) {
-            out += [summary, ""]
+            out += [inline(summary), ""]
         }
         out += ["## What this client can do through the Ergon catalog", ""]
         func item(_ name: String) -> String {
             let exposed = CatalogName.compose(app: appID, tool: name) ?? name
             let description = descriptors[name]?["description"]?.stringValue ?? ""
-            let shown = description.isEmpty || mentionsHidden(description) ? "" : ": " + description
+            let shown = description.isEmpty || mentionsHidden(description) ? "" : ": " + inline(description)
             return "- `\(exposed)`\(shown)"
         }
         let reads = served.filter { $0.value == .read }.keys.sorted()

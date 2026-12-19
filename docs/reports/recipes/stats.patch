@@ -1,0 +1,72 @@
+diff --git a/Stats/AppDelegate.swift b/Stats/AppDelegate.swift
+old mode 100755
+new mode 100644
+index e56d36d..6a9365c
+--- a/Stats/AppDelegate.swift
++++ b/Stats/AppDelegate.swift
+@@ -36,7 +36,6 @@ var modules: [Module] = [
+     Remote()
+ ]
+ 
+-@main
+ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+     internal var settingsWindow: SettingsWindow?
+     internal var updateWindow: UpdateWindow?
+@@ -231,3 +230,57 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
+         completionHandler()
+     }
+ }
++
++// MARK: - What an AI client may ask Stats (bound with `ergon add`)
++
++/// Reads of the running app's modules, for Ergon. Each one answers from objects the app already keeps.
++enum StatsAnswers {
++    struct Usage: Codable {
++        var cpuPercent: Double
++        var memoryPercent: Double
++    }
++
++    struct ProcessUsage: Codable {
++        var pid: Int
++        var name: String
++        var cpuPercent: Double
++    }
++
++    struct ModuleState: Codable {
++        var name: String
++        var enabled: Bool
++    }
++
++    struct NoValueYet: Error, CustomStringConvertible {
++        var description: String { "Stats has not measured this yet. Turn the module on, wait a second and ask again." }
++    }
++
++    /// CPU and memory use right now, in percent, as the menu bar shows them.
++    static func usageNow() throws -> Usage {
++        guard let cpu = DB.shared.findOne(CPU_Load.self, key: "CPU@LoadReader"),
++              let memory = DB.shared.findOne(RAM_Usage.self, key: "RAM@UsageReader") else { throw NoValueYet() }
++        return Usage(cpuPercent: (cpu.totalUsage * 1000).rounded() / 10, memoryPercent: (memory.usage * 1000).rounded() / 10)
++    }
++
++    /// The processes that use the most CPU right now, highest first.
++    static func topProcesses() throws -> [ProcessUsage] {
++        guard let list = DB.shared.findOne([TopProcess].self, key: "CPU@ProcessReader") else { throw NoValueYet() }
++        return list.map { ProcessUsage(pid: $0.pid, name: $0.name, cpuPercent: $0.usage) }
++    }
++
++    /// Every module of Stats and whether it is turned on.
++    static func moduleStates() -> [ModuleState] {
++        modules.map { ModuleState(name: $0.name, enabled: $0.enabled) }
++    }
++
++    struct UnknownModule: Error, CustomStringConvertible {
++        var description: String { "Stats has no module with that name. Ask for the module states to see the names." }
++    }
++
++    /// Turns one module of Stats on or off, the same way the switch in Settings does.
++    static func setModule(name: String, enabled: Bool) throws -> ModuleState {
++        guard let module = modules.first(where: { $0.name == name }) else { throw UnknownModule() }
++        NotificationCenter.default.post(name: .toggleModule, object: nil, userInfo: ["module": module.name, "state": enabled])
++        return ModuleState(name: module.name, enabled: enabled)
++    }
++}

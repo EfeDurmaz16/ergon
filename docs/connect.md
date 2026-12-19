@@ -21,6 +21,16 @@ call as JSON, and repeats. A first call whose answer differs between two runs is
 example, because `ergon verify` could never match it. `--no-catalog` stops after verify. Running
 it again on a project that already has tools keeps them and goes on from where it stopped.
 
+`--yes` runs a first call with nobody watching, so it picks only a function that plainly reads
+the app's own data. It leaves alone a candidate with a sign of changing something, one that runs
+on a live object, one that belongs to a type that drives the app or the system (a delegate,
+controller, manager, window, hotkey and the like), one whose signature uses AppKit or system
+types, and one whose file reaches AppKit, Accessibility, other apps, the network or a system
+service. When none is left it stops and says so, with nothing added or run. Whoever picked it,
+init never makes a new delegate, controller or manager to call a function on. The app's build
+output goes to `.build/ergon-build.log`; init prints one line when it works and the errors when
+it does not.
+
 Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
 package and for an Xcode project.
 
@@ -75,6 +85,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `no_manifest` | warn | no `ergon.json` yet |
 | `manifest_invalid` | FAIL | `ergon.json` cannot be read |
 | `read_with_effect` | warn | a read's function shows signs of changing something that nobody accepted with `--accept-effect` |
+| `deployment_below_pane` | warn | the app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
 | `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
@@ -111,6 +122,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `catalog_client_narrower` | warn | a client's own grant replaces the every-client grant for it and leaves tools out |
 | `catalog_no_launch` | warn | writes are allowed, but no grant lets the catalog open the closed app. Fix: `--launch` |
 | `example_missing` | warn | a read has no recorded example, so `ergon verify` and CI do not check it |
+| `call_limits` | ok | how many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits` |
 | `write_repeatable` | warn | a write is `--repeatable`: a client retry runs it again after a second approval |
 | `write_not_pinned` | ok, a hint | a write on a live object has no `--context selection`. Right for a write that does not act on a selection, such as "create a new note"; pin one that does |
 | `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
@@ -136,6 +148,10 @@ build the signing states are hints; on any other build they are warnings.
 | `nested_sandbox_client` | A client entry starts the sandboxed app under `sandbox-exec`, where it crashes | Start it unsandboxed: `ergon connect <client> --per-app` |
 | `launch_target_under_tmp` | The catalog entry's app is under a temporary folder, where its bundle id does not resolve; `--launch` uses the path | Register the installed copy before shipping |
 
+To report a problem, paste what `ergon doctor --report` prints. It has the versions, the shape of
+the project and every state that is not ok. The project folder, your home folder, temporary
+folders and your account name are replaced, so it is safe to post.
+
 ### `ergon doctor --fix`
 
 Some states have a fix that is one safe command. `--fix` shows each one, asks, runs it, and
@@ -157,7 +173,8 @@ Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
 | `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
 | `chmod 700 <folder>` | `socket_folder_unsafe` |
 | `ergon catalog register <binary>` | `catalog_not_registered` |
-| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed` |
+| `ergon catalog accept <app>` (keeps every grant as it was) | `catalog_command_changed` |
 | `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
 
 `--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,
@@ -190,13 +207,22 @@ What it does to the file:
 3. Asks before writing. `--yes` skips the question. Without a terminal and without `--yes` it stops after the diff.
 4. Copies the file to `<name>.ergon-backup-<yyyyMMdd-HHmmss>` beside it, then replaces it in one rename, keeping its mode. If the file changed since step 1 (Claude Code rewrites `~/.claude.json` while it runs) it refuses and asks you to run it again.
 
-The file is edited as text. Only the lines of the one entry change: other servers, key order, comments and formatting stay byte for byte. A second run finds the entry and writes nothing. An entry of the same name with another command is updated, and any other keys you added to it are kept.
+The file is edited as text. Only the lines of the one entry change: other servers, key order, comments and formatting stay byte for byte. A second run finds the entry and writes nothing. An entry of the same name with another command is updated, and any other keys you added to it are kept. That holds in both formats: `env`, `cwd`, `disabled` and the rest stay as they are.
+
+Ergon only ever rewrites or removes an entry it wrote, told by its form: the entry is named `ergon`, starts `ergon`, has the arguments `catalog mcp`, or starts a binary by its path with the one argument `mcp`. With `--per-app` the entry is named after the app, and a server of your own can carry that name (one run through `npx`, say, or a remote one). `ergon connect`, `--remove` and `ergon doctor --fix` leave it as it is and say so. Removing a Codex entry takes its subtables (`[mcp_servers.<name>.env]`) with it.
 
 To undo, copy the backup over the file, or delete the entry.
 
 `--live-list` (Codex only) also sets `features.mcp_tool_list_changed = true`. Codex 0.172 ships that feature off and marks it as in development. Without it an open Codex session keeps the tool list it started with, so an app you allow later appears in the next session.
 
 Tested against Codex 0.172.0. The Claude Desktop, Claude Code and Cursor files are written in the documented shape and covered by tests, but those clients were not started to confirm it.
+
+The sandbox and signing states were run on a real build: the `Sandboxed` fixture, built Release and
+signed ad hoc with its entitlements and the hardened runtime. `ergon doctor --binary` reported
+the container receipts, `sandbox_catalog_register`, `get_task_allow` and `no_timestamp`; the same
+app signed again without entitlements reported `entitlements_dropped` and `hardened_runtime_off`;
+a Codex entry that wraps it in `sandbox-exec` reported `nested_sandbox_client`. The container is
+named under the account's home folder, not `$HOME`, because macOS keeps containers there.
 
 ### Taking the entry out again
 
@@ -219,7 +245,7 @@ flag set by `--live-list` stays.
 your app's tools through it, without a Codex login or a model turn:
 
 ```sh
-ergon catalog register .build/debug/Timesheet   # an Xcode app: .build/xcode/Debug/<App>.app/Contents/MacOS/<App>
+ergon catalog register .build/debug/Timesheet   # an Xcode app: the path ergon build prints, in ~/Library/Caches/Ergon/Build
 ergon catalog allow timesheet
 ergon verify --catalog
 ```
@@ -255,6 +281,54 @@ you pass `--force`.
 Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
 build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
 build folder, and client config (`ergon connect <client> --remove`).
+
+## `ergon verify --live`: reads from the running app
+
+`ergon verify` starts the app's binary as a second process with an empty home, so the open app
+and its data are never touched. A tool that reads what is open in the app (the selected
+document, the front window) has nothing to read there, and the check fails or passes on the
+wrong data.
+
+```sh
+ergon verify --live                                   # every read with an example
+ergon verify --live --tool items --expected '["tea"]' # one read
+```
+
+The check keeps its empty home and its own receipt folder. The one change is that the app's
+`mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
+the app's socket is under. The answers then come from the running app with its real data. It
+calls reads only, refuses a `--tool` that is a write, and approves nothing; a write is checked
+with `ergon verify --writes --live`, where you press the buttons. When the app is closed it
+stops before any call with `app_not_running` and how to open the app, because a closed app's
+entry may answer reads from a second process and that answer would pass for the app's. It works
+through Codex (the default) and with `--direct`.
+
+When the right answer is a tool error (a module that is off, nothing measured yet), name it
+instead of a value: `ergon verify --live --tool cpu --expected-error 'not measured yet'`. The
+case passes when the tool fails with that `dev.ergon/error` code or with a sentence that
+contains those words, and fails when the tool answers with a result. It works without `--live`
+too.
+
+A read marked `"needsApp": true` in `ergon.json` needs no flag. Plain `ergon verify`, and so
+`ergon init`, checks it against the app when the app is open, and when it is closed prints
+`not checked <tool> app_not_running` with how to open the app. A read that was not checked does
+not fail the run; a read checked with `--live` while the app is closed does.
+
+`scripts/sandbox-check.sh <ergon> --gui` proves the same on a signed, sandboxed app, whose
+socket is in its container.
+
+## `ergon version --check`
+
+```sh
+ergon version            # this CLI's version
+ergon version --check    # and the Ergon package this project's app builds with
+```
+
+The CLI writes code that calls the package, so the two have to agree on major and minor. The
+package version is read from the local checkout, or from the copy SwiftPM or Xcode fetched into
+the project's build folder; before the first build there is none, and it says to build once. When
+they differ it prints the one command that brings them together (`ergon upgrade ...`, `swift
+package update ergon`, or how to update the CLI) and exits 1. It reads files only.
 
 ## `ergon bundle`
 

@@ -4,14 +4,13 @@ import Foundation
 import Testing
 
 private let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
-private let python = "/usr/bin/python3"
 private let hasPython = FileManager.default.isExecutableFile(atPath: python)
 
 /// What the catalog does when an app is updated, moved, copied, deleted or restarted, when a file
 /// is damaged, and when grants change at the same time. Headless: the app is `fake_app.py` behind a
 /// small shell script that stands in for the app's binary, in a per-test folder under /tmp.
 /// docs/local-catalog.md, "What you see when...", lists the same cases.
-@Suite("Catalog lifecycle", .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
+@Suite("Catalog lifecycle", .serialized, .enabled(if: hasPython, "needs /usr/bin/python3"), .realFoldersUntouched)
 struct LifecycleTests {
     final class Box: @unchecked Sendable {
         private let lock = NSLock()
@@ -176,14 +175,14 @@ struct LifecycleTests {
         #expect(app.state == .commandChanged)
         #expect(app.staleCommands == [[old, log.path, "mcp"]])
         let text = try listText()
-        #expect(text.contains("registered from another place, not allowed until you run `ergon catalog allow fake` again"))
+        #expect(text.contains("registered from another place, not allowed until you run `ergon catalog accept fake`"))
         #expect(text.contains("\tallowed before as: \(old) \(log.path) mcp"))
 
         let server = try await server()
         #expect(names(try await request(server, 2, "tools/list")) == [])
         let refused = try await echo(server, 3)
         #expect(code(refused) == CatalogServer.ErrorCode.commandChanged)
-        #expect(refused["error"]?["message"]?.stringValue?.contains("ergon catalog allow fake") == true)
+        #expect(refused["error"]?["message"]?.stringValue?.contains("ergon catalog accept fake") == true)
         #expect(received("tools/call").isEmpty)
 
         try catalog.store.allow("fake")

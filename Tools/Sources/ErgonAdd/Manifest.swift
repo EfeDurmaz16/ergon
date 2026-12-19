@@ -25,6 +25,27 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     /// A sentence or two on what the app is, set with `--about`. When present, the generated
     /// server calls pass it as `about:`, which turns on the `ergon://<app>/about` resource.
     public var about: String?
+    /// How many calls a client may make, when the app wants other numbers than the standard
+    /// ones (60 reads at once then 600 a minute; 5 writes at once then 30 a minute). A side left
+    /// out keeps the standard. Set with `--call-limits`; passed to every generated server call.
+    public var callLimits: CallLimits? = nil
+
+    public struct CallLimits: Codable, Sendable, Equatable {
+        public struct Rate: Codable, Sendable, Equatable {
+            public var burst: Int
+            public var perMinute: Int
+        }
+        public var reads: Rate?
+        public var writes: Rate?
+
+        /// "reads 60 at once then 600 a minute, writes 5 at once then 30 a minute", with the
+        /// standard numbers for a side that is not set.
+        public static func described(_ limits: CallLimits?) -> String {
+            let reads = limits?.reads ?? Rate(burst: 60, perMinute: 600)
+            let writes = limits?.writes ?? Rate(burst: 5, perMinute: 30)
+            return "reads \(reads.burst) at once then \(reads.perMinute) a minute, writes \(writes.burst) at once then \(writes.perMinute) a minute"
+        }
+    }
 
     public struct TargetInfo: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case swiftpm, xcode }
@@ -50,6 +71,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// after the element before its own), "package-argument", "product-argument" (a whole
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
+        /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
+        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
+        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
@@ -144,12 +169,21 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// A pinned write also gets a read, `<name>Context`: what it would act on right now, as a
         /// bounded excerpt and a reference the write takes back as its `context` argument.
         public var readContext: Bool?
+        /// The tool answers from what the running app holds in memory (a global, a shared
+        /// object, the app delegate), so it is served only by the running app: with the app
+        /// closed the call fails with `app_not_running` instead of running on a second copy in
+        /// the `mcp` process. A tool with a `receiver` needs the app without saying so.
+        public var needsApp: Bool?
+        public var needsRunningApp: Bool { needsApp == true || receiver != nil }
 
         public enum LiveReceiver: String, Codable, Sendable {
             /// Ergon finds the front document, window or focused view on each call.
             case current
             /// The app's `ErgonReceiver<Type>` conformance finds it.
             case hook
+            /// The action is a menu command: it is sent the way its menu item sends it, to the
+            /// front window's responder chain, and refused while the menu item is disabled.
+            case menu
         }
 
         public enum Context: String, Codable, Sendable {
@@ -168,6 +202,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var prompt: String?
         /// When the same write call counts as a duplicate. Absent means the 10 minute window.
         public var repeats: Repeats?
+        /// True when `ergon add` chose `repeatable` because the write takes no arguments, and the
+        /// developer has not chosen a rule. Absent once they pass one.
+        public var repeatsInferred: Bool?
 
         public enum Repeats: String, Codable, Sendable {
             /// The same arguments never run twice.
@@ -180,8 +217,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil, prompt: String? = nil) {
+                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil, needsApp: Bool? = nil) {
             self.prompt = prompt
+            self.repeatsInferred = repeatsInferred
+            self.needsApp = needsApp
             self.showChanges = showChanges
             self.readContext = readContext
             self.acceptedEffects = acceptedEffects

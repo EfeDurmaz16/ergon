@@ -8,7 +8,9 @@ public actor ErgonCatalogClient {
     static let separator = "__"
     static let errorField = "dev.ergon/error"
     static let writeField = "dev.ergon/write"
+    static let needsAppField = "dev.ergon/needsApp"
     static let keyField = "dev.ergon/idempotencyKey"
+    static let correlationField = "dev.ergon/correlationId"
 
     /// One element per `notifications/tools/list_changed`: list again with `tools()` or `apps()`.
     /// Finishes when the client closes or the catalog exits.
@@ -125,7 +127,8 @@ public actor ErgonCatalogClient {
         return ErgonTool(
             name: name, appID: String(name[..<split.lowerBound]), toolName: String(name[split.upperBound...]),
             description: descriptor["description"]?.stringValue ?? "", inputSchema: descriptor["inputSchema"] ?? [:],
-            outputSchema: descriptor["outputSchema"], effect: effect, writeRules: rules)
+            outputSchema: descriptor["outputSchema"], effect: effect, writeRules: rules,
+            needsApp: descriptor["_meta"]?[needsAppField]?.boolValue ?? false)
     }
 
     /// The resources of the apps this client may use, such as each app's about page. Starts each
@@ -155,12 +158,18 @@ public actor ErgonCatalogClient {
     /// - Parameter idempotencyKey: names this operation, so a retry with the same key is the same
     ///   write and comes back as `duplicate` if the first one ran. Use it on writes whose
     ///   `writeRules.clientKey` is true.
+    /// - Parameter correlationId: one id for every call of one turn, written into each receipt
+    ///   the call produces in whichever app it runs, so `ergon log --correlation` finds them all.
+    ///   1 to 128 visible ASCII characters.
     /// - Throws: `ErgonClientError`; a refusal carries its code.
-    public func call(_ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil) async throws
-        -> ErgonResult
-    {
+    public func call(
+        _ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil, correlationId: String? = nil
+    ) async throws -> ErgonResult {
         var params: [String: JSONValue] = ["name": .string(tool), "arguments": .object(arguments)]
-        if let idempotencyKey { params["_meta"] = [Self.keyField: .string(idempotencyKey)] }
+        var meta: [String: JSONValue] = [:]
+        if let idempotencyKey { meta[Self.keyField] = .string(idempotencyKey) }
+        if let correlationId { meta[Self.correlationField] = .string(correlationId) }
+        if !meta.isEmpty { params["_meta"] = .object(meta) }
         let result = try await request("tools/call", params)
         let text = (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
             item["type"] == "text" ? item["text"]?.stringValue : nil
