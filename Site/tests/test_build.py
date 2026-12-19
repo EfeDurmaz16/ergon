@@ -216,6 +216,15 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(api.reexported(theirs | {"location": {"uri": "file:///x.swift"}}, "ErgonCore"))
         self.assertFalse(api.reexported(ours, "ErgonMCP"))
 
+    def test_a_nested_type_is_named_the_same_by_every_toolchain(self):
+        def symbol(spelling):
+            return api.Symbol({"kind": {"identifier": "swift.property"}, "pathComponents": ["CallLimits", "reads"],
+                               "declarationFragments": [{"spelling": spelling}]}, None)
+        self.assertEqual(symbol("var reads: CallLimits.Rate?").declaration, "var reads: Rate?")
+        self.assertEqual(symbol("var reads: Rate?").declaration, "var reads: Rate?")
+        # Another type's nested type keeps its full name.
+        self.assertEqual(symbol("var undo: Receipt.Undo").declaration, "var undo: Receipt.Undo")
+
     def test_a_property_wrappers_projected_value_is_left_out(self):
         # Swift 6.3 lists `ReceiptUndo.$recorder` as public; 6.4 does not.
         self.assertTrue(api.projected({"pathComponents": ["ReceiptUndo", "$recorder"]}))

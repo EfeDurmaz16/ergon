@@ -147,7 +147,11 @@ public struct ErgonMenuCommand {
     private static func responders(from window: NSWindow?) -> [AnyObject] {
         var chain: [AnyObject] = []
         func add(_ object: AnyObject?) {
-            if let object, !chain.contains(where: { $0 === object }) { chain.append(object) }
+            // A loop, not `contains(where:)`: Swift 6.3 reads sending `object` into that closure
+            // as a data race in an optimized build.
+            guard let object else { return }
+            for known in chain where known === object { return }
+            chain.append(object)
         }
         if let window {
             var responder = window.firstResponder

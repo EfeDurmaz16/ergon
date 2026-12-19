@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -61,7 +62,12 @@ class Symbol:
         self.kind = raw["kind"]["identifier"]
         self.path = raw["pathComponents"]
         self.name = ".".join(self.path)
-        self.declaration = " ".join("".join(f["spelling"] for f in raw.get("declarationFragments", [])).split())
+        declaration = " ".join("".join(f["spelling"] for f in raw.get("declarationFragments", [])).split())
+        # Swift 6.3 spells a type nested in the enclosing one in full (`CallLimits.Rate`), 6.4 by
+        # its own name (`Rate`). The page uses the short name, whichever toolchain made the graph.
+        for outer in self.path[:-1]:
+            declaration = re.sub(rf"(?<![\w.]){re.escape(outer)}\.(?=[A-Z])", "", declaration)
+        self.declaration = declaration
         self.doc = "\n".join(line["text"] for line in raw.get("docComment", {}).get("lines", [])).strip()
         self.extends = extends  # the module of the type this extends, when it is not ours
 
