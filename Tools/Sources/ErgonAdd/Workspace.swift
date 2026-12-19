@@ -300,7 +300,7 @@ public struct Workspace {
     /// Whether the action is stored as needing the running app. A live receiver says it already.
     /// Nothing else sets it without being asked: `ergon call` and `ergon verify` run a tool in
     /// their own process, and a tool marked this way refuses there.
-    func needsApp(_ request: AddRequest, existing: ErgonManifest.Action?, candidate: Candidate,
+    func needsApp(_ request: AddRequest, effect: ErgonManifest.Action.Effect, existing: ErgonManifest.Action?, candidate: Candidate,
                   receiver: ErgonManifest.Action.LiveReceiver?) throws -> Bool? {
         if receiver != nil {
             if request.needsApp == false {
@@ -309,7 +309,16 @@ public struct Workspace {
             return nil
         }
         if let asked = request.needsApp { return asked ? true : nil }
-        return existing?.needsApp == true ? true : nil
+        if let existing { return existing.needsApp == true ? true : nil }
+        // A read of what the running app holds in memory. In the `mcp` process the same code
+        // would answer from a second, empty copy of that state, and nothing would look wrong.
+        return effect == .read && Self.readsRunningApp(candidate) ? true : nil
+    }
+
+    /// True when scan saw the member read state that only the running app has: a global, a
+    /// static, a shared object.
+    public static func readsRunningApp(_ candidate: Candidate) -> Bool {
+        candidate.readsLiveState?.isEmpty == false
     }
 
     /// The object the tool runs on, when it is one the app keeps for its whole run, such as
@@ -472,7 +481,7 @@ public struct Workspace {
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
                                           repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil,
-                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
+                                          needsApp: try needsApp(request, effect: effect, existing: existing, candidate: candidate, receiver: live.receiver))
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
