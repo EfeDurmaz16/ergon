@@ -951,6 +951,40 @@ struct XcodeProjectTests {
         #expect { try fixture.plan(greetingID) } throws: { ($0 as? AddError)?.description.contains("builds for iphoneos") == true }
     }
 
+    @Test func theMacAppIsPickedFromIOSAndCatalystTargets() throws {
+        let fixture = try XcodeFixture("Platforms")
+        defer { fixture.cleanUp() }
+        let (manifest, _) = try fixture.plan("Mac/Echo.swift#echoMac(_:)")
+        #expect(manifest.target.name == "Mac")
+        #expect { try fixture.plan("Phone/Echo.swift#echoPhone(_:)", target: "Phone") } throws: {
+            ($0 as? AddError)?.description == "Phone builds for iphoneos. `Phone mcp` runs on macOS only."
+        }
+        #expect { try fixture.plan("Cat/Echo.swift#echoCat(_:)", target: "Cat") } throws: {
+            ($0 as? AddError)?.description.hasPrefix("Cat runs on the Mac through Mac Catalyst (SUPPORTS_MACCATALYST), and ErgonMCP does not build for Mac Catalyst: its context reader (ErgonCore, ContextAppKit.swift) uses AppKit") == true
+        }
+        // Two Mac apps: the question names them, and says which apps are not for the Mac.
+        let path = "Platforms.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(path))
+        try fixture.write(path, text.replacingOccurrences(of: "SDKROOT = iphoneos;", with: "SDKROOT = macosx;"))
+        #expect { try fixture.plan("Mac/Echo.swift#echoMac(_:)") } throws: {
+            ($0 as? AddError)?.description == "Pass --target <name>. App targets for macOS in Platforms.xcodeproj: Mac, Phone. Not for the Mac: Cat (iphoneos, Mac Catalyst)."
+        }
+    }
+
+    @Test func aMultiplatformTargetBuildsForTheMac() throws {
+        let fixture = try XcodeFixture("Universal")
+        defer { fixture.cleanUp() }
+        try fixture.add("Both/Echo.swift#echoBoth(_:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.name == "Both")
+        let command = try #require(workspace.xcodeBuildCommand(manifest))
+        // No shared scheme: the -target line names the SDK. With one, -destination names macOS.
+        #expect(command.contains(" -target 'Both' ") && command.contains(" -sdk macosx "), "\(command)")
+        let scheme = try #require(workspace.xcodeBuildCommand({ var m = manifest; m.target.scheme = "Both"; return m }()))
+        #expect(scheme.contains(" -scheme 'Both' ") && scheme.contains(" -destination 'generic/platform=macOS' "), "\(scheme)")
+    }
+
     @Test func twoProjectsAreRefused() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }

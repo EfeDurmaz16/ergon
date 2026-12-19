@@ -1,0 +1,16 @@
+name: Universal
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Both:
+    type: application
+    supportedDestinations: [macOS, iOS]
+    platform: auto
+    sources: [Both]

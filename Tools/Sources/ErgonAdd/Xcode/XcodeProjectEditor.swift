@@ -22,6 +22,15 @@ struct XcodeAppTarget: Equatable {
     var synchronizedFolders: [String]
     /// Another app target depends on this one: a login item or helper app it embeds.
     var isHelper = false
+    /// SUPPORTED_PLATFORMS, split: ["iphoneos", "iphonesimulator", "macosx"] for a multiplatform target.
+    var supportedPlatforms: [String] = []
+    /// SUPPORTS_MACCATALYST = YES: an iPad app that also runs on the Mac through Mac Catalyst.
+    var catalyst = false
+
+    /// Builds a native macOS app: its SDK is macosx, or macosx is one of its platforms.
+    var buildsForMac: Bool { sdk == nil || sdk == "macosx" || supportedPlatforms.contains("macosx") }
+    /// Builds for macOS and for other platforms, so the build line must name macOS.
+    var multiplatform: Bool { buildsForMac && (sdk == "auto" || supportedPlatforms.contains { $0 != "macosx" }) }
 }
 
 /// What ergon wants in the project: the ErgonMCP product on one target, and the generated files
@@ -97,7 +106,9 @@ enum XcodeProjectEditor {
             let productName = setting("PRODUCT_NAME").first { !$0.contains("$") } ?? native.name
             return XcodeAppTarget(
                 name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
-                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name))
+                sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name),
+                supportedPlatforms: (setting("SUPPORTED_PLATFORMS").first ?? "").split(separator: " ").map(String.init),
+                catalyst: setting("SUPPORTS_MACCATALYST").first == "YES")
         }
     }
 
