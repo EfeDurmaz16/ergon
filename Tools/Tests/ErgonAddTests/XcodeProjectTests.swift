@@ -763,6 +763,15 @@ struct XcodeProjectTests {
         problems = workspace.xcodePreflight(manifest, path: path)
         #expect(problems.map(\.fix) == ["brew install swiftgen"])
         #expect(throws: AddError.self) { try workspace.xcodeStubFolder(["swiftgen"]) }
+        // Each run gets a folder of its own with only the tools it asked for, gone afterwards.
+        let first = try workspace.xcodeStubFolder(["swiftformat"])
+        let second = try workspace.xcodeStubFolder(["swiftlint"])
+        #expect(first != second && !second.hasPrefix(workspace.root + "/"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: second) == ["swiftlint"])
+        #expect(TemporaryFolders.registered.isSuperset(of: [first, second]))
+        TemporaryFolders.remove(first)
+        TemporaryFolders.remove(second)
+        #expect(!FileManager.default.fileExists(atPath: first) && !FileManager.default.fileExists(atPath: second))
         try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok"))
 
         // CocoaPods, Carthage, a missing binary framework and a submodule not checked out.
