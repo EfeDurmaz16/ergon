@@ -84,6 +84,7 @@ public enum ErgonScanner {
         }
 
         var records = parseAll(kept)
+        records = withoutErgonOwned(records)
         CallEffects.follow(&records)
         AppSurfaces.markLiveState(&records)
         AppSurfaces.markSilentErrors(&records)
@@ -156,6 +157,22 @@ public enum ErgonScanner {
     }
 
     static func parseRecords(_ sources: [SourceFile]) -> [FileRecords] { parseAll(sources) }
+
+    /// Drops what belongs to Ergon and not to the app: members of the generated `ErgonActions`
+    /// type and of any extension that conforms a type to an `Ergon...` protocol (check, preview
+    /// and receiver hooks). They are how tools are wired, never tools themselves.
+    static func withoutErgonOwned(_ files: [FileRecords]) -> [FileRecords] {
+        files.map { file in
+            var file = file
+            let hooked = Set(file.containers.filter { container in
+                container.inherited.contains { $0.hasPrefix("Ergon") && $0 != "ErgonActions" }
+            }.map(\.path))
+            let before = file.members.count
+            file.members.removeAll { $0.enclosingPath.first == "ErgonActions" || (hooked.contains($0.enclosingPath) && $0.enclosingKind == .extension) }
+            if file.members.count < before { file.skipped["Ergon hook or generated type", default: 0] += before - file.members.count }
+            return file
+        }
+    }
 
     private static func parseAll(_ sources: [SourceFile]) -> [FileRecords] {
         let results = ResultBox(count: sources.count)

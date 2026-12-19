@@ -49,19 +49,12 @@ struct OwnedReceiverTests {
         try #require(report.candidates.first { $0.qualifiedName == name }, "\(name) is not a candidate")
     }
 
+    /// The app's delegate binds, on the delegate the running app has, and never on a new one.
     @Test func theAppDelegateIsNotCreatedAgain() throws {
         let state = try Self.candidate("AppDelegate.pauseState")
-        #expect(state.binding.status == .notBindable)
-        let issue = try #require(state.binding.issues.first)
-        #expect(issue.code == .needsReceiver)
-        #expect(issue.message == "instance member needs the app's own AppDelegate: it is the app's delegate, so a tool call must not create another one")
-        #expect(issue.suggestion == """
-            extension AppDelegate {
-                @MainActor static func pauseStateForTools() -> Bool? {
-                    return (NSApp.delegate as? AppDelegate)?.pauseState()
-                }
-            }
-            """)
+        #expect(state.binding.status == .bindable)
+        #expect(state.binding.receiver.strategies == [.liveObject])
+        #expect(!state.binding.receiver.strategies.contains(.defaultInit))
     }
 
     @Test func aFactoryThatMakesANewOneIsNotAReceiver() throws {

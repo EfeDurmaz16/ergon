@@ -152,8 +152,8 @@ extension DocumentWindowController {
     @Test func theShareThatBinds() {
         let summary = Self.report.summary
         #expect(summary.candidates == 31)
-        // The app delegate's action needs the app's own delegate, not a new one.
-        #expect(summary.bindable == 13)
+        // The app delegate's action binds on the running app's delegate.
+        #expect(summary.bindable == 14)
         #expect(summary.byIssue["systemCallback"] == 10 && summary.byIssue["actionSender"] == 4)
     }
 
