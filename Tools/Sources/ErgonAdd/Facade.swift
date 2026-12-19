@@ -117,7 +117,7 @@ public enum Facade {
             let listBody = surface.runtimeList.map { "\($0).map { \(nameOf) }" } ?? "[" + names.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
             if let list = surface.runtimeList { notes.append("Names come from \(list), the app's own list of the commands that apply now.") }
             let run = surface.runner.map { "command.\($0)()" } ?? "<#run `command` the way the app does#>"
-            needsApp = true
+            needsApp = request.isWrite || surface.runtimeList != nil
             if !request.isWrite {
                 // A read over a command list is the list itself.
                 parameters = ""
@@ -152,7 +152,7 @@ public enum Facade {
                 body += [run, "return \"Asked \(app) to run \\(name).\""]
                 extra = ["    /// The names \(request.name) accepts.", "    static func \(request.name)Names() -> [String] {", "        " + listBody, "    }", ""]
             }
-            notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.")
+            if request.isWrite, request.pairedRead == nil { notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.") }
         } else if let surface, surface.kind == .notification || surface.kind == .urlHandler, !request.isWrite {
             throw AddError("A facade over \(surface.id) makes the app do something, so it is a write: pass --write. A write asks the user before it runs.")
         } else if let surface, surface.kind == .notification, let posted = surface.lookup {
@@ -280,6 +280,19 @@ public enum Facade {
                 let call = "\(target)(" + (arguments + ["\(label){ \(shape.resume) }"]).joined(separator: ", ") + ")"
                 body = ["\(shape.throwing ? "try " : "")await \(shape.throwing ? "withCheckedThrowingContinuation" : "withCheckedContinuation") { continuation in", "    \(call)", "}"]
                 if returns != nil { body[0] = "return " + body[0] }
+                // A record delivered by the callback becomes its plain fields too.
+                if request.returns == nil, let written = shape.value, case let core = AppSurfaces.core(written), written == core,
+                   !AppSurfaces.plainTypes.contains(core), let fields = surfaces.records[core] {
+                    let summary = core.split(separator: ".").last.map(String.init)! + "Summary"
+                    returns = summary
+                    body[0] = "let found: \(core) = " + body[0].dropFirst("return ".count)
+                    body.append("return \(summary)(" + fields.map { "\($0.name): found.\($0.name)" }.joined(separator: ", ") + ")")
+                    if existing?.text.contains("struct \(summary)") != true {
+                        extra = ["    /// The plain fields of a \(core), as a client sees one.", "    struct \(summary): Codable, Sendable {"]
+                            + fields.map { "        var \($0.name): \($0.type)" } + ["    }", ""]
+                    }
+                    notes.append("\(core) is an app record, so the tool returns \(summary) with its plain fields (\(fields.map(\.name).joined(separator: ", "))). Remove what a client should not see.")
+                }
                 notes.append("The callback is wrapped in a continuation, so the tool call returns the value the callback delivers.")
             } else {
                 returns = request.returns ?? signature.returnType.flatMap { $0 == "Void" || $0 == "()" ? nil : $0 }
@@ -378,6 +391,8 @@ public enum Facade {
                 paired.append(holder.kind == .delegate ? "        guard let source = \(holder.expression) else { throw NotReady() }" : "        let source = \(holder.expression)")
             }
             paired += ["        <#Return the state \(request.name) changes.#>", "    }", ""]
+            // The read is already in the file: name it, do not write it twice.
+            if existing?.text.contains("func \(read)(") == true { paired = [] }
         } else if request.isWrite, returns == nil {
             notes.append("This write returns nothing, so a client cannot tell whether it worked. Add --paired-read <name> to write the read that shows the result, or return a sentence that says what changed.")
         }

@@ -7,7 +7,7 @@ import Foundation
 /// function over one of them, for `ergon add`.
 func runFacade(_ arguments: [String]) {
     let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept", "--accept-effect"],
-                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key"])
+                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key", "--fix"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -39,6 +39,12 @@ func runFacade(_ arguments: [String]) {
                                     isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
                                     pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"], fixed: options.lists["--fix"] ?? [],
                                     acceptEffect: options.flags.contains("--accept-effect"))
+        for (option, value) in options.values where value.hasPrefix("--") {
+            fail("\(option) needs a value, but \(value) follows it.", code: 64)
+        }
+        if options.flags.contains("--accept-effect"), request.from == nil {
+            fail("--accept-effect goes with --from: it accepts the signs scan saw in that member, and names them. For a facade over an object, add it with `ergon add`, which shows what it accepts.", code: 64)
+        }
         // A model's code is never written and bound in one run: a person reads it in between.
         if options.values["--draft-with"] != nil, options.flags.contains("--add") {
             fail("--draft-with does not combine with --add. Keep the draft, read it in the file, then run the `ergon add` line this command prints.", code: 64)

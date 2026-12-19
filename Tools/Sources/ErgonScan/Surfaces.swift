@@ -234,6 +234,13 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                                           expression: expression, type: container.qualifiedName, file: container.file, line: container.line,
                                           module: container.moduleHint, readers: readers("\(simple).\(instance.name)")))
                 }
+                // An object of one of the app's own classes that a type keeps for the whole run.
+                for object in container.staticObjects {
+                    guard let type = object.typeText, files.contains(where: { $0.containers.contains { $0.qualifiedName == type && $0.kind == .class } }) else { continue }
+                    holders.append(Holder(id: "global:\(simple).\(object.name)", kind: .global, expression: "\(container.qualifiedName).\(object.name)",
+                                          type: type, file: container.file, line: container.line, module: container.moduleHint,
+                                          readers: readers("\(simple).\(object.name)")))
+                }
                 if container.inherited.contains("NSApplicationDelegate") || container.inherited.contains("UIApplicationDelegate") {
                     holders.append(Holder(id: "delegate:\(simple)", kind: .delegate, expression: "NSApp.delegate as? \(container.qualifiedName)",
                                           type: container.qualifiedName, file: container.file, line: container.line, module: container.moduleHint,
@@ -303,7 +310,10 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
         var records: [String: [RecordField]] = [:]
         for container in declared where container.kind == .struct || container.kind == .class || container.kind == .actor {
             let fields = container.storedProperties.compactMap { property -> RecordField? in
-                guard let type = property.typeText, plainTypes.contains(core(type)), !type.hasPrefix("[") else { return nil }
+                // A type written out, or one a literal gives away (`var frame = "0,0"`).
+                var inferred: String?
+                if case let .named(path, arguments)? = property.type, arguments.isEmpty, path.count == 1 { inferred = path[0] }
+                guard let type = property.typeText ?? inferred, plainTypes.contains(core(type)), !type.hasPrefix("[") else { return nil }
                 return RecordField(name: property.name, type: type)
             }
             if let name = container.path.last, !fields.isEmpty { records[name] = Array(fields.prefix(8)) }
