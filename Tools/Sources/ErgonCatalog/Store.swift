@@ -56,7 +56,8 @@ public struct AppEntry: Codable, Equatable, Sendable {
 }
 
 /// What `--launch` pins: how to open the app (`open <appPath>` while it is there, else
-/// `open -b <bundleID>`) and the socket that shows it is ready. A registration that changes any of these loses the launch grant.
+/// `open -b <bundleID>`) and the socket that shows it is ready. A registration with another bundle
+/// or app path loses the launch grant (see ``opensSameApp(as:)``); a new socket alone does not.
 public struct LaunchTarget: Codable, Equatable, Sendable {
     public var bundleID: String?
     public var appPath: String?
@@ -66,6 +67,14 @@ public struct LaunchTarget: Codable, Equatable, Sendable {
         self.bundleID = bundleID
         self.appPath = appPath
         self.socket = socket
+    }
+
+    /// True when `other` opens the same app: the same bundle id and app path. The socket is left
+    /// out: its name follows the executable, which the grant's command already pins, and an app
+    /// that updates Ergon may name it differently. The registered socket is the one waited on.
+    public func opensSameApp(as other: LaunchTarget?) -> Bool {
+        guard let other else { return false }
+        return bundleID == other.bundleID && appPath == other.appPath
     }
 
     /// Arguments for `/usr/bin/open`.
@@ -398,7 +407,7 @@ public struct CatalogStore: Sendable {
     }
 
     /// Accepts the command an app registers now for its grants that name another command, or
-    /// another bundle, path or socket to open: every grant, or the one for `client` (`*` for the
+    /// another bundle or path to open: every grant, or the one for `client` (`*` for the
     /// every-client one). Only the command changes, and a grant that opens the app for a write
     /// gets the entry's current launch target; one the entry has none for is refused. Tools,
     /// `--only`, writes, client and pause stay as they were. Returns how many grants changed.
@@ -410,8 +419,8 @@ public struct CatalogStore: Sendable {
         return try withAllowListLock {
             var list = try allowList()
             func accept(_ grant: inout Grant) throws -> Bool {
-                // A launch grant also follows a new bundle, path or socket of the same command.
-                let launchMoved = grant.launch != nil && grant.launch != entry.launchTarget
+                // A launch grant also follows a new bundle or path of the same command.
+                let launchMoved = grant.launch.map { !$0.opensSameApp(as: entry.launchTarget) } ?? false
                 guard grant.command != entry.command || launchMoved else { return false }
                 if grant.launch != nil {
                     guard let target = entry.launchTarget else {
@@ -683,7 +692,8 @@ public enum CatalogPolicy {
             var tools: [String: Effect] = [:]
             for tool in entry.tools where grant.tools[tool.name] == tool.effect { tools[tool.name] = tool.effect }
             guard !tools.isEmpty else { return nil }
-            let launch = grant.launch != nil && grant.launch == entry.launchTarget ? grant.launch : nil
+            // The registered target, so a renamed socket is the one waited on.
+            let launch = grant.launch?.opensSameApp(as: entry.launchTarget) == true ? entry.launchTarget : nil
             return AllowedApp(
                 id: entry.id, name: entry.name, command: entry.command, tools: tools, socket: entry.socket, launch: launch)
         }
@@ -704,7 +714,7 @@ public enum CatalogPolicy {
                     allowedFor: current.filter { $0.1.tools[tool.name] == tool.effect }.map(\.0),
                     effectChangedFor: current.filter { $0.1.tools[tool.name].map { $0 != tool.effect } ?? false }.map(\.0))
             }
-            let launchFor = current.filter { $0.1.launch != nil && $0.1.launch == entry.launchTarget }.map(\.0)
+            let launchFor = current.filter { $0.1.launch?.opensSameApp(as: entry.launchTarget) == true }.map(\.0)
             let stale = Set(grants.map(\.1.command).filter { $0 != entry.command })
                 .sorted { $0.joined(separator: " ") < $1.joined(separator: " ") }
             return AppStatus(

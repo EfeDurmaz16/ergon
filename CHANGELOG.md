@@ -14,6 +14,7 @@ First version meant for outside developers. Not tagged yet.
 
 ### Fixes found on real apps
 
+- A grant that opens a closed app for a write (`--launch`) survives a new socket name. It pins the bundle id and app path, and the command pins the executable; the catalog waits on the socket the app registered last. So an app that updates Ergon, which names the socket after its executable, keeps the grant. Another bundle, app path or executable still drops it until `ergon catalog accept <app-id>`.
 - An app that uses the generated entry can set its own call limits: `ergon add` and `ergon generate` take `--call-limits reads=N/M,writes=N/M`, ergon.json records `callLimits`, every generated server call passes them, and `ergon doctor` shows the numbers in effect. `serveIfRequested` and `serveOverSocket` take `limits:`. Generated `ErgonActions` gains `setAIPaused(_:)` and `isAIPaused` for the app's own pause control.
 - An approval nobody answered is recorded and shown as expired, not as denied. The person finds a small panel saying which request expired and that nothing ran, in English and Turkish; the receipt is a denial with the marker `ergon:expired` (`Receipt.isExpired`), so older readers still read it; `ergon log` shows `expired` and counts it apart from denials. Nothing runs without approval, as before.
 - Generated code has a test seam for approvals: `ErgonActions.confirmWriteForTesting` and `startLiveForTesting()`, compiled only under `DEBUG`. A release build of the fixture is checked to hold no trace of them. Run `ergon generate` to get it.
