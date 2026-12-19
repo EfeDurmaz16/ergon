@@ -274,8 +274,10 @@ public final class ActionRuntime {
         let outcome: Receipt.Outcome
         var output: String?
         var refusal: (any ToolRefusal)?
+        // The write says here whether it left an undo step; only a write that ran is believed.
+        let undo = ReceiptUndo.Recorder()
         do {
-            let text = try await call.execute()
+            let text = try await ReceiptUndo.$recorder.withValue(undo) { try await call.execute() }
             output = text
             outcome = content.outcome(.success(text), secret: secret)
         } catch let refused as any ToolRefusal {
@@ -288,8 +290,24 @@ public final class ActionRuntime {
         let receipt = try await store.append(
             intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
             idempotencyKey: approval.idempotencyKey, decision: .approved, outcome: outcome,
-            latencyMS: latencyMS(since: start))
+            latencyMS: latencyMS(since: start), undo: output == nil ? nil : undo.value?.undo,
+            undoName: output == nil ? nil : undo.value?.name)
         return (receipt, output, refusal)
+    }
+
+    /// Record that the person took back the write of `receipt` themselves, from the app's history
+    /// or its Edit menu. It is their own action, so nobody is asked; the caller has already done
+    /// (or tried) the undo. One `undone` line links to the write through ``Receipt/undoOf``.
+    /// `failure` is why it could not be undone, or nil when it was.
+    @discardableResult
+    public func recordUndo(of receipt: Receipt, failure: String? = nil) async throws -> Receipt {
+        guard receipt.decision == .approved || receipt.decision == .autoRun, case .success = receipt.outcome else {
+            throw ErgonError.unknownApproval
+        }
+        return try await store.append(
+            intent: receipt.intent, toolName: receipt.toolName, argumentsJSON: receipt.argumentsJSON,
+            idempotencyKey: nil, decision: .undone,
+            outcome: failure.map { .failure($0) } ?? .success(receipt.undoName ?? ""), latencyMS: 0, undoOf: receipt.id)
     }
 
     /// Reject a staged write. Nothing executes; the denial is receipted.

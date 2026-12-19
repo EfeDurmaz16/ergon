@@ -49,6 +49,8 @@ Every call adds one line to a local JSON Lines file. Each line carries the hash 
 |---|---|
 | Tool name, decision, outcome kind, time, duration | Plain text |
 | Client name, as the client stated it | Plain text |
+| Whether an approved write left an undo step, and the step's Edit menu name (one line, at most 80 characters) | Plain text |
+| For an undo the person did: the id of the write taken back | Plain text |
 | Arguments, result text, failure text | HMAC-SHA256 digest |
 | Duplicate key | HMAC-SHA256 digest |
 
@@ -130,6 +132,8 @@ Not guaranteed: anything once the receipt folder is deleted, because the folder 
 | The default log holds no argument, result or failure text. | `ReceiptContentTests.digestReceiptsNeverHoldTheUsersData` |
 | A guessed short value cannot be matched against the log without the key. | `KeyedDigestTests.aGuessedShortValueDoesNotMatchAnythingInTheLog` |
 | The key, the log and its head are readable only by the user; a key file that is a link, or someone else's, is refused. | `KeyedDigestTests.theKeyFileIsPrivateAndStableAcrossOpens`, `KeyedDigestTests.aKeyFileThatIsNotAPrivateRegularFileIsRefused`, `ReceiptPermissionTests.theLogAndItsHeadAreReadableOnlyByTheUser` |
+| An approved write that ran says whether it can be undone; a denied or failed one says nothing, and the fields are inside the hash. | `ReceiptUndoTests.anApprovedWriteThatRanSaysWhetherItCanBeUndone`, `ReceiptUndoTests.theUndoFieldsAreSealedIntoTheChain` |
+| An undo the person does asks nobody, writes one line linked to the write, and does not free the same call to run again. | `ReceiptUndoTests.anUndoThePersonDoesIsOneLineLinkedToTheWriteAndAsksNobody` |
 | Every receipt names the client that called, as the client stated it. | `WriteContractTests.everyReceiptNamesTheClientThatCalled`, `ProtocolVersionsTests.aModernClientIsNamedFromItsRequestInThePromptAndTheReceipt` |
 | `ergon log` never prints arguments or results. | `ReceiptLogTests.outputNeverHoldsArgumentsOrResults` |
 | A changed byte or a deleted line is reported at that line, and the lines before it are kept. | `ReceiptLogTests.aChangedByteOrDeletedLineBreaksTheChainThereAndKeepsTheLinesBefore` |
