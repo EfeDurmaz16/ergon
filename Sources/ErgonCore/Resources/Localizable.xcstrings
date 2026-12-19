@@ -331,6 +331,16 @@
         }
       }
     },
+    "A request expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir isteğin süresi doldu"
+          }
+        }
+      }
+    },
     "AI Apps": {
       "localizations": {
         "tr": {
