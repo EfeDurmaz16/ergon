@@ -59,6 +59,9 @@ private struct Desk {
             let workspace = try Workspace(root: root.path)
             let manifest = try workspace.add(AddRequest(
                 candidateID: tool.id, effect: tool.effect, ergonPath: ergon.path,
+                // The scenarios check the duplicate rule, which a write without arguments
+                // would otherwise not get.
+                repeats: tool.effect == .write ? .window : nil,
                 receiver: "current", context: tool.pinned ? "selection" : nil, showChanges: tool.changes ? true : nil,
                 readContext: tool.id.contains("uppercaseSelection") || tool.id.contains("completeSelectedTasks") ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)

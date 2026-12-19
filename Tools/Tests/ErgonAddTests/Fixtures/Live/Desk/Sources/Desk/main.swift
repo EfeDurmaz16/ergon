@@ -7,7 +7,7 @@ if CommandLine.arguments.contains("--self-test") { SelfTest.start() }
 // `Desk --no-windows` is the running app with nothing on screen and no Dock icon, for tests of
 // what `Desk mcp` reaches in it. It quits by itself.
 if CommandLine.arguments.contains("--no-windows") {
-    deskSessionNotes = ["noted by the running app"]
+    MainActor.assumeIsolated { deskSessionNotes = ["noted by the running app"] }
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
     DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(0) }
