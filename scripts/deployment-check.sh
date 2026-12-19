@@ -16,6 +16,8 @@ macos=$3
 mode=$4
 repo=$(cd "$(dirname "$0")/.." && pwd)
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ergon-deployment-check.XXXXXX")" && pwd -P)
+# The build cache goes with the rest of the check, not to ~/Library/Caches/Ergon.
+export ERGON_BUILD_CACHE="$work/build-cache"
 
 export ERGON_CATALOG_DIR="$work/catalog"
 export ERGON_RECEIPTS_DIR="$work/receipts"

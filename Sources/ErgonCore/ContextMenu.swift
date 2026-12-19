@@ -27,10 +27,10 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
     /// The path as the user reads it, such as `Text > Sort Lines`.
     public let command: String
 
-    /// The refusal code a client sees: `command_unavailable`.
+    /// `command_unavailable`, the code a client gets.
     public var code: String { "command_unavailable" }
 
-    /// One sentence for the client that says why, and what to do.
+    /// One sentence for the client's user.
     public var reason: String {
         switch cause {
         case .missing: "The menu has no command \(command)."
@@ -56,13 +56,13 @@ public struct ErgonMenuUnavailable: ToolRefusal, Equatable, CustomStringConverti
 /// command that acts on a document.
 @MainActor
 public struct ErgonMenuCommand {
-    /// The menu item found at the path.
+    /// The menu item, which is also what the action gets as its sender.
     public let item: NSMenuItem
     /// What the action is sent to. Nil when nothing handles it.
     public let target: AnyObject?
     /// The window the command acts in, when it goes through a window's responder chain.
     public let window: NSWindow?
-    /// Whether the app enables the item now, as its menu would.
+    /// What the app would show for the item right now: enabled or greyed out.
     public let isEnabled: Bool
 
     /// The titles joined the way the user reads them.

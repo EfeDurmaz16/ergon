@@ -14,6 +14,7 @@ public protocol ToolRefusal: Error, Sendable {
 }
 
 extension InputRejected: ToolRefusal {
+    /// The code a client gets: `input_rejected`.
     public var code: String { "input_rejected" }
 }
 

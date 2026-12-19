@@ -2,18 +2,22 @@ import Foundation
 
 /// The python that starts the fake servers. /usr/bin/python3 is a shim that asks xcrun for the
 /// real interpreter on every start; on a busy runner dozens of those at once took longer than a
-/// test's whole wait. It is asked once here, and every test starts the interpreter itself.
+/// test's whole wait. The real one is found here without starting anything: a global like this
+/// is set up once while every other test that touches it waits, and a process started from
+/// there (reading its pipe to the end) held the whole test run on the hosted runner, where the
+/// three test threads all waited on it. The developer folder comes from `DEVELOPER_DIR` or the
+/// link `xcode-select` keeps.
 let python: String = {
     let shim = "/usr/bin/python3"
-    guard FileManager.default.isExecutableFile(atPath: shim) else { return shim }
-    let process = Process(), pipe = Pipe()
-    process.executableURL = URL(fileURLWithPath: shim)
-    process.arguments = ["-I", "-c", "import sys; print(sys._base_executable or sys.executable)"]
-    process.standardOutput = pipe
-    process.standardError = FileHandle.nullDevice
-    guard (try? process.run()) != nil else { return shim }
-    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    let path = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    return process.terminationStatus == 0 && FileManager.default.isExecutableFile(atPath: path) ? path : shim
+    let environment = ProcessInfo.processInfo.environment
+    var developer: [String] = []
+    if let dir = environment["DEVELOPER_DIR"], !dir.isEmpty { developer.append(dir) }
+    if let linked = try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link") {
+        developer.append(linked)
+    }
+    developer.append("/Library/Developer/CommandLineTools")
+    let candidates = developer.flatMap {
+        ["\($0)/usr/bin/python3", "\($0)/Library/Frameworks/Python3.framework/Versions/Current/bin/python3"]
+    }
+    return candidates.first { FileManager.default.isExecutableFile(atPath: $0) } ?? shim
 }()

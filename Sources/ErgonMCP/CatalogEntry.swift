@@ -7,12 +7,15 @@ import Foundation
 /// Only the app writes its entry, to `apps/<id>.json` in the catalog directory. Only the user
 /// writes the allowlist, with `ergon catalog allow`. A registered app is not reachable until then.
 public struct CatalogEntry: Codable, Equatable, Sendable {
+    /// One tool of the app, as the catalog lists it.
     public struct Tool: Codable, Equatable, Sendable {
+        /// The app's own name for the tool.
         public var name: String
         /// `read` or `write`.
         public var effect: String
         public var description: String
 
+        /// A tool record.
         public init(name: String, effect: String, description: String) {
             self.name = name
             self.effect = effect
@@ -20,8 +23,10 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
         }
     }
 
-    public static let currentFormat = 1
+    /// The format number this version writes. An entry with another number is skipped.
+    package static let currentFormat = 1
 
+    /// The format number of this entry.
     public var format: Int
     /// Lowercase letters, digits and single hyphens, from the server name. Tool names in the
     /// catalog are `<id>__<tool>`.
@@ -30,7 +35,9 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     public var name: String
     /// The executable and the arguments that start the app's MCP server, `mcp` included.
     public var command: [String]
+    /// The Ergon version the app was built with.
     public var sdk: String
+    /// The tools the app serves.
     public var tools: [Tool]
     /// The app's bundle identifier, when the executable is inside an app bundle. With `socket`,
     /// it lets `ergon catalog` open the app for a write when the user allowed that (`--launch`).
@@ -41,6 +48,7 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     /// approved in the open app, so they fail while it is closed.
     public var socket: String?
 
+    /// An entry for the current format. The id is made from `name`.
     public init(
         name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil,
         socket: String? = nil

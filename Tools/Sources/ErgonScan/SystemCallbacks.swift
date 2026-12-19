@@ -69,13 +69,13 @@ enum SystemCallbacks {
         if member.parametersRead?.contains(parameter.name) == false {
             var issue = BindingIssue(code: .actionSender, subject: subject,
                                      message: "an action method: `\(parameter.name)` is the control that sent it, and the body never reads it",
-                                     fix: "make the parameter optional (`\(type)?`), or add the wrapper below")
+                                     fix: "make the parameter optional (`\(type)?`), add the wrapper below, or if a menu item sends it add it with `--write --receiver menu`")
             issue.suggestion = wrapper(member, parameter: parameter, type: type)
             return issue
         }
         return BindingIssue(code: .actionSender, subject: subject,
                             message: "an action method that reads its sender: it needs the real `\(type)` that sent it, which a tool call does not have",
-                            fix: "expose it as the menu command or control it belongs to, or move the work into a function that takes the value it reads from the sender")
+                            fix: "if a menu item sends it, add the menu command by title so the real item is passed (`ergon menus` lists them, then `ergon add \"menu:Menu > Item\" --write`); otherwise move the work into a function that takes the value it reads from the sender")
     }
 
     /// `func ergonExport() { export(NSMenuItem()) }`, for a sender the body never reads.

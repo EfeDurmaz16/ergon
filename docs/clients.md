@@ -84,9 +84,13 @@ The catalog also sends `notifications/resources/list_changed` at the same moment
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 
+## Protocol revisions
+
+The catalog answers MCP 2026-07-28 per request (`server/discover`, `subscriptions/listen`, no handshake) and 2025-11-25 after `initialize`. On 2026-07-28, name your client in `_meta["io.modelcontextprotocol/clientInfo"].name` on every request: grants are per client name, and a request without it sees only what is allowed for every client. Details: [the local catalog](local-catalog.md#mcp-revisions).
+
 ## Lazy exposure
 
-If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
+If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. On 2026-07-28 the list never grows; `ergon_activate` returns the tools with their schemas in `descriptors` instead. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
 
 ## Cross-app turns
 
@@ -94,17 +98,17 @@ A turn that reads from one app and writes to another is two plain calls. Send th
 
 ```json
 {"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes__findNote","arguments":{"title":"groceries"},
-  "_meta":{"dev.ergon/correlationId":"turn-42"}}}
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58"}}}
 {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"tasks__addTask","arguments":{"text":"Buy milk"},
-  "_meta":{"dev.ergon/correlationId":"turn-42","dev.ergon/idempotencyKey":"turn-42-1"}}}
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58","dev.ergon/idempotencyKey":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58-1"}}}
 ```
 
 - Each write is approved by the app that runs it, as always. The id grants nothing: a read does not make a later write approved, and a denied write in one app does not undo a read in another.
 - There is no cross-app transaction. If the second app denies or fails, the first call has already happened; tell the user what ran.
-- The id is your label, not a secret. Use a fresh one per turn; it is 1 to 128 visible ASCII characters.
-- `ergon log <app> --correlation turn-42` shows the turn's calls in each app. Receipt format: [MCP](mcp.md).
+- The id is your label, not a secret and not proof of anything: any client can send any id, the app does not tie it to your session, and the approval prompt does not show it. Use a fresh random one per turn, such as a UUID; it is 1 to 128 visible ASCII characters.
+- `ergon log <app> --correlation 7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58` shows the turn's calls in each app. Receipt format: [MCP](mcp.md).
 
-With the Swift client: `try await ergon.call("tasks__addTask", arguments: [...], correlationId: "turn-42")`. Test: `CrossAppTests` in the root package.
+With the Swift client: `try await ergon.call("tasks__addTask", arguments: [...], correlationId: "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58")`. Test: `CrossAppTests` in the root package.
 
 ## Per-client visibility
 

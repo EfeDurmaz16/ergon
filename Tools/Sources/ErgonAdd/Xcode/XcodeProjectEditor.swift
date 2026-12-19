@@ -70,10 +70,19 @@ enum XcodeProjectEditor {
         let helpers = Set(apps.flatMap { $0.dependencies.compactMap { $0.target?.name } })
         return try root.targets.compactMap { target -> XcodeAppTarget? in
             guard let native = target as? PBXNativeTarget, native.productType == .application else { return nil }
+            // Per configuration, the way Xcode layers them: the target's settings, then the
+            // target's .xcconfig, then the project's settings, then the project's .xcconfig.
+            // IINA and AltTab set the deployment target in an .xcconfig only.
             func setting(_ key: String) -> [String] {
-                let own = (native.buildConfigurationList?.buildConfigurations ?? []).compactMap { $0.buildSettings[key]?.stringValue }
-                if !own.isEmpty { return own }
-                return (root.buildConfigurationList.buildConfigurations).compactMap { $0.buildSettings[key]?.stringValue }
+                let projectConfigurations = root.buildConfigurationList.buildConfigurations
+                let configurations = native.buildConfigurationList?.buildConfigurations ?? []
+                let values = configurations.compactMap { configuration -> String? in
+                    let project = projectConfigurations.first { $0.name == configuration.name }
+                    return value(key, in: configuration, sourceRoot: sourceRoot)
+                        ?? project.flatMap { value(key, in: $0, sourceRoot: sourceRoot) }
+                }
+                if !values.isEmpty || !configurations.isEmpty { return values }
+                return projectConfigurations.compactMap { value(key, in: $0, sourceRoot: sourceRoot) }
             }
             let deployment = setting("MACOSX_DEPLOYMENT_TARGET").filter { !$0.contains("$") }.min { versionLess($0, $1) }
             let swift = setting("SWIFT_VERSION").filter { !$0.contains("$") }.min { versionLess($0, $1) }
@@ -90,6 +99,43 @@ enum XcodeProjectEditor {
                 name: native.name, productName: productName, deploymentTarget: deployment, swiftVersion: swift,
                 sdk: setting("SDKROOT").first, sourceFiles: files, synchronizedFolders: folders, isHelper: helpers.contains(native.name))
         }
+    }
+
+    /// `key` in one build configuration: its own settings, else its base .xcconfig. A value that
+    /// only says `$(inherited)` falls through to the next layer.
+    private static func value(_ key: String, in configuration: XCBuildConfiguration, sourceRoot: Path) -> String? {
+        if let own = configuration.buildSettings["\(key)[sdk=macosx*]"]?.stringValue ?? configuration.buildSettings[key]?.stringValue,
+           own.trimmingCharacters(in: .whitespaces) != "$(inherited)" { return own }
+        guard let file = configuration.baseConfiguration, let path = try? file.fullPath(sourceRoot: sourceRoot) else { return nil }
+        var seen: Set<String> = []
+        return xcconfigValue(key, at: path.string, seen: &seen)
+    }
+
+    /// The last assignment of `key` in an .xcconfig and the files it includes, as xcodebuild
+    /// reads it: `KEY = value` or `KEY[sdk=macosx*] = value`, `#include "other.xcconfig"`,
+    /// `#include?` for a file that may be missing, and `//` comments.
+    static func xcconfigValue(_ key: String, at path: String, seen: inout Set<String>) -> String? {
+        let standard = (path as NSString).standardizingPath
+        guard seen.insert(standard).inserted, let text = try? String(contentsOfFile: standard, encoding: .utf8) else { return nil }
+        var result: String?
+        for raw in text.split(whereSeparator: \.isNewline) {
+            var line = String(raw)
+            if let comment = line.range(of: "//") { line = String(line[..<comment.lowerBound]) }
+            line = line.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("#include") {
+                guard let open = line.firstIndex(of: "\""), let close = line.lastIndex(of: "\""), open < close else { continue }
+                let name = String(line[line.index(after: open)..<close])
+                let included = name.hasPrefix("/") ? name : ((standard as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+                if let value = xcconfigValue(key, at: included, seen: &seen) { result = value }
+                continue
+            }
+            guard let equals = line.firstIndex(of: "=") else { continue }
+            let name = line[..<equals].trimmingCharacters(in: .whitespaces)
+            guard name == key || name == key + "[sdk=macosx*]" else { continue }
+            let value = line[line.index(after: equals)...].trimmingCharacters(in: CharacterSet(charactersIn: " \t;"))
+            if value != "$(inherited)" { result = value }
+        }
+        return result
     }
 
     /// The Swift module of each Swift file that a framework or library target of the project
@@ -113,6 +159,11 @@ enum XcodeProjectEditor {
                 guard let element = file.file, let full = try element.fullPath(sourceRoot: sourceRoot),
                       full.extension == "swift" else { continue }
                 modules[relative(full.string, to: projectFolder)] = module
+            }
+            // An Xcode 16 folder target compiles every file below the folder: the key ends in "/".
+            for group in native.fileSystemSynchronizedGroups ?? [] {
+                guard let full = try group.fullPath(sourceRoot: sourceRoot) else { continue }
+                modules[relative(full.string, to: projectFolder) + "/"] = module
             }
         }
         return modules
@@ -148,6 +199,10 @@ enum XcodeProjectEditor {
         var remotePackages: [String] = []
         /// `PRODUCT_BUNDLE_IDENTIFIER` of every other target, as written, by target name.
         var otherBundleIDs: [String: String] = [:]
+        /// `CODE_SIGN_IDENTITY` (or its `[sdk=macosx*]` form), as written.
+        var identity: String?
+        /// `PROVISIONING_PROFILE_SPECIFIER` or `PROVISIONING_PROFILE`, as written.
+        var profile: String?
     }
 
     static func signing(_ text: String, target name: String) throws -> Signing {
@@ -168,13 +223,19 @@ enum XcodeProjectEditor {
             return nil
         }
         var embedded: [String] = []
+        // Products the project builds itself, such as Stats' Disk.framework.
+        let built = Set(root.targets.compactMap { ($0 as? PBXNativeTarget)?.product?.path })
         for phase in target.buildPhases {
             guard let copy = phase as? PBXCopyFilesBuildPhase, copy.dstSubfolderSpec == .frameworks else { continue }
             for file in copy.files ?? [] {
-                // A framework this project or workspace builds is signed with the app, so it loads.
-                if file.file?.sourceTree == .buildProductsDir { continue }
-                if let product = file.product { embedded.append(product.productName) }
-                if let path = file.file?.path ?? file.file?.name { embedded.append((path as NSString).lastPathComponent) }
+                // A framework this project, the workspace or a package builds from source is signed
+                // with the app, so it loads. Only a binary that someone else signed does not: a
+                // .framework or .xcframework file in the repository. Package binary targets are
+                // found once resolved (remotePackages).
+                guard file.product == nil, let element = file.file, !(element is PBXReferenceProxy),
+                      element.sourceTree != .buildProductsDir, let path = element.path ?? element.name else { continue }
+                let name = (path as NSString).lastPathComponent
+                if !built.contains(name) { embedded.append(name) }
             }
         }
         let team = setting("DEVELOPMENT_TEAM").flatMap { $0.contains("$") ? nil : $0 }
@@ -189,7 +250,9 @@ enum XcodeProjectEditor {
                        remotePackages: remote,
                        otherBundleIDs: Dictionary(root.targets.filter { $0 !== target }.compactMap { other in
                            setting("PRODUCT_BUNDLE_IDENTIFIER", of: other).map { (other.name, $0) }
-                       }, uniquingKeysWith: { first, _ in first }))
+                       }, uniquingKeysWith: { first, _ in first }),
+                       identity: setting("CODE_SIGN_IDENTITY[sdk=macosx*]") ?? setting("CODE_SIGN_IDENTITY"),
+                       profile: setting("PROVISIONING_PROFILE_SPECIFIER") ?? setting("PROVISIONING_PROFILE"))
     }
 
     /// The project text with `edit` applied. Pure and idempotent: applying it to its own output
@@ -302,8 +365,113 @@ enum XcodeProjectEditor {
                 project.delete(object: reference)
             }
         }
-        return XcodeProjectEdited(text: try render(project), ownsFrameworksPhase: ownsFrameworksPhase)
+        return XcodeProjectEdited(text: keepUntouched(text, in: try render(project)), ownsFrameworksPhase: ownsFrameworksPhase)
     }
+
+    /// The project with one Swift file added to, or taken out of, `targetName`'s Sources phase:
+    /// a file reference in the group of the file's folder, a build file, the phase entry. Nil
+    /// when nothing changes: already there (or already gone), or a synchronized folder of the
+    /// target covers the file. Objects it does not touch keep their bytes.
+    static func editSource(_ file: String, in text: String, targetName: String, add: Bool, projectFolder: String, projectName: String) throws -> String? {
+        let project = try parse(text)
+        guard let root = try project.rootProject() else { throw AddError("project.pbxproj has no root project.") }
+        root.name = projectName
+        guard let target = root.targets.first(where: { $0.name == targetName }) as? PBXNativeTarget else {
+            throw AddError("The Xcode project has no target named \(targetName).")
+        }
+        let sourceRoot = Path(projectFolder)
+        let full = (sourceRoot + Path(file)).string
+        let synchronized = try (target.fileSystemSynchronizedGroups ?? []).compactMap { try $0.fullPath(sourceRoot: sourceRoot)?.string }
+        if synchronized.contains(where: { full.hasPrefix($0 + "/") }) { return nil }
+        guard let sources = try target.sourcesBuildPhase() else { throw AddError("\(targetName) has no Sources build phase.") }
+        let reference = project.fileReferences.first { (try? $0.fullPath(sourceRoot: sourceRoot))??.string == full }
+        if add {
+            if let reference, (sources.files ?? []).contains(where: { $0.file === reference }) { return nil }
+            let fileReference: PBXFileReference
+            if let reference {
+                fileReference = reference
+            } else {
+                let folder = (full as NSString).deletingLastPathComponent
+                guard let group = try groupFor(folder: folder, project: project, sourceRoot: sourceRoot) else {
+                    throw AddError("No group in the Xcode project holds \(relative(folder, to: projectFolder)). Add the folder to the project in Xcode first.")
+                }
+                fileReference = PBXFileReference(sourceTree: .group, lastKnownFileType: "sourcecode.swift", path: (full as NSString).lastPathComponent)
+                project.add(object: fileReference)
+                group.children.append(fileReference)
+            }
+            let buildFile = PBXBuildFile(file: fileReference)
+            project.add(object: buildFile)
+            if sources.files == nil { sources.files = [] }
+            sources.files?.append(buildFile)
+        } else {
+            guard let reference else { return nil }
+            for buildFile in project.buildFiles where buildFile.file === reference {
+                for phase in project.sourcesBuildPhases { phase.files?.removeAll { $0 === buildFile } }
+                project.delete(object: buildFile)
+            }
+            for group in project.groups where group.children.contains(where: { $0 === reference }) {
+                group.children.removeAll { $0 === reference }
+            }
+            project.delete(object: reference)
+        }
+        return keepUntouched(text, in: try render(project))
+    }
+
+    /// `rendered` with every object that ergon did not change written as `original` had it.
+    /// XcodeProj writes some objects in another layout than Xcode (Xcode 16 writes a
+    /// PBXFileSystemSynchronizedRootGroup on one line), and an object that only moved to another
+    /// layout must stay byte for byte the developer's.
+    static func keepUntouched(_ original: String, in rendered: String) -> String {
+        let before = objects(original)
+        guard !before.isEmpty else { return rendered }
+        var lines: [Substring] = []
+        var pending: [Substring] = []
+        var id: Substring?
+        func flush() {
+            let block = pending.joined(separator: "\n")
+            if let id, let old = before[id], squeezed(old) == squeezed(block) { lines.append(Substring(old)) } else { lines += pending }
+            pending = []
+        }
+        for line in rendered.split(separator: "\n", omittingEmptySubsequences: false) {
+            if id == nil, let start = objectStart(line) {
+                id = start
+                pending = [line]
+                if line.hasSuffix("};") { flush(); id = nil }
+            } else if id != nil {
+                pending.append(line)
+                if line == "\t\t};" { flush(); id = nil }
+            } else {
+                lines.append(line)
+            }
+        }
+        if id != nil { lines += pending }
+        return lines.joined(separator: "\n")
+    }
+
+    /// Object blocks at the top level of `objects`, by id: `\t\t<id> /* ... */ = {` to its `\t\t};`, or one line.
+    private static func objects(_ text: String) -> [Substring: String] {
+        var result: [Substring: String] = [:]
+        var pending: [Substring] = []
+        var id: Substring?
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if id == nil, let start = objectStart(line) {
+                if line.hasSuffix("};") { result[start] = String(line) } else { id = start; pending = [line] }
+            } else if let current = id {
+                pending.append(line)
+                if line == "\t\t};" { result[current] = pending.joined(separator: "\n"); id = nil }
+            }
+        }
+        return result
+    }
+
+    /// The id of a line that starts an object, such as `\t\tAB12 /* Kit */ = {`.
+    private static func objectStart(_ line: Substring) -> Substring? {
+        guard line.hasPrefix("\t\t"), !line.hasPrefix("\t\t\t"), line.contains(" = {") else { return nil }
+        let id = line.dropFirst(2).prefix { $0.isLetter || $0.isNumber }
+        return id.count >= 8 ? id : nil
+    }
+
+    private static func squeezed(_ text: some StringProtocol) -> String { String(text.filter { !$0.isWhitespace }) }
 
     /// Makes the project's ergon package reference the one ergon.json names, in place where it
     /// can (so ids stay), and attaches the ErgonMCP product to it. A local package's product has

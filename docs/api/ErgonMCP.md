@@ -62,23 +62,26 @@ writes the allowlist, with `ergon catalog allow`. A registered app is not reacha
   The app's bundle identifier, when the executable is inside an app bundle. With `socket`, it lets `ergon catalog` open the app for a write when the user allowed that (`--launch`).
 - `var command: [String]`  
   The executable and the arguments that start the app's MCP server, `mcp` included.
-- `static let currentFormat: Int`
 - `static func directory(environment: [String : String] = ProcessInfo.processInfo.environment, testRun: Bool = TestFolders.isTestRun) throws -> URL`  
   `$ERGON_CATALOG_DIR`, or `~/Library/Application Support/Ergon/Catalog`. A sandboxed app resolves the second inside its container and may not write the first, so it cannot share this catalog; such an app is registered with `ergon catalog register`, which runs `mcp --register` with `ERGON_CATALOG_PRINT=1` and writes the entry the app prints.
 - `func encoded() throws -> Data`  
   The bytes of `apps/<id>.json`: sorted, pretty-printed JSON and a newline.
-- `var format: Int`
+- `var format: Int`  
+  The format number of this entry.
 - `static func id(for name: String) -> String`  
   Kebab case with no underscores, so `<id>__<tool>` splits at its first `__`. `MaccyTesting` becomes `maccy-testing`, `My App` becomes `my-app`.
-- `init(name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil, socket: String? = nil)`
+- `init(name: String, command: [String], tools: [Tool], bundleID: String? = nil, appPath: String? = nil, socket: String? = nil)`  
+  An entry for the current format. The id is made from `name`.
 - `var name: String`  
   The server name the app passes to `serveIfRequested`.
 - `@discardableResult func register(in directory: URL) throws -> Bool`  
   Writes `apps/<id>.json` when it is missing or differs. Returns true when it wrote.
-- `var sdk: String`
+- `var sdk: String`  
+  The Ergon version the app was built with.
 - `var socket: String?`  
   The live socket the running app listens on, when the app serves one. Its writes are approved in the open app, so they fail while it is closed.
-- `var tools: [Tool]`
+- `var tools: [Tool]`  
+  The tools the app serves.
 
 ## CatalogEntry.Tool
 
@@ -86,10 +89,14 @@ writes the allowlist, with `ergon catalog allow`. A registered app is not reacha
 struct Tool
 ```
 
+One tool of the app, as the catalog lists it.
+
 - `var effect: String`  
   `read` or `write`.
-- `init(name: String, effect: String, description: String)`
-- `var name: String`
+- `init(name: String, effect: String, description: String)`  
+  A tool record.
+- `var name: String`  
+  The app's own name for the tool.
 
 ## DeviceOwnerCheck
 
@@ -130,8 +137,6 @@ cancels any write waiting for approval, so it is denied and receipted, never run
   Connect to a listening app. Throws if nothing listens there.
 - `static func path(for name: String, in base: URL? = nil) throws -> String`  
   `<base>/ergon-<uid>/<name>.sock`, where `base` defaults to the process temporary directory.
-- `static func peerUID(_ fd: Int32) -> uid_t?`  
-  The effective user id of the process on the other end.
 - `static func relay(socket fd: Int32, input: Int32, output: Int32) throws`  
   Copy `input` to `socket` and `socket` to `output` until the app closes the connection or `output` fails. Closing `input` half-closes the socket, which the app treats as a dropped peer. Refuses a socket owned by another user. Blocks the calling thread.
 
@@ -141,13 +146,16 @@ cancels any write waiting for approval, so it is denied and receipted, never run
 enum Failure
 ```
 
+Why a live socket could not be served or reached.
+
 - `case alreadyServing(String)`  
   Another process already serves this socket.
 - `case foreignPeer(uid_t)`  
   The peer runs as another user.
 - `case pathTooLong(String)`  
   `sun_path` holds 104 bytes including the terminator.
-- `case system(String, Int32)`
+- `case system(String, Int32)`  
+  A system call failed: which one, and its `errno`.
 - `case unsafeDirectory(String)`  
   The directory is not a private directory owned by this user.
 
@@ -164,14 +172,8 @@ while one waits for the user, a write from any client is refused with `write_pen
 Reads come off a dispatch source on the main queue and never block, and writes go out on a
 private serial queue, so the UI keeps running while a client waits for an answer.
 
-- `@MainActor var clientCount: Int { get }`  
-  How many clients are connected now.
-- `@MainActor var hasClient: Bool { get }`  
-  True while at least one client is connected.
-- `@MainActor var isStopped: Bool { get }`
-- `@MainActor var maximumClients: Int`  
-  Clients served at once. One more is told why it was refused, then closed.
-- `@MainActor let path: String`
+- `@MainActor let path: String`  
+  The path of the socket file.
 - `@MainActor func stop()`  
   Stop listening, drop every client and remove the socket file. A write waiting for approval is cancelled, so it is denied.
 
@@ -201,8 +203,6 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   How long a write waits for the host's answer, and then for the device owner, before it is denied. This holds even when the host's `confirmWrite` never returns.
 - `nonisolated static let correlationField: String`  
   `_meta` key of a call's optional correlation id: one id for every call of one client turn, written into each receipt the call produces, in whichever app it runs.
-- `nonisolated static let errorField: String`  
-  `_meta` key of a failed call's ``ToolErrorCode``.
 - `@MainActor func handle(_ line: String) async -> String?`  
   Pass one JSON-RPC line at a time. Notifications do not produce responses.
 - `@MainActor func handle(_ line: String, session: Session) async -> String?`  
@@ -217,22 +217,14 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   How often clients may call. Set it before serving.
 - `@MainActor var maximumWaitingWrites: Int`  
   How many writes may wait. One more is refused with `write_pending`.
-- `nonisolated static let needsAppField: String`  
-  `_meta` key on a listed tool that only the running app serves: `true`. With the app closed a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
-- `nonisolated static let pageField: String`  
-  `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more remain, `nextOffset`. See ``ResultPage``.
-- `@MainActor let pendingWrites: PendingWrites`  
-  The writes waiting behind the one being decided. See ``PendingWrites``.
 - `nonisolated static let sdkVersion: String`  
   The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
-- `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  
+- `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, limits: CallLimits = .standard, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  
   Serve the selected actions over stdio when the app binary is launched as `<binary> mcp`.
-- `@MainActor static func serveOverSocket(name: String, socketName: String? = nil, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, about: String? = nil, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }) throws -> LiveSocketServer`  
+- `@MainActor static func serveOverSocket(name: String, socketName: String? = nil, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, about: String? = nil, limits: CallLimits = .standard, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }) throws -> LiveSocketServer`  
   Build a server with the same rules as `serveIfRequested` and serve it on the socket. The receipt log is the app's own, so receipts from the live socket and from a fallback `mcp` process land in the same directory.
 - `@MainActor func serveOverSocket(named socketName: String, in directory: URL? = nil) throws -> LiveSocketServer`  
   Serve this server to the app's own `mcp` relay over a Unix-domain socket.
-- `nonisolated static let writeField: String`  
-  `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
 
 ## MCPServer.ConfigurationError
 
@@ -240,8 +232,12 @@ peers, each through its own ``Session``; at most one write waits for a decision 
 enum ConfigurationError
 ```
 
-- `case invalidSelection`
-- `case unsupportedTool(String)`
+Why a set of tools cannot be served. Thrown when the server is made.
+
+- `case invalidSelection`  
+  The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
+- `case unsupportedTool(String)`  
+  The tool cannot be served: its effect does not match how it was listed, its name or input schema is not one a client can use, or its result did not match its output schema. The value is its name.
 
 ## MCPServer.LiveFallback
 
@@ -266,7 +262,8 @@ One connected peer: its handshake, its name and whether it still sends.
 
 - `@MainActor var clientName: String? { get }`  
   `clientInfo.name` from the peer's `initialize`, exactly as the peer stated it.
-- `@MainActor init()`
+- `@MainActor init()`  
+  A peer that has not said hello yet.
 
 ## PendingWrites
 
@@ -283,6 +280,8 @@ The other writes waiting behind the one the app is asking about, readable from i
   The line of the server whose write is being confirmed in this task.
 - `@MainActor func denyAll()`  
   Deny the write being asked about and every write waiting behind it. None of them runs, and the waiting ones are never shown. Requests that arrive later are asked as usual.
+- `@MainActor var expired: Bool`  
+  True once the request being asked about has run out of time. A prompt with its own timer sets it before it answers `false`, so the server records "expired" and not "denied"; the server sets it when its own timer ends first, so the prompt can tell the person.
 - `@MainActor var waiting: Int { get set }`  
   Requests waiting their turn, not counting the one being asked about.
 
@@ -299,48 +298,8 @@ Arguments come from the AI client. A right-to-left override, a zero-width space 
 invisible format or control character can make the prompt show something other than what will
 run, so the prompt never renders one. Newlines and tabs stay as they are.
 
-- `static func visible(_ text: String) -> String`
-
-## ToolErrorCode
-
-```swift
-enum ToolErrorCode
-```
-
-Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
-`isError: true`. The text in `content` is for people and models and may change; the code is
-for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
-
-- `case accessOff`  
-  The user turned AI access, or this tool, off in the app's settings. Do not retry; the text says where the switch is.
-- `case appNotRunning`  
-  The app is closed, and this call needs it open.
-- `case approvalTimeout`  
-  Nobody answered the prompt in time, so the write was denied.
-- `case clientClosed`  
-  The client closed its input before the write started.
-- `case contextChanged`  
-  The user approved, but the app's state changed meanwhile, so nothing ran.
-- `case denied`  
-  The user said no, or the client went away while the prompt was open.
-- `case duplicate`  
-  The same write already ran. It was not run again.
-- `case inputRejected`  
-  The arguments do not match the schema, or the tool's own check refused them.
-- `case paused`  
-  The user paused AI access to the app. Do not retry until they resume it.
-- `case rateLimited`  
-  Too many calls in a short time. Retry after `retryAfterSeconds`.
-- `case strongAuthFailed`  
-  The user approved in the app, but Touch ID or the password did not succeed.
-- `case toolFailed`  
-  The tool ran and failed. By contract it changed nothing.
-- `case unresolved`  
-  An earlier run of the same write never recorded how it ended. Check the app.
-- `case unverified`  
-  The outcome could not be recorded or read back. Check the app before retrying.
-- `case writePending`  
-  Another write is waiting for a decision. Retry after it is decided.
+- `static func visible(_ text: String) -> String`  
+  `text` with every invisible or reordering character written as a visible `\u{...}` escape.
 
 ## WriteAlert
 
@@ -362,7 +321,8 @@ A prompt nobody answers closes as deny after `timeout`.
 
 - `static func appName(info: [String : Any] = Bundle.main.infoDictionary ?? [:], process: String = ProcessInfo.processInfo.processName) -> String`  
   The name the person knows this app by: its display name, else its bundle name, else the name of the process. Invisible characters are escaped and it is at most 60 characters.
-- `@MainActor static func confirm(_ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(), timeout: Duration = .seconds(300)) async -> Bool`
+- `@MainActor static func confirm(_ approval: Approval, attachedTo window: NSWindow?, requester: String = WriteAlert.requester(), timeout: Duration = .seconds(300)) async -> Bool`  
+  Asks the user to approve one write, as a sheet on `window` or a panel when there is none. Returns true only for a yes. No answer within `timeout`, a cancelled task, or no running application all count as no.
 - `static func requester(named name: String? = MCPCaller.name) -> String`  
   Who the prompt says is asking. With several clients connected, the user should see which one this is: the name the client gave in `initialize`, shown as its own claim, with invisible characters escaped and at most 40 characters. "An AI client" when it gave none.
 

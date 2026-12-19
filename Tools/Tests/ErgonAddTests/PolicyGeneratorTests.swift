@@ -36,6 +36,7 @@ extension Fixture {
 /// The generated files for a read plus a write with limits, a check and a preview. This is the
 /// shape built and run against the real ErgonMCP in the Timesheet proof.
 private let goldenWriteActions = #"""
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -120,6 +121,13 @@ enum ErgonActions {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
 
+    /// Whether AI access to Timesheet is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Timesheet") }
+
+    /// Pauses or resumes AI access to Timesheet. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }
+
     /// The live server, kept while the app runs.
     @MainActor private static var live: LiveSocketServer?
 
@@ -137,12 +145,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Timesheet", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Timesheet live server did not start. \(error)\n".utf8))
         }
@@ -190,6 +215,7 @@ protocol ErgonPreviewLogTime {
 """#
 
 private let goldenWriteEntry = #"""
+// swiftlint:disable all
 import ErgonMCP
 #if canImport(AppKit)
 import AppKit  // an AppDelegate's main() comes from AppKit
@@ -319,6 +345,64 @@ struct PolicyGeneratorTests {
         #expect(try fixture.add(AddRequest(candidateID: moveID, effect: .write)).isEmpty)
         try fixture.add(AddRequest(candidateID: moveID, effect: .write, repeats: .repeatable))
         #expect(try action("moveLeft").repeats == .repeatable && action("moveLeft").repeatsInferred == nil)
+    }
+
+    /// The seam an app's own tests use to answer a write must not be a way around the prompt in a
+    /// shipped app. In the generated file every mention of it is compiled only under DEBUG, the
+    /// path outside DEBUG is the prompt, and nothing generated reads the environment or the launch
+    /// arguments to decide.
+    @Test func theApprovalTestSeamExistsOnlyUnderDEBUGAndNothingOutsideTheProcessSetsIt() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        var depth: [Bool] = []  // one entry per open #if: is it a DEBUG block
+        var releaseLines: [String] = []
+        for line in actions.split(separator: "\n", omittingEmptySubsequences: false).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if line.hasPrefix("#if ") { depth.append(line == "#if DEBUG"); continue }
+            if line.hasPrefix("#else") || line.hasPrefix("#elseif") { depth[depth.count - 1] = false; continue }
+            if line == "#endif" { depth.removeLast(); continue }
+            if !depth.contains(true), !line.hasPrefix("//") { releaseLines.append(line) }
+        }
+        #expect(depth.isEmpty)
+        let release = releaseLines.joined(separator: "\n")
+        #expect(actions.contains("confirmWriteForTesting") && !release.contains("ForTesting"))
+        #expect(release.contains("return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)"))
+        #expect(release.contains("confirmWrite: { await confirmWrite($0) })"))
+        for word in ["ProcessInfo", "getenv", "CommandLine", "UserDefaults", "environment"] {
+            #expect(!release.contains(word), "generated code reads \(word)")
+        }
+    }
+
+    /// An app sets its own call limits in ergon.json, and every generated server call gets them:
+    /// the `mcp` entry and the live server in the running app. Without them the code says nothing
+    /// and the standard applies.
+    @Test func callLimitsFromErgonJSONReachEveryGeneratedServerCall() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let plain = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(!plain.contains("limits: CallLimits") && plain.contains(#"static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }"#))
+
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "reads=120/1200"))
+        var manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.callLimits == .init(reads: .init(burst: 120, perMinute: 1200), writes: nil))
+        let argument = "limits: CallLimits(reads: CallLimits.Rate(burst: 120, perMinute: 1200), writes: CallLimits.standard.writes)"
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains(argument + ","), "the live server does not get the limits")
+        let entries = try FileManager.default.subpathsOfDirectory(atPath: fixture.root.path)
+            .filter { $0.hasSuffix(".swift") && !$0.contains(".build/") && !$0.hasSuffix("ErgonActions.generated.swift") }
+            .compactMap { fixture.read($0) }.filter { $0.contains("MCPServer.serveIfRequested(") }
+        #expect(!entries.isEmpty && entries.allSatisfy { $0.contains(", " + argument + ")") }, "the mcp entry does not get the limits")
+
+        // The other side is added to it, and `standard` takes the app's numbers out again.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "writes=2/10"))
+        manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.callLimits == .init(reads: .init(burst: 120, perMinute: 1200), writes: .init(burst: 2, perMinute: 10)))
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "standard"))
+        #expect(try #require(try fixture.workspace.loadManifest()).callLimits == nil)
+        #expect(fixture.body("Sources/Timesheet/ErgonActions.generated.swift") == goldenWriteActions)
+        for bad in ["reads=0/10", "reads=10", "calls=1/1", "reads=a/b", "writes=5/30;reads=1/1"] {
+            #expect(throws: AddError.self) { try Workspace.callLimits(bad) }
+        }
     }
 
     @Test func strongApprovalAndRepeatRulesAreForWritesOnly() throws {

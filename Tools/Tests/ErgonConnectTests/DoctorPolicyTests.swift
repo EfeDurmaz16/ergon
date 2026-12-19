@@ -125,6 +125,7 @@ struct DoctorPolicyTests {
         try site.select()
         #expect(site.findings()["example_missing"]?.detail.hasPrefix("hoursLogged has no example") == true)
         #expect(site.findings()["write_rules"]?.detail.contains("logWork: asks in the app, a repeat within 10 minutes is refused") == true)
+        #expect(site.findings()["call_limits"]?.detail.hasPrefix("reads 60 at once then 600 a minute, writes 5 at once then 30 a minute (the standard).") == true)
 
         let workspace = try Workspace(root: site.project.path(percentEncoded: false))
         var manifest = try #require(try workspace.loadManifest())

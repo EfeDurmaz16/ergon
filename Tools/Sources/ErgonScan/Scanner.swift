@@ -80,10 +80,13 @@ public enum ErgonScanner {
         }
         if testsExcluded > 0 {
             limits.append(LimitNote(code: .testsExcluded, path: nil, count: testsExcluded,
-                                    detail: "test files are excluded; pass --include-tests to scan them"))
+                                    detail: "test, mock and stub files are excluded; pass --include-tests to scan them"))
         }
 
-        let records = parseAll(kept)
+        var records = parseAll(kept)
+        CallEffects.follow(&records)
+        AppSurfaces.markLiveState(&records)
+        AppSurfaces.markSilentErrors(&records)
         let assessor = Assessor(files: records, targetModule: options.targetModule)
         var (candidates, skipped) = assessor.assess(files: records)
         for (reason, count) in skipped.sorted(by: { $0.key < $1.key }) {
@@ -111,10 +114,17 @@ public enum ErgonScanner {
             for code in Set(candidate.binding.issues.map(\.code.rawValue)) { byIssue[code, default: 0] += 1 }
         }
         let bindable = candidates.filter { $0.binding.status == .bindable }.count
-        let summary = Summary(filesScanned: kept.count, candidates: candidates.count, bindable: bindable,
+        var summary = Summary(filesScanned: kept.count, candidates: candidates.count, bindable: bindable,
                               notBindable: candidates.count - bindable,
                               appIntents: candidates.filter { $0.kind == .appIntent }.count,
                               byKind: byKind, byIssue: byIssue)
+        // Generated code lands in one target. With several modules and none named, the total
+        // counts members that target may not be able to reach, so say where they are.
+        let modules = Dictionary(grouping: candidates.filter { $0.binding.status == .bindable }, by: { $0.moduleHint ?? "" })
+        if options.targetModule == nil, Set(candidates.compactMap(\.moduleHint)).count > 1 {
+            summary.bindableByModule = modules.filter { !$0.key.isEmpty }.mapValues(\.count)
+        }
+        summary.targetModule = options.targetModule
         return ScanReport(generator: "ergon-scan \(version)", root: root, summary: summary, candidates: candidates, limits: limits)
     }
 
@@ -123,8 +133,19 @@ public enum ErgonScanner {
         for directory in components.dropLast() where directory.hasSuffix("Tests") || directory.hasSuffix("Test") || directory == "Tests" {
             return true
         }
+        // Test support that ships beside the app's sources: mocks, stubs, fakes.
+        let support: Set<String> = ["mocks", "mock", "stubs", "fakes", "testsupport", "testing", "testhelpers", "testutilities",
+                                    "testdoubles", "previewcontent"]
+        for directory in components.dropLast() {
+            let plain = directory.lowercased().filter { $0.isLetter }
+            if support.contains(plain) || plain.hasSuffix("testsupport") || plain.hasSuffix("testhelpers") { return true }
+        }
         let name = components.last ?? ""
         if name.hasSuffix("Tests.swift") || name.hasSuffix("Test.swift") { return true }
+        let stem = String(name.dropLast(name.hasSuffix(".swift") ? 6 : 0))
+        if ["Mock", "Mocks", "Stub", "Stubs", "Fake", "Fakes"].contains(where: { stem.hasSuffix($0) || (stem.hasPrefix($0) && stem.dropFirst($0.count).first?.isUppercase == true) }) {
+            return true
+        }
         return false
     }
 
@@ -133,6 +154,8 @@ public enum ErgonScanner {
         guard let index = components.lastIndex(of: "Sources"), index + 1 < components.count - 1 else { return nil }
         return components[index + 1]
     }
+
+    static func parseRecords(_ sources: [SourceFile]) -> [FileRecords] { parseAll(sources) }
 
     private static func parseAll(_ sources: [SourceFile]) -> [FileRecords] {
         let results = ResultBox(count: sources.count)

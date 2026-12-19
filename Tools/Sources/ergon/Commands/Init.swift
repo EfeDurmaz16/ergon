@@ -275,6 +275,12 @@ func runInit(_ arguments: [String]) async {
         step("Verify")
         let verify = ["verify", "--project", workspace.root, "--binary", binary] + (options.flags.contains("--direct") ? ["--direct"] : [])
         guard runSelf(verify) == 0 else { fail("\nVerify failed. The app is built and the tools are added; `ergon doctor` names what is wrong.") }
+        // Reads that answer only from the running app are not checked while it is closed. Verify
+        // named them; the last line of init says so again, where it is read.
+        let needing = LiveNeed.tools(root: workspace.root)
+        let unchecked = LiveApp.isListening(app: manifest.app, binary: binary) ? []
+            : manifest.actions.filter { $0.effect == .read && $0.verify != nil && needing.contains($0.name) }.map(\.name)
+        let uncheckedNote = LiveNeed.initNote(unchecked, app: manifest.app, open: LiveApp.openCommand(binary: binary))
 
         if !options.flags.contains("--no-write") {
             step("A write (optional)")
@@ -309,6 +315,7 @@ func runInit(_ arguments: [String]) async {
 
         if options.flags.contains("--no-catalog") {
             print("\nVerified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect <client> --per-app")
+            if let uncheckedNote { print(uncheckedNote) }
             exit(0)
         }
         step("Catalog")
@@ -322,6 +329,7 @@ func runInit(_ arguments: [String]) async {
         let reads = entry.tools.filter { $0.effect == .read }.map(\.name)
         guard confirm("Let AI clients on this Mac call \(entry.name)'s reads (\(reads.joined(separator: ", "))) through the one ergon entry?") else {
             print("Not allowed. Later: ergon catalog allow \(entry.id)")
+            if let uncheckedNote { print(uncheckedNote) }
             exit(0)
         }
         guard runSelf(["catalog", "allow", entry.id]) == 0 else { fail("\nergon catalog allow \(entry.id) failed.") }
@@ -333,6 +341,7 @@ func runInit(_ arguments: [String]) async {
         if manifest.actions.contains(where: { $0.effect == .write }) {
             print("Its writes are not allowed through the catalog yet. When you want them: ergon catalog allow \(entry.id) --writes")
         }
+        if let uncheckedNote { print(uncheckedNote) }
         print("One command left, for the client you use:")
         print("  ergon connect codex          (or claude-desktop, claude-code, cursor)")
         exit(0)

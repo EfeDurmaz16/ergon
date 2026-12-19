@@ -13,6 +13,7 @@ import Darwin
 /// Only a peer with the same user id is served, checked with `getpeereid`. A dropped connection
 /// cancels any write waiting for approval, so it is denied and receipted, never run.
 public enum LiveSocket {
+    /// Why a live socket could not be served or reached.
     public enum Failure: Error, Equatable, CustomStringConvertible {
         /// `sun_path` holds 104 bytes including the terminator.
         case pathTooLong(String)
@@ -22,6 +23,7 @@ public enum LiveSocket {
         case alreadyServing(String)
         /// The peer runs as another user.
         case foreignPeer(uid_t)
+        /// A system call failed: which one, and its `errno`.
         case system(String, Int32)
 
         public var description: String {
@@ -81,7 +83,7 @@ public enum LiveSocket {
     }
 
     /// The effective user id of the process on the other end.
-    public static func peerUID(_ fd: Int32) -> uid_t? {
+    static func peerUID(_ fd: Int32) -> uid_t? {
         var uid = uid_t()
         var gid = gid_t()
         return getpeereid(fd, &uid, &gid) == 0 ? uid : nil
@@ -226,8 +228,10 @@ public enum LiveSocket {
 /// private serial queue, so the UI keeps running while a client waits for an answer.
 @MainActor
 public final class LiveSocketServer {
+    /// The path of the socket file.
     public let path: String
-    public private(set) var isStopped = false
+    /// True after the server was stopped. A stopped server does not start again.
+    private(set) var isStopped = false
 
     package let server: MCPServer
     private let listener: Int32
@@ -235,7 +239,7 @@ public final class LiveSocketServer {
     private let acceptPeer: @Sendable (uid_t) -> Bool
     private var connections: [ObjectIdentifier: LiveConnection] = [:]
     /// Clients served at once. One more is told why it was refused, then closed.
-    public var maximumClients = 8
+    var maximumClients = 8
 
     init(server: MCPServer, path: String, acceptPeer: @escaping @Sendable (uid_t) -> Bool) throws {
         self.server = server
@@ -289,9 +293,9 @@ public final class LiveSocketServer {
     }
 
     /// True while at least one client is connected.
-    public var hasClient: Bool { !connections.isEmpty }
+    var hasClient: Bool { !connections.isEmpty }
     /// How many clients are connected now.
-    public var clientCount: Int { connections.count }
+    var clientCount: Int { connections.count }
 
     /// Serial queues get threads of their own, apart from the shared pool.
     private let refusals = (0..<4).map { DispatchQueue(label: "dev.ergon.live-socket.refuse-\($0)") }
@@ -507,6 +511,7 @@ extension MCPServer {
         receiptContent: ReceiptContent = .digests,
         receiptsDirectory: URL? = nil,
         about: String? = nil,
+        limits: CallLimits = .standard,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) throws -> LiveSocketServer {
         let server = try MCPServer(
@@ -514,6 +519,7 @@ extension MCPServer {
             receiptsURL: receiptsURL(for: name, in: receiptsDirectory), receiptContent: receiptContent,
             confirmWrite: confirmWrite)
         server.about = about
+        server.limits = limits
         return try server.serveOverSocket(named: socketName ?? name)
     }
 }

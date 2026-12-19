@@ -243,8 +243,10 @@ public struct DynamicTool: Sendable {
 /// Thrown by an input check to refuse a call. `reason` becomes the tool error the client sees,
 /// so write it as one plain sentence that says what to change, without private data.
 public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible {
+    /// One plain sentence that says what to change. The client sees it.
     public let reason: String
 
+    /// A refusal with this sentence.
     public init(_ reason: String) {
         self.reason = reason
     }
@@ -255,12 +257,23 @@ public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible
 /// An app conformance a generated binding asks for: a check that runs before the app's code, a
 /// preview that writes the approval prompt, or a receiver that finds the object to act on.
 public struct AppHook: Sendable, Equatable {
-    public enum Kind: String, Sendable { case check, preview, receiver }
+    /// The three things an app can supply for a tool.
+    public enum Kind: String, Sendable {
+        /// Checks the arguments and may refuse the call.
+        case check
+        /// Writes what the approval prompt shows.
+        case preview
+        /// Finds the object the action runs on.
+        case receiver
+    }
+    /// What the hook does.
     public let kind: Kind
     /// The protocol name, such as `ErgonCheckLogTime`.
     public let name: String
+    /// Whether the app has a type that conforms to the protocol. A hook that was not found does nothing.
     public let found: Bool
 
+    /// A hook record. Generated code makes these.
     public init(kind: Kind, name: String, found: Bool) {
         self.kind = kind
         self.name = name

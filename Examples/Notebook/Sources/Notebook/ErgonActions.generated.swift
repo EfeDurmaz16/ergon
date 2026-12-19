@@ -1,4 +1,5 @@
-// ergon:generated sha256:c3dbf2d3f7485b6131f37f0ee15eabd517b0581755f6f7c5a63f25be70ac02dd. Do not edit; run `ergon generate`.
+// ergon:generated sha256:d9db7618118263ea6a2c13ab488c1d79e752ae6456b091141b0b25a11616fc7a. Do not edit; run `ergon generate`.
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -138,6 +139,13 @@ enum ErgonActions {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
 
+    /// Whether AI access to Notebook is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Notebook") }
+
+    /// Pauses or resumes AI access to Notebook. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Notebook") }
+
     /// The Notebook of the window the user is working in, found again on every call. A window
     /// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with
     /// `ErgonLiveObject.attach(model, to: window)`. Throws when no window shows one.
@@ -163,12 +171,29 @@ enum ErgonActions {
     }
 
     #if canImport(AppKit)
+    #if DEBUG
+    /// For this app's own tests: answers a write in place of the approval sheet. It exists only in a
+    /// debug build. A release build has no such member, and in no build can anything outside the
+    /// process (an environment variable, a launch argument, a file) set it.
+    @MainActor static var confirmWriteForTesting: (@MainActor @Sendable (Approval) async -> Bool)?
+
+    /// For this app's own tests: starts the live server now instead of when the app finishes launching.
+    @MainActor static func startLiveForTesting() { startLive() }
+    #endif
+
+    @MainActor private static func confirmWrite(_ approval: Approval) async -> Bool {
+        #if DEBUG
+        if let answer = confirmWriteForTesting { return await answer(approval) }
+        #endif
+        return await WriteAlert.confirm(approval, attachedTo: NSApp.keyWindow)
+    }
+
     @MainActor private static func startLive() {
         guard live == nil else { return }
         do {
             live = try MCPServer.serveOverSocket(
                 name: "Notebook", actions: all, reads: reads, writes: writes,
-                confirmWrite: { await WriteAlert.confirm($0, attachedTo: NSApp.keyWindow) })
+                confirmWrite: { await confirmWrite($0) })
         } catch {
             FileHandle.standardError.write(Data("ergon: the Notebook live server did not start. \(error)\n".utf8))
         }

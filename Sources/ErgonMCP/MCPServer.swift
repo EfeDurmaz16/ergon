@@ -22,6 +22,10 @@ public final class PendingWrites {
     /// Called when ``waiting`` changes, so an open prompt can show the new number.
     public var changed: (@MainActor () -> Void)?
     fileprivate var denyEverything: @MainActor () -> Void = {}
+    /// True once the request being asked about has run out of time. A prompt with its own timer
+    /// sets it before it answers `false`, so the server records "expired" and not "denied"; the
+    /// server sets it when its own timer ends first, so the prompt can tell the person.
+    public var expired = false
 
     /// Deny the write being asked about and every write waiting behind it. None of them runs,
     /// and the waiting ones are never shown. Requests that arrive later are asked as usual.
@@ -31,7 +35,7 @@ public final class PendingWrites {
 /// Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
 /// `isError: true`. The text in `content` is for people and models and may change; the code is
 /// for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
-public enum ToolErrorCode: String, Sendable, CaseIterable {
+enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The app is closed, and this call needs it open.
     case appNotRunning = "app_not_running"
     /// The arguments do not match the schema, or the tool's own check refused them.
@@ -69,8 +73,13 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
 /// peers, each through its own ``Session``; at most one write waits for a decision at a time.
 @MainActor
 public final class MCPServer {
+    /// Why a set of tools cannot be served. Thrown when the server is made.
     public enum ConfigurationError: Error, Equatable {
+        /// The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
         case invalidSelection
+        /// The tool cannot be served: its effect does not match how it was listed, its name or input
+        /// schema is not one a client can use, or its result did not match its output schema. The
+        /// value is its name.
         case unsupportedTool(String)
     }
 
@@ -90,6 +99,7 @@ public final class MCPServer {
         fileprivate var readBucket: CallBucket?
         fileprivate var writeBucket: CallBucket?
 
+        /// A peer that has not said hello yet.
         public init() {}
     }
 
@@ -114,7 +124,7 @@ public final class MCPServer {
     /// True while a write from any peer waits for its decision or runs.
     package private(set) var writing = false
     /// The writes waiting behind the one being decided. See ``PendingWrites``.
-    public let pendingWrites = PendingWrites()
+    let pendingWrites = PendingWrites()
     /// How many writes may wait. One more is refused with `write_pending`.
     public var maximumWaitingWrites = 8
     private enum Turn { case go, deniedWithAll, left }
@@ -227,10 +237,10 @@ public final class MCPServer {
         {
             session.clientName = name
         }
-        // Every receipt this request writes names the client, as the client named itself.
+        // Every receipt this request writes names the client, as the client named itself,
         // and, for a call that carries one, its correlation id.
         return await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await ReceiptCorrelation.$id.withValue(Self.correlation(in: line)) {
+            await ReceiptCorrelation.$id.withValue(Self.correlation(in: value)) {
                 await respond(value, session: session)
             }
         }
@@ -238,8 +248,9 @@ public final class MCPServer {
 
     /// A valid `_meta["dev.ergon/correlationId"]` of a `tools/call`, or nil. An invalid one is
     /// refused in ``respond(_:session:)`` before anything runs.
-    static func correlation(in line: String) -> String? {
-        guard case .object(let request)? = JSONValue(jsonString: line), request["method"] == .string("tools/call"),
+    /// Takes the request already parsed by ``handle(_:session:)``, so a line is parsed once.
+    static func correlation(in value: JSONValue?) -> String? {
+        guard case .object(let request)? = value, request["method"] == .string("tools/call"),
             case .object(let params)? = request["params"], case .object(let meta)? = params["_meta"],
             let id = meta[correlationField]?.stringValue, ReceiptCorrelation.isValid(id)
         else { return nil }
@@ -471,14 +482,14 @@ public final class MCPServer {
     public nonisolated static let correlationField = "dev.ergon/correlationId"
     /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
     /// remain, `nextOffset`. See ``ResultPage``.
-    public nonisolated static let pageField = "dev.ergon/page"
+    nonisolated static let pageField = "dev.ergon/page"
     /// `_meta` key of a failed call's ``ToolErrorCode``.
-    public nonisolated static let errorField = "dev.ergon/error"
+    nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
-    public nonisolated static let writeField = "dev.ergon/write"
+    nonisolated static let writeField = "dev.ergon/write"
     /// `_meta` key on a listed tool that only the running app serves: `true`. With the app closed
     /// a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
-    public nonisolated static let needsAppField = "dev.ergon/needsApp"
+    nonisolated static let needsAppField = "dev.ergon/needsApp"
 
     /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
     /// against the peer and against the app's total.
@@ -695,7 +706,9 @@ public final class MCPServer {
                     Problem(.unverified)
                 )
             } catch let refusal as any ToolRefusal {
-                return (refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail["stage"] = .string("refused")
+                return (refusal.reason, problem)
             }
             switch await decide(action, strong: tool.approval == .deviceOwner, session: session) {
             case .approved: break
@@ -703,7 +716,7 @@ public final class MCPServer {
                 try await runtime.deny(action.id)
                 return ("Write denied by host.", Problem(.denied))
             case .timedOut:
-                try await runtime.deny(action.id)
+                try await runtime.expire(action.id)
                 let seconds = max(1, Int(approvalTimeout.components.seconds))
                 return (
                     "Nobody answered in \(self.name) within \(seconds) seconds. Write denied.",
@@ -716,17 +729,40 @@ public final class MCPServer {
                     Problem(.strongAuthFailed)
                 )
             }
+            // Three ways an approved write can end without its result, told apart in words and
+            // in `stage`: the app's check refused after the approval and nothing ran (`not_run`),
+            // the write refused on purpose, which by contract changes nothing (`not_run`), or the
+            // app's own code ran and failed, which may have changed something (`ran`).
+            let notRun: [String: JSONValue] = ["stage": .string("not_run")]
+            let ran: [String: JSONValue] = ["stage": .string("ran")]
             let receipt: Receipt
             let output: String?
+            let failure: (any ToolRefusal)?
             do {
-                (receipt, output) = try await runtime.approveReturningOutput(action.id)
+                (receipt, output, failure) = try await runtime.approveReportingFailure(action.id)
             } catch let rejected as InputRejected {
                 // The app's own check passed before the prompt and fails now: its state changed.
-                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged))
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
             } catch let refusal as any ToolRefusal {
-                return ("Approved, but not run: " + refusal.reason, Problem(refusal))
+                var problem = Problem(refusal)
+                problem.detail = notRun
+                return ("Approved, but not run: " + refusal.reason, problem)
             }
-            guard case .success = receipt.outcome, let output else { return ("Write failed.", Problem(.toolFailed)) }
+            if let failure = failure as? ToolFailure {
+                // What the app's code threw, as `ToolFailure.report` allows it to be told.
+                var problem = Problem(failure)
+                problem.detail = ran
+                return ("Approved and run in \(self.name), but it failed: " + failure.reason, problem)
+            } else if let rejected = failure as? InputRejected {
+                return ("Approved, but not run: " + rejected.reason, Problem(.contextChanged, notRun))
+            } else if let failure {
+                var problem = Problem(failure)
+                problem.detail = notRun
+                return ("Approved, but not run: " + failure.reason, problem)
+            }
+            guard case .success = receipt.outcome, let output else {
+                return ("Approved and run in \(self.name), but it failed. \(self.name) gave no reason to pass on.", Problem(.toolFailed, ran))
+            }
             return (output, nil)
         } catch {
             for action in runtime.pendingApprovals { _ = try? await runtime.deny(action.id) }
@@ -760,6 +796,7 @@ public final class MCPServer {
         guard !Task.isCancelled else { return .denied }
         let confirm = confirmWrite
         pendingWrites.denyEverything = { [weak self] in self?.denyAllPending() }
+        pendingWrites.expired = false
         let line = pendingWrites
         let host = await MCPCaller.$name.withValue(session.clientName) {
             await PendingWrites.$current.withValue(line) {
@@ -769,6 +806,8 @@ public final class MCPServer {
         // A prompt that is gone must not be told about later changes.
         pendingWrites.changed = nil
         guard let host else { return .timedOut }
+        // The prompt's own timer ended first: nobody said no.
+        if !host, line.expired, !Task.isCancelled { return .timedOut }
         guard host, !Task.isCancelled else { return .denied }
         guard strong else { return .approved }
         let check = deviceOwner
@@ -810,6 +849,7 @@ public final class MCPServer {
                 pending.timer = Task { @MainActor in
                     try? await Task.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
+                    if deniable { self.pendingWrites.expired = true }
                     pending.work?.cancel()
                     pending.finish(nil)
                 }

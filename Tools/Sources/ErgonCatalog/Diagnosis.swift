@@ -57,12 +57,12 @@ public struct CatalogReport: Equatable, Sendable {
 
     public static func make(store: CatalogStore, open: Set<String>) -> CatalogReport {
         let catalog = store.directory.path(percentEncoded: false)
-        let (entries, damaged) = store.entries()
-        var findings = damaged.map { problem in
+        let (entries, damaged) = store.scanEntries()
+        var findings = damaged.map { file, problem in
             Finding(
                 severity: .problem, kind: "entry_unreadable", app: nil, client: nil, tool: nil, code: nil,
                 message: "\(problem) The other apps are not affected.",
-                fix: "Open the app again so it registers, or remove the file: rm \(shellQuote(entryPath(problem, store.directory)))")
+                fix: "Open the app again so it registers, or remove the file: rm -- \(shellQuote(store.appsDirectory.appending(path: file.lastPathComponent).path(percentEncoded: false)))")
         }
         let list: AllowList
         do { list = try store.allowList() } catch {
@@ -130,12 +130,11 @@ public struct CatalogReport: Equatable, Sendable {
         let flag = client == AppStatus.anyClient ? "" : " --client \(client)"
         var found: [Finding] = []
         if grant.command != entry.command {
-            let writes = grant.tools.values.contains(.write) && entry.tools.contains { $0.effect == .write }
             found.append(Finding(
                 severity: .problem, kind: "command_changed", app: entry.id, client: client, tool: nil,
                 code: CatalogServer.ErrorCode.commandChanged,
                 message: "The grant for \(who) is for \(grant.command.joined(separator: " ")), but \(entry.name) now registers as \(entry.command.joined(separator: " ")). Nothing is served to \(who).",
-                fix: "ergon catalog allow \(entry.id)\(flag)\(writes ? " --writes" : "")"))
+                fix: "ergon catalog accept \(entry.id)\(flag)"))
             return found
         }
         if grant.isPaused {
@@ -162,12 +161,8 @@ public struct CatalogReport: Equatable, Sendable {
         return found
     }
 
-    /// The entry file named at the start of an `entries()` problem, such as `x.json: ...`.
-    static func entryPath(_ problem: String, _ directory: URL) -> String {
-        let name = problem.split(separator: ":").first.map(String.init) ?? problem
-        return directory.appending(path: "apps").appending(path: name).path(percentEncoded: false)
-    }
-
+    /// One shell word: kept as it is when it holds only safe characters, else single-quoted with
+    /// each `'` closed, escaped and reopened. Inside single quotes the shell expands nothing.
     static func shellQuote(_ text: String) -> String {
         text.allSatisfy { $0.isLetter || $0.isNumber || "/._-+".contains($0) }
             ? text : "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"

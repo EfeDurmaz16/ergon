@@ -25,6 +25,27 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
     /// A sentence or two on what the app is, set with `--about`. When present, the generated
     /// server calls pass it as `about:`, which turns on the `ergon://<app>/about` resource.
     public var about: String?
+    /// How many calls a client may make, when the app wants other numbers than the standard
+    /// ones (60 reads at once then 600 a minute; 5 writes at once then 30 a minute). A side left
+    /// out keeps the standard. Set with `--call-limits`; passed to every generated server call.
+    public var callLimits: CallLimits? = nil
+
+    public struct CallLimits: Codable, Sendable, Equatable {
+        public struct Rate: Codable, Sendable, Equatable {
+            public var burst: Int
+            public var perMinute: Int
+        }
+        public var reads: Rate?
+        public var writes: Rate?
+
+        /// "reads 60 at once then 600 a minute, writes 5 at once then 30 a minute", with the
+        /// standard numbers for a side that is not set.
+        public static func described(_ limits: CallLimits?) -> String {
+            let reads = limits?.reads ?? Rate(burst: 60, perMinute: 600)
+            let writes = limits?.writes ?? Rate(burst: 5, perMinute: 30)
+            return "reads \(reads.burst) at once then \(reads.perMinute) a minute, writes \(writes.burst) at once then \(writes.perMinute) a minute"
+        }
+    }
 
     public struct TargetInfo: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable { case swiftpm, xcode }
@@ -50,6 +71,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// after the element before its own), "package-argument", "product-argument" (a whole
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
+        /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
+        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
+        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
@@ -192,10 +217,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil, prompt: String? = nil, needsApp: Bool? = nil, repeatsInferred: Bool? = nil) {
+                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil, needsApp: Bool? = nil) {
             self.prompt = prompt
-            self.needsApp = needsApp
             self.repeatsInferred = repeatsInferred
+            self.needsApp = needsApp
             self.showChanges = showChanges
             self.readContext = readContext
             self.acceptedEffects = acceptedEffects

@@ -74,7 +74,7 @@ public enum ErgonLiveObject {
     }
 
     /// Undoes ``attach(_:to:)`` for every window, or for one.
-    public static func detach(_ object: AnyObject, from window: NSWindow? = nil) {
+    package static func detach(_ object: AnyObject, from window: NSWindow? = nil) {
         attachments.remove(object, window)
     }
 
