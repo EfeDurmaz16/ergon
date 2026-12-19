@@ -223,6 +223,11 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if added.needsRunningApp {
                     print("\(added.name) is served by the running \(manifest.app) app only. "
                         + "While \(manifest.app) is closed the call fails with app_not_running and nothing runs.")
+                    if request.needsApp == nil, added.needsApp == true, added.receiver == nil,
+                        let live = (try? workspace.scan(manifest))?.candidates.first(where: { $0.id == added.id })?.readsLiveState, !live.isEmpty {
+                        print("  Marked because it reads \(live.prefix(3).joined(separator: ", ")), which only the running app has. "
+                            + "If the answer is the same in any process, add it again with --no-needs-app.")
+                    }
                 } else if request.needsApp == nil,
                     let object = try? workspace.scan(manifest).candidates.first(where: { $0.id == added.id }).flatMap(Workspace.appOwnedObject) {
                     print("\(added.name) runs on \(object). While \(manifest.app) is closed, `\(manifest.app) mcp` answers from an object of its own. "

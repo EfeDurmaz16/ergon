@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Which path produced a result. A result labeled `.codex` always came from a real
@@ -863,6 +864,35 @@ final class StartupPhase: @unchecked Sendable {
     var name: String {
         get { lock.lock(); defer { lock.unlock() }; return value }
         set { lock.lock(); value = newValue; lock.unlock() }
+    }
+}
+
+/// The file name of an app's live socket, by the rule in ErgonMCP's `LiveSocket.path`:
+/// `<name>-<key>.sock`, where the key is the first eight hex digits of the SHA-256 of the app
+/// executable's path with links resolved. The key keeps two copies of an app with one name apart,
+/// so a scratch copy or a debug build is never taken for the installed app.
+public enum LiveSocketName {
+    /// The name part: ASCII letters, digits, `-`, `_` and `.`, at most 40, or `app`.
+    public static func safe(_ app: String) -> String {
+        let safe = app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        return safe.isEmpty ? "app" : String(safe.prefix(40))
+    }
+
+    public static func key(forExecutable path: String) -> String {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return SHA256.hash(data: Data(resolved.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    public static func file(app: String, binary: String) -> String {
+        safe(app) + "-" + key(forExecutable: binary) + ".sock"
+    }
+
+    /// True when `file` is a live socket of some copy of `app`: the name, a key, the suffix.
+    public static func isSocket(_ file: String, of app: String) -> Bool {
+        let prefix = safe(app) + "-"
+        guard file.hasPrefix(prefix), file.hasSuffix(".sock") else { return false }
+        let key = file.dropFirst(prefix.count).dropLast(".sock".count)
+        return key.count == 8 && key.allSatisfy(\.isHexDigit)
     }
 }
 

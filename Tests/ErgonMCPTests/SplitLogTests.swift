@@ -195,7 +195,15 @@ struct ReceiptRotationTests {
                         outcome: .success("seen"), latencyMS: 1)
                 }
             }
-            let reopened = try ReceiptStore(url: url, shared: shared, rotateAbove: 100)
+            // The first store lets go of the file when it is deallocated, which under load can
+            // be a moment after its scope ends.
+            var opened: ReceiptStore?
+            for _ in 0..<200 where opened == nil {
+                do { opened = try ReceiptStore(url: url, shared: shared, rotateAbove: 100) } catch ErgonError.receiptLogInUse {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+            }
+            let reopened = try #require(opened, "\(name) stayed in use")
             #expect(await reopened.all().count == 10, "\(name)")
         }
         #expect(names() == ["receipts-77.jsonl", "receipts.jsonl"])

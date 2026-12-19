@@ -1,5 +1,6 @@
 import ErgonAdd
 import ErgonCatalog
+import ErgonVerify
 import Foundation
 
 /// What `codesign` says about a built app, reduced to what the shipping checks read.
@@ -89,7 +90,7 @@ extension Doctor {
             findings.append(Finding("sandbox_container_receipts", .ok, subject,
                                     "Sandboxed. Its receipts are in its container: \(receipts). Read them with ergon log --dir '\(receipts)'"))
             // The path the app's live socket gets, which an older Ergon passed whole to bind().
-            let socket = "\(container)/tmp/ergon-\(facts.userID)/\(facts.app).sock"
+            let socket = "\(container)/tmp/ergon-\(facts.userID)/" + LiveSocketName.file(app: facts.app, binary: facts.binary)
             if facts.ergonBindsLongSockets == false, socket.utf8.count >= 104 {
                 findings.append(Finding("old_ergon_long_socket", .failure, subject,
                                         "The live socket path is \(socket.utf8.count) bytes and a socket path holds 103, so with this Ergon checkout the live server does not start and writes are refused.",

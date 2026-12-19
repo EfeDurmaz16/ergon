@@ -190,6 +190,7 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 | Claim | Test |
 |---|---|
 | A peer with another user id is dropped. The test injects the peer's id; it does not log in a second user. | `LiveSocketTests.peersFromAnotherUserAreDropped` |
+| The socket is named for the app's executable, so another copy of an app with the same name (a debug build, a scratch copy) does not answer for it, and its relay names the copy that is running. | `LiveSocketNameTests.theNameHoldsAKeyOfTheExecutable`, `LiveSocketNameTests.aRunningCopyIsFoundAndSaysWhereItIs`, `LiveFixtureBuildTests.aReadsOnlyAppAnswersFromTheRunningAppOrNotAtAll` |
 | The socket folder must be the user's own, not a link, and closed to others; a name cannot leave it. | `SocketDirectoryTests.aSymlinkedDirectoryIsRefused`, `SocketDirectoryTests.aDirectoryOthersCanEnterIsRefused`, `SocketDirectoryTests.aNameCannotLeaveTheDirectory` |
 | A tool marked as needing the running app never runs in the `mcp` process: not while the app is closed, not under `ERGON_LOCAL=1`, and not from an entry that has no live server. | `RunningAppOnlyTests.aReadThatNeedsTheAppIsRefusedWhileTheAppIsClosedAndNeverRuns`, `LiveFixtureBuildTests.anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp` |
 | Only the tools the developer selected exist, and a read is never a write. | `MCPServerTests.onlyExplicitReadsCanBePublished`, `ActionRuntimeTests.aRunningServerRefusesActionsItDidNotExpose` |
@@ -198,12 +199,17 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 | A client that sends without reading is held back, not buffered without limit. | `LiveSocketRobustnessTests.aClientThatSendsWithoutReadingIsHeldBackNotBuffered` |
 | A line that never ends is cut off and other clients are still served. | `LiveSocketRobustnessTests.aLineThatNeverEndsIsCutOffAndOthersAreServed` |
 | A client that leaves at any point, also by resetting the connection, frees its slot and does not end the app. | `LiveSocketRobustnessTests.aClientThatLeavesMidRequestOrMidAnswerFreesItsSlot` |
+| A line over 8 MiB on standard input is dropped as it arrives, refused once, and the next line is served. | `EntryPathTests.aLineOverTheLimitIsRefusedAndTheNextOneIsServed`, `BoundedLineReaderTests.aLongLineIsDroppedAsItArrivesAndReportedOnce` |
+| Lines no honest client sends (wrong types in `_meta`, deep nesting, huge numbers, batches) get an answer and run nothing. | `HostileClientTests.linesNoHonestClientSendsGetAnAnswerAndRunNothing` |
+| A flood of writes while a prompt is open leaves one prompt, a bounded queue and nothing stuck; a client that leaves with its write on screen frees the prompt. | `HostileClientTests.aFloodWhileAnApprovalIsOpenLeavesOnePromptAndNoneStuck`, `HostileClientTests.aPeerThatLeavesWithItsWriteOnScreenDoesNotLeaveThePromptOrTheLineStuck` |
 | Clients past the limit are refused with a reason. | `LiveSocketRobustnessTests.clientsPastTheLimitAreRefusedAndASlotFreedIsUsable` |
 | A burst of calls is cut off with `rate_limited` and a wait time; a refused call does not run. | `CallLimitTests.aBurstOfReadsIsCutOffAndRefillsWithTime` |
 | A write over the limit never reaches the user, and denied writes count. | `CallLimitTests.writesHaveTheirOwnSmallerAllowanceAndARefusedOneNeverAsksTheUser` |
 | A client that reconnects for a new allowance runs into the app's total. | `CallLimitTests.eachClientHasItsOwnAllowanceAndReconnectingDoesNotResetTheAppsTotal` |
 
 Not guaranteed: more than a slowdown for a program running as the user. It can connect, fill the client slots and use the app's whole call allowance, which makes other clients wait; there is no idle timeout. The limits are counted per process, so a client's own `<App> mcp` process has its own.
+
+`ERGON_SOCKET_DIR` moves the socket folder. It is for tests, so a test run cannot meet an app of the same name that is open on the machine. The folder checks above apply to it unchanged. The app and its `mcp` relay must both have it: with only one of them set, the relay finds no server, says on stderr which folder it looked in, and serves as if the app were closed.
 
 ### `ergon add`
 
@@ -219,7 +225,88 @@ Not guaranteed: the scan reads one function body and follows no calls.
 
 The path with a real sheet, a real click and a real Touch ID prompt is scripted in `scripts/live-write-check.sh`. It needs someone at the Mac for about three minutes. Until it has been run, the rows above rest on tests that inject those answers.
 
-`ERGON_SOCKET_DIR` moves the socket folder. It is for tests, so a test run cannot meet an app of the same name that is open on the machine. The folder checks above apply to it unchanged. The app and its `mcp` relay must both have it: with only one of them set, the relay finds no server, says on stderr which folder it looked in, and serves as if the app were closed.
+## Review findings and their status
+
+Each part of Ergon that takes input from a client, an app, a config file or a model was read by someone whose job was to break it. This is the record. "Fixed" means the named test fails without the fix. "Fixed on its branch" means the fix exists but is not in this tree yet, so no test here pins it. "Open" means not fixed. Last updated 2026-12-19.
+
+### The server, the runtime and the receipt log
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| Over stdio a main actor tool body ran off the main thread. | High | Fixed | `EntryPathTests.overStdioAMainActorBodyRunsOnTheMainThread` |
+| What the app printed was mixed into the protocol stream. | High | Fixed | `EntryPathTests.whatTheAppPrintsStaysOutOfTheProtocolStream` |
+| Two processes writing one log file overwrote each other. | High | Fixed | `OneWriterTests.aSecondWriterOfTheSameFileIsRefused` |
+| `ergon log --export` wrote a copy any user of the Mac could read. | Medium | Fixed | `ExportTests.theExportIsReadableOnlyByTheUser` |
+| A link named like a log file was read into `ergon log` and into an export. | Medium | Fixed | `ExportTests.aLinkNamedLikeALogIsNotRead` |
+| A prompt that timed out was recorded like a denial by the person. | Low | Fixed | `WriteContractTests.aPromptWhoseOwnTimerEndsIsExpiredNotDenied` |
+| One endless line on standard input grew the process without limit. | Low | Fixed | `EntryPathTests.aLineOverTheLimitIsRefusedAndTheNextOneIsServed` |
+| Hostile or broken client: malformed JSON-RPC, deep nesting, wrong types, a flood during an approval. | n/a | No fault found | `HostileClientTests`, `MalformedInputTests` |
+
+### The remote model path (`Ergon` library, only when the host app opts in)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| A service descriptor could use plain HTTP. | High | Fixed | `CredentialBindingTests.aDescriptorOverPlainHTTPIsRefused` |
+| A loaded descriptor could send a stored secret to another host. | High | Fixed | `CredentialBindingTests.aLoadedDescriptorGetsASecretOnlyForTheHostItWasStoredFor`, `CredentialBindingTests.theAnthropicKeyGoesOnlyToAnthropicWhateverTheStoreSays` |
+| Results of reads that ran with nobody asked were sent to the remote model with no consent step. | Medium | Fixed: withheld unless the host allows sharing | `BackendTests.aToolResultIsNotSentToTheRemoteModelUnlessSharingIsAllowed` |
+
+### The catalog (`ergon catalog`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| A paused or narrower grant for a client was skipped when a longer client name also matched. | High | Fixed | `CatalogReviewFindings.aPausedClientGrantHoldsWhenALongerKeyAlsoMatchesTheClient` |
+| An allow list that could not be read was treated as empty and written over. | High | Fixed | `CatalogReviewFindings.anAllowlistThatCannotBeReadIsNotWrittenOver` |
+| An app's tool description could add lines to the page the catalog writes in its own voice. | Medium | Fixed | `CatalogReviewFindings.anAppDescriptionCannotAddLinesToTheAboutPage` |
+| Accepting an app's new command widened its grants to every read for every client. | Medium | Fixed | `CatalogReviewFindings.acceptingANewCommandKeepsEveryGrantsShape` |
+| A printed entry was accepted without checking it runs the binary that printed it. | Medium | Fixed | `CatalogReviewFindings.aPrintedEntryMustRunTheBinaryThatPrintedIt` |
+| The fix for a damaged entry could name another file. | Low | Fixed | `CatalogReviewFindings.aDamagedEntrysFixRemovesThatFileAndNoOther` |
+| Client duplicate keys and the client's name did not reach the app through the catalog. | Medium | Fixed | `ServerTests.aClientKeyReachesTheAppAndNothingElseDoes` |
+| A call is checked against the grants once, then forwarded after the app has started (up to 60 s); a pause in between is not seen. | Low | Open | none |
+
+### Client config files (`ergon connect`, `ergon doctor`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| Removing a Codex entry left its subtables behind. | High | Fixed | `ConnectReviewFindings.removingACodexEntryTakesItsSubtablesToo` |
+| Updating a JSON entry dropped its other keys, such as `env`. | High | Fixed | `ConnectReviewFindings.updatingAJSONEntryKeepsItsOtherKeys` |
+| An entry Ergon did not write could be replaced or removed. | High | Fixed | `ConnectReviewFindings.anEntryErgonDidNotWriteIsNeverReplacedOrRemoved` |
+| The diff of a very long file used memory by the square of its length. | Low | Fixed | `ConnectReviewFindings.aDiffOfAVeryLongFileStaysSmall` |
+| `doctor --fix --binary` with a relative path; `remove --all` not re-checking files changed while it waited for the answer. | Low | Open, not re-checked | none |
+
+### Descriptions (`ergon scan`, `ergon describe`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| Descriptions taken from doc comments kept invisible characters and went to every client. | Medium | Fixed | `ScanReviewFindings.aDescriptionFromADocCommentHasNoInvisibleCharacters`, `ScanReviewFindings.inputNotesAndProposalsHaveNoInvisibleCharacters` |
+| A default argument that looks like a secret was published in the description. | Medium | Fixed | `ScanReviewFindings.aSecretLookingDefaultIsNotPublished` |
+| `ergon describe --with` sends source text to a model the developer names. What is sent and what is held back is in [privacy.md](privacy.md). | n/a | By design, documented | see privacy.md |
+
+### Facades (`ergon facade`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| A facade that reaches its object through `let source = Holder.shared` hid the calls from the effect scan, so a function that deletes files could be added as a read. | High | Fixed on its branch | `FacadeReviewTests` there |
+| `--read` over a link handler or a notification. | Medium | Fixed on its branch | `FacadeReviewTests` there |
+| A model-written facade added in one step. | Medium | Fixed on its branch: a draft is never added by the same command | `DescribeTests` there |
+| Hand-written forms the scan still does not follow: a typed local (`let source: Library = .shared`), a helper that returns the object, a tuple pattern, a variable assigned later, a ternary. | Medium | Open | none |
+
+### Live verification (`ergon verify --live`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| It cannot approve or trigger a write, and passes only an allow list of environment variables to the client. | n/a | No fault found | n/a |
+| A read with an open effect finding was still run in the open app; the finding was only a warning. | Medium | Fixed on its branch | there |
+| Smaller: no check that the answering process is the app's binary, control characters in printed errors, receipts of live reads not kept apart. | Low | Fixed on its branch, except tagging calls made through Codex | there |
+
+### Xcode build arguments (`ergon.json` `target.xcodebuildArguments`)
+
+| Finding | Severity | Status | Test |
+|---|---|---|---|
+| The check that an argument is one bare word counted characters, so a combining character followed by `;` passed and the argument reached `/bin/sh -c`. A cloned repository's `ergon.json` could run a command at build time. | Medium | Open, with its owner | none |
+| Committed `-skipPackagePluginValidation` and `-skipMacroValidation` are passed on without a word, turning off Xcode's own trust prompts. | Medium | Open, with its owner | none |
+| No allow list of arguments, unchecked `configuration` and `product` in the path of the binary that is run, leftover stub files. | Low | Open, with its owner | none |
+
+Until the Xcode rows are fixed: read `ergon.json` before running `ergon` in a repository you did not write, as you would read its build scripts.
 
 ## What Ergon does not do
 

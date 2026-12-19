@@ -196,7 +196,19 @@ struct InitPlanTests {
         try FileManager.default.createDirectory(atPath: folder + "/ergon-\(getuid())", withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(atPath: folder) }
         let paths = LiveApp.socketPaths(app: "My App!", binary: "/x/MyApp", temporary: folder)
-        #expect(paths == [folder + "/ergon-\(getuid())/MyApp.sock"])
+        // The name, then eight digits that stand for the executable, so another copy is not this app.
+        #expect(paths == [folder + "/ergon-\(getuid())/MyApp-\(LiveSocketName.key(forExecutable: "/x/MyApp")).sock"])
+        #expect(LiveSocketName.key(forExecutable: "/x/MyApp") == "01e42810")
+        // The same rows as LiveSocketNameTests in the root package, which has the other copy of the rule.
+        let rows = [
+            ("Timesheet", "/Applications/Timesheet.app/Contents/MacOS/Timesheet", "Timesheet-2fe0fd0c.sock"),
+            ("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "/x/Long", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA-f2e43c6f.sock"),
+            ("Défteri 📓", "/Users/é/Défteri.app/Contents/MacOS/Défteri", "Dfteri-6d121e03.sock"),
+            ("日本", "/x/n", "app-2636cb6e.sock"),
+        ]
+        for (name, executable, file) in rows { #expect(LiveSocketName.file(app: name, binary: executable) == file) }
+        #expect(LiveSocketName.key(forExecutable: "/private/tmp") == "e9671acd" && LiveSocketName.key(forExecutable: "/tmp") == "e9671acd")
+        #expect(LiveApp.socketPaths(app: "My App!", binary: "/y/MyApp", temporary: folder) != paths)
         #expect(!LiveApp.isListening(app: "My App!", binary: "/x/MyApp", temporary: folder))
         // A file with nobody listening behind it is a closed app.
         FileManager.default.createFile(atPath: paths[0], contents: nil)

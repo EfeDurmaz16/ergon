@@ -49,6 +49,8 @@ public final class Ergon {
     /// told happened; `undo` puts it back.
     public struct UndoableAction: Identifiable, Sendable {
         public let id: UUID
+        /// The receipt of the action this takes back. The undo's own receipt names it in `undoOf`.
+        public let receiptID: UUID
         public let toolName: String
         public let preview: ActionPreview
         let undo: @Sendable () async throws -> String
@@ -309,7 +311,7 @@ public final class Ergon {
         return try await store.append(intent: action.intent, toolName: action.toolName,
                                       argumentsJSON: action.argumentsJSON,
                                       idempotencyKey: nil, decision: .undone,
-                                      outcome: outcome, latencyMS: latencyMS(since: start))
+                                      outcome: outcome, latencyMS: latencyMS(since: start), undoOf: action.receiptID)
     }
 
     /// This engine's tools as a model backend sees them. The same gates the
@@ -443,7 +445,7 @@ public final class Ergon {
             if case .failure(let reason) = outcome { return reason }
             return "Could not do that."
         }
-        undoable.append(UndoableAction(id: UUID(), toolName: action.toolName,
+        undoable.append(UndoableAction(id: UUID(), receiptID: receipt.id, toolName: action.toolName,
                                        preview: action.preview, undo: action.undo,
                                        intent: currentIntent, argumentsJSON: action.argumentsJSON))
         return summary

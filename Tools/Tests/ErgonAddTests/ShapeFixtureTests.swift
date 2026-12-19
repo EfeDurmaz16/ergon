@@ -223,18 +223,22 @@ struct ShapeFixtureTests {
 
         for tool in shape.tools {
             let workspace = try Workspace(root: root.path)
-            let manifest = try workspace.add(AddRequest(
+            var request = AddRequest(
                 candidateID: tool.id, effect: tool.effect, target: shape.target, ergonPath: ergonCheckout.path,
-                limits: tool.limits, repeats: tool.effect == .write ? .repeatable : nil))
+                limits: tool.limits, repeats: tool.effect == .write ? .repeatable : nil)
+            // Every read here answers from what only the running app has.
+            if tool.effect == .read { request.needsApp = true }
+            let manifest = try workspace.add(request)
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
         let workspace = try Workspace(root: root.path)
         let manifest = try #require(try workspace.loadManifest())
-        // One write is what makes the generated entry relay to the running app.
-        #expect(manifest.actions.contains { $0.effect == .write })
 
         let binary: String
         if shape.isXcode {
+            // The Xcode build folder defaults to the developer's caches. Keep it with the test's own files.
+            setenv("ERGON_BUILD_CACHE", base.appendingPathComponent("build").path, 1)
+            defer { unsetenv("ERGON_BUILD_CACHE") }
             let command = try #require(workspace.xcodeBuildCommand(manifest))
             let build = try runWithDeadline("/bin/sh", ["-c", command.contains("CODE_SIGNING_ALLOWED=NO") ? command : command + " CODE_SIGNING_ALLOWED=NO"], timeout: 1200)
             #expect(build.status == 0, "\(build.output.suffix(4000))")
@@ -250,7 +254,7 @@ struct ShapeFixtureTests {
         let environment = [
             "ERGON_CATALOG_DIR": base.appendingPathComponent("catalog").path,
             "ERGON_RECEIPTS_DIR": base.appendingPathComponent("receipts").path, "ERGON_CATALOG_REGISTER": "0",
-            "TMPDIR": base.appendingPathComponent("t").path + "/", "PANELD_SOCKET": base.appendingPathComponent("t/paneld.sock").path,
+            "TMPDIR": base.appendingPathComponent("t").path + "/", "ERGON_SOCKET_DIR": base.appendingPathComponent("t").path + "/", "PANELD_SOCKET": base.appendingPathComponent("t/paneld.sock").path,
         ]
         let live = try LiveApp(binary: binary, launch: shape.launch, environment: environment)
         for call in shape.calls {
@@ -271,7 +275,7 @@ struct ShapeFixtureTests {
 
     /// The hidden run answers approvals in code, so it must not exist outside a debug build.
     @Test(.timeLimit(.minutes(15)), arguments: ["Tiler", "Paneld", "Feeds"])
-    func releaseBuildHasNoHiddenRun(name: String) throws {
+    func releaseBuildHasNoHiddenMode(name: String) throws {
         let fm = FileManager.default
         let base = fm.temporaryDirectory.appendingPathComponent("ergon-shape-release-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: base) }
@@ -283,24 +287,21 @@ struct ShapeFixtureTests {
         #expect(build.status == 0, "\(build.output.suffix(4000))")
         let path = try runWithDeadline("/usr/bin/swift", ["build", "-c", "release", "--package-path", root.path, "--show-bin-path"], timeout: 120)
         let binary = try Data(contentsOf: URL(fileURLWithPath: path.output.trimmingCharacters(in: .whitespacesAndNewlines) + "/" + name))
-        // The type name alone would match the name of its empty object file, so look for what the code needs.
-        for word in ["9HiddenRunO", "--hidden", "--deny", "answered "] {
+        for word in ["--hidden", "--deny", "answered ", "confirmWriteForTesting", "startLiveForTesting"] {
             #expect(binary.range(of: Data(word.utf8)) == nil, "\(name) release binary contains \(word)")
         }
     }
 
     /// Gauges is an Xcode project: only its Debug configuration defines DEBUG, and every use of the
     /// hidden run is inside `#if DEBUG`.
-    @Test func xcodeFixtureKeepsTheHiddenRunInDebug() throws {
+    @Test func xcodeFixtureKeepsTheHiddenModeInDebug() throws {
         let gauges = shapesSource.appendingPathComponent("Gauges")
         let project = try String(contentsOf: gauges.appendingPathComponent("Gauges.xcodeproj/project.pbxproj"), encoding: .utf8)
         let configurations = project.components(separatedBy: "isa = XCBuildConfiguration;").dropFirst()
         let withDebug = configurations.filter { $0.contains("SWIFT_ACTIVE_COMPILATION_CONDITIONS") }
         #expect(withDebug.count == 1 && withDebug.allSatisfy { $0.contains("name = Debug;") })
-        let hidden = try String(contentsOf: gauges.appendingPathComponent("Gauges/HiddenRun.swift"), encoding: .utf8)
-        #expect(hidden.hasPrefix("#if DEBUG\n") && hidden.hasSuffix("#endif\n"))
         let app = try String(contentsOf: gauges.appendingPathComponent("Gauges/GaugesApp.swift"), encoding: .utf8)
-        let mention = try #require(app.range(of: "HiddenRun.start()"))
+        let mention = try #require(app.range(of: "ErgonActions.confirmWriteForTesting"))
         let before = app[..<mention.lowerBound]
         #expect(before.components(separatedBy: "#if DEBUG").count == before.components(separatedBy: "#endif").count + 1)
     }

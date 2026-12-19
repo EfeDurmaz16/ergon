@@ -135,10 +135,36 @@ cancels any write waiting for approval, so it is denied and receipted, never run
 
 - `static func connect(to path: String) throws -> Int32`  
   Connect to a listening app. Throws if nothing listens there.
-- `static func path(for name: String, in base: URL? = nil) throws -> String`  
-  `<base>/ergon-<uid>/<name>.sock`, where `base` defaults to the process temporary directory.
+- `static func key(forExecutable path: String) -> String`  
+  Eight hex digits that stand for one executable file: the start of the SHA-256 of its path. It keeps two copies of an app with the same name apart, such as a debug build and the installed one. It is a label, not a secret: the folder and the peer check do the guarding.
+- `static func otherCopy(of name: String, besides path: String) -> (socket: String, copy: Copy?)?`  
+  Another copy of the app `name` that is listening now, when the one at `path` is not: its socket and what it says about itself. A socket nobody answers is not a copy.
+- `static var ownExecutable: String { get }`  
+  The executable of this process, with links resolved. The app and its `mcp` relay are the same file, so both get the same answer without being told anything.
+- `static func path(for name: String, in base: URL? = nil, executable: String? = nil) throws -> String`  
+  `<base>/ergon-<uid>/<name>-<key>.sock`, where `base` defaults to the process temporary directory and `key` is ``key(forExecutable:)`` of `executable`, by default this process's own. So a copy of the app answers only its own `mcp` relay.
 - `static func relay(socket fd: Int32, input: Int32, output: Int32) throws`  
   Copy `input` to `socket` and `socket` to `output` until the app closes the connection or `output` fails. Closing `input` half-closes the socket, which the app treats as a dropped peer. Refuses a socket owned by another user. Blocks the calling thread.
+
+## LiveSocket.Copy
+
+```swift
+struct Copy
+```
+
+Which executable serves a socket: a small file beside it, written by the app that listens.
+
+The file is `<name>-<key>.copy`, mode 0600, and holds JSON with exactly these two members:
+`{"executable":"/Applications/Desk.app/Contents/MacOS/Desk","size":183920}`. Other tools
+read it (the catalog does), so the names and meanings stay as they are.
+
+The socket's name holds only a hash, and a relay that finds another copy of its app
+running has to be able to say where that copy is.
+
+- `var executable: String`  
+  The resolved path of the app's executable.
+- `var size: Int64`  
+  Its size in bytes, which a relay compares with its own when Gatekeeper moved the app.
 
 ## LiveSocket.Failure
 

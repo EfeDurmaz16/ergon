@@ -9,12 +9,10 @@
 /* Begin PBXBuildFile section */
 		73A200BBDFBB9BF7C7C5F3BD /* GaugesApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97B9F47234A9D256C380F3B8 /* GaugesApp.swift */; };
 		C3D92B5AB3D68CDE131F8F4E /* Modules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55093180A83B0163BFB9AFDC /* Modules.swift */; };
-		D4E03C6BC4E79DEF24208A5F /* HiddenRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6610429191B4C0274C0AB0ED /* HiddenRun.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		55093180A83B0163BFB9AFDC /* Modules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Modules.swift; sourceTree = "<group>"; };
-		6610429191B4C0274C0AB0ED /* HiddenRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HiddenRun.swift; sourceTree = "<group>"; };
 		97B9F47234A9D256C380F3B8 /* GaugesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GaugesApp.swift; sourceTree = "<group>"; };
 		F54F8B5E5DA28FF0681D528F /* Gauges.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gauges.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -51,7 +49,6 @@
 			children = (
 				97B9F47234A9D256C380F3B8 /* GaugesApp.swift */,
 				55093180A83B0163BFB9AFDC /* Modules.swift */,
-				6610429191B4C0274C0AB0ED /* HiddenRun.swift */,
 			);
 			path = Gauges;
 			sourceTree = "<group>";
@@ -112,7 +109,6 @@
 			files = (
 				73A200BBDFBB9BF7C7C5F3BD /* GaugesApp.swift in Sources */,
 				C3D92B5AB3D68CDE131F8F4E /* Modules.swift in Sources */,
-				D4E03C6BC4E79DEF24208A5F /* HiddenRun.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

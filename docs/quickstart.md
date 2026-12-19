@@ -418,7 +418,7 @@ logWork	write
 
 This is how a write runs:
 
-- `Timesheet mcp` relays the client to the running app over a local socket, `ergon-<uid>/Timesheet.sock` in the app's temporary folder. Only processes with your user id can connect.
+- `Timesheet mcp` relays the client to the running app over a local socket, `ergon-<uid>/Timesheet-<key>.sock` in the app's temporary folder, where the key stands for this copy of the app. Only processes with your user id can connect.
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
 - A denied write does not run and leaves a `denied` receipt. An approved write runs once. The same call with the same arguments within 10 minutes is refused as a duplicate, so a client's retry never runs twice; after that it can run again, after a new approval. For a write that must never repeat, such as a payment, call `.exactlyOnce()` on the tool. For a write whose repeat is the point, such as adding one more line, call `.repeatable()`. A prompt nobody answers for five minutes is denied.
 - A sheet nobody answers closes after 5 minutes. Nothing runs, the client gets `approval_timeout`, the app shows one small notice that a request expired, and the history says Expired, not Denied.
@@ -493,7 +493,7 @@ MCPServer.serveIfRequested(
     liveSocket: "MyApp", whenAppIsClosed: .readsOnly)
 ```
 
-The app listens on `ergon-<uid>/MyApp.sock` in its temporary folder (`NSTemporaryDirectory()`) and serves only peers with the same user id. `mcp` copies bytes both ways and decides nothing. If the client disconnects while the sheet is open, the write is denied and receipted. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. Up to eight clients are served at once, each with its own handshake; one more gets error `-32001` with the id of its first request and a message that names the app, and is then closed. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
+The app listens on `ergon-<uid>/MyApp-<key>.sock` in its temporary folder (`NSTemporaryDirectory()`) and serves only peers with the same user id. `<key>` is eight hex digits that stand for the executable's path, so two copies of the app do not answer for each other. `mcp` copies bytes both ways and decides nothing. If the client disconnects while the sheet is open, the write is denied and receipted. `.readsOnly` serves reads from the `mcp` process when the app is closed; `.refuse` lists every tool and fails each call with a message to open the app. stderr says which. Up to eight clients are served at once, each with its own handshake; one more gets error `-32001` with the id of its first request and a message that names the app, and is then closed. [Examples/CotEditor/Live](../Examples/CotEditor/Live) wires this into CotEditor.
 
 ## Connect a client
 

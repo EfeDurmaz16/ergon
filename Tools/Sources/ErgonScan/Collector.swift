@@ -16,6 +16,8 @@ struct StoredProperty: Sendable {
     var isLet: Bool
     /// Has a property wrapper or macro attribute, such as `@Published`.
     var hasWrapper: Bool = false
+    /// The type an initializer builds, when nothing else says: `let defaultAccount = Account(accountID: "local")`.
+    var madeType: String? = nil
 }
 
 struct InitInfo: Sendable {
@@ -77,6 +79,8 @@ struct ContainerRaw: Sendable {
     var enumCases: [EnumCaseRaw] = []
     var inits: [InitInfo] = []
     var staticInstances: [StaticInstance] = []
+    /// Other objects a type keeps for the whole run: `static let history = PlacementHistory()`.
+    var staticObjects: [StaticInstance] = []
     /// title, description, openAppWhenRun, authenticationPolicy, supportedModes, isDiscoverable.
     var intentStatics: [String: String] = [:]
     var intentParameters: [IntentParameterRaw] = []
@@ -140,6 +144,8 @@ struct CallRaw: Sendable {
     var line: Int
     /// The result is not used.
     var discarded: Bool
+    /// Made on a local whose origin or type is only partly known. Followed, never reported as an unexplained call.
+    var viaLocal = false
 }
 
 struct FileRecords: Sendable {
@@ -499,6 +505,10 @@ final class Collector: SyntaxVisitor {
                         records.containers[scope.containerIndex].staticInstances.append(StaticInstance(
                             name: name, typeText: annotation.map { collapse($0.trimmedDescription) },
                             initializerText: binding.initializer.map { collapse($0.value.trimmedDescription) }))
+                    } else if !isPrivateModifier(node.modifiers), let value = binding.initializer?.value.as(FunctionCallExprSyntax.self),
+                              let made = value.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text, made.first?.isUppercase == true {
+                        records.containers[scope.containerIndex].staticObjects.append(StaticInstance(
+                            name: name, typeText: annotation.map { collapse($0.trimmedDescription) } ?? made, initializerText: nil))
                     }
                     continue
                 }
@@ -506,7 +516,9 @@ final class Collector: SyntaxVisitor {
                     name: name, type: annotation.map { TypeRef.from($0) } ?? binding.initializer.flatMap { inferredType($0.value) },
                     typeText: annotation.map { collapse($0.trimmedDescription) },
                     hasInitializer: binding.initializer != nil, isLet: isLet,
-                    hasWrapper: !node.attributes.isEmpty))
+                    hasWrapper: !node.attributes.isEmpty,
+                    madeType: (binding.initializer?.value.as(FunctionCallExprSyntax.self)?.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text)
+                        .flatMap { $0.first?.isUppercase == true ? $0 : nil }))
                 if let parameter = node.attributes.compactMap({ $0.as(AttributeSyntax.self) })
                     .first(where: { $0.attributeName.trimmedDescription == "Parameter" }) {
                     records.containers[scope.containerIndex].intentParameters.append(

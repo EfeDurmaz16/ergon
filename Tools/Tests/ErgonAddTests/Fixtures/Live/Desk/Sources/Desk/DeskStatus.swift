@@ -10,4 +10,9 @@ enum DeskStatus {
     @MainActor static func sessionNotes() -> [String] {
         deskSessionNotes
     }
+
+    /// The file types Desk opens. The same answer in any process.
+    static func fileTypes() -> [String] {
+        ["paper", "memo"]
+    }
 }

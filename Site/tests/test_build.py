@@ -216,6 +216,11 @@ class ApiTests(unittest.TestCase):
         self.assertFalse(api.reexported(theirs | {"location": {"uri": "file:///x.swift"}}, "ErgonCore"))
         self.assertFalse(api.reexported(ours, "ErgonMCP"))
 
+    def test_a_property_wrappers_projected_value_is_left_out(self):
+        # Swift 6.3 lists `ReceiptUndo.$recorder` as public; 6.4 does not.
+        self.assertTrue(api.projected({"pathComponents": ["ReceiptUndo", "$recorder"]}))
+        self.assertFalse(api.projected({"pathComponents": ["ReceiptUndo", "recorder"]}))
+
 
 
 class DemoTests(unittest.TestCase):

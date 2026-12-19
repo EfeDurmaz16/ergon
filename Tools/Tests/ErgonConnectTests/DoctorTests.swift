@@ -177,7 +177,7 @@ struct DoctorTests {
         _ = try CatalogStore(directory: site.catalog).allow("timesheet", writes: true)
         let socketFolder = site.tmp.appending(path: "ergon-\(getuid())")
         try FileManager.default.createDirectory(at: socketFolder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        try Data().write(to: socketFolder.appending(path: "Timesheet.sock"))
+        try Data().write(to: socketFolder.appending(path: "Timesheet-0a1b2c3d.sock"))
         for client in Client.allCases {
             _ = try Connector.apply(Connector.plan(client, entry: .catalog(ergon: site.ergon.path(percentEncoded: false)),
                                                    environment: ClientEnvironment(home: site.home), codexLiveList: true))
@@ -328,7 +328,7 @@ struct DoctorTests {
         #expect(unsafe.fix == "chmod 700 \(folder.path(percentEncoded: false))")
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
         #expect(site.findings()["app_not_running"]?.detail.contains("not open") == true)
-        try Data().write(to: folder.appending(path: "Timesheet.sock"))
+        try Data().write(to: folder.appending(path: "Timesheet-0a1b2c3d.sock"))
         #expect(site.findings()["live_app"]?.status == .ok)
     }
 
@@ -339,7 +339,7 @@ struct DoctorTests {
         try site.select()
         let folder = site.tmp.appending(path: "ergon-\(getuid())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let socket = folder.appending(path: "Timesheet.sock")
+        let socket = folder.appending(path: "Timesheet-0a1b2c3d.sock")
         try Data().write(to: socket)
         site.socketListens = false
         let stale = try #require(site.findings()["socket_stale"])

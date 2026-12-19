@@ -42,6 +42,19 @@ struct MoreFacadeTests {
         #expect(second.candidateID.hasSuffix("#PaneldAnswers.focusPane(paneId:)"))
     }
 
+    @Test func theWordsACommandTakesCanBeStated() throws {
+        let list = try plan("Paneld", FacadeRequest(name: "listPanes", over: "commands:Command/list-panes --json"))
+        #expect(list.function.contains(#"try await runCommand(["list-panes", "--json"])"#))
+        let bare = try plan("Paneld", FacadeRequest(name: "focusWorkspace", over: "commands:Command/workspace <name>", parameters: "name: String", isWrite: true))
+        #expect(bare.function.contains(#"try await runCommand(["workspace", String(describing: name)])"#))
+        #expect { try plan("Paneld", FacadeRequest(name: "x", over: "commands:Command/workspace <who>", parameters: "name: String", isWrite: true)) } throws: {
+            "\($0)".contains("<who> in the command's words is not a parameter")
+        }
+        #expect { try plan("Paneld", FacadeRequest(name: "x", over: "commands:Command/focus --pane-id", parameters: "paneId: Int", isWrite: true)) } throws: {
+            "\($0)".contains("Put <paneId> where")
+        }
+    }
+
     @Test func aCommandThatChangesTheAppIsRefusedAsARead() throws {
         let server = try #require(try surfaces("Paneld").surfaces.first { $0.kind == .commandServer })
         // list-panes and focused only read the tree. workspace and focus call Tree.shared.focus(...).

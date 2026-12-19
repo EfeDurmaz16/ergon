@@ -123,11 +123,21 @@ public struct CLIModelClient: ModelClient {
         let group = DispatchGroup()
         for (pipe, isError) in [(stdout, false), (stderr, true)] {
             group.enter()
-            DispatchQueue.global().async {
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                collected.set(String(decoding: data, as: UTF8.self), isError: isError)
+            // Its own thread, not a shared queue: on a busy machine the queue's threads can all be
+            // taken, and the output would then be read after this function gave up waiting.
+            // Read piece by piece, so what arrived is kept even if a child holds the pipe open.
+            let reader = Thread {
+                var data = Data()
+                while true {
+                    let piece = pipe.fileHandleForReading.availableData
+                    if piece.isEmpty { break }
+                    data.append(piece)
+                    collected.set(String(decoding: data, as: UTF8.self), isError: isError)
+                }
                 group.leave()
             }
+            reader.stackSize = 1 << 18
+            reader.start()
         }
         if let input { try? stdin.fileHandleForWriting.write(contentsOf: Data(input.utf8)) }
         try? stdin.fileHandleForWriting.close()

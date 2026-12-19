@@ -241,7 +241,16 @@ With SwiftUI's `@NSApplicationDelegateAdaptor`, `NSApp.delegate` is SwiftUI's ow
 
 ### Tools that need the running app
 
-`<App> mcp` is a second process. While the app is closed it serves reads by itself, and a read of something the app holds only in memory (a global, `Player.shared`, a manager the delegate owns) would be answered from a fresh copy that knows nothing. Mark such a tool:
+`<App> mcp` is a second process. While the app is closed it serves reads by itself, and a read of something the app holds only in memory (a global, `Player.shared`, a manager the delegate owns) would be answered from a fresh copy that knows nothing, and nothing would look wrong.
+
+`ergon add` marks such a read by itself when scan can see the state it reads, and says so:
+
+```
+sessionNotes is served by the running Desk app only. While Desk is closed the call fails with app_not_running and nothing runs.
+  Marked because it reads deskSessionNotes, which only the running app has. If the answer is the same in any process, add it again with --no-needs-app.
+```
+
+Your choice stays: a `--needs-app` or `--no-needs-app` you gave, or the value already in `ergon.json`, is never changed by a later plain `ergon add`. Where scan cannot see it (the state is behind a function in another module, say), mark the tool yourself:
 
 ```bash
 ergon add 'Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()' --read --needs-app
@@ -258,6 +267,20 @@ ergon add 'Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()' --read --nee
 A tool with `--receiver current`, `hook` or `menu` needs the app without the flag. `ergon add` says so in one line. The app serves its tools from the moment it has finished launching; the generated entry point sets that up, and no code of yours changes.
 
 `ergon call` and `ergon verify` run tools in a process of their own and do not reach your open app, so a tool marked this way answers `app_not_running` there. With the app open, `ergon call --live <tool>` and `ergon verify --live` read it from the running app; see [connect.md](connect.md).
+
+### Two copies of one app
+
+The app and its `mcp` relay find each other through a socket named for the app and for its executable: `ergon-<uid>/Desk-1a2b3c4d.sock`, where the eight digits are the start of the SHA-256 of the executable's path. So a debug build, the installed app and a scratch copy each have their own, and none answers for another.
+
+| What is open | What `Desk mcp` of the installed app says |
+|---|---|
+| The installed Desk | Relays to it |
+| Only a debug build of Desk | `app_not_running`: "A different copy of Desk is running at /…/Debug/Desk. This entry belongs to /Applications/Desk.app/Contents/MacOS/Desk, which is not open. Open that one, or point the client at the copy that is running." |
+| Desk opened from a download without moving it (macOS runs it from a random read-only folder) | Relays to it when the path ends the same way and the executable has the same size, and says on stderr to move the app to Applications. Checked with made-up paths in a test, not against Gatekeeper itself. |
+
+Beside the socket the app writes `Desk-1a2b3c4d.copy` (mode 0600): `{"executable":"/…/Desk","size":183920}`. That is how a relay, or the catalog, can say where the running copy is.
+
+The socket file is removed when the app quits, and on SIGTERM and SIGINT unless the app handles those signals itself. A crash leaves the file behind; the next launch finds nobody answering and replaces it.
 
 ## Change text from code
 

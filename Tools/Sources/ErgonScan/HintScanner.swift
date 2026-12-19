@@ -15,6 +15,11 @@ final class HintScanner: SyntaxVisitor {
     /// `guard let delegate = NSApp.delegate as? AppDelegate`. A call or assignment through one
     /// reaches the app's object, so it is not treated as work on a local value.
     private var aliases: Set<String> = []
+    /// Locals whose origin the body does not show: a helper's result, a tuple part, a choice
+    /// between two values, a name assigned later. A call on one is followed by member name.
+    private var unresolved: Set<String> = []
+    /// Locals declared with a type: `let source: Library = .shared`. A call on one is that type's member.
+    private var typed: [String: String] = [:]
     private var bodyID: SyntaxIdentifier?
     private var returnsValue = false
 
@@ -52,7 +57,17 @@ final class HintScanner: SyntaxVisitor {
         let locals = scanner.locals.subtracting(scanner.aliases)
         return (scanner.hints, scanner.calls.map { call in
             var call = call
-            if let root = call.root, locals.contains(root) { call.receiver = .local }
+            if let root = call.root, locals.contains(root) {
+                if let type = scanner.typed[root] {
+                    call.receiver = call.callee == root + "." + call.name ? .type(type) : .other
+                    call.viaLocal = true
+                } else if scanner.unresolved.contains(root) {
+                    call.receiver = .other
+                    call.viaLocal = true
+                } else {
+                    call.receiver = .local
+                }
+            }
             return call
         }, scanner.reads.filter { !scanner.locals.contains($0) }, scanner.thrown)
     }
@@ -161,10 +176,63 @@ final class HintScanner: SyntaxVisitor {
     }
 
     override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
-        if let pattern = node.pattern.as(IdentifierPatternSyntax.self), let value = node.initializer?.value, isAlias(value) {
-            aliases.insert(stripTicks(pattern.identifier.text))
+        var names: [String] = []
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self) { names = [stripTicks(pattern.identifier.text)] }
+        else if let tuple = node.pattern.as(TuplePatternSyntax.self) {
+            names = tuple.elements.compactMap { $0.pattern.as(IdentifierPatternSyntax.self).map { stripTicks($0.identifier.text) } }
         }
+        classify(names, annotation: node.typeAnnotation?.type, value: node.initializer?.value, isTuple: node.pattern.is(TuplePatternSyntax.self))
         return .visitChildren
+    }
+
+    private static let valueTypes: Set<String> = ["String", "Int", "Double", "Bool", "Float", "CGFloat", "Date", "URL", "Data", "UUID", "Character",
+                                                  "Substring", "CGRect", "CGPoint", "CGSize", "TimeInterval", "Decimal", "Any", "Never", "Void",
+                                                  "Int64", "Int32", "UInt", "UInt64", "UInt32", "UInt8", "IndexPath", "IndexSet", "Range", "NSRange"]
+
+    private func classify(_ names: [String], annotation: TypeSyntax?, value: ExprSyntax?, isTuple: Bool) {
+        guard !names.isEmpty else { return }
+        if !isTuple, let value, isAlias(value) { aliases.formUnion(names); return }
+        if !isTuple, let value, isMade(value) { return }
+        if !isTuple, let type = annotation?.as(IdentifierTypeSyntax.self), type.genericArgumentClause == nil, !Self.valueTypes.contains(type.name.text) {
+            typed[names[0]] = type.name.text
+            return
+        }
+        if annotation != nil, value == nil || !isTuple { return }  // `var count: Int`, `let names: [String] = helper()`
+        unresolved.formUnion(names)
+    }
+
+    /// Whether a value is made in the body, so work on it stays in the body: a literal, `Thing(...)`,
+    /// a closure, or something computed from a plain local or a parameter.
+    private func isMade(_ value: ExprSyntax) -> Bool {
+        var current = value
+        while true {
+            if let tried = current.as(TryExprSyntax.self) { current = tried.expression; continue }
+            if let awaited = current.as(AwaitExprSyntax.self) { current = awaited.expression; continue }
+            break
+        }
+        if current.is(StringLiteralExprSyntax.self) || current.is(IntegerLiteralExprSyntax.self) || current.is(FloatLiteralExprSyntax.self)
+            || current.is(BooleanLiteralExprSyntax.self) || current.is(NilLiteralExprSyntax.self) || current.is(ArrayExprSyntax.self)
+            || current.is(DictionaryExprSyntax.self) || current.is(ClosureExprSyntax.self) || current.is(PrefixOperatorExprSyntax.self)
+            || current.is(RegexLiteralExprSyntax.self) || current.is(KeyPathExprSyntax.self) { return true }
+        // `var copy = self`: the pasteable wrapper for a mutating member works on a copy.
+        if let reference = current.as(DeclReferenceExprSyntax.self), reference.baseName.text == "self" { return true }
+        if let call = current.as(FunctionCallExprSyntax.self) {
+            let callee = call.calledExpression
+            if callee.is(ArrayExprSyntax.self) || callee.is(DictionaryExprSyntax.self) || callee.is(GenericSpecializationExprSyntax.self) { return true }
+            // `Optional(Store.shared)` wraps the app's object; `Thing(name: "a")` makes a new one.
+            if let reference = callee.as(DeclReferenceExprSyntax.self) {
+                return reference.baseName.text.first?.isUppercase == true && !call.arguments.contains { isAlias($0.expression) }
+            }
+            if let access = callee.as(MemberAccessExprSyntax.self), access.declName.baseName.text == "init" { return true }
+        }
+        // Computed from a parameter or from a local that was itself made here.
+        if let root = rootName(current) ?? rootName(current.as(FunctionCallExprSyntax.self)?.calledExpression ?? current),
+           locals.contains(root), !aliases.contains(root), !unresolved.contains(root), typed[root] == nil { return true }
+        // An operator expression that is not a choice between two values: `a + b`, `x == y`.
+        if let sequence = current.as(SequenceExprSyntax.self) {
+            return !sequence.elements.contains { $0.is(UnresolvedTernaryExprSyntax.self) || $0.is(UnresolvedAsExprSyntax.self) }
+        }
+        return false
     }
 
     /// Whether a value is reached, not made: a chain that starts at a type (`Store.shared`,
@@ -209,8 +277,13 @@ final class HintScanner: SyntaxVisitor {
     }
 
     override func visit(_ node: OptionalBindingConditionSyntax) -> SyntaxVisitorContinueKind {
-        if let pattern = node.pattern.as(IdentifierPatternSyntax.self), let value = node.initializer?.value, isAlias(value) {
-            aliases.insert(pattern.identifier.text)
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self) {
+            // `if let source` alone rebinds a name the body already knows.
+            if let value = node.initializer?.value {
+                classify([pattern.identifier.text], annotation: node.typeAnnotation?.type, value: value, isTuple: false)
+            } else if !locals.contains(pattern.identifier.text) {
+                aliases.insert(pattern.identifier.text)
+            }
         }
         if let pattern = node.pattern.as(IdentifierPatternSyntax.self) { locals.insert(pattern.identifier.text) }
         return .visitChildren
