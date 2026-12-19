@@ -23,12 +23,15 @@ Run it with `ERGON_SHAPE_TESTS=1 swift test --package-path Tools --filter ShapeF
 `<App> --hidden` exists so a test can run without a window, a menu bar item or a person. It answers every
 approval in code. That is an approval bypass, so:
 
-- It is compiled only in debug builds (`#if DEBUG`). A release build has no `--hidden` and no `HiddenRun`.
-- It never calls the generated live server. It starts its own with `MCPServer.serveOverSocket` and its own
-  `confirmWrite`, and the app never finishes launching, so the generated server, which asks in a real sheet,
-  does not start.
-- Do not copy it into an app. A real app tests its tools in its own test target. Generated code is getting a
-  debug-only test hook for approvals; when it lands these fixtures move to it and `HiddenRun` goes away.
+- It is compiled only in debug builds (`#if DEBUG`). A release build has no `--hidden`.
+- It uses the seam generated code has for tests: it sets `ErgonActions.confirmWriteForTesting` and calls
+  `ErgonActions.startLiveForTesting()`. Both exist only in a debug build, and nothing outside the process
+  can set them.
+- A test checks that a release build of each SwiftPM fixture contains none of it.
+- Do not copy the `--hidden` block into an app. A real app sets the seam from its own test target.
 
-Until a tool can be marked as needing the running app, each fixture has at least one write, because a write
-is what makes the generated entry relay to the running app.
+## The facades are generated
+
+Each `<App>Answers` was written by `ergon facade new`. Every line changed by hand afterwards carries a
+`Hand edit` comment that says what was changed and why. Reads are added with `--needs-app`, so they
+answer only from the running app.
