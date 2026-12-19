@@ -221,3 +221,14 @@ extension Workspace {
         return name
     }
 }
+
+extension Workspace {
+    /// The build's arguments pointed at `copy` (the project without Ergon's changes) and at
+    /// `output` for its build folder. Each argument is rewritten on its own, as the text it is, so a
+    /// root with a quote or a space in it is still found; nothing goes through a shell.
+    public static func baselineArguments(_ arguments: [String], buildFolder: String, root: String, copy: String, output: String) -> [String] {
+        arguments.map { argument in
+            argument.replacingOccurrences(of: buildFolder, with: output).replacingOccurrences(of: root + "/", with: copy + "/")
+        }
+    }
+}

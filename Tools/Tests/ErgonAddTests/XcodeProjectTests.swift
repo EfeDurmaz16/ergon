@@ -622,6 +622,36 @@ struct XcodeProjectTests {
         #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
     }
 
+    @Test func argumentsFromErgonJSONNeverReachAShellUnquoted() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        // U+0D4E joins the next scalar into one Character, which Character.isLetter passes.
+        let hostile = ["\u{0D4E};", "/bin/sh", "-c", "id > /tmp/poc", "$(id)", "Debug"]
+        manifest.target.xcodebuildArguments = hostile
+        manifest.target.configuration = "\u{0D4E};id"
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains(" '\u{0D4E};' /bin/sh -c 'id > /tmp/poc' '$(id)' Debug "), "\(plan.command)")
+        #expect(plan.command.contains(" -configuration '\u{0D4E};id' "), "\(plan.command)")
+        // What runs is the list: each element arrives as it is, one argument each.
+        #expect(plan.arguments.first == "xcodebuild")
+        #expect(plan.arguments.joined(separator: "\u{0}").contains(hostile.joined(separator: "\u{0}")))
+        #expect(plan.arguments.contains("\u{0D4E};id"))
+        #expect(!plan.arguments.contains { $0.contains("'") })
+    }
+
+    @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
+        let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
+        let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",
+                         "SYMROOT=" + folder, "-xcconfig", root + "/Config/x.xcconfig", "build"]
+        let line = Workspace.baselineArguments(arguments, buildFolder: folder, root: root, copy: copy, output: "/tmp/base/build")
+        #expect(line == ["xcodebuild", "-project", copy + "/App.xcodeproj", "-derivedDataPath", "/tmp/base/build/DerivedData",
+                         "SYMROOT=/tmp/base/build", "-xcconfig", copy + "/Config/x.xcconfig", "build"])
+        #expect(!line.contains { $0.contains(root) })
+    }
+
     @Test func whatStopsABuildOnThisMacIsFoundBeforeTheBuild() throws {
         let fixture = try XcodeFixture("Phases")
         defer { fixture.cleanUp() }
@@ -837,7 +867,7 @@ struct XcodeProjectTests {
         // Paths in the project are relative to its own folder, Mac/.
         #expect(fixture.read("Mac/Nested.xcodeproj/project.pbxproj")?.contains("relativePath = ../../ergon;") == true)
         let root = workspace.root
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(
             command: "xcodebuild -project '\(root)/Mac/Nested.xcodeproj' -target 'Nested' -configuration Debug -IDECustomDerivedDataLocation='\(workspace.xcodeBuildFolder)/DerivedData' OBJROOT='\(workspace.xcodeBuildFolder)/Intermediates' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build",
             notes: []))
     }
@@ -875,7 +905,7 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         #expect(manifest.target.project == "Shop.xcodeproj")
         let root = workspace.root
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(
             command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(workspace.xcodeBuildFolder)/DerivedData' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))' 'ERGON_BUNDLE_ID_Shop=dev.ergon.fixture.Shop.ergon-test' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build",
             notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), which needs that team's certificate. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
     }
@@ -900,7 +930,7 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         let root = workspace.root
         let plain = "xcodebuild -project '\(root)/Plain.xcodeproj' -target 'Plain' -configuration Debug -IDECustomDerivedDataLocation='\(workspace.xcodeBuildFolder)/DerivedData' OBJROOT='\(workspace.xcodeBuildFolder)/Intermediates' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build"
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(command: plain, notes: []))
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(command: plain, notes: []))
         let scheme = try String(contentsOf: fixtures.appendingPathComponent("Pods/Shop.xcodeproj/xcshareddata/xcschemes/Shop.xcscheme"), encoding: .utf8)
         let folder = fixture.root.appendingPathComponent("Plain.xcodeproj/xcshareddata/xcschemes")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
