@@ -1,4 +1,5 @@
 import Foundation
+import os
 import CryptoKit
 
 /// One line in the append-only execution log. Every consequential execution,
@@ -72,6 +73,15 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     /// call made by the in-app model, and in every receipt written before this field existed;
     /// an absent value is left out of the line, so those receipts keep their hash.
     public let client: String?
+    /// On the receipt of an approved write that ran: whether the write left a step the person
+    /// can undo from the Edit menu. Absent when it is not known (the tool does not report it, or
+    /// an undo group was already open), on every other kind of receipt, and in receipts written
+    /// before this field existed; an absent value is left out of the line, so those keep their hash.
+    public let undo: Undo?
+    /// The Edit menu name of the step when ``undo`` is `registered`, cleaned and capped.
+    public let undoName: String?
+    /// On an `undone` receipt: the `id` of the receipt of the write that was taken back.
+    public let undoOf: UUID?
     /// The id a client gave to every call of one turn (`_meta["dev.ergon/correlationId"]`), so
     /// receipts in several apps' logs can be matched. Not part of `hash`, so a reader that does
     /// not know this field still verifies the chain. It is bound to the line through `id`
@@ -125,6 +135,25 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// Whether a write left an undo step. See ``Receipt/undo``.
+    public enum Undo: String, Codable, Sendable {
+        /// The write registered an undo step.
+        case registered
+        /// The write registered nothing, so it cannot be undone from the Edit menu.
+        case nothing
+    }
+
+    /// One line of visible text, at most 80 characters, or nil when nothing is left.
+    package static func undoName(_ name: String?) -> String? {
+        guard let name else { return nil }
+        let line = name.unicodeScalars.filter {
+            !CharacterSet.controlCharacters.contains($0) && !CharacterSet.newlines.contains($0)
+                && $0.properties.generalCategory != .format
+        }
+        let text = String(String(String.UnicodeScalarView(line)).prefix(80)).trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
     package struct Body: Codable {
         let id: UUID
         let timestamp: Date
@@ -136,6 +165,9 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         let outcome: Outcome
         let latencyMS: Int
         var client: String? = nil
+        var undo: Undo? = nil
+        var undoName: String? = nil
+        var undoOf: UUID? = nil
         let prevHash: String
     }
 
@@ -143,7 +175,7 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         Body(id: id, timestamp: timestamp, intent: intent, toolName: toolName,
              argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
              decision: decision, outcome: outcome, latencyMS: latencyMS,
-             client: client, prevHash: prevHash)
+             client: client, undo: undo, undoName: undoName, undoOf: undoOf, prevHash: prevHash)
     }
 
     package init(body: Body, correlation: Correlation? = nil) {
@@ -158,6 +190,9 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         self.outcome = body.outcome
         self.latencyMS = body.latencyMS
         self.client = body.client
+        self.undo = body.undo
+        self.undoName = body.undoName
+        self.undoOf = body.undoOf
         self.prevHash = body.prevHash
         self.hash = Self.computeHash(of: body)
     }
@@ -177,6 +212,26 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         decoder.dateDecodingStrategy = .iso8601
         return decoder
     }()
+}
+
+/// How a write tells its receipt whether it left an undo step. The runtime sets ``recorder``
+/// around an approved write; whatever runs the write (``ErgonUndoStep`` for a live write) calls
+/// ``Recorder/record(_:name:)`` once it knows. A write that says nothing leaves the fields out.
+public enum ReceiptUndo {
+    /// Collects what the write running in this task left behind.
+    public final class Recorder: Sendable {
+        private let state = OSAllocatedUnfairLock<(undo: Receipt.Undo, name: String?)?>(initialState: nil)
+        public init() {}
+        /// What was recorded, or nil when nothing was.
+        public var value: (undo: Receipt.Undo, name: String?)? { state.withLock { $0 } }
+        /// `name` is the Edit menu name of the step, kept only with `registered`.
+        public func record(_ undo: Receipt.Undo, name: String? = nil) {
+            state.withLock { $0 = (undo, undo == .registered ? name : nil) }
+        }
+    }
+
+    /// Set by the runtime around one approved write.
+    @TaskLocal public static var recorder: Recorder?
 }
 
 /// The client the current task is serving, written into every receipt appended from it.

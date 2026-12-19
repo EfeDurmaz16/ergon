@@ -47,11 +47,23 @@ public struct LogEntry: Codable, Sendable, Equatable {
     /// The id the client gave to every call of one turn, the same in each app's log. nil when
     /// it sent none.
     public var correlation: String?
+    /// For an approved write that ran: "registered" when it left a step the person can undo from
+    /// the Edit menu, "nothing" when it left none. nil when not known and for every other call.
+    public var undo: String?
+    /// The Edit menu name of that step.
+    public var undoName: String?
+    /// The receipt id of this call, and for an undone line the id of the write taken back.
+    public var id: UUID?
+    public var undoOf: UUID?
 
     public init(
         time: Date, tool: String, kind: Kind, result: Result, latencyMS: Int, file: String, client: String? = nil,
-        correlation: String? = nil
+        correlation: String? = nil, undo: String? = nil, undoName: String? = nil, id: UUID? = nil, undoOf: UUID? = nil
     ) {
+        self.undo = undo
+        self.undoName = undoName
+        self.id = id
+        self.undoOf = undoOf
         self.client = client
         self.correlation = correlation
         self.time = time
@@ -190,7 +202,8 @@ enum Summarizer {
             return LogEntry(time: receipt.timestamp, tool: receipt.toolName,
                             kind: receipt.decision == .autoRead ? .read : .write,
                             result: result(receipt), latencyMS: receipt.latencyMS, file: file, client: receipt.client,
-                            correlation: receipt.correlation?.id)
+                            correlation: receipt.correlation?.id, undo: receipt.undo, undoName: receipt.undoName,
+                            id: receipt.id, undoOf: receipt.undoOf)
         }
     }
 

@@ -347,7 +347,7 @@ In your app's own tests you can answer a write without the sheet. The generated 
 ```swift
 ErgonActions.confirmWriteForTesting = { approval in approval.toolName == "addNote" }  // approve this one, deny the rest
 ErgonActions.startLiveForTesting()  // serve now, without waiting for the app to finish launching
-```
+``` The seam is compiled where the `DEBUG` condition is set, which Xcode's templates and `swift build` do for a debug build. An Xcode project whose Debug configuration does not set `SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG` has no seam in any build.
 
 A release build has neither, and no environment variable, launch argument or file can set them in any build, so this is not a way around the prompt in the app you ship. Set `confirmWriteForTesting` back to `nil` to get the sheet again.
 

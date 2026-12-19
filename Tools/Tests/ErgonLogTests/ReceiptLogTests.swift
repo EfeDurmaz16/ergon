@@ -69,6 +69,49 @@ struct ReceiptLogTests {
         }
     }
 
+    /// The two lines are the ones ErgonCore writes, fixed in its ReceiptUndoTests too: an approved
+    /// write that left an undo step, and the line for the person taking a write back.
+    @Test func undoFieldsVerifyAndAreShown() throws {
+        let registered = ##"{"argumentsJSON":"{}","decision":"approved","hash":"881bc61fa0d5e442f8522123945e2ad0247b9faa787e39fcc788fe941ebfafcb","id":"00000000-0000-4000-8000-000000000001","idempotencyKey":"k","intent":"","latencyMS":3,"outcome":{"success":{"_0":"done"}},"prevHash":"0000000000000000000000000000000000000000000000000000000000000000","timestamp":"2026-01-02T03:04:05Z","toolName":"rename","undo":"registered","undoName":"Rename Sheet"}"##
+        let undone = ##"{"argumentsJSON":"{}","decision":"undone","hash":"64381b2669f52c399aaef3112bacbeae2f2927f9ee18322b87592eca9df29150","id":"00000000-0000-4000-8000-000000000001","idempotencyKey":"k","intent":"","latencyMS":3,"outcome":{"success":{"_0":"done"}},"prevHash":"0000000000000000000000000000000000000000000000000000000000000000","timestamp":"2026-01-02T03:04:05Z","toolName":"rename","undoOf":"00000000-0000-4000-8000-000000000002"}"##
+        try withTemporaryDirectory { directory in
+            try (registered + "\n").write(to: directory.appending(path: "receipts.jsonl"), atomically: true, encoding: .utf8)
+            let report = try ReceiptLogReader.read(directory: directory)
+            #expect(report.verified && report.files.first?.chain == .verified)
+            let entry = try #require(report.entries.first)
+            #expect(entry.undo == "registered" && entry.undoName == "Rename Sheet" && entry.result == .approved)
+            #expect(entry.id == UUID(uuidString: "00000000-0000-4000-8000-000000000001"))
+            let table = LogRenderer.table(report, limit: nil, timeZone: .gmt)
+            #expect(table.contains("RESULT    UNDO          LATENCY") && table.contains("approved  Rename Sheet"), "\(table)")
+            #expect(try LogRenderer.json(report, limit: nil).contains(#""undoName" : "Rename Sheet""#))
+            // The fields are inside the hash: a changed one is seen.
+            try (registered.replacingOccurrences(of: "Rename Sheet", with: "Delete Sheet") + "\n")
+                .write(to: directory.appending(path: "receipts.jsonl"), atomically: true, encoding: .utf8)
+            #expect(try !ReceiptLogReader.read(directory: directory).verified)
+        }
+        try withTemporaryDirectory { directory in
+            try (undone + "\n").write(to: directory.appending(path: "receipts.jsonl"), atomically: true, encoding: .utf8)
+            let report = try ReceiptLogReader.read(directory: directory)
+            #expect(report.verified)
+            #expect(report.entries.first?.result == .undone)
+            #expect(report.entries.first?.undoOf == UUID(uuidString: "00000000-0000-4000-8000-000000000002"))
+        }
+    }
+
+    /// A log with no write that says anything about undo keeps the table it always had.
+    @Test func theUndoColumnAppearsOnlyWhenAWriteSaysWhetherItCanBeUndone() {
+        let time = Date(timeIntervalSince1970: 1_767_323_045)
+        func table(_ undo: String?) -> String {
+            LogRenderer.table(LogReport(directory: "/logs", files: [], entries: [
+                LogEntry(time: time, tool: "a", kind: .read, result: .ran, latencyMS: 1, file: "receipts.jsonl"),
+                LogEntry(time: time, tool: "b", kind: .write, result: .approved, latencyMS: 2, file: "receipts.jsonl", undo: undo, undoName: undo == "registered" ? "Edit\u{1B}[31m" : nil),
+            ]), limit: nil, timeZone: .gmt)
+        }
+        #expect(!table(nil).contains("UNDO"))
+        #expect(table("nothing").contains("UNDO") && table("nothing").contains("approved  no "))
+        #expect(table("registered").contains("Edit?[31m") && !table("registered").contains("\u{1B}"))
+    }
+
     @Test func theClientColumnAppearsOnlyWhenACallNamesItsClient() {
         let time = Date(timeIntervalSince1970: 1_767_323_045)
         let report = LogReport(
