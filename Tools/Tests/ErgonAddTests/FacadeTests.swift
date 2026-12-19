@@ -409,6 +409,25 @@ struct FacadeReviewTests {
         #expect(!hints("reloadLibrary").isEmpty)
     }
 
+    /// Every way a hand-written body can name the holder before calling a member that writes.
+    @Test(arguments: [
+        "let source = Library.shared",
+        "let source: Library = .shared",
+        "let source = currentLibrary()",
+        "let (source, _) = (Library.shared, 1)",
+        "var source: Library; source = Library.shared",
+        "let source = Bool.random() ? Library.shared : Library.shared",
+        "guard let source = Optional(Library.shared) else { return 0 }",
+        "let first = Library.shared; let source = first",
+    ])
+    func aWriteReachedThroughAnyLocalIsSeen(binding: String) {
+        let answers = "func currentLibrary() -> Library { Library.shared }\nenum ShelfAnswers {\n    static func left() -> Int {\n        \(binding)\n        return source.pruneFinished()\n    }\n    static func names() -> [String] {\n        \(binding.replacingOccurrences(of: "return 0", with: "return []"))\n        return source.titles()\n    }\n}\n"
+        let report = ErgonScanner.scan(sources: Self.files + [SourceFile(path: "Sources/Shelf/ShelfAnswers.swift", text: answers)])
+        func hints(_ name: String) -> [EffectHint.Code] { report.candidates.first { $0.qualifiedName == "ShelfAnswers." + name }?.effectHints.map(\.code) ?? [] }
+        #expect(hints("left").contains(.fileSystemWrite), "\(binding)")
+        #expect(hints("names").isEmpty, "\(binding): \(hints("names"))")
+    }
+
     @Test func aFacadeThatPostsOrOpensALinkIsAWrite() throws {
         #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "reloadLibrary", over: "notification:libraryReload")) }
         #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "openLink", over: "url:AppDelegate.application")) }

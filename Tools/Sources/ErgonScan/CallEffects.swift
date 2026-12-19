@@ -49,7 +49,7 @@ enum CallEffects {
             for memberIndex in files[fileIndex].members.indices {
                 let caller = files[fileIndex].members[memberIndex]
                 var added: [EffectHint] = []
-                for call in caller.calls where call.discarded && call.receiver != .local {
+                for call in caller.calls where call.discarded && call.receiver != .local && !call.viaLocal {
                     guard targets(of: call, from: caller).isEmpty else { continue }
                     // Already named by a more exact hint on the same line.
                     if caller.hints.contains(where: { $0.line == call.line }) { continue }
