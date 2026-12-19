@@ -19,9 +19,15 @@ public struct FacadeRequest: Sendable {
     public var targetModule: String?
     /// For a write: the name of a read to write beside it, which shows what the write did.
     public var pairedRead: String? = nil
+    /// Over a command list: one fixed command, so the tool takes no name.
+    public var command: String? = nil
+    /// Over a keyed store: the key to read.
+    public var key: String? = nil
 
     public init(name: String, over: String? = nil, from: String? = nil, parameters: String? = nil, returns: String? = nil,
-                isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil) {
+                isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil,
+                command: String? = nil, key: String? = nil) {
+        self.command = command; self.key = key
         self.name = name; self.over = over; self.from = from; self.parameters = parameters; self.returns = returns
         self.isWrite = isWrite; self.file = file; self.targetModule = targetModule; self.pairedRead = pairedRead
     }
@@ -98,26 +104,47 @@ public enum Facade {
 
         if let surface, surface.kind == .commandList, let type = surface.type {
             // One tool for the app's own list of commands, by name.
-            parameters = "_ name: String"
-            returns = "String"
-            effects = " throws"
-            doc = "Runs one of \(app)'s \(type) commands by name. \(request.name)Names lists the names."
             let names = surface.names ?? []
-            if !names.isEmpty, names.joined(separator: "|").count <= 1500 {
-                limits.append("name=" + names.joined(separator: "|"))
-                notes.append("The argument is limited to the \(names.count) names in \(type), so a wrong name is refused before anyone is asked to approve it.")
-            }
-            let lookup = surface.lookup ?? "<#the \(type) named `name`#>"
+            let nameOf = surface.rawString == true ? "$0.rawValue" : "\"\\($0)\""
+            // The app's own list of what applies now beats every case the enum declares.
+            let listBody = surface.runtimeList.map { "\($0).map { \(nameOf) }" } ?? "[" + names.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+            if let list = surface.runtimeList { notes.append("Names come from \(list), the app's own list of the commands that apply now.") }
             let run = surface.runner.map { "command.\($0)()" } ?? "<#run `command` the way the app does#>"
-            body = ["guard let command = \(lookup) else { throw UnknownName(name: name) }", run, "return \"Asked \(app) to run \\(name).\""]
-            extra = [
-                "    /// The names \(request.name) accepts.",
-                "    static func \(request.name)Names() -> [String] {",
-                "        [" + names.map { "\"\($0)\"" }.joined(separator: ", ") + "]",
-                "    }",
-                "",
-            ]
             needsApp = true
+            if !request.isWrite {
+                // A read over a command list is the list itself.
+                parameters = ""
+                returns = "[String]"
+                doc = "Lists the \(type) commands \(app) can run\(surface.runtimeList == nil ? "" : " right now")."
+                body = ["return " + listBody]
+            } else if let fixed = request.command {
+                guard names.contains(fixed) else {
+                    throw AddError("\(type) has no command named \(fixed). It has: \(names.joined(separator: ", ")).")
+                }
+                parameters = ""
+                returns = "String"
+                doc = "Runs \(app)'s \(fixed) command."
+                body = ["let command = \(type).\(fixed)", run, "return \"Asked \(app) to run \(fixed).\""]
+            } else {
+                parameters = "_ name: String"
+                returns = "String"
+                effects = " throws"
+                doc = "Runs one of \(app)'s \(type) commands by name. \(request.name)Names lists the names."
+                if !names.isEmpty, names.joined(separator: "|").count <= 1500 {
+                    limits.append("name=" + names.joined(separator: "|"))
+                    notes.append("The argument is limited to the \(names.count) names in \(type), so a wrong name is refused before anyone is asked to approve it.")
+                }
+                if surface.rawString == true || surface.lookup != nil, let lookup = surface.lookup {
+                    body = ["guard let command = \(lookup) else { throw UnknownName(name: name) }"]
+                } else {
+                    // No raw value to look a name up by: one line for each case.
+                    body = ["let command: \(type)", "switch name {"] + names.map { "case \"\($0)\": command = .\($0)" }
+                        + ["default: throw UnknownName(name: name)", "}"]
+                }
+                if let list = surface.runtimeList { body.append("guard \(list).contains(command) else { throw UnknownName(name: name) }") }
+                body += [run, "return \"Asked \(app) to run \\(name).\""]
+                extra = ["    /// The names \(request.name) accepts.", "    static func \(request.name)Names() -> [String] {", "        " + listBody, "    }", ""]
+            }
             notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.")
         } else if let surface, surface.kind == .notification, let posted = surface.lookup {
             // The app already acts on this name when another program posts it.
@@ -150,13 +177,63 @@ public enum Facade {
                 completion = last
                 kept.removeLast()
             }
-            parameters = request.parameters ?? kept.map { parameter in
+            // An app record cannot cross to a client: it becomes an id, looked up on what the app keeps.
+            var lookups: [String] = []
+            var clauses: [String] = []
+            func isRecord(_ type: String) -> Bool {
+                let core = AppSurfaces.core(type)
+                return !AppSurfaces.plainTypes.contains(core) && (surfaces.records[core] != nil || surfaces.paths[core] != nil)
+            }
+            let ownerName = source.qualifiedName.split(separator: ".").dropLast().joined(separator: ".")
+            func finder(_ type: String) -> HolderPath? {
+                (surfaces.paths["\(ownerName)>\(AppSurfaces.core(type))"] ?? surfaces.paths[AppSurfaces.core(type)])?.first { $0.parameters?.count == 1 && $0.parameters?.first.map { AppSurfaces.core($0.type) == "String" } == true }
+            }
+            func call(_ path: HolderPath, _ argument: String) -> String {
+                let label = path.parameters?.first?.label.map { "\($0): " } ?? ""
+                return (path.isThrowing ? "try " : "") + "\(path.expression)(\(label)\(argument))"
+            }
+            for parameter in kept {
                 let label = parameter.label.map { $0 == parameter.name ? $0 : "\($0) \(parameter.name)" } ?? "_ \(parameter.name)"
-                return "\(label): \(parameter.type)" + (parameter.defaultValue.map { " = \($0)" } ?? "")
-            }.joined(separator: ", ")
+                guard isRecord(parameter.type) else {
+                    clauses.append("\(label): \(parameter.type)" + (parameter.defaultValue.map { " = \($0)" } ?? ""))
+                    continue
+                }
+                let core = AppSurfaces.core(parameter.type)
+                let many = parameter.type != core && !parameter.type.hasSuffix("?")
+                let single = many && parameter.name.hasSuffix("s") && parameter.name.count > 3 ? String(parameter.name.dropLast()) : parameter.name
+                let idName = single + (many ? "IDs" : "ID")
+                clauses.append("\(idName): \(many ? "[String]" : "String")")
+                let find = finder(parameter.type)
+                if many {
+                    let one = find.map { call($0, "$0") } ?? "<#the \(core) with the id $0#>"
+                    let wrap = parameter.type.hasPrefix("Set<") ? "Set(" : "("
+                    lookups.append("let \(parameter.name) = \(wrap)\((find?.isThrowing == true ? "try " : ""))\(idName).compactMap { \(one) })")
+                } else if let find {
+                    lookups.append("guard let \(parameter.name) = \(call(find, idName)) else { throw UnknownName(name: \(idName)) }")
+                } else {
+                    lookups.append("guard let \(parameter.name) = <#the \(core) with the id `\(idName)`#> else { throw UnknownName(name: \(idName)) }")
+                }
+                notes.append("\(parameter.name) holds the app's \(core), which a client cannot send. The tool takes \(idName) and looks it up\(find == nil ? "; fill in the lookup" : " with \(find!.expression)"). Have a read return the same ids.")
+            }
+            parameters = request.parameters ?? clauses.joined(separator: ", ")
             let arguments = kept.map { ($0.label.map { "\($0): " } ?? "") + $0.name }
             let owner = source.qualifiedName.split(separator: ".").dropLast().joined(separator: ".")
-            let receiver = signature.isStatic ? owner : holder == nil ? "<#the \(owner) the app keeps#>" : "source"
+            // No kept object of the owner's type: reach one through an object the app does keep.
+            if holder == nil, !signature.isStatic, let reach = surfaces.paths[AppSurfaces.core(owner)], !reach.isEmpty {
+                let path = reach.first { $0.parameters == nil } ?? reach[0]
+                var expression = path.expression
+                if let needs = path.parameters {
+                    for parameter in needs { clauses.insert("\(parameter.name): \(parameter.type)", at: 0) }
+                    parameters = request.parameters ?? clauses.joined(separator: ", ")
+                    expression = (path.isThrowing ? "try " : "") + "\(path.expression)(" + needs.map { ($0.label.map { "\($0): " } ?? "") + $0.name }.joined(separator: ", ") + ")"
+                }
+                lookups.insert(path.isOptional ? "guard let source = \(expression) else { throw NotReady() }" : "let source = \(expression)", at: 0)
+                needsApp = true
+                let others = reach.filter { $0 != path }.map { $0.expression + ($0.parameters == nil ? "" : "(...)") }
+                notes.append("Runs on \(path.expression)\(path.parameters == nil ? "" : "(...)"), the \(owner) the app keeps." + (others.isEmpty ? "" : " Other ways to one: \(others.joined(separator: ", ")).")) 
+            }
+            let reached = lookups.contains { $0.contains(" source = ") }
+            let receiver = signature.isStatic ? owner : (holder == nil && !reached) ? "<#the \(owner) the app keeps#>" : "source"
             let target = owner.isEmpty ? signature.name : "\(receiver).\(signature.name)"
             let tryAwait = (signature.throwsKind != .none ? "try " : "") + (signature.isAsync ? "await " : "")
             if let completion {
@@ -174,16 +251,50 @@ public enum Facade {
                 effects = (signature.isAsync ? " async" : "") + (signature.throwsKind != .none ? " throws" : "")
                 let call = source.kind == .computedProperty ? target : "\(target)(\(arguments.joined(separator: ", ")))"
                 body = [(returns == nil ? "" : "return ") + tryAwait + call]
+                // A record result becomes a small Codable struct of its plain fields.
+                if request.returns == nil, let written = signature.returnType, case let core = AppSurfaces.core(written),
+                   !AppSurfaces.plainTypes.contains(core), let fields = surfaces.records[core] {
+                    let summary = core.split(separator: ".").last.map(String.init)! + "Summary"
+                    let make = "\(summary)(" + fields.map { "\($0.name): $0.\($0.name)" }.joined(separator: ", ") + ")"
+                    let optional = written.hasSuffix("?")
+                    let many = written != core && !optional
+                    returns = many ? "[\(summary)]" : optional ? "\(summary)?" : summary
+                    body = ["let found = " + tryAwait + call, many || optional ? "return found.map { \(make) }" : "return \(make.replacingOccurrences(of: "$0.", with: "found."))"]
+                    if existing?.text.contains("struct \(summary)") != true {
+                        extra = ["    /// The plain fields of a \(core), as a client sees one.", "    struct \(summary): Codable, Sendable {"]
+                            + fields.map { "        var \($0.name): \($0.type)" } + ["    }", ""]
+                    }
+                    notes.append("\(core) is an app record, so the tool returns \(summary) with its plain fields (\(fields.map(\.name).joined(separator: ", "))). Remove what a client should not see.")
+                }
             }
-            for issue in source.binding.issues where issue.code != .needsReceiver && issue.code != .closureParameter {
+            if !lookups.isEmpty {
+                body = lookups + body
+                if lookups.contains(where: { $0.contains("throw ") || $0.contains("try ") }), !effects.contains("throws") { effects += " throws" }
+            }
+            let flattened = !lookups.isEmpty || !extra.isEmpty || body.joined().contains("Summary(")
+            for issue in source.binding.issues where issue.code != .needsReceiver && issue.code != .closureParameter
+                && !(flattened && (issue.code == .notCodable || issue.code == .unsupportedType)) {
                 notes.append("Scan's reason still stands for the facade's own signature (\(issue.code.rawValue): \(issue.message)). Change the parameters or the return type to plain values.")
             }
+        } else if let key = request.key {
+            guard let holder, let found = holder.keys?.first(where: { $0.key == key }) else {
+                let known = holder?.keys?.map(\.key).joined(separator: ", ") ?? ""
+                throw AddError("No read of the key \(key) was found on \(request.over ?? "that object")." + (known.isEmpty ? "" : " Keys read in the source: \(known)."))
+            }
+            // Copied from where the app reads the same key, so the default and the type match.
+            returns = request.returns ?? found.type ?? "<#the type stored under \(key)#>"
+            doc = "Returns \(app)'s \(key) value. <#Say what the value means and when to ask for it.#>"
+            body = ["return " + found.call]
+            notes.append("The read is copied from the app's own call for this key. Check that the key holds what the description says.")
         } else {
             body = ["<#Read what you need from `source` and return it.#>"]
             if returns == nil, !request.isWrite { returns = "<#Result#>" }
+            if let keys = holder?.keys, !keys.isEmpty {
+                notes.append("\(holder?.expression ?? "It") is read by key. Pass --key <key> to write the read: \(keys.prefix(12).map(\.key).joined(separator: ", "))\(keys.count > 12 ? ", ..." : "").")
+            }
         }
 
-        if let holder, body.joined().contains("source") || source == nil {
+        if let holder, request.key == nil, body.joined().contains("source") || source == nil {
             if holder.kind == .delegate {
                 effects = effects.contains("throws") ? effects : effects + " throws"
                 body.insert("guard let source = \(holder.expression) else { throw NotReady() }", at: 0)

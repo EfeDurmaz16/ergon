@@ -175,3 +175,119 @@ struct FacadeTests {
         #expect(ReportRenderer.table(plain).contains("errors     throws Gone, which is not LocalizedError"))
     }
 }
+
+/// The shapes the compatibility sweep wrote by hand on real apps: a keyed store, app records
+/// reached through a manager, and a command enum with no String raw value.
+@Suite("Facade functions over records, stores and command lists")
+struct FacadeRecordTests {
+    static let source = ##"""
+    import Foundation
+
+    struct Article: Hashable {
+        var articleID: String
+        var title: String
+        var isRead: Bool
+        var body: [String]
+    }
+
+    final class Account {
+        var accountID: String = "local"
+        var name: String = "On My Mac"
+        var articles: [String: Article] = ["a1": Article(articleID: "a1", title: "Hello", isRead: false, body: [])]
+
+        func article(id: String) -> Article? { articles[id] }
+        func unread() -> [Article] { articles.values.filter { !$0.isRead } }
+        func markAsRead(_ articles: Set<Article>) { for article in articles { self.articles[article.articleID]?.isRead = true } }
+        func newest() -> Article? { articles.values.first }
+    }
+
+    final class AccountManager {
+        static let shared = AccountManager()
+        var defaultAccount = Account()
+        func existingAccount(accountID: String) -> Account? { accountID == defaultAccount.accountID ? defaultAccount : nil }
+    }
+
+    final class Store {
+        static let shared = Store()
+        private var values: [String: Any] = ["dock": true, "interval": 3]
+        func bool(key: String, defaultValue: Bool) -> Bool { values[key] as? Bool ?? defaultValue }
+        func int(key: String, defaultValue: Int) -> Int { values[key] as? Int ?? defaultValue }
+        func set(key: String, value: Any) { values[key] = value }
+    }
+
+    enum WindowAction: Int, CaseIterable {
+        case leftHalf, rightHalf, maximize, restore
+        static var active: [WindowAction] { [.leftHalf, .maximize] }
+        func post() { Store.shared.set(key: "last", value: rawValue) }
+    }
+
+    let pollSeconds = 5
+    let palette = ["red", "blue"]
+
+    @main struct Main {
+        static func main() {
+            print(Store.shared.bool(key: "dock", defaultValue: false), Store.shared.int(key: "interval", defaultValue: 1))
+        }
+    }
+    """##
+
+    static let files = [SourceFile(path: "Sources/Feeds/Feeds.swift", text: source)]
+    static var surfaces: AppSurfaces { ErgonScanner.surfaces(sources: files) }
+    static var report: ScanReport { ErgonScanner.scan(sources: files, root: "/tmp/feeds") }
+
+    func plan(_ request: FacadeRequest) throws -> FacadePlan {
+        try Facade.plan(request, app: "Feeds", surfaces: Self.surfaces, report: Self.report, existing: nil)
+    }
+
+    @Test func constantsAreNotObjectsTheAppKeeps() {
+        #expect(Self.surfaces.holders.map(\.id).sorted() == ["shared:AccountManager", "shared:Store"])
+    }
+
+    @Test func aStoreReadByKeyListsItsKeysAndCopiesTheAppsOwnRead() throws {
+        let store = try #require(Self.surfaces.holders.first { $0.id == "shared:Store" })
+        #expect(store.keys?.map(\.key) == ["dock", "interval"])
+        #expect(store.keys?.map(\.type) == ["Bool", "Int"])
+        let plan = try plan(FacadeRequest(name: "showsDock", over: "shared:Store", key: "dock"))
+        #expect(plan.function.contains("static func showsDock() -> Bool {\n        return Store.shared.bool(key: \"dock\", defaultValue: false)\n    }"))
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "nope", over: "shared:Store", key: "missing")) }
+        let bare = try self.plan(FacadeRequest(name: "anything", over: "shared:Store"))
+        #expect(bare.notes.contains { $0.contains("--key <key>") && $0.contains("dock, interval") })
+    }
+
+    @Test func aMemberOfARecordRunsOnThePathTheAppKeeps() throws {
+        let plan = try plan(FacadeRequest(name: "unreadArticles", from: "Sources/Feeds/Feeds.swift#Account.unread()"))
+        #expect(plan.function.contains("let source = AccountManager.shared.defaultAccount\n        let found = source.unread()"))
+        #expect(plan.notes.contains { $0.contains("Other ways to one: AccountManager.shared.existingAccount(...)") })
+        #expect(plan.needsApp)
+    }
+
+    @Test func aRecordResultBecomesItsPlainFields() throws {
+        let many = try plan(FacadeRequest(name: "unreadArticles", from: "Sources/Feeds/Feeds.swift#Account.unread()"))
+        #expect(many.function.contains("struct ArticleSummary: Codable, Sendable {\n        var articleID: String\n        var title: String\n        var isRead: Bool\n    }"))
+        #expect(many.function.contains("-> [ArticleSummary] {"))
+        #expect(many.function.contains("return found.map { ArticleSummary(articleID: $0.articleID, title: $0.title, isRead: $0.isRead) }"))
+        let one = try plan(FacadeRequest(name: "newestArticle", from: "Sources/Feeds/Feeds.swift#Account.newest()"))
+        #expect(one.function.contains("-> ArticleSummary? {"))
+        #expect(!many.notes.contains { $0.contains("Scan's reason still stands") })
+    }
+
+    @Test func aRecordParameterBecomesAnIdLookedUpOnTheApp() throws {
+        let plan = try plan(FacadeRequest(name: "markAsRead", from: "Sources/Feeds/Feeds.swift#Account.markAsRead(_:)", isWrite: true))
+        #expect(plan.function.contains("static func markAsRead(articleIDs: [String]) {"))
+        #expect(plan.function.contains("let articles = Set(articleIDs.compactMap { source.article(id: $0) })\n        source.markAsRead(articles)"))
+        #expect(plan.candidateID.hasSuffix("#FeedsAnswers.markAsRead(articleIDs:)"))
+    }
+
+    @Test func aCommandListHasAReadAFixedCommandAndALookupWithoutARawString() throws {
+        let list = try plan(FacadeRequest(name: "windowActions", over: "commands:WindowAction"))
+        #expect(list.function.contains("static func windowActions() -> [String] {\n        return WindowAction.active.map { \"\\($0)\" }"))
+        #expect(!list.function.contains("post()") && list.limits.isEmpty)
+        let fixed = try plan(FacadeRequest(name: "maximizeWindow", over: "commands:WindowAction", isWrite: true, command: "maximize"))
+        #expect(fixed.function.contains("static func maximizeWindow() -> String {\n        let command = WindowAction.maximize\n        command.post()"))
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "x", over: "commands:WindowAction", isWrite: true, command: "sideways")) }
+        let named = try plan(FacadeRequest(name: "runWindowAction", over: "commands:WindowAction", isWrite: true))
+        #expect(named.function.contains("WindowAction.allCases.first(where: { \"\\($0)\" == name })"))
+        #expect(named.function.contains("guard WindowAction.active.contains(command) else { throw UnknownName(name: name) }"))
+        #expect(named.limits == ["name=leftHalf|rightHalf|maximize|restore"])
+    }
+}

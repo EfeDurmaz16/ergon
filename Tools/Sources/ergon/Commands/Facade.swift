@@ -7,7 +7,7 @@ import Foundation
 /// function over one of them, for `ergon add`.
 func runFacade(_ arguments: [String]) {
     let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept"],
-                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read"])
+                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -37,7 +37,7 @@ func runFacade(_ arguments: [String]) {
         let request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
                                     parameters: options.values["--params"], returns: options.values["--returns"],
                                     isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
-                                    pairedRead: options.values["--paired-read"])
+                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"])
         // An existing facade file is extended, wherever it is.
         let enumName = Facade.enumName(app: app)
         let existing = try existingFacade(workspace, named: enumName, at: options.values["--file"])
@@ -141,6 +141,10 @@ func renderSurfaces(_ surfaces: AppSurfaces) -> String {
         for holder in surfaces.holders.prefix(30) {
             let module = holder.module.map { "\tmodule \($0)" } ?? ""
             out.append("  \(holder.id)\t\(holder.expression)\tread by \(holder.readers)\t\(holder.file):\(holder.line)\(module)")
+            if let keys = holder.keys {
+                out.append("      read by key (\(keys.count)): " + keys.prefix(10).map { $0.key + ($0.type.map { " \($0)" } ?? "") }.joined(separator: ", ") + (keys.count > 10 ? ", ..." : ""))
+                out.append("      ergon facade new <name> --over \(holder.id) --key <key> --read")
+            }
         }
         if surfaces.holders.count > 30 { out.append("  and \(surfaces.holders.count - 30) more (--json lists all)") }
         out.append("")

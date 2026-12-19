@@ -163,6 +163,7 @@ struct GlobalRaw: Sendable {
     var moduleHint: String?
     var line: Int
     var isPrivate: Bool
+    var isVar = false
 }
 
 private struct Scope {
@@ -487,7 +488,7 @@ final class Collector: SyntaxVisitor {
                         initializerText: binding.initializer.map { String(collapse($0.value.trimmedDescription).prefix(80)) },
                         file: file, moduleHint: moduleHint,
                         line: converter.location(for: pattern.identifier.positionAfterSkippingLeadingTrivia).line,
-                        isPrivate: isPrivateModifier(node.modifiers)))
+                        isPrivate: isPrivateModifier(node.modifiers), isVar: !isLet))
                     continue
                 }
                 if isStatic {
