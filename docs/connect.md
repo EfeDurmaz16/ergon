@@ -88,6 +88,8 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `deployment_below_pane` | warn | the app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only |
 | `socket_stale` | warn | the app's socket file is there but nothing listens on it: the app quit without removing it, and is not open |
 | `live_app_other_build` | warn | an app listens at this app's socket path, but its executable is not this project's build (another copy of the app is open) |
+| `build_cache_in_project` | warn | an older Ergon build of an Xcode app is still in `.build/xcode` inside the project; builds now go to the cache folder doctor names |
+| `build_blocked` | warn | something on this Mac would stop `ergon build` before it starts: Pods not installed, a script tool not on PATH, a missing Carthage or binary framework, a submodule not checked out |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
 | `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
