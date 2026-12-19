@@ -91,4 +91,27 @@ struct ScanReviewFindings {
         let pair = try #require(report.candidates.first { $0.qualifiedName == "Tiler.pair" })
         #expect(pair.binding.inputs.map(\.name) == ["first", "b"])
     }
+
+    /// The quickstart's own check hook must not come back as a tool to add.
+    @Test func ergonHooksAndTheGeneratedTypeAreNotCandidates() {
+        let report = ErgonScanner.scan(sources: [SourceFile(path: "Sources/Timesheet/ErgonChecks.swift", text: """
+        import ErgonMCP
+
+        extension ErgonActions: ErgonCheckInvoiceTotal {
+            static func checkInvoiceTotal(project: String, hourlyRate: Int) async throws {}
+        }
+        extension ErgonActions {
+            static func helper(_ name: String) -> String { name }
+        }
+        extension Timesheet: ErgonReceiverTimesheet {
+            static func ergonCurrent() -> Timesheet? { nil }
+        }
+        public struct Timesheet {
+            public init() {}
+            public func hours(on project: String) -> Int { 1 }
+        }
+        """)])
+        #expect(report.candidates.map(\.qualifiedName) == ["Timesheet.hours"])
+        #expect(report.limits.contains { $0.detail == "Ergon hook or generated type" && $0.count == 3 })
+    }
 }
