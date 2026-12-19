@@ -172,10 +172,18 @@ extension Workspace {
         return (parts, notes)
     }
 
-    /// The executable `xcodeBuild` produces.
+    /// The executable `xcodeBuild` produces. nil when the names in ergon.json would lead out of
+    /// the build folder, or when what is there is a link to somewhere outside it: doctor, verify,
+    /// call and init run this path.
     public func xcodeBinary(_ manifest: ErgonManifest) -> String? {
         guard manifest.target.project != nil, let product = manifest.target.product else { return nil }
-        return xcodeBuildFolder + "/\(Self.xcodeConfiguration(manifest))/\(product).app/Contents/MacOS/\(product)"
+        let configuration = Self.xcodeConfiguration(manifest)
+        guard ErgonManifest.isPlainName(product), ErgonManifest.isPlainName(configuration) else { return nil }
+        let path = xcodeBuildFolder + "/\(configuration)/\(product).app/Contents/MacOS/\(product)"
+        guard FileManager.default.fileExists(atPath: path) else { return path }
+        guard let real = realpath(path, nil), let folder = realpath(xcodeBuildFolder, nil) else { return nil }
+        defer { free(real); free(folder) }
+        return String(cString: real).hasPrefix(String(cString: folder) + "/") ? path : nil
     }
 
     /// The build configuration `xcodeBuild` builds: the one `--configuration` picked, else Debug.

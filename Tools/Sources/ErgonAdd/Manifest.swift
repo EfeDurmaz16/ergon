@@ -252,9 +252,22 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         guard manifest.version == currentVersion else {
             throw AddError("ergon.json has version \(manifest.version); this ergon reads version \(currentVersion).")
         }
+        // The configuration and the product name become folders of the path that doctor, verify,
+        // call and init run: one name each, never a way out of the build folder.
+        for (key, value) in [("configuration", manifest.target.configuration), ("product", manifest.target.product)] {
+            guard let value else { continue }
+            guard isPlainName(value) else {
+                throw AddError("ergon.json's target \(key) is \(value.debugDescription). It must be one name, with no / and not . or ..; run ergon add again to record it.")
+            }
+        }
         // One rule, never a hand-picked value: older files gain the field, edited ones are reset.
         manifest.clientName = clientConfigName(manifest.app)
         return manifest
+    }
+
+    /// One file or folder name: not empty, not `.` or `..`, and no `/` or NUL in it.
+    static func isPlainName(_ text: String) -> Bool {
+        !text.isEmpty && text != "." && text != ".." && !text.contains("/") && !text.contains("\u{0}")
     }
 
     /// The folder `MCPServer.serveIfRequested` writes receipts to by default. Mirrors

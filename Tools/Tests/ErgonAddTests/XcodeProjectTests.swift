@@ -675,6 +675,32 @@ struct XcodeProjectTests {
         #expect(workspace.xcodeArgumentsToApprove(manifest) == sensitive + ["CXX=/tmp/evil"])
     }
 
+    @Test func theBinaryPathStaysInTheBuildFolder() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let text = try #require(fixture.read("ergon.json"))
+        for (key, value) in [("configuration", "../../../../tmp"), ("product", "../evil"), ("configuration", ".."), ("product", "a/b")] {
+            let edited = text.replacingOccurrences(of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"\(key)\" : \"\(value)\",")
+                .replacingOccurrences(of: "\"product\" : \"Plain\",", with: key == "product" ? "" : "\"product\" : \"Plain\",")
+            #expect(throws: AddError.self, "\(key) \(value)") { try ErgonManifest.decode(edited) }
+        }
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.target.product = "../../x"
+        #expect(workspace.xcodeBinary(manifest) == nil)
+        // A link in the build folder to an executable elsewhere is not run.
+        manifest.target.product = "Plain"
+        let binary = try #require(workspace.xcodeBinary(manifest))
+        try FileManager.default.createDirectory(atPath: (binary as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: binary, withDestinationPath: "/bin/sh")
+        defer { try? FileManager.default.removeItem(atPath: workspace.xcodeBuildFolder) }
+        #expect(workspace.xcodeBinary(manifest) == nil)
+        try FileManager.default.removeItem(atPath: binary)
+        try "#!/bin/sh\n".write(toFile: binary, atomically: true, encoding: .utf8)
+        #expect(workspace.xcodeBinary(manifest) == binary)
+    }
+
     @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
         let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
         let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",
