@@ -76,7 +76,7 @@ The prompt appears in the app itself, on the window the change is for. It names 
 |---|---|
 | Read | A read ran. |
 | Approved | You approved a change and it ran. |
-| Denied | You said no, or nobody answered. Nothing changed. |
+| Denied | You said no. Nothing changed. |
 | Expired | A change was asked for and nobody answered in time. Nothing ran. It is shown apart from Denied because you did not say no. |
 | Not run | The request was refused before it started, for example because the input was wrong. |
 | Failed | The action started and reported an error. |
