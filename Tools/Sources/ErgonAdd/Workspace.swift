@@ -141,6 +141,21 @@ public struct Workspace {
 
     // MARK: New manifest
 
+    /// SwiftPM refuses a dependency whose platforms are newer than the package's, after `ergon add`
+    /// has edited it. Say so before anything is written.
+    func checkPackagePlatform(_ package: String) throws {
+        let pattern = #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#
+        guard let match = package.range(of: pattern, options: .regularExpression) else {
+            throw AddError("Package.swift declares no macOS platform, so SwiftPM builds for macOS 10.13, and ErgonMCP needs macOS \(Self.minimumMacOS). Add `platforms: [.macOS(.v\(Self.minimumMacOS.split(separator: ".")[0]))]` to Package.swift, then run ergon add again.")
+        }
+        let text = String(package[match])
+        let version = text.replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        if versionLess(version, Self.minimumMacOS) {
+            throw AddError("Package.swift declares macOS \(version) (\(text)), and ErgonMCP needs macOS \(Self.minimumMacOS). Raise the platform in Package.swift, then run ergon add again.")
+        }
+    }
+
     func newManifest(_ request: AddRequest) throws -> ErgonManifest {
         guard request.ergonPath != nil || request.ergonURL != nil else {
             throw AddError("The first `ergon add` needs --ergon-path <local ergon checkout> (or --ergon-url with --ergon-branch, or with --ergon-from once a release is tagged).")
@@ -167,6 +182,7 @@ public struct Workspace {
 
         let target: ErgonManifest.TargetInfo
         if isSwiftPM {
+            try checkPackagePlatform(read("Package.swift") ?? "")
             let targets = packageTargets(read("Package.swift") ?? "").filter { $0.kind == "executableTarget" || $0.kind == "target" }
             let chosen: PackageTarget
             if let name = request.target {
@@ -402,12 +418,22 @@ public struct Workspace {
         }
         let accepted = try EffectGate.accepted(
             candidate, effect: effect, existing: existing, acceptNow: request.acceptEffect, name: name)
-        let repeats: ErgonManifest.Action.Repeats?
+        var repeats: ErgonManifest.Action.Repeats?
+        var repeatsInferred: Bool?
         switch request.repeats {
         case .window?: repeats = nil
         case .exactlyOnce?: repeats = .exactlyOnce
         case .repeatable?: repeats = .repeatable
-        case nil: repeats = existing?.repeats
+        case nil:
+            repeats = existing?.repeats
+            repeatsInferred = existing?.repeatsInferred
+            // A write with no arguments is a command on the app as it is now ("move the window
+            // left", "restore"). Nothing in the call tells a retry from a new request, so the 10
+            // minute rule would refuse normal use. It still asks for approval every time.
+            if existing == nil, effect == .write, candidate.binding.inputs.isEmpty {
+                repeats = .repeatable
+                repeatsInferred = true
+            }
         }
         let action = ErgonManifest.Action(id: candidate.id, name: name, effect: effect, description: description,
                                           snapshot: candidateSnapshot(candidate), verify: request.example ?? existing?.verify,
@@ -419,7 +445,8 @@ public struct Workspace {
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
-                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
+                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver),
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }

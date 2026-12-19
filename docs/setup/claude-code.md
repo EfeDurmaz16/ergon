@@ -38,7 +38,7 @@ To add it by hand, put those lines in the file. To connect one app on its own in
 ergon catalog allow <app> --client claude-code
 ```
 
-Claude Code names itself `claude-code` when it connects, and `--client claude-code` matches that name. That name was recorded from a real session. A client names itself, so this is a way to choose what each client sees, not a security boundary.
+`--client claude-code` matches the name Claude Code sends when it connects: `claude-code`. How that name is known: Recorded from Claude Code 2.1.340 (same file). A client names itself, so this is a way to choose what each client sees, not a security boundary.
 
 ## How far this was tested
 

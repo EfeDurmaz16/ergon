@@ -69,6 +69,7 @@ public enum Connector {
            (try? servers(client, environment: environment))?[entry.name] == nil {
             entry.name = other.name
         }
+        if let old { try refuseForeign(client, old, entry.name, path: path) }
         let new: String
         do {
             switch client.format {
@@ -100,6 +101,7 @@ public enum Connector {
            let other = present.values.filter(\.isCatalog).sorted(by: { $0.name < $1.name }).first {
             entry.name = other.name
         }
+        try refuseForeign(client, old, entry.name, path: path)
         let removed: (text: String?, exact: Bool)?
         do {
             switch client.format {
@@ -126,6 +128,22 @@ public enum Connector {
                 throw ConnectError("\(path): \(error.description)")
             }
         }
+    }
+
+    /// Throws when the file has an entry of this name that Ergon did not write. With --per-app
+    /// an entry is named after the app, and a server of the user's own can carry that name.
+    private static func refuseForeign(_ client: Client, _ text: String, _ name: String, path: String) throws {
+        let present: Bool, current: ServerEntry?
+        switch client.format {
+        case .toml:
+            present = TOMLConfig.tables(TOMLConfig.split(text)).contains { $0.path == [TOMLConfig.serversKey, name] }
+            current = TOMLConfig.servers(in: text)[name]
+        case .json:
+            present = JSONConfig.hasMember(name, in: text)
+            current = (try? JSONConfig.servers(in: text))?[name]
+        }
+        guard present, let refusal = ServerEntry.refusal(name: name, current: current) else { return }
+        throw ConnectError("\(path): \(refusal.description) Nothing was changed.")
     }
 
     private static func existing(_ client: Client, _ text: String, _ name: String) -> Bool {

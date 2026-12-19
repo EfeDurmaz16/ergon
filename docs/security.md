@@ -1,6 +1,6 @@
 # What Ergon protects, and what it does not
 
-Read this before you expose a write. It says who can call your app's tools, what the approval prompt is worth, and what the receipt log holds.
+Read this before you expose a write. It says who can call your app's tools, what the approval prompt is worth, and what the receipt log holds. What Ergon stores and what leaves the Mac is on its own page: [privacy.md](privacy.md).
 
 ## Short version
 
@@ -37,7 +37,7 @@ After Approve, the system asks for Touch ID or the account password. Accessibili
 ## What "runs once" means
 
 - A write runs once per approved call. A prompt nobody answers for 300 seconds is denied. A client that disconnects while the prompt is open gets a denial.
-- The same tool and arguments within 10 minutes of a success is a `duplicate` and does not run again. `--exactly-once` makes that permanent; `--repeatable` turns it off.
+- The same tool and arguments within 10 minutes of a success is a `duplicate` and does not run again. `--exactly-once` makes that permanent; `--repeatable` turns it off. A write that takes no arguments ("move the window left") is repeatable from the start, because nothing in the call tells a retry from a new request; `--window` puts the rule back. Every call still asks for approval.
 - If the app dies while a write is running, the log holds a pending entry with no ending. That call is then refused as `unresolved` instead of being run a second time. Ergon cannot know whether your code finished, so it fails closed.
 - A write must either succeed or throw without having changed anything. Ergon cannot undo half a write.
 

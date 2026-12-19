@@ -34,13 +34,17 @@ Add one line to `pages` in `Site/site.json`:
 
 The page title is the file's first `#` heading.
 
+## One command for everything generated
+
+`scripts/regenerate-all.sh` runs every generator in the repository: the example apps' generated Swift, the API reference, the setup and troubleshooting pages, the terminal demo, then the site build, link check and tests. `scripts/regenerate-all.sh --check` writes nothing and names each part that is stale. Run it after merging, and after a change to a public symbol, a doctor state or the output of `ergon init`. The docs pictures carry the time of day, so they are written again only with `--pictures`.
+
 ## Pages made from other sources
 
 `scripts/render-guides.sh` writes `docs/setup/<client>.md` and `docs/troubleshooting.md`. A setup page takes the client's config file from the table in `docs/connect.md`, the name the client sends from `docs/local-catalog.md`, the "what to do next" line from `Client.swift`, and the entry itself from a dry run of `ergon connect` in a scratch `HOME`. The troubleshooting page has one section for each state `ergon doctor` can name, from the tables in `docs/connect.md`; the write step fails when a state id in the doctor sources has no row. The site tests fail when a committed page is not what its sources give.
 
 ## Terminal demo
 
-`scripts/render-terminal-demo.sh` runs `ergon init` on a copy of `Examples/Timesheet` in a scratch folder with its own `HOME`, catalog and receipts, writes what it printed to `docs/demo/init.txt` (build progress, timings and local paths taken out), and draws `docs/images/init-demo.svg` from that text. `--check` fails when a new run prints something else. The site tests check that the picture is drawn from the committed text.
+`scripts/render-terminal-demo.sh` runs `ergon init --example` in an empty scratch folder with its own `HOME`, catalog and receipts, writes what it printed to `docs/demo/init.txt` (build progress, timings and local paths taken out), and draws `docs/images/init-demo.svg` from that text. `--check` fails when a new run prints something else. The site tests check that the picture is drawn from the committed text.
 
 ## API reference
 

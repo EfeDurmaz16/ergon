@@ -272,6 +272,35 @@ struct ExportTests {
         }
     }
 
+    /// The logs are readable only by the user, so a copy of them is too. The first version wrote
+    /// the export with the default mode, which other users of the Mac can read.
+    @Test func theExportIsReadableOnlyByTheUser() throws {
+        try withTemporaryDirectory { directory in
+            let made = try make(directory)
+            let mode = try #require(FileManager.default.attributesOfItem(atPath: made.file.path)[.posixPermissions] as? Int)
+            #expect(mode == 0o600)
+        }
+    }
+
+    /// An app writes its own receipts folder. A link it leaves there under a log's name must not
+    /// pull another file of the user's into a report or an export.
+    @Test func aLinkNamedLikeALogIsNotRead() throws {
+        try withTemporaryDirectory { directory in
+            let folder = directory.appending(path: "Ergon")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try writeLog(Self.specs, to: folder.appending(path: "receipts.jsonl"))
+            let secret = directory.appending(path: "private-key")
+            try Data("SECRET-KEY-MATERIAL\n".utf8).write(to: secret)
+            try FileManager.default.createSymbolicLink(at: folder.appending(path: "receipts-z.jsonl"), withDestinationURL: secret)
+            #expect(ReceiptLogReader.logFiles(in: folder).map(\.lastPathComponent) == ["receipts.jsonl"])
+            let file = directory.appending(path: "out.json")
+            _ = try LogExport.export(
+                directory: folder, app: "Timesheet", to: file, keyURL: directory.appending(path: "keys/export-key"),
+                now: Date(timeIntervalSince1970: 1_800_000_000))
+            #expect(!(try String(contentsOf: file, encoding: .utf8)).contains("SECRET-KEY-MATERIAL"))
+        }
+    }
+
     @Test func theKeyPathComesFromTheEnvironmentOrTheHomeFolder() {
         let home = URL(filePath: "/Users/someone")
         #expect(LogExport.keyURL(environment: [:], home: home).path == "/Users/someone/Library/Application Support/Ergon/export-key")

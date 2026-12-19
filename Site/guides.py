@@ -62,6 +62,16 @@ def table_rows(text: str, first_header: str) -> list[list[str]]:
     raise SystemExit(f"guides.py: no table starting with '{first_header}'")
 
 
+def relink(text: str, source: str) -> str:
+    """Markdown copied from docs/<source> with its links made right for a page in docs/setup."""
+    def fix(match: re.Match) -> str:
+        target = match.group(1)
+        if re.match(r"[a-z]+://", target):
+            return match.group(0)
+        return f"](../{source}{target})" if target.startswith("#") else f"](../{target})"
+    return re.sub(r"\]\(([^)]+)\)", fix, text)
+
+
 def reload_hints() -> dict[str, str]:
     source = CLIENT_SWIFT.read_text(encoding="utf-8")
     body = source[source.index("var reloadHint"):]
@@ -107,7 +117,6 @@ def setup_page(client: str, name: str, case: str) -> str:
     sent = {row[0].strip("`"): row for row in table_rows(CATALOG.read_text(encoding="utf-8"), "`--client` and `ergon connect`")}
     entry = (ENTRIES / f"{client}.txt").read_text(encoding="utf-8").rstrip("\n")
     language = "toml" if client == "codex" else "json"
-    checked = "Not checked here" not in sent[client][2]
     out = [
         f"# Set up {name}",
         "",
@@ -141,8 +150,7 @@ def setup_page(client: str, name: str, case: str) -> str:
         f"ergon catalog allow <app> --client {client}",
         "```",
         "",
-        f"{name} names itself {sent[client][1]} when it connects, and `--client {client}` matches that name. "
-        + ("That name was recorded from a real session." if checked else "That name was not checked against the real app here.")
+        f"`--client {client}` matches the name {name} sends when it connects: {sent[client][1]}. How that name is known: {relink(sent[client][2].rstrip('.'), 'local-catalog.md')}."
         + " A client names itself, so this is a way to choose what each client sees, not a security boundary.",
         "",
     ]

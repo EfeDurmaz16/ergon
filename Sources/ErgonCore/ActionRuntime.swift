@@ -16,33 +16,44 @@ import Foundation
 public final class ActionRuntime {
     /// A serializable description of one action. No callbacks.
     public struct Action: Sendable, Equatable {
+        /// The tool name a client calls.
         public let name: String
         public let description: String
         /// JSON Schema for the arguments object.
         public let inputSchema: JSONValue
         /// Schema of a typed action's result. Legacy registrations omit it.
         public let outputSchema: JSONValue?
+        /// Whether it only reads, or changes something.
         public let effect: DynamicTool.Effect
+        /// How a write is approved.
         public let approval: DynamicTool.ApprovalPolicy
+        /// When a write with the same arguments counts as a repeat.
         public let duplicates: DynamicTool.DuplicatePolicy
         /// See ``DynamicTool/runningAppOnly()``.
         public let needsRunningApp: Bool
     }
 
+    /// Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
     public enum ConfigurationError: Error, Equatable, Sendable {
+        /// The tool name is not one a client can call. The value is the name.
         case invalidName(String)
+        /// Two actions have this name.
         case duplicateAction(String)
+        /// The action's argument schema is not valid. The value says what is wrong.
         case invalidSchema(String)
         /// Reversible actions need an undo surface this runtime does not have.
         case unsupportedEffect(String)
     }
 
+    /// Why one call did not run.
     public enum InvocationError: Error, Equatable, Sendable {
+        /// No action has this name.
         case unknownAction(String)
         /// ``ActionRuntime/invoke(named:argumentsJSON:)`` only runs reads.
         case notARead(String)
         /// ``ActionRuntime/stage(named:argumentsJSON:)`` only stages writes.
         case notAWrite(String)
+        /// The arguments do not match the schema. The value says which and why.
         case invalidArguments(String)
         /// The same write already succeeded. It was not run or offered again.
         case alreadyCompleted(String)
@@ -54,6 +65,7 @@ public final class ActionRuntime {
     public let actions: [Action]
     /// Staged writes waiting for a decision.
     public private(set) var pendingApprovals: [Approval] = []
+    /// The receipt log this runtime writes to.
     public let receiptsURL: URL
 
     private let tools: [String: DynamicTool]

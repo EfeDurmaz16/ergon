@@ -1,4 +1,4 @@
-// ergon:generated sha256:ba3922c4666cbe178e23e352058128a134087ee0a6594ae2829475622f12c9b1. Do not edit; run `ergon generate`.
+// ergon:generated sha256:69bed2bf312490c6acfa1db49bd2b160cb8a50ffdc43f8c7f512088af11943ee. Do not edit; run `ergon generate`.
 import ErgonMCP
 #if canImport(AppKit)
 import AppKit  // an AppDelegate's main() comes from AppKit
@@ -12,7 +12,7 @@ enum ErgonEntry {
         MCPServer.serveIfRequested(
             name: "Sheaf", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
             liveSocket: "Sheaf", whenAppIsClosed: .readsOnly,
-            prepare: ErgonActions.prepare)
+            prepare: { try await ErgonActions.prepare() })
         ErgonActions.serveLiveAfterLaunch()
         SheafApp.main()
     }

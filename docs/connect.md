@@ -21,6 +21,16 @@ call as JSON, and repeats. A first call whose answer differs between two runs is
 example, because `ergon verify` could never match it. `--no-catalog` stops after verify. Running
 it again on a project that already has tools keeps them and goes on from where it stopped.
 
+`--yes` runs a first call with nobody watching, so it picks only a function that plainly reads
+the app's own data. It leaves alone a candidate with a sign of changing something, one that runs
+on a live object, one that belongs to a type that drives the app or the system (a delegate,
+controller, manager, window, hotkey and the like), one whose signature uses AppKit or system
+types, and one whose file reaches AppKit, Accessibility, other apps, the network or a system
+service. When none is left it stops and says so, with nothing added or run. Whoever picked it,
+init never makes a new delegate, controller or manager to call a function on. The app's build
+output goes to `.build/ergon-build.log`; init prints one line when it works and the errors when
+it does not.
+
 Without `--ergon-path` the app depends on the Ergon repository at `main`. It works for a Swift
 package and for an Xcode project.
 
@@ -194,7 +204,9 @@ What it does to the file:
 3. Asks before writing. `--yes` skips the question. Without a terminal and without `--yes` it stops after the diff.
 4. Copies the file to `<name>.ergon-backup-<yyyyMMdd-HHmmss>` beside it, then replaces it in one rename, keeping its mode. If the file changed since step 1 (Claude Code rewrites `~/.claude.json` while it runs) it refuses and asks you to run it again.
 
-The file is edited as text. Only the lines of the one entry change: other servers, key order, comments and formatting stay byte for byte. A second run finds the entry and writes nothing. An entry of the same name with another command is updated, and any other keys you added to it are kept.
+The file is edited as text. Only the lines of the one entry change: other servers, key order, comments and formatting stay byte for byte. A second run finds the entry and writes nothing. An entry of the same name with another command is updated, and any other keys you added to it are kept. That holds in both formats: `env`, `cwd`, `disabled` and the rest stay as they are.
+
+Ergon only ever rewrites or removes an entry it wrote, told by its form: the entry is named `ergon`, starts `ergon`, has the arguments `catalog mcp`, or starts a binary by its path with the one argument `mcp`. With `--per-app` the entry is named after the app, and a server of your own can carry that name (one run through `npx`, say, or a remote one). `ergon connect`, `--remove` and `ergon doctor --fix` leave it as it is and say so. Removing a Codex entry takes its subtables (`[mcp_servers.<name>.env]`) with it.
 
 To undo, copy the backup over the file, or delete the entry.
 
@@ -266,6 +278,19 @@ you pass `--force`.
 Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
 build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
 build folder, and client config (`ergon connect <client> --remove`).
+
+## `ergon version --check`
+
+```sh
+ergon version            # this CLI's version
+ergon version --check    # and the Ergon package this project's app builds with
+```
+
+The CLI writes code that calls the package, so the two have to agree on major and minor. The
+package version is read from the local checkout, or from the copy SwiftPM or Xcode fetched into
+the project's build folder; before the first build there is none, and it says to build once. When
+they differ it prints the one command that brings them together (`ergon upgrade ...`, `swift
+package update ergon`, or how to update the CLI) and exits 1. It reads files only.
 
 ## `ergon bundle`
 

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Records the terminal demo from a real run and draws it as an SVG.
-# From a copy of Examples/Timesheet to a verified call, in a scratch folder with its own HOME,
+# From an empty folder to a verified call with `ergon init --example`, in a scratch folder with its own HOME,
 # catalog and receipts. Opens no window and leaves nothing running.
 #
 #   scripts/render-terminal-demo.sh           writes docs/demo/init.txt and docs/images/init-demo.svg

@@ -145,7 +145,7 @@ private func isStoredRecord(_ object: Any) -> Bool {
     if object is NSManagedObject { return true }
     #endif
     #if canImport(SwiftData)
-    if object is any PersistentModel { return true }
+    if #available(macOS 14, iOS 17, *), object is any PersistentModel { return true }
     #endif
     return false
 }

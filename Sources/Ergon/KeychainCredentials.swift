@@ -16,9 +16,16 @@ public struct KeychainCredentials: CredentialStore {
     /// Namespaces the items so one app's keys cannot collide with another's.
     public let service: String
 
-    public init(service: String = "dev.efedurmaz.Ergon") {
+    private let hosts: [String: Set<String>]
+
+    /// - Parameter hosts: for each credential name, the hosts it may be sent to. A descriptor read
+    ///   from JSON gets a secret only for a host listed here.
+    public init(service: String = "dev.efedurmaz.Ergon", hosts: [String: Set<String>] = [:]) {
+        self.hosts = hosts
         self.service = service
     }
+
+    public func hosts(forCredential name: String) async -> Set<String>? { hosts[name] }
 
     public func credential(named name: String) async -> String? {
         var query = baseQuery(for: name)

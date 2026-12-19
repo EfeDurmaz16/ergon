@@ -11,6 +11,7 @@ import Foundation
 /// Effect is declared, not inferred, and it decides everything downstream:
 /// whether the call runs during generation, stops to ask, or offers an undo.
 public struct DynamicTool: Sendable {
+    /// What a tool does to the world. It is declared, never guessed.
     public enum Effect: Sendable, Equatable {
         /// No side effects. Runs during generation.
         case read
@@ -21,9 +22,12 @@ public struct DynamicTool: Sendable {
         case reversible
     }
 
+    /// The tool name a client calls.
     public let name: String
     public let description: String
+    /// The fields of the arguments object, in order.
     public let arguments: [SchemaProperty]
+    /// Whether it only reads, or changes something.
     public let effect: Effect
 
     /// The schema of a typed Swift action's result, if known.
@@ -55,7 +59,9 @@ public struct DynamicTool: Sendable {
         case deviceOwner
     }
 
+    /// When a write with the same arguments counts as a repeat. Ten minutes unless set.
     public private(set) var duplicates: DuplicatePolicy = .within(DuplicatePolicy.defaultWindow)
+    /// How a write is approved. The host's prompt unless set.
     public private(set) var approval: ApprovalPolicy = .prompt
     /// The tool answers from what the running app holds, so it never runs in the `mcp` process.
     /// See ``runningAppOnly()``.

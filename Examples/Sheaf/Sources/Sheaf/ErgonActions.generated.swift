@@ -1,4 +1,4 @@
-// ergon:generated sha256:add27548df1c069416116e1ed62a827f8f7e134ebad6a2a916bfef2e003f1afb. Do not edit; run `ergon generate`.
+// ergon:generated sha256:0f3af7ef51149c6f9f6aa1d63fcee594e62d188f0e9ccd8fc8e92a9429624287. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -20,7 +20,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("removeDuplicateLines", in: receiver) {
-                            _ = receiver.removeDuplicateLines(nil)
+                            receiver.removeDuplicateLines(nil)
                         }
                     }
                 },
@@ -58,7 +58,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("sortSelectedLines", in: receiver) {
-                            _ = receiver.sortSelectedLines(nil)
+                            receiver.sortSelectedLines(nil)
                         }
                     }
                 },
@@ -85,7 +85,7 @@ enum ErgonActions {
                     return MainActor.assumeIsolated {
                         guard let receiver = try? ErgonActions.currentSheafTextView() else { return plain }
                         return ActionPreview.changes("uppercaseSelection", in: receiver) {
-                            _ = receiver.uppercaseSelection(nil)
+                            receiver.uppercaseSelection(nil)
                         }
                     }
                 },
@@ -142,7 +142,8 @@ enum ErgonActions {
 
     /// Serves these tools to `Sheaf mcp` from the running app once it has finished launching. Each
     /// write waits for Approve or Deny in a sheet on the app's front window. Call it before the app starts.
-    @MainActor static func serveLiveAfterLaunch() {
+    /// Not main actor isolated, so top-level code in main.swift can call it in Swift 5 mode too.
+    static func serveLiveAfterLaunch() {
         #if canImport(AppKit)
         _ = NotificationCenter.default.addObserver(
             forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main

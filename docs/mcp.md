@@ -27,7 +27,7 @@ temporary receipt directory on normal shutdown.
 
 In a Swift host that imports `ErgonMCP` and `Foundation`, construct one
 server per peer on the main actor. Pass a new receipt file URL for each server.
-`ErgonMCP` depends only on the model-free `ErgonCore`, so it runs on macOS 14
+`ErgonMCP` depends only on the model-free `ErgonCore`, so it runs on macOS 13
 and does not load FoundationModels.
 
 ```swift
@@ -118,7 +118,7 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 
 - `duplicates: "window"`: the same tool and arguments within `windowSeconds` of a success is a `duplicate`. Later it can run again, after a new approval.
 - `duplicates: "exactlyOnce"`: the same tool and arguments never runs twice.
-- `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved.
+- `duplicates: "repeatable"`: never a duplicate. Every call is asked and runs if approved. `ergon add` chooses this for a write with no arguments.
 - `approval: "deviceOwner"`: after the prompt in the app, the system asks for Touch ID or the password.
 
 **Tools that need the running app.** A tool that answers from what the app holds in memory is listed with `_meta["dev.ergon/needsApp"]: true`, a read as well as a write. While the app is closed a call to it fails with `app_not_running` and nothing of the tool runs, where other reads are still served. A client can use the mark to ask the user to open the app first. See [tools that need the running app](live-context.md#tools-that-need-the-running-app).
@@ -131,6 +131,8 @@ An app can add its own codes by throwing a `ToolRefusal`. Codes are lowercase le
 ```
 
 The key is 1 to 128 visible ASCII characters. The same key with the same tool and arguments is the same operation: a retry is a `duplicate` for as long as the receipt log lives. A new key is a new operation, so the same arguments can run again inside the window, after the user approves again. Without a key the window decides. `exactlyOnce` tools ignore the key.
+
+**Correlation id.** A client can send `_meta["dev.ergon/correlationId"]` on any `tools/call`, read or write: one id for every call of one turn, 1 to 128 visible ASCII characters (anything else is a JSON-RPC `-32602` and nothing runs). Each receipt the call writes, including a write's pending marker, carries it as `correlation: {id, seal}`. It changes nothing about approval: each write is still approved in the app that runs it. The field sits outside `hash`, so an `ergon log` built before it verifies the chain and ignores the field. It is tied to the line through `id` instead: a receipt with a correlation has a version 8 `id`, the first 16 bytes of SHA-256 over `dev.ergon/correlation/v1`, the id and the random `seal`, joined by newlines. Changing, adding or removing a correlation then breaks that line for the store and for `ergon log`, which reports "its correlation id does not match its receipt id". `ergon log --correlation <id>` shows one turn's calls in an app's log.
 
 **Several clients.** A running app serves up to eight clients at once over its socket, each with its own handshake. Reads are answered for all of them. One write is put to the user at a time across all clients. A write that arrives meanwhile waits in line, up to eight of them (`MCPServer.maximumWaitingWrites`), and is shown when its turn comes, with a preview made then; one more gets `write_pending` at once. The sheet says how many are waiting and offers Deny All, which denies the request on screen and every waiting one. A waiting write whose client goes away gives up its place and is never shown. The prompt names the asking client by the `clientInfo.name` it sent in `initialize`. That name is the client's own claim, not an identity check. The same name, cleaned and cut to 64 characters, is written to each receipt as `client`; receipts from a client that gave no name leave the field out. A client that sends requests faster than it reads the answers is held back: the app stops reading from it until its answers have left, and other clients are served meanwhile. A line longer than 8 MiB closes that connection. Through the catalog the app is told `<client> via Ergon catalog`, with the client's name cleaned and cut to 20 characters. That is a label too: a client that connects to the app's socket directly can send the same text.
 
