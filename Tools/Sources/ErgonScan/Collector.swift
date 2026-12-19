@@ -16,6 +16,8 @@ struct StoredProperty: Sendable {
     var isLet: Bool
     /// Has a property wrapper or macro attribute, such as `@Published`.
     var hasWrapper: Bool = false
+    /// The type an initializer builds, when nothing else says: `let defaultAccount = Account(accountID: "local")`.
+    var madeType: String? = nil
 }
 
 struct InitInfo: Sendable {
@@ -514,7 +516,9 @@ final class Collector: SyntaxVisitor {
                     name: name, type: annotation.map { TypeRef.from($0) } ?? binding.initializer.flatMap { inferredType($0.value) },
                     typeText: annotation.map { collapse($0.trimmedDescription) },
                     hasInitializer: binding.initializer != nil, isLet: isLet,
-                    hasWrapper: !node.attributes.isEmpty))
+                    hasWrapper: !node.attributes.isEmpty,
+                    madeType: (binding.initializer?.value.as(FunctionCallExprSyntax.self)?.calledExpression.as(DeclReferenceExprSyntax.self)?.baseName.text)
+                        .flatMap { $0.first?.isUppercase == true ? $0 : nil }))
                 if let parameter = node.attributes.compactMap({ $0.as(AttributeSyntax.self) })
                     .first(where: { $0.attributeName.trimmedDescription == "Parameter" }) {
                     records.containers[scope.containerIndex].intentParameters.append(

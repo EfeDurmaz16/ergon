@@ -329,6 +329,7 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     // `var defaultAccount = Account()` has no annotation: the initializer names the type.
                     var written = property.typeText
                     if written == nil, case let .named(path, arguments)? = property.type, arguments.isEmpty { written = path.joined(separator: ".") }
+                    written = written ?? property.madeType
                     guard let text = written, !text.hasPrefix("["), declaredNames.contains(core(text)) else { continue }
                     paths[core(text), default: []].append(HolderPath(expression: "\(base).\(property.name)", parameters: nil,
                                                                     isOptional: text.hasSuffix("?") || text.hasSuffix("!"), isThrowing: false))

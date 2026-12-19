@@ -7,7 +7,7 @@ import Foundation
 /// function over one of them, for `ergon add`.
 func runFacade(_ arguments: [String]) {
     let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept", "--accept-effect"],
-                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key", "--fix"])
+                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key", "--fix", "--through"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -34,7 +34,7 @@ func runFacade(_ arguments: [String]) {
         let project = ((try? FileManager.default.contentsOfDirectory(atPath: workspace.root)) ?? []).sorted().first { $0.hasSuffix(".xcodeproj") }
         let app = manifest?.app ?? project.map { ($0 as NSString).deletingPathExtension } ?? (workspace.root as NSString).lastPathComponent
         let report = try ErgonScanner.scan(root: workspace.root, options: ScanOptions(targetModule: target))
-        let request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
+        var request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
                                     parameters: options.values["--params"], returns: options.values["--returns"],
                                     isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
                                     pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"], fixed: options.lists["--fix"] ?? [],
@@ -42,6 +42,7 @@ func runFacade(_ arguments: [String]) {
         for (option, value) in options.values where value.hasPrefix("--") {
             fail("\(option) needs a value, but \(value) follows it.", code: 64)
         }
+        request.through = options.values["--through"]
         if options.flags.contains("--accept-effect"), request.from == nil {
             fail("--accept-effect goes with --from: it accepts the signs scan saw in that member, and names them. For a facade over an object, add it with `ergon add`, which shows what it accepts.", code: 64)
         }

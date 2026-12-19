@@ -26,6 +26,8 @@ public struct FacadeRequest: Sendable {
     /// With `from`: `parameter=expression` pairs. The parameter leaves the tool's arguments and
     /// the call passes the expression, for a protocol or key-enum parameter a client cannot send.
     public var fixed: [String] = []
+    /// `--through`: which of the app's ways to the member's owner to use, as in `existingAccount`.
+    public var through: String? = nil
     /// `--accept-effect`: write a read over a member although scan saw signs that it changes something.
     public var acceptEffect = false
 
@@ -255,7 +257,15 @@ public enum Facade {
             let owner = source.qualifiedName.split(separator: ".").dropLast().joined(separator: ".")
             // No kept object of the owner's type: reach one through an object the app does keep.
             if holder == nil, !signature.isStatic, let reach = surfaces.paths[AppSurfaces.core(owner)], !reach.isEmpty {
-                let path = reach.first { $0.parameters == nil } ?? reach[0]
+                // One rule, the same on every run: the way asked for with --through, else the first
+                // property in source order, else the first lookup. The others are listed in a note.
+                var path = reach.first { $0.parameters == nil } ?? reach[0]
+                if let through = request.through {
+                    guard let asked = reach.first(where: { $0.expression == through || $0.expression.hasSuffix("." + through) }) else {
+                        throw AddError("The app has no way to a \(owner) named \(through). It has: \(reach.map(\.expression).joined(separator: ", ")).")
+                    }
+                    path = asked
+                }
                 var expression = path.expression
                 if let needs = path.parameters {
                     for parameter in needs { clauses.insert("\(parameter.name): \(parameter.type)", at: 0) }
@@ -416,10 +426,7 @@ public enum Facade {
             + paired.map { $0.replacingOccurrences(of: "PLACEHOLDER_ACCESS", with: access) } + function).joined(separator: "\n")
 
         var text: String
-        if let existing {
-            guard existing.text.contains("enum \(enumName)") else {
-                throw AddError("\(existing.path) exists and does not declare `enum \(enumName)`. Pass --file to write somewhere else.")
-            }
+        if let existing, existing.text.contains("enum \(enumName)") {
             guard !existing.text.contains("func \(request.name)(") else {
                 throw AddError("\(enumName) already has a function named \(request.name). Pick another name or edit it in \(existing.path).")
             }
@@ -438,10 +445,22 @@ public enum Facade {
             }
             text = String(existing.text[..<close]).trimmingCharacters(in: .newlines) + "\n\n" + functionText + "\n}\n"
         } else {
+            // A file named with --file that has no facade yet: the enum goes at its end. This is
+            // how a classic Xcode project gets a facade without a new file to add to the target.
+            if let existing, request.file == nil {
+                throw AddError("\(existing.path) exists and does not declare `enum \(enumName)`. Pass --file to write somewhere else.")
+            }
             var imports = ["Foundation"]
             for name in (anchor.flatMap { surfaces.imports[$0.0] } ?? []) where !imports.contains(name) && name != "SwiftUI" { imports.append(name) }
             if holder?.kind == .delegate, !imports.contains("AppKit") { imports.append("AppKit") }
             var lines = imports.sorted().map { "import \($0)" } + [""]
+            if let existing {
+                lines = [existing.text.trimmingCharacters(in: .newlines), ""]
+                if !existing.text.contains("import Foundation") && !existing.text.contains("import AppKit") && !existing.text.contains("import SwiftUI") {
+                    lines.insert("import Foundation", at: 0)
+                }
+                notes.append("\(enumName) is added at the end of \(existing.path), which the project already compiles.")
+            }
             lines.append("/// What an AI client may ask \(app). Each function is bound with `ergon add` and reaches an")
             lines.append("/// object the app already keeps, so it answers from the running app.")
             lines.append("\(access)enum \(enumName) {")

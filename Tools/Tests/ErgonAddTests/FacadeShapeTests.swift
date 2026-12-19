@@ -40,11 +40,16 @@ struct FacadeShapeTests {
         FacadeRequest(name: "placeFrontWindow", over: "commands:Placement", isWrite: true, pairedRead: "frontWindow"),
         FacadeRequest(name: "restoreFrontWindow", over: "commands:Placement", isWrite: true, pairedRead: "frontWindow", command: "restore"),
     ]
-    static let feeds = [
-        FacadeRequest(name: "unreadEntries", from: "Sources/Feeds/Library.swift#Account.fetchUnread(limit:)"),
-        FacadeRequest(name: "markAsRead", from: "Sources/Feeds/Library.swift#Account.mark(entryIDs:read:)", isWrite: true, pairedRead: "unreadEntries", fixed: ["read=true"]),
-        FacadeRequest(name: "addFeed", from: "Sources/Feeds/Library.swift#Account.subscribe(address:completion:)", isWrite: true),
-    ]
+    static let feeds: [FacadeRequest] = {
+        var unread = FacadeRequest(name: "unreadEntries", from: "Sources/Feeds/Library.swift#Account.fetchUnread(limit:)")
+        var mark = FacadeRequest(name: "markAsRead", from: "Sources/Feeds/Library.swift#Account.mark(entryIDs:read:)", isWrite: true,
+                                 pairedRead: "unreadEntries", fixed: ["read=true"])
+        // An article belongs to an account, so these two look the account up by id.
+        unread.through = "existingAccount"
+        mark.through = "existingAccount"
+        // With nothing said, the first property that holds an Account is used.
+        return [unread, mark, FacadeRequest(name: "addFeed", from: "Sources/Feeds/Library.swift#Account.subscribe(address:completion:)", isWrite: true)]
+    }()
 
     @Test func tilerPlacementsAreWrittenWhole() throws {
         let written = try Self.write(Self.tiler, app: "Tiler")
@@ -67,7 +72,13 @@ struct FacadeShapeTests {
 
     @Test func feedsMembersRunOnTheAccountTheAppKeeps() throws {
         let written = try Self.write(Self.feeds, app: "Feeds")
-        #expect(written.text.components(separatedBy: "guard let source = Library.shared.existingAccount(accountID: accountID) else { throw NotReady() }").count == 4)
+        #expect(written.text.components(separatedBy: "guard let source = Library.shared.existingAccount(accountID: accountID) else { throw NotReady() }").count == 3)
+        #expect(written.text.contains("static func addFeed(address: String) async throws -> SubscriptionSummary"))
+        #expect(written.text.contains("let source = Library.shared.defaultAccount"))
+        #expect(written.plans[2].notes.contains { $0.contains("Other ways to one: Library.shared.existingAccount(...)") })
+        var wrong = Self.feeds[0]
+        wrong.through = "nowhere"
+        #expect(throws: AddError.self) { try Self.write([wrong], app: "Feeds") }
         #expect(written.text.contains("static func markAsRead(accountID: String, entryIDs: Set<String>) async throws"))
         #expect(written.text.contains("let read: Bool = true"))
         // The callback's record comes back as plain fields.
@@ -76,6 +87,20 @@ struct FacadeShapeTests {
         #expect(written.plans.map(\.needsApp) == [true, true, true])
         // The paired read is the first function, so it is named, not written again.
         #expect(written.text.components(separatedBy: "func unreadEntries(").count == 2)
+    }
+
+    /// A classic Xcode project has no new file to add when the facade goes into one it compiles.
+    @Test func aFileWithoutTheEnumGetsItAtItsEnd() throws {
+        let files = try Self.sources("Gauges")
+        let app = try #require(files.first { $0.path == "Gauges/Modules.swift" })
+        var request = FacadeRequest(name: "moduleStates", over: "global:modules")
+        request.file = app.path
+        let plan = try Facade.plan(request, app: "Gauges", surfaces: ErgonScanner.surfaces(sources: files),
+                                   report: ErgonScanner.scan(sources: files, root: "/tmp/Gauges"), existing: (app.path, app.text))
+        #expect(!plan.isNewFile && plan.path == app.path)
+        #expect(plan.text.hasPrefix(app.text.trimmingCharacters(in: .newlines)))
+        #expect(plan.text.contains("enum GaugesAnswers {") && plan.text.hasSuffix("    }\n}\n"))
+        #expect(plan.text.components(separatedBy: "import Foundation").count == 2)
     }
 
     @Test func gaugesAndPaneldListWhatTheyKeep() throws {
