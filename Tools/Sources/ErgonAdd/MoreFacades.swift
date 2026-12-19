@@ -41,6 +41,11 @@ enum MoreFacades {
     private static func commandServer(_ surface: Surface, request: FacadeRequest, command: String?, app: String, existing: String?) throws -> FacadePieces {
         let names = surface.names ?? []
         // `--over commands:Command/list-panes`, or a function named for the command: listPanes.
+        // The command may be followed by the words it takes, as the app's own client would type them:
+        // `list-panes --json`, `workspace <name>`. `<name>` stands for the parameter `name`.
+        let typed = command?.split(separator: " ").map(String.init) ?? []
+        let form = typed.count > 1 ? Array(typed.dropFirst()) : nil
+        let command = typed.first
         let wanted = command ?? names.first { camel($0) == request.name }
         guard let wanted, names.contains(wanted) else {
             let list = names.prefix(12).joined(separator: ", ") + (names.count > 12 ? ", and \(names.count - 12) more" : "")
@@ -56,7 +61,22 @@ enum MoreFacades {
         // Each parameter becomes `--name value`, which is how most command lines take options.
         let parameters = request.parameters ?? ""
         var words = ["\"\(wanted)\""]
-        for name in parameterNames(parameters) { words += ["\"--\(kebab(name))\"", "String(describing: \(name))"] }
+        if let form {
+            let known = parameterNames(parameters)
+            for word in form {
+                guard word.hasPrefix("<"), word.hasSuffix(">") else { words.append("\"\(word)\""); continue }
+                let name = String(word.dropFirst().dropLast())
+                guard known.contains(name) else {
+                    throw AddError("\(word) in the command's words is not a parameter. Name it in --params, for example --params '\(name): String'.")
+                }
+                words.append("String(describing: \(name))")
+            }
+            if let unused = known.first(where: { !form.contains("<\($0)>") }) {
+                throw AddError("The parameter \(unused) is not in the command's words. Put <\(unused)> where `\(wanted)` takes it.")
+            }
+        } else {
+            for name in parameterNames(parameters) { words += ["\"--\(kebab(name))\"", "String(describing: \(name))"] }
+        }
         var pieces = FacadePieces(
             parameters: parameters, returns: "String", effects: " async throws",
             doc: "Runs \(app)'s `\(wanted)` command in the running app, the way its command line client does. <#What it returns or changes, and when an AI client should call it.#>",
@@ -76,8 +96,8 @@ enum MoreFacades {
             ]
             pieces.notes.append("runCommand is written once and every command function calls it. It is the only spot left to fill: \(parser) and \(proto).run are the app's own.")
         }
-        if !parameterNames(parameters).isEmpty {
-            pieces.notes.append("Each parameter is passed as `--name value`. Change the word list if `\(wanted)` takes it another way.")
+        if form == nil, !parameterNames(parameters).isEmpty {
+            pieces.notes.append("Each parameter is passed as `--name value`. If `\(wanted)` takes it another way, say how: --over '\(surface.id)/\(wanted) <\(parameterNames(parameters)[0])>'.")
         }
         pieces.notes.append("One function per command keeps every approval readable. Do not add one function that takes a whole command line.")
         if request.isWrite {
