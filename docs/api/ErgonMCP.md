@@ -153,6 +153,11 @@ struct Copy
 ```
 
 Which executable serves a socket: a small file beside it, written by the app that listens.
+
+The file is `<name>-<key>.copy`, mode 0600, and holds JSON with exactly these two members:
+`{"executable":"/Applications/Desk.app/Contents/MacOS/Desk","size":183920}`. Other tools
+read it (the catalog does), so the names and meanings stay as they are.
+
 The socket's name holds only a hash, and a relay that finds another copy of its app
 running has to be able to say where that copy is.
 

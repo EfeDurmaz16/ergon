@@ -1220,6 +1220,8 @@ Collects what the write running in this task left behind.
 
 - `init()`  
   An empty recorder: nothing recorded yet.
+- `var receiptID: UUID? { get }`  
+  The id of the write's receipt, once the write has ended well and its receipt is written. Nil before that, and for a write that failed. An app keeps what it needs to undo a write with the recorder the write reported to, and finds it by this id.
 - `func record(_ undo: Receipt.Undo, name: String? = nil)`  
   `name` is the Edit menu name of the step, kept only with `registered`.
 - `var value: (undo: Receipt.Undo, name: String?)? { get }`  
