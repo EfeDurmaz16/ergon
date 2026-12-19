@@ -149,8 +149,9 @@ extension Workspace {
         guard refused.isEmpty else {
             throw AddError("--stub stands in only for tools that check code (\(checkOnlyTools.sorted().joined(separator: ", "))). \(refused.joined(separator: ", ")) write\(refused.count == 1 ? "s" : "") code the build needs; install \(refused.count == 1 ? "it" : "them").")
         }
-        let folder = xcodeBuildFolder + "/stubs"
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        // A new folder for each run, removed when the command ends: a stand-in from an earlier
+        // --stub never comes first on PATH for a later build that did not ask for it.
+        let folder = try TemporaryFolders.make("ergon-stubs")
         for tool in tools {
             let file = folder + "/" + tool
             try "#!/bin/sh\necho \"note: ergon build --stub \(tool): \(tool) did not run\" >&2\nexit 0\n".write(toFile: file, atomically: true, encoding: .utf8)

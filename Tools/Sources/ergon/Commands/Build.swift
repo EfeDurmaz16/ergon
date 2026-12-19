@@ -141,12 +141,15 @@ enum BuildSummary {
 /// is removed afterwards.
 private func buildWithoutErgon(_ workspace: Workspace, arguments: [String], environment: [String: String]) {
     let manager = FileManager.default
-    let base = manager.temporaryDirectory.appendingPathComponent("ergon-baseline-\(UUID().uuidString)").path
-    defer { try? manager.removeItem(atPath: base) }
+    // Removed afterwards, and also when ergon stops early: Ctrl-C, a signal, or a failure exit.
+    guard let base = try? TemporaryFolders.make("ergon-baseline") else {
+        note("No temporary folder for a copy without Ergon's changes, so this run cannot say whether the failure is the project's own.")
+        return
+    }
+    defer { TemporaryFolders.remove(base) }
     var copy = base + "/" + (workspace.root as NSString).lastPathComponent
     note("Building a copy without Ergon's changes once, to see where the failure is (--no-baseline skips this)...")
     do {
-        try manager.createDirectory(atPath: base, withIntermediateDirectories: true)
         guard run(["/bin/cp", "-cR", workspace.root, base + "/"], environment: environment, log: nil, echo: false) == 0 else {
             throw AddError("could not copy the project")
         }
@@ -240,7 +243,9 @@ func run(_ arguments: [String], environment: [String: String], log: String? = ni
         process.standardError = FileHandle.nullDevice
     }
     do { try process.run() } catch { fail("Cannot run \(program): \(error)") }
+    TemporaryFolders.running(process.processIdentifier)
     process.waitUntilExit()
+    TemporaryFolders.running(0)
     if let pipe = process.standardOutput as? Pipe {
         pipe.fileHandleForReading.readabilityHandler = nil
         let rest = pipe.fileHandleForReading.readDataToEndOfFile()

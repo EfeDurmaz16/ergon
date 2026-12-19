@@ -701,6 +701,55 @@ struct XcodeProjectTests {
         #expect(workspace.xcodeBinary(manifest) == binary)
     }
 
+    @Test func removeAllReadsOnlyInsideTheProject() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let text = try #require(fixture.read("ergon.json"))
+        for path in ["../../../..", "/etc", "Plain/../../x", "~/Library"] {
+            let edited = text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"\(path)\"")
+            #expect(edited != text)
+            try fixture.write("ergon.json", edited)
+            #expect(throws: AddError.self, "\(path)") { try workspace.planRemoveAll(force: true) }
+        }
+        // A folder inside the project that is a link to one outside it.
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-outside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(atPath: fixture.root.appendingPathComponent("Linked").path, withDestinationPath: outside.path)
+        try fixture.write("ergon.json", text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"Linked\""))
+        #expect { try workspace.planRemoveAll(force: true) } throws: { ($0 as? AddError)?.description.contains("leads outside") == true }
+        try fixture.write("ergon.json", text)
+        #expect(try workspace.planRemoveAll(force: true).changes.isEmpty == false)
+    }
+
+    @Test func temporaryFoldersGoAtTheEnd() throws {
+        let folder = try TemporaryFolders.make("ergon-test")
+        #expect(FileManager.default.fileExists(atPath: folder) && TemporaryFolders.registered.contains(folder))
+        TemporaryFolders.remove(folder)
+        #expect(!FileManager.default.fileExists(atPath: folder) && !TemporaryFolders.registered.contains(folder))
+    }
+
+    @Test func aPinOfErgonLeftInPackageResolvedIsNamedWithItsFix() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        let resolved = "Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent((resolved as NSString).deletingLastPathComponent), withIntermediateDirectories: true)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "swift-collections", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-collections" } ], "version" : 2 }"#)
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "ergon", "kind" : "remoteSourceControl", "location" : "https://github.com/EfeDurmaz16/ergon" } ], "version" : 2 }"#)
+        let notes = workspace.ergonPinNotes(manifest)
+        #expect(notes.count == 1 && (notes.first ?? "").hasPrefix(resolved + " still pins ergon. To clear it, in Xcode, File > Packages > Resolve Package Versions, or run xcodebuild -resolvePackageDependencies -project '"), "\(notes)")
+        #expect(try workspace.planRemoveAll(force: true).leftovers.contains(notes.first ?? "-"))
+        // Version 1 of the format.
+        #expect(Workspace.pinsErgon(#"{ "object" : { "pins" : [ { "package" : "ergon", "repositoryURL" : "https://github.com/EfeDurmaz16/ergon.git" } ] }, "version" : 1 }"#))
+    }
+
     @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
         let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
         let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",
@@ -733,6 +782,15 @@ struct XcodeProjectTests {
         problems = workspace.xcodePreflight(manifest, path: path)
         #expect(problems.map(\.fix) == ["brew install swiftgen"])
         #expect(throws: AddError.self) { try workspace.xcodeStubFolder(["swiftgen"]) }
+        // Each run gets a folder of its own with only the tools it asked for, gone afterwards.
+        let first = try workspace.xcodeStubFolder(["swiftformat"])
+        let second = try workspace.xcodeStubFolder(["swiftlint"])
+        #expect(first != second && !second.hasPrefix(workspace.root + "/"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: second) == ["swiftlint"])
+        #expect(TemporaryFolders.registered.isSuperset(of: [first, second]))
+        TemporaryFolders.remove(first)
+        TemporaryFolders.remove(second)
+        #expect(!FileManager.default.fileExists(atPath: first) && !FileManager.default.fileExists(atPath: second))
         try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok"))
 
         // CocoaPods, Carthage, a missing binary framework and a submodule not checked out.
@@ -891,6 +949,40 @@ struct XcodeProjectTests {
         let path = "Plain.xcodeproj/project.pbxproj"
         try fixture.write(path, try #require(fixture.read(path)).replacingOccurrences(of: "SDKROOT = macosx;", with: "SDKROOT = iphoneos;"))
         #expect { try fixture.plan(greetingID) } throws: { ($0 as? AddError)?.description.contains("builds for iphoneos") == true }
+    }
+
+    @Test func theMacAppIsPickedFromIOSAndCatalystTargets() throws {
+        let fixture = try XcodeFixture("Platforms")
+        defer { fixture.cleanUp() }
+        let (manifest, _) = try fixture.plan("Mac/Echo.swift#echoMac(_:)")
+        #expect(manifest.target.name == "Mac")
+        #expect { try fixture.plan("Phone/Echo.swift#echoPhone(_:)", target: "Phone") } throws: {
+            ($0 as? AddError)?.description == "Phone builds for iphoneos. `Phone mcp` runs on macOS only."
+        }
+        #expect { try fixture.plan("Cat/Echo.swift#echoCat(_:)", target: "Cat") } throws: {
+            ($0 as? AddError)?.description.hasPrefix("Cat runs on the Mac through Mac Catalyst (SUPPORTS_MACCATALYST), and ErgonMCP does not build for Mac Catalyst: its context reader (ErgonCore, ContextAppKit.swift) uses AppKit") == true
+        }
+        // Two Mac apps: the question names them, and says which apps are not for the Mac.
+        let path = "Platforms.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(path))
+        try fixture.write(path, text.replacingOccurrences(of: "SDKROOT = iphoneos;", with: "SDKROOT = macosx;"))
+        #expect { try fixture.plan("Mac/Echo.swift#echoMac(_:)") } throws: {
+            ($0 as? AddError)?.description == "Pass --target <name>. App targets for macOS in Platforms.xcodeproj: Mac, Phone. Not for the Mac: Cat (iphoneos, Mac Catalyst)."
+        }
+    }
+
+    @Test func aMultiplatformTargetBuildsForTheMac() throws {
+        let fixture = try XcodeFixture("Universal")
+        defer { fixture.cleanUp() }
+        try fixture.add("Both/Echo.swift#echoBoth(_:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.name == "Both")
+        let command = try #require(workspace.xcodeBuildCommand(manifest))
+        // No shared scheme: the -target line names the SDK. With one, -destination names macOS.
+        #expect(command.contains(" -target 'Both' ") && command.contains(" -sdk macosx "), "\(command)")
+        let scheme = try #require(workspace.xcodeBuildCommand({ var m = manifest; m.target.scheme = "Both"; return m }()))
+        #expect(scheme.contains(" -scheme 'Both' ") && scheme.contains(" -destination 'generic/platform=macOS' "), "\(scheme)")
     }
 
     @Test func twoProjectsAreRefused() throws {

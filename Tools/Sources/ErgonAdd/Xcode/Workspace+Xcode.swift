@@ -142,6 +142,8 @@ extension Workspace {
         var notes: [String] = []
         var parts: [XcodeArgument] = [.word("xcodebuild")]
         let workspace = xcodeWorkspace(project: project)
+        // A target for macOS and iOS builds for whichever the line names: name macOS.
+        let multiplatform = (try? xcodeTargets(project))?.first { $0.name == name }?.multiplatform == true
         let name_ = Self.xcodeConfiguration(manifest)
         // Debug and Release are written bare, as before; a name with spaces is quoted.
         let configuration = XcodeArgument.checked(name_, also: "_-")
@@ -152,11 +154,13 @@ extension Workspace {
                 parts += [.word("-project"), .quoted(root + "/" + project)]
             }
             parts += [.word("-scheme"), .quoted(scheme), .word("-configuration"), configuration, .word("-derivedDataPath"), .quoted(output + "/DerivedData")]
+            if multiplatform { parts += [.word("-destination"), .quoted("generic/platform=macOS")] }
         } else {
             // -derivedDataPath needs a scheme; this default keeps the logs and index out of
             // ~/Library/Developer/Xcode/DerivedData, and OBJROOT keeps intermediates out of build/.
             parts += [.word("-project"), .quoted(root + "/" + project), .word("-target"), .quoted(name), .word("-configuration"), configuration,
                       .quoted(output + "/DerivedData", prefix: "-IDECustomDerivedDataLocation="), .quoted(output + "/Intermediates", prefix: "OBJROOT=")]
+            if multiplatform { parts += [.word("-sdk"), .word("macosx")] }
             if let workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
@@ -646,6 +650,12 @@ extension Workspace {
         return true
     }
 
+    /// A target's platforms in words, for messages: "iphoneos", or "iphoneos, Mac Catalyst".
+    static func platformWords(_ target: XcodeAppTarget) -> String {
+        let platforms = target.supportedPlatforms.isEmpty ? [target.sdk ?? "another platform"] : target.supportedPlatforms.filter { !$0.hasSuffix("simulator") }
+        return (platforms + (target.catalyst ? ["Mac Catalyst"] : [])).joined(separator: ", ")
+    }
+
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
     static let minimumMacOS = "13.0"
 
@@ -658,16 +668,28 @@ extension Workspace {
             }
             chosen = match
         } else {
-            // A login item or helper app that another app target embeds is never the one meant.
+            // A login item or helper app that another app target embeds is never the one meant,
+            // nor is an app that does not build for macOS (an iOS app, an iPad app on Catalyst).
             let main = targets.filter { !$0.isHelper }
-            guard main.count == 1 else {
-                throw AddError(targets.isEmpty ? "\(project) has no macOS app target."
-                    : "Pass --target <name>. App targets in \(project): \(targets.map(\.name).joined(separator: ", "))")
+            let mac = main.filter(\.buildsForMac)
+            let others = main.filter { !$0.buildsForMac }.map { "\($0.name) (\(Self.platformWords($0)))" }
+            let skipped = others.isEmpty ? "" : " Not for the Mac: \(others.joined(separator: ", "))."
+            if mac.count == 1 {
+                chosen = mac[0]
+            } else if mac.isEmpty, main.count == 1 {
+                // The one app is not for the Mac: the checks below say exactly why.
+                chosen = main[0]
+            } else {
+                throw AddError(mac.isEmpty ? (main.isEmpty ? "\(project) has no macOS app target." : "\(project) has no app target that builds for macOS.\(skipped)")
+                    : others.isEmpty ? "Pass --target <name>. App targets in \(project): \(mac.map(\.name).joined(separator: ", "))"
+                    : "Pass --target <name>. App targets for macOS in \(project): \(mac.map(\.name).joined(separator: ", ")).\(skipped)")
             }
-            chosen = main[0]
         }
-        if let sdk = chosen.sdk, sdk != "macosx" {
-            throw AddError("\(chosen.name) builds for \(sdk). `\(chosen.productName) mcp` runs on macOS only.")
+        if !chosen.buildsForMac {
+            if chosen.catalyst {
+                throw AddError("\(chosen.name) runs on the Mac through Mac Catalyst (SUPPORTS_MACCATALYST), and ErgonMCP does not build for Mac Catalyst: its context reader (ErgonCore, ContextAppKit.swift) uses AppKit windows, views and documents, which Mac Catalyst does not have. Add macOS to the target's destinations in Xcode (General > Supported Destinations > Mac), or add a macOS app target, then run ergon add again.")
+            }
+            throw AddError("\(chosen.name) builds for \(Self.platformWords(chosen)). `\(chosen.productName) mcp` runs on macOS only.")
         }
         // The project file and its .xcconfig files did not settle it (a variable, or a setting
         // from somewhere the parser does not read): ask xcodebuild, which resolves it exactly.
