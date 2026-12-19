@@ -18,11 +18,11 @@ struct DiagnosisTests {
         return path
     }
 
-    func entry(_ id: String, _ binary: String, _ tools: [(String, Effect)], socket: String? = nil) -> AppEntry {
+    func entry(_ id: String, _ binary: String, _ tools: [(String, Effect)], socket: String? = nil, bundleID: String? = nil) -> AppEntry {
         AppEntry(
             id: id, name: id.capitalized, command: [binary, "mcp"],
             tools: tools.map { AppEntry.Tool(name: $0.0, effect: $0.1) },
-            bundleID: socket == nil ? nil : "dev.ergon.\(id)", socket: socket)
+            bundleID: socket == nil ? nil : bundleID ?? "dev.ergon.\(id)", socket: socket)
     }
 
     func report() -> CatalogReport { CatalogReport.make(store: catalog.store, open: []) }
@@ -65,8 +65,8 @@ struct DiagnosisTests {
         #expect(report().statusText().contains("any client  1 read\n"))
         #expect(report().statusText().contains("cursor      1 read, paused\n"))
 
-        // A new socket with the same command: accept follows it and keeps the grant's shape.
-        try catalog.register(entry("notes", new, tools, socket: "/tmp/newer.sock"))
+        // A new bundle id with the same command: accept follows it and keeps the grant's shape.
+        try catalog.register(entry("notes", new, tools, socket: "/tmp/newer.sock", bundleID: "dev.ergon.notes2"))
         #expect(rows().contains(["launch_changed", "codex", "ergon catalog accept notes --client codex"]))
         #expect(try store.acceptCommand("notes", client: "codex") == 1)
         #expect(try store.allowList().clients["codex"]?["notes"]?.launch?.socket == "/tmp/newer.sock")
@@ -126,11 +126,11 @@ struct DiagnosisTests {
         try catalog.register(entry("orphan", try binary("orphan"), [("look", .read)]))
         try catalog.store.allow("orphan")
         try FileManager.default.removeItem(at: catalog.root.appending(path: "apps/orphan.json"))
-        // opener: --launch grant, then a new socket.
+        // opener: --launch grant, then a new bundle id.
         let opener = try binary("opener")
         try catalog.register(entry("opener", opener, [("save", .write)], socket: "/tmp/a.sock"))
         try catalog.store.allow("opener", writes: true, launch: true)
-        try catalog.register(entry("opener", opener, [("save", .write)], socket: "/tmp/b.sock"))
+        try catalog.register(entry("opener", opener, [("save", .write)], socket: "/tmp/b.sock", bundleID: "dev.ergon.opener2"))
         // paused and never-allowed: notes, not problems.
         try catalog.register(entry("napping", try binary("napping"), [("look", .read)]))
         try catalog.store.allow("napping", client: "claude-code")

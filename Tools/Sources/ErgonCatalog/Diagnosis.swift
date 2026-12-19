@@ -93,7 +93,7 @@ public struct CatalogReport: Equatable, Sendable {
                 views.append(GrantView(
                     client: client, reads: served.filter { $0.effect == .read }.map(\.name).sorted(),
                     writes: served.filter { $0.effect == .write }.map(\.name).sorted(), paused: grant.isPaused,
-                    current: current, opensApp: current && grant.launch != nil && grant.launch == entry.launchTarget))
+                    current: current, opensApp: current && grant.launch?.opensSameApp(as: entry.launchTarget) == true))
                 findings += check(entry: entry, client: client, grant: grant)
             }
             if grants.isEmpty {
@@ -157,11 +157,11 @@ public struct CatalogReport: Equatable, Sendable {
                 message: "\(entry.id)__\(tool.name) was allowed for \(who) as a \(granted.rawValue) and is now a \(tool.effect.rawValue). It is not served to \(who).",
                 fix: "ergon catalog allow \(entry.id)\(flag) --only \(tool.name)"))
         }
-        if grant.launch != nil, grant.launch != entry.launchTarget {
+        if let launch = grant.launch, !launch.opensSameApp(as: entry.launchTarget) {
             found.append(Finding(
                 severity: .problem, kind: "launch_changed", app: entry.id, client: client, tool: nil,
                 code: nil,
-                message: "\(entry.name) registered with another bundle, path or socket, so a write for \(who) no longer opens it while it is closed."
+                message: "\(entry.name) registered with another bundle or app path, so a write for \(who) no longer opens it while it is closed."
                     + (launchLost ? lostText : ""),
                 fix: launchLost ? regrant : "ergon catalog accept \(entry.id)\(flag)"))
         }

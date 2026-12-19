@@ -155,6 +155,59 @@ struct ErgonCatalogClientTests {
         await client.close()
     }
 
+    /// The path a user's client takes with lazy exposure, through the real `ergon catalog mcp`:
+    /// search, activate, a read in each of two apps, then a write refused because the user paused
+    /// that app. No model and no prompt: the grant decides before any app is asked.
+    @Test func searchActivateReadInTwoAppsAndAPausedWrite() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try #require(ergon != nil, "ERGON_REQUIRE_CLIENT_TESTS=1 but no ergon at $ERGON_BIN or Tools/.build/debug")
+        try #require(FileManager.default.isExecutableFile(atPath: python), "ERGON_REQUIRE_CLIENT_TESTS=1 but no \(python)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        func log(_ app: String) -> String { root.appending(path: "\(app).log").path(percentEncoded: false) }
+        for app in ["notes", "timer"] {
+            try ergonCLI("register", "--server", app, python, "-I", fakeApp.path(percentEncoded: false), log(app))
+        }
+        try ergonCLI("allow", "notes", "--writes", "--only", "echo", "--only", "save")
+        try ergonCLI("allow", "timer", "--only", "echo")
+        try ergonCLI("expose", "lazy")
+        // `register --server` started each app once to list its tools; start the logs afresh.
+        for app in ["notes", "timer"] { try? FileManager.default.removeItem(atPath: log(app)) }
+
+        let client = try await ErgonCatalogClient.connect(command: ergon, environment: environment, clientName: "ergon-client-test")
+        // Lazy: no app tool is listed yet (`tools()` leaves out the catalog's own three).
+        #expect(try await client.tools().isEmpty)
+
+        let found = try await client.call("ergon_search", arguments: ["query": "echo"])
+        let hits = (found.value?.arrayValue ?? []).compactMap { $0["tool"]?.stringValue }
+        #expect(Set(hits) == ["notes__echo", "timer__echo"], "\(found.text)")
+        #expect(!FileManager.default.fileExists(atPath: log("notes")), "searching starts no app")
+
+        let activated = try await client.call("ergon_activate", arguments: ["apps": ["notes", "timer"]])
+        #expect(Set(activated.value?["active"]?.arrayValue?.compactMap(\.stringValue) ?? []) == ["notes", "timer"])
+        #expect(Set(try await client.tools().map(\.name)) == ["notes__echo", "notes__save", "timer__echo"])
+
+        #expect(try await client.call("notes__echo", arguments: ["text": "hi"]).value == "hi")
+        #expect(try await client.call("timer__echo", arguments: ["text": "yo"]).value == "yo")
+
+        try ergonCLI("pause", "notes")
+        await #expect {
+            try await client.call("notes__save", idempotencyKey: "op-1")
+        } throws: { error in
+            guard case .refused(.appPaused, _, _) = error as? ErgonClientError else { return false }
+            return true
+        }
+        let notesCalls = ((try? String(contentsOfFile: log("notes"), encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { line -> String? in
+                guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                    object["method"] as? String == "tools/call" else { return nil }
+                return (object["params"] as? [String: Any])?["name"] as? String
+            }
+        #expect(notesCalls == ["echo"], "the paused write never reached Notes")
+        // The other app is not paused.
+        #expect(try await client.call("timer__echo", arguments: ["text": "ok"]).value == "ok")
+        await client.close()
+    }
+
     @Test func anAppsAboutIsListedAndReadThroughTheCatalog() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         try registered()
