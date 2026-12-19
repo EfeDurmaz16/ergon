@@ -195,6 +195,25 @@ public enum LiveSocket {
         return nil
     }
 
+    /// Runs `body` on the main actor each time `source` fires.
+    ///
+    /// The source is on the main queue, but that is the main thread only while the app runs a
+    /// run loop. A helper that parks its main thread with `dispatchMain()` has its main queue
+    /// served by another thread, and assuming the main actor there ends the process. So the
+    /// handler hops instead. The source waits meanwhile: the descriptor stays readable until
+    /// `body` has read it, and a source left running would fire again and again.
+    static func onMainActor(_ source: any DispatchSourceRead, _ body: @escaping @MainActor () -> Void) {
+        nonisolated(unsafe) let source = source
+        source.setEventHandler {
+            source.suspend()
+            Task { @MainActor in
+                body()
+                // Also after a cancel: a suspended source never runs its cancel handler.
+                source.resume()
+            }
+        }
+    }
+
     /// Connect to a listening app. Throws if nothing listens there.
     public static func connect(to path: String) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -413,7 +432,7 @@ public final class LiveSocketServer {
             FileManager.default.createFile(atPath: LiveSocket.Copy.file(for: path), contents: data, attributes: [.posixPermissions: 0o600])
         }
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
-        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.acceptPending() } }
+        LiveSocket.onMainActor(source) { [weak self] in self?.acceptPending() }
         source.setCancelHandler { close(fd) }
         source.resume()
     }
@@ -523,7 +542,7 @@ private final class LiveConnection {
         let output = output
         // Close only after queued responses are written, so a reused descriptor is never written to.
         source.setCancelHandler { output.async { close(fd) } }
-        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.readable() } }
+        LiveSocket.onMainActor(source) { [weak self] in self?.readable() }
         source.resume()
         let session = session
         task = Task { @MainActor [weak self] in

@@ -509,6 +509,82 @@ extension LiveFixtureBuildTests {
     }
 }
 
+extension LiveFixtureBuildTests {
+    /// A menu bar helper or an agent often has no NSApplication: it parks the main thread with
+    /// `dispatchMain()`, and the main queue is then served by another thread.
+    @Test func anAppThatParksItsMainThreadServesItsRelay() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("ergon-parked-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: base) }
+        let sources = base.appendingPathComponent("Sources/Parked")
+        try fm.createDirectory(at: sources, withIntermediateDirectories: true)
+        try """
+        // swift-tools-version: 6.1
+        import PackageDescription
+        let package = Package(
+            name: "Parked", platforms: [.macOS(.v14)],
+            dependencies: [.package(path: "\(repositoryRoot.path)")],
+            targets: [.executableTarget(name: "Parked", dependencies: [.product(name: "ErgonMCP", package: "\(repositoryRoot.lastPathComponent)")])]
+        )
+        """.write(to: base.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try """
+        import Dispatch
+        import ErgonMCP
+        import Foundation
+
+        let started = Date()
+        let tools = [DynamicTool(name: "uptime", description: "How long the helper has run", arguments: [], effect: .read, run: { _ in
+            "up since \\(Int(started.timeIntervalSince1970)) in process \\(getpid())"
+        }).runningAppOnly()]
+        MCPServer.serveIfRequested(name: "Parked", actions: tools, reads: ["uptime"], liveSocket: "Parked")
+        let server = try MCPServer(
+            name: "Parked", actions: tools, exposing: ["uptime"], allowingWrites: [],
+            receiptsURL: URL(fileURLWithPath: ProcessInfo.processInfo.environment["PARKED_RECEIPTS"]!)) { _ in false }
+        let live = try server.serveOverSocket(named: "Parked")
+        // Never left running.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 60) { exit(0) }
+        dispatchMain()
+        """.write(to: sources.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", base.path], timeout: 1200)
+        try #require(build.status == 0, "\(build.output.suffix(4000))")
+
+        let scratch = URL(fileURLWithPath: "/tmp/ergon-parked-\(UInt32.random(in: 0..<UInt32.max))")
+        try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: scratch) }
+        let environment = [
+            "ERGON_SOCKET_DIR": scratch.path, "PARKED_RECEIPTS": base.appendingPathComponent("receipts.jsonl").path,
+            "ERGON_CATALOG_DIR": base.appendingPathComponent("catalog").path,
+            "ERGON_RECEIPTS_DIR": base.appendingPathComponent("receipts").path,
+        ]
+        let binary = base.appendingPathComponent(".build/debug/Parked").path
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: binary)
+        helper.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
+        try helper.run()
+        defer {
+            if helper.isRunning { helper.terminate() }
+            helper.waitUntilExit()
+        }
+        let folder = scratch.appendingPathComponent("ergon-\(getuid())").path
+        let deadline = Date().addingTimeInterval(30)
+        while !((try? fm.contentsOfDirectory(atPath: folder)) ?? []).contains(where: { $0.hasSuffix(".sock") }), Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+
+        let request = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"uptime","arguments":{}}}"#,
+        ].joined(separator: "\n") + "\n"
+        // Twice: the first connection is the one that used to end the helper.
+        for round in 1...2 {
+            let relay = try runWithDeadline(binary, ["mcp"], timeout: 60, environment: environment, input: request)
+            #expect(relay.output.contains("in process \(helper.processIdentifier)"), "round \(round): \(relay.output)")
+            #expect(helper.isRunning, "round \(round): the helper ended")
+        }
+    }
+}
+
 /// Runs a process with a deadline; one still running at the deadline is terminated.
 func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
                  environment: [String: String] = [:], input: String? = nil) throws -> (status: Int32, output: String) {
