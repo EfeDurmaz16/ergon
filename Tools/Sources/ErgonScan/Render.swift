@@ -43,6 +43,9 @@ public enum ReportRenderer {
                     }
                     out.append("                      fix: \(Descriptions.fix)")
                 }
+                if let note = Descriptions.silentErrorNote(candidate) {
+                    out.append("           errors     \(note)")
+                }
                 if let caveat = binding.receiver.caveat {
                     out.append("                      note: \(caveat)")
                 }

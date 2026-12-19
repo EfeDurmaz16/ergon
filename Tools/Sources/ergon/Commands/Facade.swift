@@ -7,7 +7,7 @@ import Foundation
 /// function over one of them, for `ergon add`.
 func runFacade(_ arguments: [String]) {
     let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept"],
-                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with"])
+                        values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -36,7 +36,8 @@ func runFacade(_ arguments: [String]) {
         let report = try ErgonScanner.scan(root: workspace.root, options: ScanOptions(targetModule: target))
         let request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
                                     parameters: options.values["--params"], returns: options.values["--returns"],
-                                    isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target)
+                                    isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
+                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"])
         // An existing facade file is extended, wherever it is.
         let enumName = Facade.enumName(app: app)
         let existing = try existingFacade(workspace, named: enumName, at: options.values["--file"])
@@ -99,6 +100,7 @@ func runFacade(_ arguments: [String]) {
         if plan.hasPlaceholder {
             print("Finish the spots marked <#...#> in \(plan.path), build, then:")
             print("  " + addLine)
+            if let read = plan.pairedReadID { print("  ergon add \(ReportRenderer.shellQuoted(read)) --read") }
             return
         }
         guard options.flags.contains("--add"), manifest != nil else {
@@ -128,6 +130,9 @@ func renderSurfaces(_ surfaces: AppSurfaces) -> String {
         out.append("Already answers from outside (the smallest facade copies one of these):")
         for surface in surfaces.surfaces {
             out.append("  \(surface.id)\t\(surface.what)\t\(surface.file):\(surface.line)")
+            if surface.kind == .urlHandler || surface.kind == .notification {
+                out.append("      ergon facade new <name> --over \(ReportRenderer.shellQuoted(surface.id)) --write")
+            }
         }
         out.append("")
     }
@@ -136,6 +141,10 @@ func renderSurfaces(_ surfaces: AppSurfaces) -> String {
         for holder in surfaces.holders.prefix(30) {
             let module = holder.module.map { "\tmodule \($0)" } ?? ""
             out.append("  \(holder.id)\t\(holder.expression)\tread by \(holder.readers)\t\(holder.file):\(holder.line)\(module)")
+            if let keys = holder.keys {
+                out.append("      read by key (\(keys.count)): " + keys.prefix(10).map { $0.key + ($0.type.map { " \($0)" } ?? "") }.joined(separator: ", ") + (keys.count > 10 ? ", ..." : ""))
+                out.append("      ergon facade new <name> --over \(holder.id) --key <key> --read")
+            }
         }
         if surfaces.holders.count > 30 { out.append("  and \(surfaces.holders.count - 30) more (--json lists all)") }
         out.append("")

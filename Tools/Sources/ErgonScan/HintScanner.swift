@@ -10,6 +10,7 @@ final class HintScanner: SyntaxVisitor {
     private var calls: [CallRaw] = []
     private var system: (evidence: String, line: Int)?
     private var reads: Set<String> = []
+    private var thrown: Set<String> = []
     private var bodyID: SyntaxIdentifier?
     private var returnsValue = false
 
@@ -25,8 +26,8 @@ final class HintScanner: SyntaxVisitor {
 
     /// The hints, plus the calls the body makes, for the pass that follows calls inside the module.
     static func facts(body: Syntax?, parameterNames: [String], converter: SourceLocationConverter,
-                      returnsValue: Bool = true) -> (hints: [EffectHint], calls: [CallRaw], reads: Set<String>) {
-        guard let body else { return ([], [], []) }
+                      returnsValue: Bool = true) -> (hints: [EffectHint], calls: [CallRaw], reads: Set<String>, thrown: Set<String>) {
+        guard let body else { return ([], [], [], []) }
         let scanner = HintScanner(parameterNames: parameterNames, converter: converter)
         scanner.bodyID = body.id
         scanner.returnsValue = returnsValue
@@ -49,7 +50,7 @@ final class HintScanner: SyntaxVisitor {
             var call = call
             if let root = call.root, locals.contains(root) { call.receiver = .local }
             return call
-        }, scanner.reads.filter { !locals.contains($0) })
+        }, scanner.reads.filter { !locals.contains($0) }, scanner.thrown)
     }
 
     /// Names that reach outside the process's own data: the running app, other apps, windows,
@@ -75,6 +76,23 @@ final class HintScanner: SyntaxVisitor {
         if system == nil, Self.isSystemName(name) { system = (name, line(node)) }
         // A bare name, when it is not the called function or a member name: `modules` in `modules.count`.
         if node.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id != node.id { reads.insert(stripTicks(name)) }
+        return .visitChildren
+    }
+
+    /// `throw StoreError.missing`, `throw Missing(name: name)`: the type's name.
+    override func visit(_ node: ThrowStmtSyntax) -> SyntaxVisitorContinueKind {
+        var expression = ExprSyntax(node.expression)
+        while true {
+            if let call = expression.as(FunctionCallExprSyntax.self) { expression = call.calledExpression; continue }
+            if let member = expression.as(MemberAccessExprSyntax.self), let base = member.base {
+                if member.declName.baseName.text.first?.isUppercase == true { break }
+                expression = base
+                continue
+            }
+            break
+        }
+        let name = expression.as(MemberAccessExprSyntax.self)?.declName.baseName.text ?? expression.as(DeclReferenceExprSyntax.self)?.baseName.text
+        if let name, name.first?.isUppercase == true { thrown.insert(name) }
         return .visitChildren
     }
 
