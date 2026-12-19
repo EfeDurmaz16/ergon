@@ -48,6 +48,11 @@
 <p class="more">To bind an intent in Swift yourself: <a href="intent-adapter.html">use an App Intent</a>.</p>
 </details>
 <details name="path">
+<summary>What the AI should read lives in my running app</summary>
+<p>A shared store, a singleton, the app delegate, the front document: a second process has none of it. Mark the tool <code>--needs-app</code> so it answers from the open app and fails with <code>app_not_running</code> while the app is closed, then check it with <code>ergon verify --live</code>.</p>
+<p class="more">Read <a href="quickstart.html#when-a-tool-reads-what-the-open-app-holds">when a tool reads what the open app holds</a>, then <a href="existing-app.html">an app you already ship</a>.</p>
+</details>
+<details name="path">
 <summary>I have plain Swift functions and no App Intents</summary>
 <p>That is the main path. A function, method or computed property whose inputs and result map to JSON can be a tool. Put a <a href="action-marker.html">one-line comment</a> above each one you choose, or pick them by name with <code>ergon add</code>. If an action works on the open window or document, read <a href="live-writes.html">live writes</a>.</p>
 <p class="more">A document app to read: <a href="sheaf.html">Sheaf</a>. Without the CLI: <a href="swift-actions.html">register functions by hand</a>.</p>
