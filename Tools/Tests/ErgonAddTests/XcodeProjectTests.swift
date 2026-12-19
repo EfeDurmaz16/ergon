@@ -731,6 +731,25 @@ struct XcodeProjectTests {
         #expect(!FileManager.default.fileExists(atPath: folder) && !TemporaryFolders.registered.contains(folder))
     }
 
+    @Test func aPinOfErgonLeftInPackageResolvedIsNamedWithItsFix() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        let resolved = "Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent((resolved as NSString).deletingLastPathComponent), withIntermediateDirectories: true)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "swift-collections", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-collections" } ], "version" : 2 }"#)
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "ergon", "kind" : "remoteSourceControl", "location" : "https://github.com/EfeDurmaz16/ergon" } ], "version" : 2 }"#)
+        let notes = workspace.ergonPinNotes(manifest)
+        #expect(notes.count == 1 && (notes.first ?? "").hasPrefix(resolved + " still pins ergon. To clear it, in Xcode, File > Packages > Resolve Package Versions, or run xcodebuild -resolvePackageDependencies -project '"), "\(notes)")
+        #expect(try workspace.planRemoveAll(force: true).leftovers.contains(notes.first ?? "-"))
+        // Version 1 of the format.
+        #expect(Workspace.pinsErgon(#"{ "object" : { "pins" : [ { "package" : "ergon", "repositoryURL" : "https://github.com/EfeDurmaz16/ergon.git" } ] }, "version" : 1 }"#))
+    }
+
     @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
         let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
         let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",

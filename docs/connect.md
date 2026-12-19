@@ -265,8 +265,12 @@ the command says so. A generated file edited by hand stops it before anything is
 you pass `--force`.
 
 Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
-build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
-build folder, and client config (`ergon connect <client> --remove`).
+build), `// @ErgonAction` comments, `Package.resolved` (it pins your other packages too), the build
+folder, and client config (`ergon connect <client> --remove`). When a `Package.resolved` still
+pins ergon (the package's own, or the Xcode project's or workspace's under
+`xcshareddata/swiftpm`), `ergon remove --all`, and `ergon remove` of the last tool, name the file
+and the one step that clears it: `swift package resolve`, or in Xcode File > Packages > Resolve
+Package Versions (`xcodebuild -resolvePackageDependencies`).
 
 ## `ergon bundle`
 

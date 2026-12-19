@@ -224,7 +224,12 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 return
             }
             guard options.positional.count == 1 else { fail("ergon remove takes one tool name\n\n" + usage, code: 64) }
-            _ = try applyPlan(workspace, try workspace.remove(name: options.positional[0]), options: options)
+            let left = try workspace.remove(name: options.positional[0])
+            _ = try applyPlan(workspace, left, options: options)
+            // The last tool takes the package out; a pin of it can stay in Package.resolved.
+            if left.actions.isEmpty, !options.flags.contains("--dry-run") {
+                for line in workspace.ergonPinNotes(left) { print("Left as it is: " + line) }
+            }
         case "generate":
             guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
             if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
