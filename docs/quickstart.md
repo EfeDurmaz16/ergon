@@ -48,24 +48,52 @@ ergon init --ergon-path "$ERGON"
 `init` scans the source, lists the candidates most likely to work as a first read and asks which to add. Then it adds them, builds the app, calls each read once, shows what it returned and keeps that as its example, verifies through Codex, and registers and allows the app in the local catalog. Pass `--yes` to take the first candidate that shows no sign of changing anything, or `--pick <number | name>` to choose without the question. On Timesheet with `--yes`, output shortened:
 
 ```text
-== Scan
+== Scan /Users/you/Timesheet
 6 candidates, 5 can become tools, 0 already are.
 Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+
 == Add
+
+# 'Sources/Timesheet/Timesheet.swift#Timesheet.projects()'
+  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0
+  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0
   changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
   changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+  new      ergon.json  +31 -0
 Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Build
-Build complete! (17,37 sec)
+swift build --package-path '/Users/you/Timesheet'
+Building. The full log is in /Users/you/Timesheet/.build/ergon-build.log
+Built in 22 s.
+
 == First call
 projects {} returned ["Acme","Northwind"]
+  changed  ergon.json  +10 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Verify
+Starting Codex and the app's server...
 Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 23 ms
 verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
 1/1 verified.
+
+== A write (optional)
+The scan found no function that looks like a write. Add one later: ergon add <id> --write
+
 == Catalog
+Registered timesheet in /Users/you/Library/Application Support/Ergon/Catalog/
+projects	read
+Not allowed yet. Review the tools above, then run `ergon catalog allow timesheet`.
 Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
 	timesheet__projects	read
+Path: direct MCP over stdio, not a Codex verification
+Server: /Users/you/.local/bin/ergon catalog mcp
+Startup: 0.3 s, tool list 29 ms
 verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
 1/1 verified.
 
@@ -83,10 +111,10 @@ Each step of `init` is a command of its own. Run them one by one to choose the a
 ### Find candidates
 
 ```sh
-ergon scan .
+ergon scan . --all
 ```
 
-`scan` reads source files only. Nothing is compiled, run or uploaded. It lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on. Candidates it cannot bind say why and how to fix it:
+`scan` reads source files only. Nothing is compiled, run or uploaded. Without `--all` it prints a short list: the candidates most likely to work as a first read, each with the `ergon add` line to paste. With `--all` it lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on. Candidates it cannot bind say why and how to fix it:
 
 ```text
   15:17    staticMethod     Timesheet.load(from:)
@@ -153,8 +181,10 @@ ergon verify
 ```
 
 ```text
+Starting Codex and the app's server...
 Path: Codex app-server (codex-cli 0.172.0)
 Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 25 ms
 verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
 1/1 verified.
 ```
@@ -273,7 +303,7 @@ extension ErgonActions: ErgonCheckInvoiceTotal {
 
 Rebuild with `swift build`. The check runs before the action. For a write it runs before the approval sheet and again after approval. The `InputRejected` text becomes the tool error and nothing else of the tool runs. Any other error is reported without its text. Without the conformance, no check runs. An optional input arrives as an optional parameter, such as `number: Int?`.
 
-`ergon call` with a rejected input exits 1 but prints only `The tool returned an error result. Check the input schema and provider availability.` The client sees the full message, such as `project must be one of: Acme, Northwind.`
+`ergon call` with a rejected input exits 1 and prints the same message the client sees: `The tool returned an error: project must be one of: Acme, Northwind.`
 
 ## Writes
 
@@ -295,7 +325,7 @@ enum TimeLog {
 }
 ```
 
-`ergon scan .` lists it with `hints fileSystemWrite(...)`. Hints are evidence only; you decide the effect. Select it as a write:
+`ergon scan .` now ends its `add` line for this function with `--write`, and `ergon scan . --all` shows why: `hints fileSystemWrite(...)`. Hints are evidence only; you decide the effect. Select it as a write:
 
 ```sh
 ergon add 'Sources/Timesheet/Log.swift#TimeLog.logWork(project:minutes:)' --write --limit minutes=1...600

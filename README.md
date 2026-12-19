@@ -26,19 +26,52 @@ It scans the source, shows the functions most likely to work as a first read and
 
 ```console
 $ ergon init --yes --ergon-path ~/src/ergon
-== Scan
+== Scan /Users/you/Timesheet
 6 candidates, 5 can become tools, 0 already are.
 Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+
 == Add
+
+# 'Sources/Timesheet/Timesheet.swift#Timesheet.projects()'
+  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0
+  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0
+  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+  new      ergon.json  +31 -0
 Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Build
-Build complete! (17,37 sec)
+swift build --package-path '/Users/you/Timesheet'
+Building. The full log is in /Users/you/Timesheet/.build/ergon-build.log
+Built in 22 s.
+
 == First call
 projects {} returned ["Acme","Northwind"]
+  changed  ergon.json  +10 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Verify
+Starting Codex and the app's server...
+Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 23 ms
 verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
 1/1 verified.
+
+== A write (optional)
+The scan found no function that looks like a write. Add one later: ergon add <id> --write
+
 == Catalog
+Registered timesheet in /Users/you/Library/Application Support/Ergon/Catalog/
+projects	read
+Not allowed yet. Review the tools above, then run `ergon catalog allow timesheet`.
+Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+	timesheet__projects	read
+Path: direct MCP over stdio, not a Codex verification
+Server: /Users/you/.local/bin/ergon catalog mcp
+Startup: 0.3 s, tool list 29 ms
 verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
 1/1 verified.
 
