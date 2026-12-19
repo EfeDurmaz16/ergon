@@ -45,7 +45,7 @@ public struct HolderPath: Codable, Sendable, Equatable {
 
 /// Something outside the app can already ask the app to do: the smallest facade copies it.
 public struct Surface: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents, notification }
+    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents, notification, commandServer, postedNotification }
     /// `url:AppDelegate.application(_:open:)`, `commands:WindowAction`.
     public var id: String
     public var kind: Kind
@@ -361,6 +361,8 @@ extension ErgonScanner {
                                               file: source.path, line: posted.line, module: nil, names: nil, lookup: posted.name))
             }
         }
+        // Command servers and self-posted notifications: MoreSurfaces.swift.
+        found.surfaces += MoreSurfaces.detect(kept, module: moduleHint).filter { more in !found.surfaces.contains { $0.id == more.id } }
         return found
     }
 }

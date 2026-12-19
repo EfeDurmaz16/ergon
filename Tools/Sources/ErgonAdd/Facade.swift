@@ -74,6 +74,10 @@ public enum Facade {
         }
         let enumName = enumName(app: app)
         var notes: [String] = []
+        // `commands:Command/list-panes`: one command of a command server (MoreFacades.swift).
+        var request = request
+        let command: String?
+        (request.over, command) = MoreFacades.split(request.over)
         var holder = try request.over.flatMap { id -> Holder? in
             if let found = surfaces.holders.first(where: { $0.id == id }) { return found }
             if surfaces.surfaces.contains(where: { $0.id == id }) { return nil }
@@ -168,6 +172,12 @@ public enum Facade {
             if returns != nil { body.append("return <#what to tell the caller#>") }
             needsApp = true
             notes.append("The handler is called directly, so macOS does not bring the app forward. Limit `link` to the commands you want a client to have: a URL handler often accepts more than that.")
+        } else if let surface, let pieces = try MoreFacades.pieces(surface, request: request, command: command ?? request.command, app: app, existing: existing?.text) {
+            // A command server or a notification the app posts to itself (MoreFacades.swift).
+            (parameters, returns, effects, doc, body, extra) = (pieces.parameters, pieces.returns, pieces.effects, pieces.doc, pieces.body, pieces.extra)
+            limits += pieces.limits
+            notes += pieces.notes
+            needsApp = true
         } else if let source {
             doc = source.docComment?.text.split(separator: "\n").first.map(String.init) ?? doc
             let signature = source.signature
