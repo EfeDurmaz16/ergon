@@ -998,7 +998,9 @@ struct XcodeBuildTests {
         // command already says so; the others sign to run locally, which CI cannot always do.
         let unsigned = command.contains("CODE_SIGNING_ALLOWED=NO") ? command : command + " CODE_SIGNING_ALLOWED=NO"
         let build = try run("/bin/sh", ["-c", unsigned], timeout: 900)
-        #expect(build.status == 0, "\(build.output.suffix(4000))")
+        // The tail of an Xcode log is the list of failed commands; the reasons are further up.
+        let errors = build.output.split(separator: "\n").filter { $0.contains("error:") }.prefix(20).joined(separator: "\n")
+        #expect(build.status == 0, "\(errors)\n\(build.output.suffix(4000))")
         let binary = try #require(workspace.xcodeBinary(manifest))
         #expect(binary.hasPrefix(workspace.xcodeBuildFolder + "/\(shape.configuration ?? "Debug")/"))
         let check = try run(binary, ["mcp", "--check"], timeout: 30, environment: ["ERGON_LOCAL": "1"])
