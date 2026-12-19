@@ -311,6 +311,7 @@ public final class ActionRuntime {
             idempotencyKey: approval.idempotencyKey, decision: .approved, outcome: outcome,
             latencyMS: latencyMS(since: start), undo: output == nil ? nil : undo.value?.undo,
             undoName: output == nil ? nil : undo.value?.name)
+        if output != nil { undo.seal(receipt.id) }
         return (receipt, output, refusal)
     }
 

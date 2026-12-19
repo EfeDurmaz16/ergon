@@ -221,7 +221,13 @@ public enum ReceiptUndo {
     /// Collects what the write running in this task left behind.
     public final class Recorder: Sendable {
         private let state = OSAllocatedUnfairLock<(undo: Receipt.Undo, name: String?)?>(initialState: nil)
+        private let sealed = OSAllocatedUnfairLock<UUID?>(initialState: nil)
         public init() {}
+        /// The id of the write's receipt, once the write has ended well and its receipt is
+        /// written. Nil before that, and for a write that failed. An app keeps what it needs
+        /// to undo a write with the recorder the write reported to, and finds it by this id.
+        public var receiptID: UUID? { sealed.withLock { $0 } }
+        package func seal(_ id: UUID) { sealed.withLock { $0 = id } }
         /// What was recorded, or nil when nothing was.
         public var value: (undo: Receipt.Undo, name: String?)? { state.withLock { $0 } }
         /// `name` is the Edit menu name of the step, kept only with `registered`.
