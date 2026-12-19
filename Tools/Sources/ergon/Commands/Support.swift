@@ -10,7 +10,7 @@ usage:
              [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
-  ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon scan [path] [--target module] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon menus [path] [--filter text] [--json]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -19,22 +19,27 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|menu|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--call-limits reads=N/M,writes=N/M] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
-            [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
+            [--read-context | --no-read-context] [--needs-app | --no-needs-app] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
   ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
-  ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
+  ergon generate [--project path] [--about text] [--call-limits reads=N/M,writes=N/M] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
-               [--direct] [--repeat N] [--json]
+               [--tool name --arguments '<json>' --expected-error '<code or words>']
+               [--direct] [--live] [--repeat N] [--json]
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
-  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+  ergon facade [--project path] [--json]
+  ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
+            [--returns Type] [--paired-read name] [--command name] [--key key] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--dry-run] [--add]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
             [--since when] [--until when] [--correlation id]
@@ -130,6 +135,9 @@ usage:
             (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
             --about records a sentence or two on what the app is. The app then serves it, with the
             list of exposed actions, as the MCP resource ergon://<app>/about. --about '' removes it.
+            --call-limits sets how many calls a client may make: at once, then per minute, such as
+            reads=120/1200,writes=5/30. The standard is reads=60/600,writes=5/30; --call-limits standard
+            goes back to it. Every write still asks for approval.
             --read is refused when the scan found signs that the function changes something (a file
             write, an assignment to state, a save). Add it with --write, or pass --accept-effect
             after reading the code; ergon.json records which hints you accepted.
@@ -168,6 +176,12 @@ usage:
             has for every app, as <app>__<tool>. It uses your catalog folder, needs no login and
             runs no model turn. The app must be registered and allowed for every client.
             A built app that does not answer `mcp --check` in 20 seconds stops the run.
+            --expected-error is for a read whose right answer is a tool error: it passes when
+            the tool fails with that error code or with a sentence that contains those words.
+            --live answers the reads from the running app, for a tool that reads what is open
+            there: the check still has its own empty home, but the app's `mcp` entry relays to
+            the open app. It calls reads only, approves nothing, and says to open the app when
+            it is closed.
             --writes checks every write without running it: listed as a write, the approval and
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;
@@ -182,10 +196,34 @@ usage:
             home, catalog and receipts folders and never reaches the open app. Reads run in it;
             writes are listed, cannot run there and are never approved. Each run stops when
             the wanted tool or any write is called.
+  facade    For what a user would ask an app that scan cannot bind: live objects, callbacks,
+            private members. With no argument it lists the objects the app keeps (shared
+            instances, file-scope objects, the app delegate) and what it already answers from
+            outside (URL handlers, command lists, AppleScript commands, App Intents).
+            `facade new` writes one static function into <App>Answers.swift, beside the object
+            it calls, with the access to that object written and the rest marked <#...#>.
+            --over names a listed id. --from starts from a member scan refused and keeps its
+            signature: an app-owned receiver becomes the app's own object, and a completion
+            handler is wrapped so the call returns its value. Over a command list it writes
+            the whole function and limits the argument to the list's names. The file is public
+            when generated code lands in another module. --draft-with asks your own codex or
+            claude login to fill the marked spots: the text is shown before it is sent and the
+            draft before it is kept. It prints the `ergon add` line; --add runs it when no
+            marked spot is left. --paired-read <name> goes with --write: it also writes the read
+            that shows what the write did and names it in the write's description. Over a URL
+            handler or a distributed notification the facade calls or posts what the app already
+            answers, without bringing the app forward. Over a command list, --read writes only
+            the list of names and --command <name> a tool for that one command. Over a store
+            the app reads by key, --key <key> copies the app's own read of that key. With --from,
+            an app record parameter becomes an id looked up on what the app keeps, and a record
+            result becomes a small Codable struct of its plain fields.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it
-            runs in an empty folder with its tools off. The draft is printed next to the
+            runs in an empty folder with its tools off. The exact text is printed first and
+            nothing is sent until you answer yes or pass --send; --dry-run prints it and sends
+            nothing. String literals that read as credentials are replaced before sending.
+            The draft is printed next to the
             description built from the declaration alone. It is stored in ergon.json only when
             you answer yes, or pass --accept; your source is never changed. For a candidate that
             is not a tool yet, it prints the `ergon add` line with the draft. It never runs on
@@ -198,7 +236,7 @@ usage:
             The first line sums up the calls shown. Filters choose them, and all that are given must match:
               --client codex                 the client's own name, any case; - for calls with no name
               --tool logWork,invoiceTotal    one tool or several
-              --result denied,failed         ran, approved, denied, not-run, failed, interrupted, undone
+              --result denied,failed         ran, approved, denied, expired, not-run, failed, interrupted, undone
               --reads, --writes              one kind
               --since 2h, --until 2026-12-18 a time ago (30m, 2h, 7d) or a local date, with a time if you like
             The chain is always checked over the whole log, whatever the filters.

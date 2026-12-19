@@ -47,7 +47,7 @@ struct ClientConfigStoreTests {
         #expect(store.status(.claudeDesktop) == .outdated(name: "timesheet"))
 
         try sandbox.write("{broken", .claudeCode)
-        #expect(store.status(.claudeCode) == .unreadable(".claude.json is not valid JSON."))
+        #expect(store.status(.claudeCode) == .unreadable(".claude.json is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself."))
 
         // The same command with other arguments is some other use of the binary, not this server.
         try sandbox.write(#"{"mcpServers":{"x":{"command":"\#(sandbox.executable)","args":["serve"]}}}"#, .claudeCode)
@@ -138,6 +138,7 @@ struct AccessModelTests {
             ], receiptsURL: directory.appending(path: "receipts.jsonl"), content: .full)
     }
 
+    @available(macOS 14, *)
     private func model(_ sandbox: Sandbox, catalog: URL? = nil) -> AccessModel {
         AccessModel(
             appName: "Timesheet",
@@ -145,6 +146,7 @@ struct AccessModelTests {
             directory: sandbox.receipts, store: sandbox.store, catalogDirectory: catalog)
     }
 
+    @available(macOS 14, *)
     @Test func theSwitchesAreWhatAServerReads() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -172,6 +174,7 @@ struct AccessModelTests {
         #expect(model.problem == nil)
     }
 
+    @available(macOS 14, *)
     @Test func thePaneAndTheServerLookInTheSameFolder() throws {
         let override = FileManager.default.temporaryDirectory.appending(path: "ergon-access-dir-\(UUID())")
         defer { try? FileManager.default.removeItem(at: override) }
@@ -186,6 +189,7 @@ struct AccessModelTests {
         #expect(AccessSettings.directory(for: "x", environment: ["ERGON_RECEIPTS_DIR": "/tmp/r"]).path == "/tmp/r")
     }
 
+    @available(macOS 14, *)
     @Test func activityShowsWhatHappenedNewestFirstWithoutThePendingMarker() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -213,6 +217,7 @@ struct AccessModelTests {
         #expect(model.activity.count == 4 && model.activity.contains { $0.result == .interrupted && $0.isWrite })
     }
 
+    @available(macOS 14, *)
     @Test func addingAClientReportsTheBackupAndAFailureReportsWhy() throws {
         let sandbox = try Sandbox(installed: [.cursor, .claudeDesktop])
         defer { sandbox.cleanUp() }
@@ -220,19 +225,20 @@ struct AccessModelTests {
         try sandbox.write("{broken", .claudeDesktop)
         let model = model(sandbox)
         model.refresh()
-        #expect(model.clients.map(\.status) == [.notInstalled, .unreadable("claude_desktop_config.json is not valid JSON."), .notInstalled, .notAdded])
+        #expect(model.clients.map(\.status) == [.notInstalled, .unreadable("claude_desktop_config.json is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself."), .notInstalled, .notAdded])
 
         model.add(.cursor)
         #expect(model.clients.last?.status == .added(name: "timesheet"))
         #expect(model.note?.contains("mcp.json.ergon-backup-") == true && model.problem == nil)
 
         model.add(.claudeDesktop)
-        #expect(model.problem == "claude_desktop_config.json could not be changed safely, so it was left as it is.")
+        #expect(model.problem == "claude_desktop_config.json could not be changed safely, so it was left as it is. Use Copy Setup and add the text yourself.")
 
         model.remove(.cursor)
         #expect(model.clients.last?.status == .notAdded && model.problem == nil)
     }
 
+    @available(macOS 14, *)
     @Test func aPaneNobodyEverConnectedToSaysHowToStartUntilSomethingConnects() async throws {
         let sandbox = try Sandbox(installed: [.cursor])
         defer { sandbox.cleanUp() }
@@ -254,6 +260,7 @@ struct AccessModelTests {
         #expect(!model.neverConnected)
     }
 
+    @available(macOS 14, *)
     @Test func eachAIAppGetsItsOwnHistoryWithCountsAndTheLatestFirst() {
         func item(_ second: Int, _ result: ActivityItem.Result, _ client: String?) -> ActivityItem {
             ActivityItem(
@@ -276,6 +283,7 @@ struct AccessModelTests {
         #expect(AccessModel.spoken(items[1]) == "Log Work, read")
     }
 
+    @available(macOS 14, *)
     @Test func aLogOrSettingsFileThatCannotBeReadIsSaidNotHidden() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -304,6 +312,7 @@ struct AccessModelTests {
         #expect(!model.settingsUnreadable && model.isEnabled)
     }
 
+    @available(macOS 14, *)
     @Test func toolNamesReadAsWords() {
         #expect(AccessModel.title("logWork") == "Log Work")
         #expect(AccessModel.title("invoiceTotal2024") == "Invoice Total2024")
@@ -314,6 +323,7 @@ struct AccessModelTests {
     #if os(macOS)
     /// Lays the pane out with real data and draws it off screen. Set ERGON_ACCESS_SNAPSHOT to a
     /// folder to keep the images, for the docs.
+    @available(macOS 14, *)
     @Test func thePaneDrawsOffScreenWithEveryKindOfRow() async throws {
         let sandbox = try Sandbox(installed: [.codex, .claudeDesktop, .claudeCode])
         defer { sandbox.cleanUp() }
@@ -367,4 +377,13 @@ struct AccessModelTests {
         }
     }
     #endif
+
+    /// An ending that is not plain says what it means and where to check; a plain one says nothing.
+    @Test func anUnclearEndingExplainsItselfAndAPlainOneDoesNot() {
+        #expect(AccessModel.explained(.read, app: "Timesheet") == nil)
+        #expect(AccessModel.explained(.denied, app: "Timesheet") == nil)
+        let interrupted = AccessModel.explained(.interrupted, app: "Timesheet")
+        #expect(interrupted == "You approved it, and Timesheet quit before it finished. Check in Timesheet whether the change was made. It will not run again on its own.")
+        #expect(AccessModel.explained(.notRun, app: "Timesheet")?.hasSuffix("Nothing changed.") == true)
+    }
 }

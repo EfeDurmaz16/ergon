@@ -112,6 +112,10 @@ No `ergon.json` yet.
 
 A read's function shows signs of changing something that nobody accepted with `--accept-effect`.
 
+### deployment_below_pane
+
+The app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only.
+
 ### app_not_running
 
 The app has writes and is not open, so writes are refused.
@@ -258,12 +262,6 @@ The catalog entry's app is under a temporary folder, where its bundle id does no
 
 Fix: Register the installed copy before shipping.
 
-### A build script phase fails when the project is under /tmp
-
-Seen in the large-app sweep when replaying open source projects from copies in `/tmp`: Xcode runs script phases in a sandbox (`ENABLE_USER_SCRIPT_SANDBOXING`), and because `/tmp` is a link to `/private/tmp`, Xcode rewrites the paths. A phase can then be refused access to a file that is in its inputs. The same project builds from a folder that is not under `/tmp`.
-
-Fix: for replays and CI recipes, copy the project into a folder that is not behind a link, such as one under your home folder or `$RUNNER_TEMP` on GitHub Actions, and run `ergon add` and `ergon build` there. The build cache is already outside `/tmp` (see the build cache in [quickstart.md](quickstart.md)).
-
 ## Not checked
 
 ### app_binary_unknown
@@ -275,6 +273,10 @@ Xcode folder that ergon does not edit, and no `--binary`.
 The client was not found on this Mac.
 
 ## Hints
+
+### call_limits
+
+How many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits`.
 
 ### write_not_pinned
 

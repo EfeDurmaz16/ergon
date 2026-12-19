@@ -39,7 +39,7 @@ struct ErgonClientSourceTests {
             return text[from.upperBound...]
         }
         // The app: every case of `ToolErrorCode`, its raw value or its name.
-        let app = try body(source("Sources/ErgonMCP/MCPServer.swift"), after: "public enum ToolErrorCode")
+        let app = try body(source("Sources/ErgonMCP/MCPServer.swift"), after: "enum ToolErrorCode")
         let appCodes = app.matches(of: /\bcase\s+(\w+)(?:\s*=\s*"(\w+)")?/).map { String($0.output.2 ?? $0.output.1) }
         // The catalog: every constant of `CatalogServer.ErrorCode`.
         let catalog = try body(source("Tools/Sources/ErgonCatalog/CatalogServer.swift"), after: "public enum ErrorCode")

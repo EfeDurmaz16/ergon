@@ -29,5 +29,6 @@ case "ci": runCI(Array(arguments.dropFirst()))
 case "upgrade": runUpgrade(Array(arguments.dropFirst()))
 case "log": runLog(Array(arguments.dropFirst()))
 case "describe": runDescribe(Array(arguments.dropFirst()))
+case "facade": runFacade(Array(arguments.dropFirst()))
 default: fail(usage, code: 64)
 }

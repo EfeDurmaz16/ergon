@@ -43,6 +43,8 @@ public struct AddRequest: Sendable {
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
     public var readContext: Bool?
+    /// `--needs-app` (true), `--no-needs-app` (false), or neither.
+    public var needsApp: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -50,6 +52,8 @@ public struct AddRequest: Sendable {
     /// `--about <text>`: what the app is, for the about resource. Empty removes it. nil keeps
     /// what ergon.json has.
     public var about: String?
+    /// `--call-limits`: see ``Workspace/callLimits(_:existing:)``. nil keeps what ergon.json has.
+    public var callLimits: String?
     /// `--prompt`: something a person might type that this tool should be chosen for.
     public var prompt: String? = nil
 
@@ -65,7 +69,8 @@ public struct AddRequest: Sendable {
                 ergonURL: String? = nil, ergonFrom: String? = nil, ergonBranch: String? = nil, example: ErgonManifest.VerifyExample? = nil,
                 limits: [String] = [], check: Bool? = nil, preview: Bool? = nil, strong: Bool? = nil,
                 repeats: RepeatRule? = nil, receiver: String? = nil, context: String? = nil, showChanges: Bool? = nil,
-                readContext: Bool? = nil) {
+                readContext: Bool? = nil, callLimits: String? = nil) {
+        self.callLimits = callLimits
         self.showChanges = showChanges
         self.readContext = readContext
         self.receiver = receiver
@@ -292,7 +297,50 @@ public struct Workspace {
         return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
     }
 
+    /// Whether the action is stored as needing the running app. A live receiver says it already.
+    /// Nothing else sets it without being asked: `ergon call` and `ergon verify` run a tool in
+    /// their own process, and a tool marked this way refuses there.
+    func needsApp(_ request: AddRequest, existing: ErgonManifest.Action?, candidate: Candidate,
+                  receiver: ErgonManifest.Action.LiveReceiver?) throws -> Bool? {
+        if receiver != nil {
+            if request.needsApp == false {
+                throw AddError("A tool with --receiver runs on an object of the running app, so it always needs the app. Leave --no-needs-app out.")
+            }
+            return nil
+        }
+        if let asked = request.needsApp { return asked ? true : nil }
+        return existing?.needsApp == true ? true : nil
+    }
+
+    /// The object the tool runs on, when it is one the app keeps for its whole run, such as
+    /// `Player.shared`. In the `mcp` process that expression makes a second object.
+    public static func appOwnedObject(_ candidate: Candidate) -> String? {
+        let receiver = candidate.binding.receiver
+        guard receiver.strategies.first == .sharedInstance, let type = receiver.type else { return nil }
+        return "\(type).\(receiver.instanceName ?? "shared")"
+    }
+
     // MARK: Add and remove
+
+    /// `--call-limits reads=60/600,writes=5/30`: calls at once, then calls a minute. One side may
+    /// be given alone. `standard` returns nil, which removes the app's own numbers.
+    public static func callLimits(_ text: String, existing: ErgonManifest.CallLimits? = nil) throws -> ErgonManifest.CallLimits? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        if trimmed == "standard" || trimmed.isEmpty { return nil }
+        var limits = existing ?? ErgonManifest.CallLimits()
+        for part in trimmed.split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            let numbers = pair.count == 2 ? pair[1].split(separator: "/").map { Int($0) } : []
+            guard pair.count == 2, ["reads", "writes"].contains(pair[0]), numbers.count == 2,
+                let burst = numbers[0], let perMinute = numbers[1], (1...100_000).contains(burst), (1...1_000_000).contains(perMinute)
+            else {
+                throw AddError("--call-limits takes reads=AT_ONCE/PER_MINUTE, writes=AT_ONCE/PER_MINUTE or both with a comma, such as reads=120/1200,writes=5/30, or the word standard. Got \(part).")
+            }
+            let rate = ErgonManifest.CallLimits.Rate(burst: burst, perMinute: perMinute)
+            if pair[0] == "reads" { limits.reads = rate } else { limits.writes = rate }
+        }
+        return limits
+    }
 
     /// The text to record for `--about`, or nil when it is empty. The server cuts and cleans
     /// the text again; refusing here tells the developer instead of cutting silently.
@@ -341,7 +389,8 @@ public struct Workspace {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
-        let name = request.name ?? defaultName(candidate)
+        // A re-add that names nothing keeps the name the tool already has.
+        let name = request.name ?? manifest.actions.first(where: { $0.id == candidate.id })?.name ?? defaultName(candidate)
         guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
             throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
         }
@@ -422,12 +471,14 @@ public struct Workspace {
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
-                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
-        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil,
+                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
+        let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
 
         if let about = request.about { manifest.about = try Self.aboutText(about) }
+        if let limits = request.callLimits { manifest.callLimits = try Self.callLimits(limits, existing: manifest.callLimits) }
         manifest.actions.removeAll { $0.id == candidate.id }
         manifest.actions.append(action)
         manifest.actions.sort { $0.name < $1.name }
@@ -497,7 +548,9 @@ public struct Workspace {
         }
 
         let active = !manifest.actions.isEmpty
-        let live = manifest.actions.contains { $0.effect == .write }
+        // The running app serves every write, for the approval, and every tool that answers from
+        // what the app holds in memory.
+        let live = manifest.actions.contains { $0.effect == .write || $0.needsRunningApp }
         var actionsText: String?
         if active {
             let report = try scan(manifest)
@@ -515,7 +568,7 @@ public struct Workspace {
                 pairs.append((action, candidate))
             }
             if !problems.isEmpty { throw AddError(problems.joined(separator: "\n")) }
-            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about).actionsFile(pairs)
+            actionsText = try CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits).actionsFile(pairs)
         }
         change(actionsPath, actionsText)
 
@@ -525,7 +578,7 @@ public struct Workspace {
                 guard let appType = entry.appType, let text = read(entry.file) else {
                     throw AddError("\(entry.file), recorded in ergon.json as the app entry, is missing.")
                 }
-                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about)
+                let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
                 change(entryPath, active ? generator.entryFile(appType: appType, live: live) : nil)
                 let attribute = entry.attribute ?? "main"
                 let edited = active ? removeMainAttribute(text, typeName: appType)
@@ -535,7 +588,7 @@ public struct Workspace {
                     : "@\(attribute) goes back to \(appType) because no actions are left.")
             case .mainSwift:
                 guard let text = read(entry.file) else { throw AddError("\(entry.file) is missing.") }
-                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about), note: active
+                change(entry.file, editMainSwift(text, appName: active ? manifest.app : nil, live: live, about: manifest.about, limits: CodeGenerator.limitsArgument(manifest.callLimits)), note: active
                     ? (live ? "Three marked lines start the MCP server for `\(manifest.app) mcp` and, once the app has launched, serve its writes for approval."
                         : "Two marked lines start the MCP server for `\(manifest.app) mcp` before the app runs.")
                     : "The marked lines are removed because no actions are left.")

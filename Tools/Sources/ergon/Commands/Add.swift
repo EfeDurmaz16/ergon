@@ -167,9 +167,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
-                                           "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
+                                           "--read-context", "--no-read-context", "--needs-app", "--no-needs-app", "--all", "--yes", "--keep-catalog"],
                         values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt", "--call-limits"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -204,8 +204,10 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 readContext: toggle("--read-context", "--no-read-context"))
             request.scheme = options.values["--scheme"]
             request.configuration = options.values["--configuration"]
+            request.needsApp = toggle("--needs-app", "--no-needs-app")
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
+            request.callLimits = options.values["--call-limits"]
             request.prompt = options.values["--prompt"]
             let (manifest, proposed) = try workspace.addReporting(request)
             if let proposed {
@@ -215,6 +217,17 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 print("             It is stored in ergon.json; your source is not changed. To write your own:")
                 print("             ergon add \(ReportRenderer.shellQuoted(request.candidateID)) \(effect == .write ? "--write" : "--read") --describe \"...\"")
                 print("")
+            }
+            if let added = manifest.actions.first(where: { $0.id == request.candidateID }) {
+                // One line, because it is about where the tool runs.
+                if added.needsRunningApp {
+                    print("\(added.name) is served by the running \(manifest.app) app only. "
+                        + "While \(manifest.app) is closed the call fails with app_not_running and nothing runs.")
+                } else if request.needsApp == nil,
+                    let object = try? workspace.scan(manifest).candidates.first(where: { $0.id == added.id }).flatMap(Workspace.appOwnedObject) {
+                    print("\(added.name) runs on \(object). While \(manifest.app) is closed, `\(manifest.app) mcp` answers from an object of its own. "
+                        + "If \(object) holds what the running app has in memory, add it again with --needs-app.")
+                }
             }
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
@@ -230,11 +243,15 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
         case "generate":
             guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
             if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
+            if let limits = options.values["--call-limits"] {
+                manifest.callLimits = try Workspace.callLimits(limits, existing: manifest.callLimits)
+            }
             _ = try applyPlan(workspace, manifest, options: options)
         case "list":
             guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
             if manifest.actions.isEmpty { print("No tools selected.") }
             if let about = manifest.about { print("about: \(about)") }
+            if manifest.callLimits != nil { print("call limits: \(ErgonManifest.CallLimits.described(manifest.callLimits))") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {
@@ -246,6 +263,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 if action.showChanges == true { print("\tpreview: shows what would change") }
+                if action.needsRunningApp {
+                    print("\tneeds the running app: with \(manifest.app) closed the call fails with app_not_running and nothing runs")
+                }
                 if action.readContext == true { print("\tread: \(action.name)Context returns what it is pinned to") }
                 for line in writeRuleLines(action) { print("\t" + line) }
                 if let accepted = action.acceptedEffects, action.effect == .read {

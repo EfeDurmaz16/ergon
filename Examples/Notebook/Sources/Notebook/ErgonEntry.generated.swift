@@ -1,4 +1,5 @@
-// ergon:generated sha256:68a10cde0fe3407b72260f65e5f08a8577b3d727673de66b85f2a8362970837c. Do not edit; run `ergon generate`.
+// ergon:generated sha256:f42f7e242bde4a5bd13374d2af139a7ee709a0ddfcb13fe315f60ec3afc122b8. Do not edit; run `ergon generate`.
+// swiftlint:disable all
 import ErgonMCP
 #if canImport(AppKit)
 import AppKit  // an AppDelegate's main() comes from AppKit

@@ -29,6 +29,8 @@ public final class ActionRuntime {
         public let approval: DynamicTool.ApprovalPolicy
         /// When a write with the same arguments counts as a repeat.
         public let duplicates: DynamicTool.DuplicatePolicy
+        /// See ``DynamicTool/runningAppOnly()``.
+        public let needsRunningApp: Bool
     }
 
     /// Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
@@ -93,7 +95,7 @@ public final class ActionRuntime {
             return Action(
                 name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
                 outputSchema: tool.outputSchema, effect: tool.effect, approval: tool.approval,
-                duplicates: tool.duplicates)
+                duplicates: tool.duplicates, needsRunningApp: tool.needsRunningApp)
         }
     }
 
@@ -228,10 +230,21 @@ public final class ActionRuntime {
     ///
     /// A ``ToolRefusal`` the tool threw while running is receipted as a failure and then
     /// rethrown, so the caller can report its code and sentence.
-    public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
+    package func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
         let result = try await run(id)
         if let refusal = result.refusal { throw refusal }
         return (result.receipt, result.output)
+    }
+
+    /// Run an approved write and say how far it got.
+    ///
+    /// Throws when nothing ran: the app's check refused after the approval, or the log refused
+    /// the call. Returns `failure` when the write's own code ran and threw a ``ToolRefusal``,
+    /// and a receipt whose outcome is a failure with no `failure` when it threw anything else.
+    /// A caller can then tell "approved but not run" from "ran and failed".
+    public func approveReportingFailure(_ id: UUID) async throws -> (receipt: Receipt, output: String?, failure: (any ToolRefusal)?) {
+        let result = try await run(id)
+        return (result.receipt, result.output, result.refusal)
     }
 
     private func run(_ id: UUID) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
@@ -309,6 +322,17 @@ public final class ActionRuntime {
                 argumentsJSON: self.content.arguments(approval.argumentsJSON, secret: secret),
                 idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
         }
+    }
+
+    /// Give up on a staged write nobody answered in time. Nothing executes. The receipt says it
+    /// expired (``Receipt/isExpired``), not that the person denied it.
+    @discardableResult
+    public func expire(_ id: UUID) async throws -> Receipt {
+        let (approval, _) = try consume(id)
+        let secret = try await secret()
+        return try await store.append(
+            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
+            idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .failure(Receipt.expiredReason), latencyMS: 0)
     }
 
     /// The verified receipt trail, oldest first.

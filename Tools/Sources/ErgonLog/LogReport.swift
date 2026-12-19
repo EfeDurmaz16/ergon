@@ -14,6 +14,8 @@ public struct LogEntry: Codable, Sendable, Equatable {
         case approved
         /// The user rejected the write, or Ergon denied it before asking. Nothing ran.
         case denied
+        /// Nobody answered before the approval timed out. Nothing ran, and nobody said no.
+        case expired
         /// Approved, but Ergon refused to run it (an earlier run of the same call is unresolved,
         /// or the app's check rejected it at approval time).
         case notRun
@@ -194,6 +196,7 @@ enum Summarizer {
 
     static func result(_ receipt: MirrorReceipt) -> LogEntry.Result {
         switch (receipt.decision, receipt.outcome) {
+        case (.denied, .failure(MirrorReceipt.expiredReason)): return .expired
         case (.denied, _), (_, .denied): return .denied
         case (.refused, _): return .notRun
         case (_, .pending): return .interrupted

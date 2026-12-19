@@ -8,6 +8,7 @@ public actor ErgonCatalogClient {
     static let separator = "__"
     static let errorField = "dev.ergon/error"
     static let writeField = "dev.ergon/write"
+    static let needsAppField = "dev.ergon/needsApp"
     static let keyField = "dev.ergon/idempotencyKey"
     static let correlationField = "dev.ergon/correlationId"
 
@@ -126,7 +127,8 @@ public actor ErgonCatalogClient {
         return ErgonTool(
             name: name, appID: String(name[..<split.lowerBound]), toolName: String(name[split.upperBound...]),
             description: descriptor["description"]?.stringValue ?? "", inputSchema: descriptor["inputSchema"] ?? [:],
-            outputSchema: descriptor["outputSchema"], effect: effect, writeRules: rules)
+            outputSchema: descriptor["outputSchema"], effect: effect, writeRules: rules,
+            needsApp: descriptor["_meta"]?[needsAppField]?.boolValue ?? false)
     }
 
     /// The resources of the apps this client may use, such as each app's about page. Starts each

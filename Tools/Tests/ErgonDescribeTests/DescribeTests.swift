@@ -235,7 +235,7 @@ struct ModelClientTests {
         #expect(client.unavailable() == nil)
         #expect(try client.complete("the prompt") == "the reply")
         let lines = try String(contentsOf: log, encoding: .utf8).components(separatedBy: "\n")
-        #expect(lines[0].hasPrefix("exec --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config --ignore-rules --color never -o "))
+        #expect(lines[0].hasPrefix("exec --sandbox read-only --skip-git-repo-check --ephemeral --ignore-user-config --ignore-rules --color never -c features.shell_tool=false -c features.apps=false -c features.plugins=false -c features.hooks=false -c features.browser_use=false -c features.computer_use=false -o "))
         #expect(lines[0].hasSuffix(" -"))
         #expect(lines[1].contains("ergon-describe-") && lines[2].trimmingCharacters(in: .whitespaces) == "0")
         #expect(lines[3] == "the prompt")
@@ -360,5 +360,52 @@ struct RealSelectionTests {
         let text = Selection.render(results, unasked: [], client: "codex", real: true)
         #expect(text.contains("picked\thoursLogged\t\"Acme hours?\"\tafter calling projects"))
         #expect(text.contains("missed\tlogTime\t\"Log an hour\"\t0/1, the model chose projects"))
+    }
+}
+
+/// The write-safety review of `ergon describe` and the real selection check, one test per finding.
+@Suite("Model use review findings")
+struct ModelUseReviewTests {
+    @Test func codexDraftsRunWithTheirToolsOff() {
+        let arguments = CLIModelClient(.codex, path: "/nonexistent").arguments(reply: URL(fileURLWithPath: "/tmp/reply.txt"))
+        for feature in ["shell_tool", "apps", "plugins", "hooks", "browser_use", "computer_use"] {
+            #expect(arguments.contains("features.\(feature)=false"), "\(feature)")
+        }
+        #expect(arguments.last == "-")
+    }
+
+    @Test func aDryRunOrANoSendsNothing() throws {
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-sent-\(UUID().uuidString).txt")
+        let codex = try ModelClientTests.fake("cat >> '\(log.path)'\nwhile [ $# -gt 1 ]; do if [ \"$1\" = -o ]; then echo '{\"description\": \"Returns the hours logged for one project.\"}' > \"$2\"; fi; shift; done")
+        defer { try? FileManager.default.removeItem(at: codex.deletingLastPathComponent()); try? FileManager.default.removeItem(at: log) }
+        let client = CLIModelClient(.codex, executable: codex)
+        let context = DraftContext(name: "hours", declaration: "func hours() -> Int", location: "A.swift:1", doc: nil, ownerDoc: nil,
+                                   body: "{ 1 }", callers: [], inputs: [], returns: "a whole number", fromDeclaration: "Hours.")
+        #expect(try DescriptionDraft.draftIfAllowed(from: context, client: client, dryRun: true, confirm: { true }) == nil)
+        #expect(try DescriptionDraft.draftIfAllowed(from: context, client: client, dryRun: false, confirm: { false }) == nil)
+        #expect(!FileManager.default.fileExists(atPath: log.path))
+        #expect(try DescriptionDraft.draftIfAllowed(from: context, client: client, dryRun: false, confirm: { true }) == "Returns the hours logged for one project.")
+        #expect((try String(contentsOf: log, encoding: .utf8)).contains("func hours() -> Int"))
+    }
+
+    @Test func credentialsInTheSourceAreNotSent() {
+        let context = DraftContext(name: "fetch", declaration: "func fetch(token: String = \"sk-test-12345\", order: String = \"newest\") -> [String]",
+                                   location: "A.swift:1", doc: "Fetches. Key ghp_abcdefghijklmnop1234 is not prose, it is unquoted.", ownerDoc: nil,
+                                   body: "{ request(\"https://me:pw@example.com/a\", auth: \"Bearer abc.def\") }",
+                                   callers: ["let rows = fetch(token: \"a81f3c9d2e7b4f60\")"], inputs: [], returns: "a list of text", fromDeclaration: "Fetch.")
+        let prompt = DescriptionDraft.prompt(context)
+        for secret in ["sk-test-12345", "me:pw@example.com", "Bearer abc.def", "a81f3c9d2e7b4f60"] { #expect(!prompt.contains(secret), "\(secret)") }
+        #expect(prompt.contains("token: String = \"<redacted>\", order: String = \"newest\""))
+        #expect(ModelUse.redacted("let a = \"plain \\\"quoted\\\" text\"") == "let a = \"plain \\\"quoted\\\" text\"")
+    }
+
+    @Test func aDraftKeepsNothingInvisible() throws {
+        let text = try DescriptionDraft.parse("{\"description\": \"Returns the open\u{FE0F}\u{E000}\u{2028}notes\u{200B} for a project.\"}")
+        #expect(text == "Returns the open notes for a project.")
+    }
+
+    @Test func moreCIServersAreRefused() {
+        #expect(ModelUse.refusal(environment: ["JENKINS_URL": "http://ci"]) != nil)
+        #expect(ModelUse.refusal(environment: ["TEAMCITY_VERSION": "2026.1"]) != nil)
     }
 }

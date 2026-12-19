@@ -10,6 +10,7 @@ import Foundation
 /// on. A file that cannot be read or decoded turns everything off: the user's last choice is
 /// unknown, and guessing "on" would be the unsafe guess.
 public struct AccessSettings: Codable, Sendable, Equatable {
+    /// The name of the settings file. It sits in the folder of the receipt log.
     public static let fileName = "access.json"
 
     /// The master switch. Off means no tool is listed and no call runs.
@@ -17,6 +18,7 @@ public struct AccessSettings: Codable, Sendable, Equatable {
     /// Actions the user turned off one by one. Names the app no longer exposes are harmless.
     public var disabledActions: Set<String>
 
+    /// Settings with these values. With no arguments, everything is on.
     public init(enabled: Bool = true, disabledActions: Set<String> = []) {
         self.enabled = enabled
         self.disabledActions = disabledActions

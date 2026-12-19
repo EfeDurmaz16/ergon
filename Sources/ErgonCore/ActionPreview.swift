@@ -7,6 +7,7 @@ public struct ActionPreview: Sendable, Equatable, Codable {
     /// The specifics, e.g. "Dis randevusu, Fri Jul 25, 09:00-10:00".
     public var detail: String
 
+    /// A preview with this headline and these specifics.
     public init(title: String, detail: String) {
         self.title = title
         self.detail = detail

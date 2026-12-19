@@ -5,8 +5,8 @@ import ErgonVerify
 import Foundation
 
 func runVerify(_ arguments: [String]) async {
-    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection", "--real"],
-                        values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat", "--with"])
+    let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection", "--real", "--send"],
+                        values: ["--project", "--tool", "--arguments", "--expected", "--expected-error", "--binary", "--repeat", "--with"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -14,15 +14,28 @@ func runVerify(_ arguments: [String]) async {
         if options.flags.contains("--selection") { runVerifySelection(options, workspace, manifest) }
         if options.flags.contains("--writes") {
             await runVerifyWrites(options, workspace, manifest)
-        } else if options.flags.contains("--live") {
-            fail("--live belongs to --writes: `ergon verify --writes --live`.", code: 64)
+        }
+        // --live without --writes: the reads, answered by the running app instead of by a
+        // second process with an empty home. It calls reads only and approves nothing.
+        let live = options.flags.contains("--live")
+        if live, options.flags.contains("--catalog") {
+            fail("--live checks this project's app through its own `mcp` entry; --catalog starts the app itself. Use one of them.", code: 64)
         }
 
         var cases: [VerifyCase] = []
         if let tool = options.values["--tool"] {
-            guard let expected = options.values["--expected"] else { fail("--tool needs --expected '<json>'.", code: 64) }
+            let expectedError = options.values["--expected-error"]
+            if expectedError != nil, options.values["--expected"] != nil {
+                fail("Pass --expected for a value or --expected-error for a tool error, not both.", code: 64)
+            }
+            guard let expected = options.values["--expected"] ?? expectedError.map({ _ in "null" }) else {
+                fail("--tool needs --expected '<json>', or --expected-error '<code or words>' when the right answer is a tool error.", code: 64)
+            }
+            if live, manifest?.actions.first(where: { $0.name == tool })?.effect == .write {
+                fail("\(tool) is a write. --live calls reads only; a write is checked with `ergon verify --writes --live`, where you approve it in the app.")
+            }
             cases = [VerifyCase(tool: tool, arguments: try parseJSON(options.values["--arguments"] ?? "{}", "--arguments"),
-                                expected: try parseJSON(expected, "--expected"))]
+                                expected: try parseJSON(expected, "--expected"), expectedError: expectedError)]
         } else {
             guard let manifest else { fail("No ergon.json in \(workspace.root). Pass --tool, --arguments, and --expected.") }
             let plan = VerifyPlan(manifest)
@@ -61,27 +74,48 @@ func runVerify(_ arguments: [String]) async {
             command = [binary, "mcp"]
         }
         for line in hooks.lines { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+        if live, let app = manifest?.app, !LiveApp.isListening(app: app, binary: command[0]) {
+            // With the app closed its `mcp` entry may answer reads from a second process, and
+            // that answer would pass for the app's.
+            fail("app_not_running: \(app) is not open, so there is no running app to read from. Nothing was called. "
+                + "Open it (\(LiveApp.openCommand(binary: command[0]))), then run `ergon verify --live` again.")
+        }
         let repeatCount = Int(options.values["--repeat"] ?? "0") ?? 0
 
-        var results: [VerifyResult]
+        // A read marked "needsApp" in ergon.json answers only from the running app. Without
+        // --live it is checked there when the app is open, and named as not checked when it is not.
+        var liveCases: [VerifyCase] = []
+        var notChecked: [VerifyCase] = []
+        if !live, !options.flags.contains("--catalog"), options.values["--tool"] == nil, let app = manifest?.app {
+            let split = LiveNeed.split(cases, needing: LiveNeed.tools(root: workspace.root),
+                                       appIsOpen: LiveApp.isListening(app: app, binary: command[0]))
+            (cases, liveCases, notChecked) = (split.closed, split.live, split.notChecked)
+        }
+
         var path: VerifyClient = options.flags.contains("--direct") ? .direct : .codex
-        if path == .codex {
+        let quiet = options.flags.contains("--json")
+        func run(_ cases: [VerifyCase], live: Bool) async throws -> [VerifyResult] {
+            guard !cases.isEmpty else { return [] }
+            guard path == .codex else {
+                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
+            }
             do {
                 // Starting Codex is the slow part, and it says nothing while it does.
-                let quiet = options.flags.contains("--json")
                 if !quiet { FileHandle.standardError.write(Data("Starting Codex and the app's server...\n".utf8)) }
                 var progress: (@Sendable (String) -> Void)?
                 if !quiet { progress = { line in FileHandle.standardError.write(Data((line + "\n").utf8)) } }
-                results = try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
-                                                    progress: progress)
+                return try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
+                                                 live: live, progress: progress)
             } catch let failure as VerifyFailure where failure.kind == .codexMissing {
                 FileHandle.standardError.write(Data("Codex was not found, so this run speaks MCP directly. \(failure.message)\n".utf8))
                 path = .direct
-                results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment)
+                return try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment, live: live)
             }
-        } else {
-            results = try await verifyDirect(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment)
         }
+        var results = try await run(cases, live: live)
+        results += try await run(liveCases, live: true)
+        let skipped = notChecked.map { LiveNeed.notCheckedLine($0.tool, open: LiveApp.openCommand(binary: command[0])) }
+        if quiet { for line in skipped { FileHandle.standardError.write(Data((line + "\n").utf8)) } }
 
         if options.flags.contains("--json") {
             let encoder = JSONEncoder()
@@ -91,6 +125,11 @@ func runVerify(_ arguments: [String]) async {
             let codexVersion = results.first?.codexVersion.map { " (\($0))" } ?? ""
             print("Path: \(path == .codex ? "Codex app-server" + codexVersion : "direct MCP over stdio, not a Codex verification")")
             print("Server: \(command.joined(separator: " "))")
+            if live {
+                print("Live: the answers come from the running \(manifest?.app ?? "app"), with its real data. Only reads are called; no write is run or approved.")
+            } else if !liveCases.isEmpty {
+                print("Live: \(liveCases.map(\.tool).joined(separator: ", ")) answered from the running \(manifest?.app ?? "app"), which ergon.json says it needs. Only reads are called; no write is run or approved.")
+            }
             if let startup = results.first?.startupMs {
                 let discovery = results.first?.discoveryMs.map { ", tool list \(Int($0)) ms" } ?? ""
                 print("Startup: \(String(format: "%.1f", startup / 1000)) s\(discovery)")
@@ -100,17 +139,26 @@ func runVerify(_ arguments: [String]) async {
                 let actual = result.actual.map { (try? String(decoding: $0.encoded(), as: UTF8.self)) ?? "?" } ?? "-"
                 let expected = (try? String(decoding: result.expected.encoded(), as: UTF8.self)) ?? "?"
                 let arguments = (try? String(decoding: result.arguments.encoded(), as: UTF8.self)) ?? "?"
-                print("\(mark)\t\(result.tool) \(arguments)\texpected \(expected)\tactual \(actual)\t[\(result.client.rawValue)]")
+                let wanted = cases.first { $0.tool == result.tool && $0.arguments == result.arguments }?.expectedError
+                    .map { "expected error \"\($0)\"" } ?? "expected \(expected)"
+                print("\(mark)\t\(result.tool) \(arguments)\t\(wanted)\tactual \(actual)\t[\(result.client.rawValue)]")
                 if let failure = result.failure { print("\t\(failure.description)") }
+                if result.failure?.kind == .appNotRunning {
+                    let open = LiveApp.openCommand(binary: command[0])
+                    print(live ? "\tOpen the app (\(open)), then run `ergon verify --live` again."
+                        : "\tThis tool needs the running app. Open it (\(open)), then run `ergon verify --live`.")
+                }
                 for warning in result.warnings { print("\twarning: \(warning)") }
             }
+            for line in skipped { print(line) }
             let passed = results.filter(\.verified).count
-            print("\(passed)/\(results.count) verified.")
+            print("\(passed)/\(results.count) verified." + (skipped.isEmpty ? "" : " \(skipped.count) not checked: the app is closed."))
         }
         if hooks.missingCheck {
             FileHandle.standardError.write(Data("A check ergon.json asks for is not in the app, so its bound is not enforced. See the warning above.\n".utf8))
         }
-        exit(results.allSatisfy(\.verified) && !results.isEmpty && !hooks.missingCheck ? 0 : 1)
+        // A read that needs the closed app is named above and does not fail the run: nothing about it is known to be wrong.
+        exit(results.allSatisfy(\.verified) && !(results.isEmpty && skipped.isEmpty) && !hooks.missingCheck ? 0 : 1)
     } catch let failure as VerifyFailure {
         fail(failure.description)
     } catch let error as AddError {
@@ -230,5 +278,75 @@ private func runVerifyWrites(_ options: Options, _ workspace: Workspace, _ manif
         fail(failure.description)
     } catch {
         fail("verify failed: \(error)", code: 70)
+    }
+}
+
+/// The running app, as its own `mcp` entry would find it.
+enum LiveApp {
+    /// How to open the app whose executable is `binary`.
+    static func openCommand(binary: String) -> String {
+        guard let range = binary.range(of: ".app/Contents/MacOS/", options: .backwards) else { return "run \(ReportRenderer.shellQuoted(binary))" }
+        return "open " + ReportRenderer.shellQuoted(String(binary[..<range.lowerBound]) + ".app")
+    }
+
+    /// Where the app listens: `<temporary folder>/ergon-<uid>/<name>.sock`, the rule in
+    /// ErgonMCP's LiveSocket. A sandboxed app's temporary folder is in its container.
+    static func socketPaths(app: String, binary: String, temporary: String = liveSocketBase(), home: String = NSHomeDirectory()) -> [String] {
+        let safe = app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        let file = "ergon-\(getuid())/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        var bases = [temporary]
+        if let range = binary.range(of: ".app/Contents/MacOS/", options: .backwards),
+           let info = NSDictionary(contentsOfFile: String(binary[..<range.lowerBound]) + ".app/Contents/Info.plist"),
+           let bundleID = info["CFBundleIdentifier"] as? String, !bundleID.isEmpty, !bundleID.contains("/") {
+            bases.append(home + "/Library/Containers/\(bundleID)/Data/tmp")
+        }
+        return bases.map { ($0.hasSuffix("/") ? $0 : $0 + "/") + file }
+    }
+
+    /// True when something accepts a connection on one of the app's socket paths. A socket file
+    /// with nobody behind it (the app quit without cleaning up) does not count.
+    static func isListening(app: String, binary: String, temporary: String = liveSocketBase()) -> Bool {
+        socketPaths(app: app, binary: binary, temporary: temporary).contains(where: accepts)
+    }
+
+    /// The catalog's probe: a stale socket file refuses, and a container path longer than a
+    /// socket address is reached from inside its folder.
+    static func accepts(_ path: String) -> Bool { AppLauncher.socketAccepts(path) }
+}
+
+/// Reads that answer only from the running app: `"needsApp": true` or a receiver on the action in ergon.json.
+enum LiveNeed {
+    /// The tool names so marked. Read from the file itself, so it works before and after the
+    /// manifest type knows the field.
+    static func tools(root: String) -> Set<String> {
+        guard let data = FileManager.default.contents(atPath: root + "/ergon.json"),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let actions = object["actions"] as? [[String: Any]] else { return [] }
+        // The same rule as ErgonManifest.Action.needsRunningApp: marked so, or bound to a receiver
+        // (a window, a document), which only the running app has.
+        return Set(actions.compactMap { action in
+            let receiver = action["receiver"].map { !($0 is NSNull) } ?? false
+            return action["needsApp"] as? Bool == true || receiver ? action["name"] as? String : nil
+        })
+    }
+
+    /// `closed` run in a second process with an empty home; `live` run against the open app;
+    /// `notChecked` need the app, and it is closed.
+    static func split(_ cases: [VerifyCase], needing: Set<String>, appIsOpen: Bool)
+        -> (closed: [VerifyCase], live: [VerifyCase], notChecked: [VerifyCase]) {
+        let needs = cases.filter { needing.contains($0.tool) }
+        return (cases.filter { !needing.contains($0.tool) }, appIsOpen ? needs : [], appIsOpen ? [] : needs)
+    }
+
+    /// What `ergon init` says at its end about reads it could not check, or nil.
+    static func initNote(_ tools: [String], app: String, open: String) -> String? {
+        guard !tools.isEmpty else { return nil }
+        let subject = tools.count == 1 ? "1 tool was not checked" : "\(tools.count) tools were not checked"
+        return "\(subject) (\(tools.joined(separator: ", "))): \(tools.count == 1 ? "it answers" : "they answer") only from the running \(app), and it is closed. "
+            + "Open it (\(open)), then run `ergon verify --live`."
+    }
+
+    static func notCheckedLine(_ tool: String, open: String) -> String {
+        "not checked\t\(tool)\tapp_not_running: it answers only from the running app. Open it (\(open)), then run `ergon verify --live`."
     }
 }

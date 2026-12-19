@@ -55,6 +55,19 @@ struct CodeGenerator {
     var targetModule: String?
     /// ergon.json's `about`, passed to every generated server call when present.
     var about: String?
+    /// ergon.json's `callLimits`, passed to every generated server call when present.
+    var callLimits: ErgonManifest.CallLimits?
+
+    /// `, limits: CallLimits(...)` for a generated call, or nothing when the app keeps the standard.
+    var limitsArgument: String { Self.limitsArgument(callLimits) }
+
+    static func limitsArgument(_ limits: ErgonManifest.CallLimits?) -> String {
+        guard let limits, limits.reads != nil || limits.writes != nil else { return "" }
+        func rate(_ rate: ErgonManifest.CallLimits.Rate?, _ standard: String) -> String {
+            rate.map { "CallLimits.Rate(burst: \($0.burst), perMinute: \($0.perMinute))" } ?? "CallLimits.standard.\(standard)"
+        }
+        return ", limits: CallLimits(reads: \(rate(limits.reads, "reads")), writes: \(rate(limits.writes, "writes")))"
+    }
     /// `about: "<text>", ` for a generated call, or nothing.
 
     /// `appName` escaped as inside a Swift string literal, for comments and string literals in
@@ -79,7 +92,8 @@ struct CodeGenerator {
 
         var imports: Set<String> = ["ErgonMCP", "Foundation"]
         for code in codes { imports.formUnion(code.imports) }
-        let live = codes.contains { $0.effect == .write }
+        // The same rule as the entry point: a write, or a tool only the running app can answer.
+        let live = codes.contains { $0.effect == .write } || actions.contains { $0.0.needsRunningApp }
         var lines: [String] = []
         lines += imports.sorted().map { "import \($0)" }
         if live { lines += ["#if canImport(AppKit)", "import AppKit", "#endif"] }
@@ -128,6 +142,13 @@ struct CodeGenerator {
         lines.append("    @MainActor static func prepare() async throws {")
         lines.append("        if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }")
         lines.append("    }")
+        lines.append("")
+        lines.append("    /// Whether AI access to \(shownName) is paused. While it is, every tool call from every client fails")
+        lines.append("    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.")
+        lines.append("    static var isAIPaused: Bool { AIPause.isPaused(app: \(literal(appName))) }")
+        lines.append("")
+        lines.append("    /// Pauses or resumes AI access to \(shownName). Wire it to a menu item or a button in your app.")
+        lines.append("    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: \(literal(appName))) }")
         var members: [String: String] = [:]
         for code in codes { members.merge(code.members) { first, _ in first } }
         for name in members.keys.sorted() {

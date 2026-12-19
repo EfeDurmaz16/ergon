@@ -189,6 +189,7 @@ public struct ErgonTool: Sendable, Equatable {
     public var outputSchema: JSONValue?
     public var effect: Effect         // .read when annotations.readOnlyHint is true, else .write
     public var writeRules: WriteRules? // _meta["dev.ergon/write"]: approval, duplicates, windowSeconds, clientKey
+    public var needsApp: Bool          // _meta["dev.ergon/needsApp"]: only the running app answers; closed means app_not_running
 }
 
 public struct ErgonResult: Sendable, Equatable {

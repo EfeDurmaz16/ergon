@@ -85,6 +85,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `no_manifest` | warn | no `ergon.json` yet |
 | `manifest_invalid` | FAIL | `ergon.json` cannot be read |
 | `read_with_effect` | warn | a read's function shows signs of changing something that nobody accepted with `--accept-effect` |
+| `deployment_below_pane` | warn | the app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only |
 | `generated_stale` | FAIL | generated files do not match `ergon.json` and the sources |
 | `generated_refused` | FAIL | a generated file was edited by hand, or a selected function changed |
 | `xcode_project_missing` | FAIL | the `.xcodeproj` named in `ergon.json` has no `project.pbxproj` |
@@ -121,6 +122,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `catalog_client_narrower` | warn | a client's own grant replaces the every-client grant for it and leaves tools out |
 | `catalog_no_launch` | warn | writes are allowed, but no grant lets the catalog open the closed app. Fix: `--launch` |
 | `example_missing` | warn | a read has no recorded example, so `ergon verify` and CI do not check it |
+| `call_limits` | ok | how many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits` |
 | `write_repeatable` | warn | a write is `--repeatable`: a client retry runs it again after a second approval |
 | `write_not_pinned` | ok, a hint | a write on a live object has no `--context selection`. Right for a write that does not act on a selection, such as "create a new note"; pin one that does |
 | `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
@@ -279,6 +281,41 @@ you pass `--force`.
 Not touched: your own code, including hooks that import Ergon (it names them, since they no longer
 build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
 build folder, and client config (`ergon connect <client> --remove`).
+
+## `ergon verify --live`: reads from the running app
+
+`ergon verify` starts the app's binary as a second process with an empty home, so the open app
+and its data are never touched. A tool that reads what is open in the app (the selected
+document, the front window) has nothing to read there, and the check fails or passes on the
+wrong data.
+
+```sh
+ergon verify --live                                   # every read with an example
+ergon verify --live --tool items --expected '["tea"]' # one read
+```
+
+The check keeps its empty home and its own receipt folder. The one change is that the app's
+`mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
+the app's socket is under. The answers then come from the running app with its real data. It
+calls reads only, refuses a `--tool` that is a write, and approves nothing; a write is checked
+with `ergon verify --writes --live`, where you press the buttons. When the app is closed it
+stops before any call with `app_not_running` and how to open the app, because a closed app's
+entry may answer reads from a second process and that answer would pass for the app's. It works
+through Codex (the default) and with `--direct`.
+
+When the right answer is a tool error (a module that is off, nothing measured yet), name it
+instead of a value: `ergon verify --live --tool cpu --expected-error 'not measured yet'`. The
+case passes when the tool fails with that `dev.ergon/error` code or with a sentence that
+contains those words, and fails when the tool answers with a result. It works without `--live`
+too.
+
+A read marked `"needsApp": true` in `ergon.json` needs no flag. Plain `ergon verify`, and so
+`ergon init`, checks it against the app when the app is open, and when it is closed prints
+`not checked <tool> app_not_running` with how to open the app. A read that was not checked does
+not fail the run; a read checked with `--live` while the app is closed does.
+
+`scripts/sandbox-check.sh <ergon> --gui` proves the same on a signed, sandboxed app, whose
+socket is in its container.
 
 ## `ergon version --check`
 

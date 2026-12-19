@@ -78,6 +78,18 @@ struct CallLimitTests {
         await send(server, "tools/call", #","name":"save","arguments":{"n":1}"#, session: session)
     }
 
+    /// What generated code does with ergon.json's `callLimits`: it hands them to the entry points,
+    /// and the server that answers has them.
+    @Test func theLimitsAnAppPassesToItsLiveServerAreTheOnesInEffect() throws {
+        defer { cleanup() }
+        let limits = CallLimits(reads: .init(burst: 2, perMinute: 6), writes: nil)
+        let live = try MCPServer.serveOverSocket(
+            name: "Limits", socketName: "limits-\(UUID().uuidString.prefix(8))", actions: [DynamicTool.read("peek", description: "peek") { "seen" }], reads: ["peek"],
+            receiptsDirectory: directory, limits: limits)
+        defer { live.stop() }
+        #expect(live.server.limits == limits)
+    }
+
     private func cleanup() { try? FileManager.default.removeItem(at: directory) }
 
     // MARK: Rate
