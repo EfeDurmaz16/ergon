@@ -120,30 +120,60 @@ public struct AllowList: Codable, Equatable, Sendable {
     public var format = 1
     public var apps: [String: Grant] = [:]
     public var clients: [String: [String: Grant]] = [:]
+    /// How `ergon catalog mcp` lists tools, by client key or `*` for every client. Written by
+    /// `ergon catalog expose`; nil when never set. Additive: an older reader ignores it and lists eagerly.
+    public var exposure: [String: Exposure]?
 
-    public init(apps: [String: Grant] = [:], clients: [String: [String: Grant]] = [:]) {
+    public init(apps: [String: Grant] = [:], clients: [String: [String: Grant]] = [:], exposure: [String: Exposure]? = nil) {
         self.apps = apps
         self.clients = clients
+        self.exposure = exposure
     }
 
-    private enum CodingKeys: String, CodingKey { case format, apps, clients }
+    private enum CodingKeys: String, CodingKey { case format, apps, clients, exposure }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         format = try c.decode(Int.self, forKey: .format)
         apps = try c.decodeIfPresent([String: Grant].self, forKey: .apps) ?? [:]
         clients = try c.decodeIfPresent([String: [String: Grant]].self, forKey: .clients) ?? [:]
+        // A mode this version does not know is ignored, not a damaged file: it only changes how tools are listed.
+        exposure = try c.decodeIfPresent([String: String].self, forKey: .exposure)?.compactMapValues(Exposure.init(rawValue:))
+    }
+
+    /// The mode set for a client, by the longest matching client key, then `*`. Nil when unset.
+    public func exposure(for client: String?) -> Exposure? {
+        guard let exposure else { return nil }
+        if let client, let key = exposure.keys.filter({ $0 != AppStatus.anyClient }).sorted(by: { $0.count > $1.count })
+            .first(where: { ClientKey.matches(key: $0, clientName: client) })
+        {
+            return exposure[key]
+        }
+        return exposure[AppStatus.anyClient]
     }
 
     /// The grant that applies to `id` for a client, or for any client when `client` is nil.
+    /// Every client key that matches is tried, longest first, and the first one with a grant for
+    /// this app wins, a paused one included. Only when no matching key has one does the
+    /// every-client grant apply. A key that matches but has grants for other apps only says
+    /// nothing about this one, so it must not hide a shorter key's narrower or paused grant.
     public func grant(for id: String, client: String?) -> Grant? {
-        if let client, let key = clients.keys.sorted(by: { $0.count > $1.count }).first(where: {
-            ClientKey.matches(key: $0, clientName: client)
-        }), let grant = clients[key]?[id] {
-            return grant
+        if let client {
+            let matching = clients.keys.filter { ClientKey.matches(key: $0, clientName: client) }
+                .sorted { ($0.count, $1) > ($1.count, $0) }
+            for key in matching {
+                if let grant = clients[key]?[id] { return grant }
+            }
         }
         return apps[id]
     }
+}
+
+/// How the catalog lists tools. `eager`: every allowed tool, as before. `lazy`: only `ergon_apps`,
+/// `ergon_search` and `ergon_activate`, plus the tools of apps this session activated.
+public enum Exposure: String, Codable, Sendable, CaseIterable {
+    case eager
+    case lazy
 }
 
 /// Client keys are lowercase letters, digits and hyphens, such as `codex` or `claude`. A key
@@ -228,28 +258,35 @@ public struct CatalogStore: Sendable {
 
     /// Registered apps sorted by id, and a note for each file that could not be used.
     public func entries() -> (apps: [AppEntry], problems: [String]) {
+        let scan = scanEntries()
+        return (scan.apps, scan.damaged.map(\.problem))
+    }
+
+    /// As `entries()`, with the file each problem is about, so a fix can name that file without
+    /// parsing the note (a file name may contain `:` or anything else).
+    func scanEntries() -> (apps: [AppEntry], damaged: [(file: URL, problem: String)]) {
         let files =
             (try? FileManager.default.contentsOfDirectory(at: appsDirectory, includingPropertiesForKeys: nil)) ?? []
         var apps: [AppEntry] = []
-        var problems: [String] = []
+        var problems: [(file: URL, problem: String)] = []
         var seen = Set<String>()
         for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) where file.pathExtension == "json" {
             let stem = file.deletingPathExtension().lastPathComponent
             guard let data = try? Data(contentsOf: file), let entry = try? JSONDecoder().decode(AppEntry.self, from: data)
             else {
-                problems.append("\(file.lastPathComponent): not a catalog entry, ignored.")
+                problems.append((file, "\(file.lastPathComponent): not a catalog entry, ignored."))
                 continue
             }
             guard entry.format == 1 else {
-                problems.append("\(file.lastPathComponent): format \(entry.format) is not supported, ignored.")
+                problems.append((file, "\(file.lastPathComponent): format \(entry.format) is not supported, ignored."))
                 continue
             }
             guard entry.id == stem, CatalogName.isValidAppID(entry.id) else {
-                problems.append("\(file.lastPathComponent): id \"\(entry.id)\" does not match the file name, ignored.")
+                problems.append((file, "\(file.lastPathComponent): id \"\(entry.id)\" does not match the file name, ignored."))
                 continue
             }
             guard let executable = entry.command.first, executable.hasPrefix("/") else {
-                problems.append("\(file.lastPathComponent): command needs an absolute executable, ignored.")
+                problems.append((file, "\(file.lastPathComponent): command needs an absolute executable, ignored."))
                 continue
             }
             guard seen.insert(entry.id).inserted else { continue }
@@ -259,7 +296,19 @@ public struct CatalogStore: Sendable {
     }
 
     public func allowList() throws -> AllowList {
-        guard let data = try? Data(contentsOf: allowFile) else { return AllowList() }
+        // Only a file that is not there means no grants. Anything else that stops the read
+        // (permissions, a folder in its place, an I/O error) fails closed, so a writer never
+        // saves a fresh list over grants it could not read.
+        let data: Data
+        do {
+            data = try Data(contentsOf: allowFile)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return AllowList()
+        } catch {
+            let reason = (error as NSError).localizedFailureReason ?? (error as NSError).localizedDescription
+            throw CatalogError(
+                "\(allowFile.path(percentEncoded: false)) cannot be read (\(reason)). Nothing was changed. Fix its permissions or remove it.")
+        }
         do {
             let list = try JSONDecoder().decode(AllowList.self, from: data)
             guard list.format == 1 else { throw CatalogError("allowed.json has format \(list.format).") }
@@ -348,6 +397,44 @@ public struct CatalogStore: Sendable {
         return grant
     }
 
+    /// Accepts the command an app registers now for its grants that name another command: every
+    /// grant, or the one for `client` (`*` for the every-client one). Only the command changes,
+    /// and a grant that opens the app for a write gets the entry's current launch target. Tools,
+    /// `--only`, writes, client and pause stay as they were. Returns how many grants changed.
+    @discardableResult
+    public func acceptCommand(_ id: String, client: String? = nil) throws -> Int {
+        guard let entry = entries().apps.first(where: { $0.id == id }) else {
+            throw CatalogError("No registered app \"\(id)\". Run `ergon catalog list`.")
+        }
+        return try withAllowListLock {
+            var list = try allowList()
+            func accept(_ grant: inout Grant) throws -> Bool {
+                guard grant.command != entry.command else { return false }
+                if grant.launch != nil {
+                    guard let target = entry.launchTarget else {
+                        throw CatalogError(
+                            "\(id) no longer registers an app bundle and a live socket, so a grant that opens it for a write cannot follow it. Allow it again.")
+                    }
+                    grant.launch = target
+                }
+                grant.command = entry.command
+                return true
+            }
+            var changed = 0
+            if client == nil || client == AppStatus.anyClient, var grant = list.apps[id] {
+                if try accept(&grant) { list.apps[id] = grant; changed += 1 }
+            }
+            for key in list.clients.keys.sorted() where client == nil || client == key {
+                guard var grant = list.clients[key]?[id] else { continue }
+                if try accept(&grant) { list.clients[key]?[id] = grant; changed += 1 }
+            }
+            let any = list.apps[id] != nil || list.clients.values.contains { $0[id] != nil }
+            guard any else { throw CatalogError("\(id) has no grant. Allow it with `ergon catalog allow \(id)`.") }
+            if changed > 0 { try save(list) }
+            return changed
+        }
+    }
+
     /// Pauses or resumes the app's grant for one client, or its every-client grant when `client` is
     /// nil. A paused grant is kept as it is and serves nothing. Returns false when it was already so.
     @discardableResult
@@ -383,6 +470,25 @@ public struct CatalogStore: Sendable {
     @discardableResult
     public func deny(_ id: String, client: String? = nil) throws -> Bool {
         try withAllowListLock { try denyLocked(id, client: client) }
+    }
+
+    /// Sets how `ergon catalog mcp` lists tools for one client, or for every client when `client`
+    /// is nil. `nil` removes the setting. Returns false when nothing changed.
+    @discardableResult
+    public func setExposure(_ mode: Exposure?, client: String? = nil) throws -> Bool {
+        if let client, !ClientKey.isValid(client) {
+            throw CatalogError("Client \"\(client)\" must be lowercase letters, digits and hyphens, such as codex.")
+        }
+        return try withAllowListLock {
+            var list = try allowList()
+            let key = client ?? AppStatus.anyClient
+            guard list.exposure?[key] != mode else { return false }
+            var modes = list.exposure ?? [:]
+            modes[key] = mode
+            list.exposure = modes.isEmpty ? nil : modes
+            try save(list)
+            return true
+        }
     }
 
     /// Removes only the every-client grant (`apps.<id>`), keeping per-client grants.
@@ -438,10 +544,21 @@ public struct CatalogStore: Sendable {
     /// byte, and returns it. Returns nil when `output` is not an entry: an app built with an older
     /// Ergon ignores the variable and writes its entry itself. A sandboxed app needs this, because
     /// it may not write outside its container.
-    public func registerPrinted(_ output: Data) throws -> AppEntry? {
+    ///
+    /// `binary` is the executable that printed it. The entry's command must start that same file
+    /// (symlinks resolved), so an app cannot register a command that runs something else under
+    /// its name. Nothing is written when it does not.
+    public func registerPrinted(_ output: Data, binary: String) throws -> AppEntry? {
         guard output.first(where: { ![0x20, 0x0A, 0x0D, 0x09].contains($0) }) == UInt8(ascii: "{"),
               let entry = try? JSONDecoder().decode(AppEntry.self, from: output) else { return nil }
         try validateID(entry.id)
+        func resolved(_ path: String) -> String {
+            URL(filePath: path).standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        }
+        guard let first = entry.command.first, first.hasPrefix("/"), resolved(first) == resolved(binary) else {
+            throw CatalogError(
+                "\(binary) printed an entry whose command starts \(entry.command.first.map { "\"\($0)\"" } ?? "nothing"), not itself. Nothing was registered.")
+        }
         try FileManager.default.createDirectory(
             at: appsDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let file = appsDirectory.appending(path: entry.id + ".json")

@@ -52,13 +52,14 @@ struct StoreTests {
         let catalog = TempCatalog()
         defer { catalog.remove() }
         let printed = Data(#"{"command":["/Apps/S.app/Contents/MacOS/S","mcp"],"format":1,"id":"sandboxed","name":"Sandboxed","sdk":"0.1.0","socket":"/Users/u/Library/Containers/x/Data/tmp/ergon-501/Sandboxed.sock","tools":[{"description":"","effect":"read","name":"reversed"}]}"#.utf8 + [0x0A])
-        let entry = try #require(try catalog.store.registerPrinted(printed))
+        let binary = "/Apps/S.app/Contents/MacOS/S"
+        let entry = try #require(try catalog.store.registerPrinted(printed, binary: binary))
         #expect(entry.id == "sandboxed" && entry.tools.map(\.name) == ["reversed"])
         #expect(try Data(contentsOf: catalog.root.appending(path: "apps/sandboxed.json")) == printed)
         #expect(catalog.store.entries().apps.map(\.id) == ["sandboxed"])
-        #expect(try catalog.store.registerPrinted(Data("Registered sandboxed in /x\nreversed\tread\n".utf8)) == nil)
+        #expect(try catalog.store.registerPrinted(Data("Registered sandboxed in /x\nreversed\tread\n".utf8), binary: binary) == nil)
         #expect(throws: CatalogError.self) {
-            try catalog.store.registerPrinted(Data(#"{"command":[],"format":1,"id":"../x","name":"X","sdk":"","tools":[]}"#.utf8))
+            try catalog.store.registerPrinted(Data(#"{"command":[],"format":1,"id":"../x","name":"X","sdk":"","tools":[]}"#.utf8), binary: binary)
         }
     }
 
@@ -229,11 +230,16 @@ struct ServerTests {
             server, 2, "tools/call",
             ["name": "fake__save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7", "progressToken": "p1"]])
         _ = try await request(server, 3, "tools/call", ["name": "fake__save", "arguments": [:]])
+        // A turn's correlation id reaches the app too, so its receipts carry it.
+        _ = try await request(
+            server, 4, "tools/call",
+            ["name": "fake__save", "arguments": [:], "_meta": ["dev.ergon/correlationId": "turn-1", "other": "x"]])
         let received = try String(contentsOf: log, encoding: .utf8).split(separator: "\n").map { try JSON.parse(String($0)) }
         let calls = received.filter { $0["method"] == "tools/call" }.map { $0["params"]! }
         #expect(calls == [
             ["name": "save", "arguments": [:], "_meta": ["dev.ergon/idempotencyKey": "op-7"]],
             ["name": "save", "arguments": [:]],
+            ["name": "save", "arguments": [:], "_meta": ["dev.ergon/correlationId": "turn-1"]],
         ])
         // This client gave no name, so the app is told only that the catalog is asking.
         #expect(received.first { $0["method"] == "initialize" }?["params"]?["clientInfo"]?["name"] == "Ergon catalog")

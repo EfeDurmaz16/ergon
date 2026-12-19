@@ -65,6 +65,11 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  ergon verify")
     print("")
     print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold keyed digests, not argument or result text; the key is receipts.jsonl.key in the same folder.")
+    let deploymentNotes = workspace.deploymentNotes(manifest)
+    if !deploymentNotes.isEmpty {
+        print("")
+        for line in deploymentNotes { print(line) }
+    }
     let sandbox = workspace.xcodeSandboxNotes(manifest)
     if !sandbox.isEmpty {
         print("")
@@ -85,7 +90,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet, or in a panel when it has no window.")
         print("When the app is closed, `mcp` serves reads only. A write fails with a message to open the app.")
-        print("The same write call within 10 minutes of a success is refused as a duplicate. Change that per write with --exactly-once or --repeatable; add --strong to also ask for Touch ID or the password.")
+        print("The same write call with the same arguments within 10 minutes of a success is refused as a duplicate; a write with no arguments is repeatable. Change that per write with --exactly-once, --repeatable or --window; add --strong to also ask for Touch ID or the password.")
         for action in manifest.actions where action.effect == .write {
             for line in writeRuleLines(action) { print("  \(action.name) \(line)") }
         }
@@ -135,6 +140,8 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
     if action.strong == true { lines.append("strong: asks for Touch ID or the password after the prompt") }
     switch action.repeats {
     case .exactlyOnce?: lines.append("repeats: exactly once, the same arguments never run twice")
+    case .repeatable? where action.repeatsInferred == true:
+        lines.append("repeats: repeatable, every approved call runs. It takes no arguments, so the same call twice is normal; --window refuses a repeat for 10 minutes")
     case .repeatable?: lines.append("repeats: repeatable, every approved call runs")
     case nil: break
     }
@@ -160,9 +167,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
     let options = parse(arguments, flags: ["--read", "--write", "--dry-run", "--force", "--check", "--no-check",
                                            "--preview", "--no-preview", "--strong", "--no-strong", "--exactly-once",
                                            "--repeatable", "--window", "--marked", "--show-changes", "--no-show-changes", "--accept-effect", "--diff",
-                                           "--read-context", "--no-read-context", "--all", "--yes", "--keep-catalog"],
+                                           "--read-context", "--no-read-context", "--needs-app", "--no-needs-app", "--all", "--yes", "--keep-catalog"],
                         values: ["--name", "--description", "--describe", "--target", "--scheme", "--configuration", "--project", "--ergon-path", "--ergon-url", "--ergon-from",
-                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt"])
+                                 "--ergon-branch", "--example", "--expect", "--limit", "--receiver", "--context", "--about", "--prompt", "--call-limits"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         switch command {
@@ -197,8 +204,10 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 readContext: toggle("--read-context", "--no-read-context"))
             request.scheme = options.values["--scheme"]
             request.configuration = options.values["--configuration"]
+            request.needsApp = toggle("--needs-app", "--no-needs-app")
             request.acceptEffect = options.flags.contains("--accept-effect")
             request.about = options.values["--about"]
+            request.callLimits = options.values["--call-limits"]
             request.prompt = options.values["--prompt"]
             let (manifest, proposed) = try workspace.addReporting(request)
             if let proposed {
@@ -208,6 +217,17 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 print("             It is stored in ergon.json; your source is not changed. To write your own:")
                 print("             ergon add \(ReportRenderer.shellQuoted(request.candidateID)) \(effect == .write ? "--write" : "--read") --describe \"...\"")
                 print("")
+            }
+            if let added = manifest.actions.first(where: { $0.id == request.candidateID }) {
+                // One line, because it is about where the tool runs.
+                if added.needsRunningApp {
+                    print("\(added.name) is served by the running \(manifest.app) app only. "
+                        + "While \(manifest.app) is closed the call fails with app_not_running and nothing runs.")
+                } else if request.needsApp == nil,
+                    let object = try? workspace.scan(manifest).candidates.first(where: { $0.id == added.id }).flatMap(Workspace.appOwnedObject) {
+                    print("\(added.name) runs on \(object). While \(manifest.app) is closed, `\(manifest.app) mcp` answers from an object of its own. "
+                        + "If \(object) holds what the running app has in memory, add it again with --needs-app.")
+                }
             }
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
@@ -223,11 +243,15 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
         case "generate":
             guard var manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Start with `ergon add`.") }
             if let about = options.values["--about"] { manifest.about = try Workspace.aboutText(about) }
+            if let limits = options.values["--call-limits"] {
+                manifest.callLimits = try Workspace.callLimits(limits, existing: manifest.callLimits)
+            }
             _ = try applyPlan(workspace, manifest, options: options)
         case "list":
             guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root).") }
             if manifest.actions.isEmpty { print("No tools selected.") }
             if let about = manifest.about { print("about: \(about)") }
+            if manifest.callLimits != nil { print("call limits: \(ErgonManifest.CallLimits.described(manifest.callLimits))") }
             for action in manifest.actions {
                 print("\(action.name)\t\(action.effect.rawValue)\t\(action.id)\n\t\(action.description)")
                 for (input, limit) in (action.limits ?? [:]).sorted(by: { $0.key < $1.key }) {
@@ -239,6 +263,9 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                 if let receiver = action.receiver { print("\treceiver: \(receiver.rawValue)") }
                 if let context = action.context { print("\tcontext: \(context.rawValue)") }
                 if action.showChanges == true { print("\tpreview: shows what would change") }
+                if action.needsRunningApp {
+                    print("\tneeds the running app: with \(manifest.app) closed the call fails with app_not_running and nothing runs")
+                }
                 if action.readContext == true { print("\tread: \(action.name)Context returns what it is pinned to") }
                 for line in writeRuleLines(action) { print("\t" + line) }
                 if let accepted = action.acceptedEffects, action.effect == .read {

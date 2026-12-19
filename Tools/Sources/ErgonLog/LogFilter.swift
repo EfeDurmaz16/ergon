@@ -4,6 +4,8 @@ import Foundation
 public struct LogFilter: Sendable, Equatable {
     /// The client's own name, compared without case. `-` means calls that gave no name.
     public var client: String?
+    /// A correlation id, exact.
+    public var correlation: String?
     /// Tool names, exact. Empty means every tool.
     public var tools: Set<String>
     /// Empty means every result.
@@ -16,9 +18,10 @@ public struct LogFilter: Sendable, Equatable {
 
     public init(
         client: String? = nil, tools: Set<String> = [], results: Set<LogEntry.Result> = [], kind: LogEntry.Kind? = nil,
-        since: Date? = nil, until: Date? = nil
+        since: Date? = nil, until: Date? = nil, correlation: String? = nil
     ) {
         self.client = client
+        self.correlation = correlation
         self.tools = tools
         self.results = results
         self.kind = kind
@@ -36,6 +39,7 @@ public struct LogFilter: Sendable, Equatable {
                 return false
             }
         }
+        if let correlation, entry.correlation != correlation { return false }
         if !tools.isEmpty, !tools.contains(entry.tool) { return false }
         if !results.isEmpty, !results.contains(entry.result) { return false }
         if let kind, entry.kind != kind { return false }

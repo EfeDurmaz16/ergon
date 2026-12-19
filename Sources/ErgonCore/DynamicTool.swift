@@ -11,6 +11,7 @@ import Foundation
 /// Effect is declared, not inferred, and it decides everything downstream:
 /// whether the call runs during generation, stops to ask, or offers an undo.
 public struct DynamicTool: Sendable {
+    /// What a tool does to the world. It is declared, never guessed.
     public enum Effect: Sendable, Equatable {
         /// No side effects. Runs during generation.
         case read
@@ -21,9 +22,12 @@ public struct DynamicTool: Sendable {
         case reversible
     }
 
+    /// The tool name a client calls.
     public let name: String
     public let description: String
+    /// The fields of the arguments object, in order.
     public let arguments: [SchemaProperty]
+    /// Whether it only reads, or changes something.
     public let effect: Effect
 
     /// The schema of a typed Swift action's result, if known.
@@ -55,8 +59,13 @@ public struct DynamicTool: Sendable {
         case deviceOwner
     }
 
+    /// When a write with the same arguments counts as a repeat. Ten minutes unless set.
     public private(set) var duplicates: DuplicatePolicy = .within(DuplicatePolicy.defaultWindow)
+    /// How a write is approved. The host's prompt unless set.
     public private(set) var approval: ApprovalPolicy = .prompt
+    /// The tool answers from what the running app holds, so it never runs in the `mcp` process.
+    /// See ``runningAppOnly()``.
+    public private(set) var needsRunningApp = false
 
     package struct Call: Sendable {
         package let preview: @Sendable () -> ActionPreview
@@ -141,6 +150,7 @@ public struct DynamicTool: Sendable {
         hooks = tool.hooks
         duplicates = tool.duplicates
         approval = tool.approval
+        needsRunningApp = tool.needsRunningApp
     }
 
     /// The same tool, recording that its binding asks the app for `name`, such as
@@ -172,6 +182,16 @@ public struct DynamicTool: Sendable {
     public func duplicates(within seconds: TimeInterval) -> DynamicTool {
         var copy = self
         copy.duplicates = .within(max(0, seconds))
+        return copy
+    }
+
+    /// The same tool, served only by the running app. Use it for a tool that reads or changes
+    /// what the app holds in memory: an open document, the app delegate, a shared object. While
+    /// the app is closed the `mcp` process would build a second copy of that state and answer
+    /// from it, so there the call fails with `app_not_running` and none of the tool's code runs.
+    public func runningAppOnly() -> DynamicTool {
+        var copy = self
+        copy.needsRunningApp = true
         return copy
     }
 
@@ -223,8 +243,10 @@ public struct DynamicTool: Sendable {
 /// Thrown by an input check to refuse a call. `reason` becomes the tool error the client sees,
 /// so write it as one plain sentence that says what to change, without private data.
 public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible {
+    /// One plain sentence that says what to change. The client sees it.
     public let reason: String
 
+    /// A refusal with this sentence.
     public init(_ reason: String) {
         self.reason = reason
     }
@@ -235,12 +257,23 @@ public struct InputRejected: Error, Sendable, Equatable, CustomStringConvertible
 /// An app conformance a generated binding asks for: a check that runs before the app's code, a
 /// preview that writes the approval prompt, or a receiver that finds the object to act on.
 public struct AppHook: Sendable, Equatable {
-    public enum Kind: String, Sendable { case check, preview, receiver }
+    /// The three things an app can supply for a tool.
+    public enum Kind: String, Sendable {
+        /// Checks the arguments and may refuse the call.
+        case check
+        /// Writes what the approval prompt shows.
+        case preview
+        /// Finds the object the action runs on.
+        case receiver
+    }
+    /// What the hook does.
     public let kind: Kind
     /// The protocol name, such as `ErgonCheckLogTime`.
     public let name: String
+    /// Whether the app has a type that conforms to the protocol. A hook that was not found does nothing.
     public let found: Bool
 
+    /// A hook record. Generated code makes these.
     public init(kind: Kind, name: String, found: Bool) {
         self.kind = kind
         self.name = name

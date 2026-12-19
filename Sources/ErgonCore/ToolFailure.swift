@@ -9,9 +9,13 @@ import os
 /// Everything else stays as it was and reaches the client as "Tool call failed." with the code
 /// `tool_failed`, so an app's internal error text is not sent by accident.
 public struct ToolFailure: ToolRefusal, Equatable {
+    /// A short stable word for programs, in lower case with underscores, such as `project_not_found`.
     public let code: String
+    /// One sentence for the client to show. It must not name paths or other private details.
     public let reason: String
 
+    /// A failure with your own code and sentence. Throw it from an action to tell the client
+    /// exactly this.
     public init(code: String, reason: String) {
         self.code = code
         self.reason = reason
@@ -59,7 +63,7 @@ public struct ToolFailure: ToolRefusal, Equatable {
     private static let descriptionsSwitch = OSAllocatedUnfairLock(initialState: true)
 
     /// The code of an error nothing more is known about, the same one the server uses.
-    public static let fallbackCode = "tool_failed"
+    static let fallbackCode = "tool_failed"
 
     /// Codes the runtime gives its own meaning to. An app's case with the same name gets `app_` in front.
     static let reserved: Set<String> = [

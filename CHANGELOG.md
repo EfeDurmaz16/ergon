@@ -6,6 +6,25 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 First version meant for outside developers. Not tagged yet.
 
+### Privacy
+
+- [docs/privacy.md](docs/privacy.md) lists every file Ergon writes and every case where data leaves the Mac, each tied to a test. A source scan fails the build if network code appears in what ships inside an app or in the `ergon` tool.
+- `AnthropicBackend` keeps tool results on the device by default. `sharing: .ask` adds a consent step for each result and `.always` sends them. This changes the default: an app that relied on results reaching the remote model passes `.always`.
+- A `ServiceDescriptor` read from JSON must use HTTPS (plain HTTP only to this Mac), and gets a stored secret only for a host the credential store lists for it: `InMemoryCredentials(_:hosts:)`, `KeychainCredentials(service:hosts:)`. The name `anthropic-api-key` is only ever sent to api.anthropic.com.
+
+### Fixes found on real apps
+
+- An app that uses the generated entry can set its own call limits: `ergon add` and `ergon generate` take `--call-limits reads=N/M,writes=N/M`, ergon.json records `callLimits`, every generated server call passes them, and `ergon doctor` shows the numbers in effect. `serveIfRequested` and `serveOverSocket` take `limits:`. Generated `ErgonActions` gains `setAIPaused(_:)` and `isAIPaused` for the app's own pause control.
+- An approval nobody answered is recorded and shown as expired, not as denied. The person finds a small panel saying which request expired and that nothing ran, in English and Turkish; the receipt is a denial with the marker `ergon:expired` (`Receipt.isExpired`), so older readers still read it; `ergon log` shows `expired` and counts it apart from denials. Nothing runs without approval, as before.
+- Generated code has a test seam for approvals: `ErgonActions.confirmWriteForTesting` and `startLiveForTesting()`, compiled only under `DEBUG`. A release build of the fixture is checked to hold no trace of them. Run `ergon generate` to get it.
+- A write that fails says how far it got: `dev.ergon/error.stage` is `refused`, `not_run` or `ran`, and the text of a write whose own code threw reads "Approved and run in <App>, but it failed: ..." instead of "Approved, but not run". The error's sentence still follows the `ToolFailure` rules; an error with only a `description` is not sent.
+- A menu bar or agent app with no window gets the approval prompt as a panel made for that case: it comes to the space the person is on, also over a full screen app, takes the keyboard without the app having to activate, is titled with the app's name, and hands the keyboard back to the app the person was in once answered. The prompt names the app by its display name, not its executable.
+- A write with no arguments, such as "move the front window left", is repeatable by default: `ergon add` records it and says so, and `--window` or `--exactly-once` changes it. The 10 minute duplicate rule stays for writes with arguments, and its refusal now names `--repeatable`. Every write still asks for approval.
+- `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
+- `<App> mcp` runs the main run loop on the main thread, so a main actor tool body that touches AppKit no longer crashes.
+- A receipt log has one writer across processes: a second process that opens the same file is refused instead of writing over the first one's lines.
+- `ergon log --export` writes a file only the user can read, and `ergon log` ignores a link, pipe or folder named like a log.
+
 ### The `ergon` CLI (`Tools/`)
 
 - `ergon scan` reads Swift sources only and lists functions, methods, computed properties and App Intents that can become MCP tools, with JSON types, the receiver to call, effect hints, the reason a candidate cannot be bound, and the exact id for `add`.
@@ -34,6 +53,10 @@ First version meant for outside developers. Not tagged yet.
 - A live write that leaves an undo step gets a readable name in the Edit menu when the app gave it none, and the approval prompt says whether the write can be undone. `DynamicTool.registersUndo(as:on:)` does it for handwritten tools.
 - `--read-context` adds a read of what a pinned write would act on: a bounded excerpt and a `context` value. A write that is passed a stale value is refused with `context_changed` before anyone is asked.
 - A SwiftData `@Model` class or an `NSManagedObject` subclass binds with `--receiver hook`. The write is pinned to the record the hook returned, so another row selected at approval means nothing is written.
+- `ergon menus` lists the commands of the main menu that a storyboard, a xib or SwiftUI `Commands` declare. `ergon add "menu:Text > Lines > Sort" --write` exposes one by its titles, and `--receiver menu` exposes an `@IBAction` as the menu command it is. The call is refused with `command_unavailable`, before anyone is asked, while the menu item is disabled, and the action gets the real menu item as its sender.
+- An action bound with `--receiver current` or `--receiver hook` that a menu item can also send is refused while the app would show that item disabled.
+- `ergon add --needs-app` marks a tool that answers from what the running app holds in memory. The running app serves it, also in a project with reads only, and with the app closed the call fails with `app_not_running` instead of running on a second copy of the state in the `mcp` process. Tools with a live receiver are marked without the flag. In code: `.runningAppOnly()`; in `tools/list`: `_meta["dev.ergon/needsApp"]`.
+- A member of the app delegate binds with `--receiver current` and runs on `NSApp.delegate`. Before, the only way in was a new delegate for every call.
 - Fixed: a write on a newly opened document could be refused as a duplicate of the same write on a document that was closed before it, because the new object was allocated at the old one's address.
 - Fixed: a write pinned to table rows could be refused right after the table reloaded, with nothing changed by the user.
 - `ErgonLiveObject.replace(_:in:with:)` changes text from code the way AppKit expects. `insertText` is typing, so the user's automatic substitutions rewrite it after the approval.

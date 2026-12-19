@@ -14,6 +14,10 @@ This page is for someone who uses a Mac app that was built with Ergon. It says w
 
 An app may show a short note the first time you open it after it gained this feature. It says that AI apps can work with the app, that nothing is connected until you add the app to an AI app, and that anything that changes your data asks you first. It appears once. Everything it mentions can be changed later in the app's settings.
 
+## On macOS 13
+
+The settings pane described below needs macOS 14. On macOS 13 the app shows a short note in its place. AI apps can still reach the app only if you added it to them, a change still asks you first, and you turn it off by removing the app from the AI app.
+
 ## Where to look
 
 Open your app's settings and find the AI access pane.

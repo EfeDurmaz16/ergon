@@ -25,6 +25,9 @@ struct MirrorReceipt: Codable {
         case denied
     }
 
+    /// The store's marker for a request nobody answered in time (`Receipt.expiredReason`).
+    static let expiredReason = "ergon:expired"
+
     let id: UUID
     let timestamp: Date
     let intent: String
@@ -36,8 +39,31 @@ struct MirrorReceipt: Codable {
     let latencyMS: Int
     /// The calling client's own name for itself. Left out of the line when absent.
     let client: String?
+    /// The client's id for one turn, with the seal that ties it to `id`. Not part of `hash`.
+    let correlation: Correlation?
     let prevHash: String
     let hash: String
+
+    struct Correlation: Codable, Equatable {
+        let id: String
+        let seal: String
+
+        /// Same derivation as `Receipt.Correlation.receiptID` in ErgonCore.
+        static func receiptID(id: String, seal: String) -> UUID {
+            var bytes = Array(SHA256.hash(data: Data("dev.ergon/correlation/v1\n\(id)\n\(seal)".utf8)).prefix(16))
+            bytes[6] = (bytes[6] & 0x0F) | 0x80
+            bytes[8] = (bytes[8] & 0x3F) | 0x80
+            return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                               bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+        }
+    }
+
+    /// Same rule as `Receipt.correlationIntact`: the correlation determines `id`, and an id
+    /// made from one (version 8) never comes without it.
+    var correlationIntact: Bool {
+        guard let correlation else { return id.uuid.6 >> 4 != 8 }
+        return id == Correlation.receiptID(id: correlation.id, seal: correlation.seal)
+    }
 
     struct Body: Codable {
         let id: UUID
@@ -60,7 +86,8 @@ struct MirrorReceipt: Codable {
              client: client, prevHash: prevHash)
     }
 
-    init(body: Body) {
+    init(body: Body, correlation: Correlation? = nil) {
+        self.correlation = correlation
         id = body.id
         timestamp = body.timestamp
         intent = body.intent

@@ -116,6 +116,8 @@ public enum ReceiptLogReader {
             if let receipt = try? MirrorReceipt.decoder.decode(MirrorReceipt.self, from: data[offset..<newline]) {
                 if receipt.hash != MirrorReceipt.computeHash(of: receipt.body) {
                     reason = "it was edited, its hash does not match its contents"
+                } else if !receipt.correlationIntact {
+                    reason = "it was edited, its correlation id does not match its receipt id"
                 } else if receipt.prevHash != expectedPrev {
                     reason = line == 1 ? "it does not start the chain" : "it does not link to line \(line - 1)"
                 } else {
@@ -149,9 +151,10 @@ public enum ReceiptLogReader {
             guard name == "receipts.jsonl" || (name.hasPrefix("receipts-") && name.hasSuffix(".jsonl")) else {
                 return false
             }
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: directory.appending(path: name).path, isDirectory: &isDirectory)
-                && !isDirectory.boolValue
+            // Not followed: a link, a pipe or a folder under a log's name is not a log. The app
+            // writes this folder, and the store ignores the same things.
+            var info = stat()
+            return lstat(directory.appending(path: name).path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
         }
         return logs
             .sorted { lhs, rhs in

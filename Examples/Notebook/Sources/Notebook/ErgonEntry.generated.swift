@@ -1,4 +1,5 @@
-// ergon:generated sha256:f573091920654213a3ce9df2178a084697591d62814e839c23fff1d2293d12f7. Do not edit; run `ergon generate`.
+// ergon:generated sha256:f42f7e242bde4a5bd13374d2af139a7ee709a0ddfcb13fe315f60ec3afc122b8. Do not edit; run `ergon generate`.
+// swiftlint:disable all
 import ErgonMCP
 #if canImport(AppKit)
 import AppKit  // an AppDelegate's main() comes from AppKit
@@ -12,7 +13,7 @@ enum ErgonEntry {
         MCPServer.serveIfRequested(
             name: "Notebook", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,
             liveSocket: "Notebook", whenAppIsClosed: .readsOnly,
-            prepare: ErgonActions.prepare)
+            prepare: { try await ErgonActions.prepare() })
         ErgonActions.serveLiveAfterLaunch()
         NotebookApp.main()
     }

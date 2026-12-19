@@ -82,6 +82,9 @@ enum SelfTest {
         } catch {
             return check("server starts", false, "\(error)")
         }
+        // The scenarios call faster than any client would. The call limit has its own tests.
+        server.limits.reads = nil
+        server.limits.writes = nil
         _ = await server.handle(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"self-test","version":"1"}}}"#)
         _ = await server.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
 

@@ -8,27 +8,37 @@ import Foundation
 /// integer/float distinction here only creates two ways to be wrong about the
 /// same value.
 public indirect enum JSONValue: Sendable, Equatable {
+    /// A string.
     case string(String)
+    /// A number. Whole numbers are kept as doubles too.
     case number(Double)
+    /// `true` or `false`.
     case bool(Bool)
+    /// An array.
     case array([JSONValue])
+    /// An object. The order of its keys is not kept.
     case object([String: JSONValue])
+    /// JSON `null`.
     case null
 
+    /// The string, or nil when this is not a string.
     public var stringValue: String? {
         if case .string(let value) = self { return value }
         return nil
     }
 
+    /// The number, or nil when this is not a number.
     public var doubleValue: Double? {
         if case .number(let value) = self { return value }
         return nil
     }
 
+    /// The number with its fraction dropped, or nil when this is not a number or does not fit.
     public var intValue: Int? {
         doubleValue.flatMap { Int(exactly: $0.rounded(.towardZero)) }
     }
 
+    /// The boolean, or nil when this is not a boolean.
     public var boolValue: Bool? {
         if case .bool(let value) = self { return value }
         return nil
@@ -69,6 +79,7 @@ public indirect enum JSONValue: Sendable, Equatable {
         }
     }
 
+    /// The value as JSON text with sorted keys, so equal values give equal text.
     public var jsonString: String {
         guard let data = try? JSONSerialization.data(withJSONObject: foundationValue,
                                                      options: [.sortedKeys, .fragmentsAllowed]),
@@ -83,12 +94,15 @@ public indirect enum JSONValue: Sendable, Equatable {
 /// optionals because the values came from a model: a missing or mistyped
 /// field is an ordinary Tuesday, not an exceptional condition.
 public struct ToolArguments: Sendable, Equatable {
+    /// The arguments by name.
     public let fields: [String: JSONValue]
 
+    /// Arguments from values you already have.
     public init(_ fields: [String: JSONValue]) {
         self.fields = fields
     }
 
+    /// Arguments from JSON text. Text that is not a JSON object gives no arguments.
     public init(jsonString: String) {
         if case .object(let fields)? = JSONValue(jsonString: jsonString) {
             self.fields = fields
@@ -97,12 +111,18 @@ public struct ToolArguments: Sendable, Equatable {
         }
     }
 
+    /// The argument of that name, or nil when it was not sent.
     public subscript(key: String) -> JSONValue? { fields[key] }
+    /// The argument as a string, or nil when it is missing or not a string.
     public func string(_ key: String) -> String? { fields[key]?.stringValue }
+    /// The argument as a number, or nil when it is missing or not a number.
     public func number(_ key: String) -> Double? { fields[key]?.doubleValue }
+    /// The argument as a whole number, or nil when it is missing or not a number.
     public func integer(_ key: String) -> Int? { fields[key]?.intValue }
+    /// The argument as a boolean, or nil when it is missing or not a boolean.
     public func bool(_ key: String) -> Bool? { fields[key]?.boolValue }
 
+    /// All arguments as JSON text with sorted keys.
     public var jsonString: String { JSONValue.object(fields).jsonString }
 }
 
@@ -119,10 +139,15 @@ public indirect enum ErgonSchema: Sendable, Equatable {
     /// A string in one fixed format, such as an ISO 8601 date. Published as the JSON Schema
     /// `format` keyword and checked with the same parser that decodes the value.
     case formatted(StringFormat)
+    /// A number, within the bounds that are set.
     case number(minimum: Double?, maximum: Double?)
+    /// A whole number, within the bounds that are set.
     case integer(minimum: Int?, maximum: Int?)
+    /// `true` or `false`.
     case boolean
+    /// A list whose elements all have this schema.
     case array(of: ErgonSchema)
+    /// An object with these named fields.
     case object(name: String, properties: [SchemaProperty])
 }
 
@@ -134,6 +159,7 @@ public enum StringFormat: String, Sendable, Equatable, CaseIterable {
     /// A URL with a scheme, such as `https://example.com/a`, or an absolute file path such as
     /// `/Users/me/a.txt`, which is read as a file URL.
     case uriReference = "uri-reference"
+    /// A UUID, such as `8E2B1C4A-0D7F-4B6E-9A3C-5F1D2E7B8C90`.
     case uuid
 
     /// Whether `text` is a value of this format.
@@ -193,17 +219,22 @@ public enum ActionValue {
     }
 }
 
+/// One named field of a tool's arguments or of an object result.
 public struct SchemaProperty: Sendable, Equatable {
+    /// The field name, as the client sends it.
     public let name: String
     /// Written for the model, not for a developer: this is the only place the
     /// model learns what to put in the field.
     public let description: String
+    /// What kind of value the field holds.
     public let schema: ErgonSchema
+    /// Whether the client may leave the field out.
     public let isOptional: Bool
     /// Bounds a client must stay within. Advertised in the JSON Schema and enforced before the
     /// action runs, from that same document.
     public let limits: InputLimits
 
+    /// A field. It is required and has no limits unless you say otherwise.
     public init(
         name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none
     ) {
@@ -228,13 +259,20 @@ public struct SchemaProperty: Sendable, Equatable {
 /// so the action is refused at registration instead of publishing a bound nobody enforces.
 /// String lengths count Unicode scalars, as JSON Schema does.
 public struct InputLimits: Sendable, Equatable {
+    /// The smallest number allowed.
     public var minimum: Double?
+    /// The largest number allowed.
     public var maximum: Double?
+    /// The shortest string allowed.
     public var minLength: Int?
+    /// The longest string allowed.
     public var maxLength: Int?
+    /// The most elements a list may have.
     public var maxItems: Int?
+    /// The only strings allowed.
     public var allowed: [String]?
 
+    /// Limits with the bounds you name. Anything left out is not limited.
     public init(
         minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil,
         maxItems: Int? = nil, allowed: [String]? = nil
@@ -247,8 +285,10 @@ public struct InputLimits: Sendable, Equatable {
         self.allowed = allowed
     }
 
+    /// No limit at all.
     public static let none = InputLimits()
 
+    /// Whether nothing is limited.
     public var isEmpty: Bool { self == .none }
 }
 

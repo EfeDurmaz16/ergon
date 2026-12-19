@@ -17,7 +17,7 @@ import Testing
     private static let userFacing = [
         "ErgonMCP/WriteAlert.swift", "ErgonCore/ContextChanges.swift", "ErgonAccess/ErgonAccessView.swift",
         "ErgonAccess/AccessModel.swift", "ErgonAccess/Activity.swift", "ErgonAccess/CatalogAccess.swift",
-        "ErgonAccess/ClientConfig.swift", "ErgonAccess/ErgonFirstRun.swift",
+        "ErgonAccess/ClientConfig.swift", "ErgonAccess/ErgonFirstRun.swift", "ErgonAccess/ErgonAccessPane.swift",
     ]
 
     /// Literals in those files that are not shown as prose: names of products and files, and identifiers.
@@ -125,6 +125,7 @@ import Testing
         #expect(bare == [])
     }
 
+    @available(macOS 14, *)
     @Test func turkishIsLoadedAndUsedWhenChosenAndEnglishOtherwise() {
         #expect(ErgonLocalization.isLoaded)
         let item = ActivityItem(id: UUID(), time: Date(), tool: "logWork", isWrite: true, result: .approved, client: "Codex")

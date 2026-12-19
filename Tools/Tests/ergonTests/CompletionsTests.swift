@@ -51,7 +51,7 @@ struct CompletionsTests {
         func flag(_ command: String, _ name: String) throws -> CompletionSpec.Flag {
             try #require(spec.commands.first { $0.name == command }?.flags.first { $0.name == name })
         }
-        #expect(try flag("add", "--receiver").choices == ["current", "hook", "none"])
+        #expect(try flag("add", "--receiver").choices == ["current", "hook", "menu", "none"])
         #expect(try flag("init", "--context").choices == ["selection", "none"])
         #expect(try flag("doctor", "--project").path)
         #expect(try flag("doctor", "--json") == CompletionSpec.Flag(name: "--json"))
@@ -59,7 +59,7 @@ struct CompletionsTests {
         // `--example` is a switch for init and takes JSON for add.
         #expect(try !flag("init", "--example").takesValue && flag("add", "--example").takesValue)
         #expect(spec.commands.first { $0.name == "connect" }?.words == ["codex", "claude-desktop", "claude-code", "cursor", "all"])
-        #expect(spec.commands.first { $0.name == "catalog" }?.subcommands == ["list", "status", "doctor", "register", "allow", "deny", "pause", "resume", "mcp"])
+        #expect(spec.commands.first { $0.name == "catalog" }?.subcommands == ["list", "status", "doctor", "register", "allow", "accept", "deny", "pause", "resume", "expose", "mcp"])
         #expect(spec.commands.first { $0.name == "completions" }?.words == ["zsh", "bash", "fish"])
     }
 
@@ -95,7 +95,7 @@ struct CompletionsTests {
         }
         #expect(try complete(["ergon", "do"]) == ["doctor"])
         #expect(try complete(["ergon", "doctor", "--re"]) == ["--report"])
-        #expect(try complete(["ergon", "add", "x", "--receiver", ""]) == ["current", "hook", "none"])
+        #expect(try complete(["ergon", "add", "x", "--receiver", ""]) == ["current", "hook", "menu", "none"])
         #expect(try complete(["ergon", "connect", "cl"]) == ["claude-desktop", "claude-code"])
         #expect(try complete(["ergon", "catalog", "al"]) == ["allow"])
     }

@@ -106,6 +106,7 @@ struct Fixture {
 }
 
 private let goldenActions = """
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 
@@ -149,6 +150,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Timesheet is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Timesheet") }
+
+    /// Pauses or resumes AI access to Timesheet. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }
 }
 
 /// Optional app setup for `Timesheet mcp`, such as loading a store the actions read. Conform in your own file:
@@ -179,7 +187,7 @@ struct GeneratorTests {
         let entry = try #require(fixture.read("Sources/Timesheet/ErgonEntry.generated.swift"))
         #expect(entry.contains("@main\nenum ErgonEntry"))
         #expect(entry.contains("TimesheetApp.main()"))
-        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,\n            prepare: ErgonActions.prepare)"))
+        #expect(entry.contains("name: \"Timesheet\", actions: ErgonActions.all, reads: ErgonActions.reads, writes: ErgonActions.writes,\n            prepare: { try await ErgonActions.prepare() })"))
 
         // The only edit to the developer's app file is the @main line.
         #expect(fixture.read("Sources/Timesheet/App.swift") == appSwift.replacingOccurrences(of: "@main\n", with: ""))

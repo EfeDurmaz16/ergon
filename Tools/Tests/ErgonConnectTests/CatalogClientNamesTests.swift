@@ -49,5 +49,10 @@ struct CatalogClientNamesTests {
         let entry = ServerEntry.catalog(ergon: "/usr/local/bin/ergon")
         #expect(entry.isCatalog)
         #expect(entry.args == ["catalog", "mcp"])
+        // A user may add the exposure flag to the entry; it is still the catalog.
+        for flag in ["--lazy", "--eager"] {
+            #expect(ServerEntry(name: "ergon", command: "/usr/local/bin/ergon", args: ["catalog", "mcp", flag]).isCatalog)
+        }
+        #expect(!ServerEntry(name: "ergon", command: "/usr/local/bin/ergon", args: ["catalog", "mcp", "--other"]).isCatalog)
     }
 }

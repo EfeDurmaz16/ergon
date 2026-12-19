@@ -23,11 +23,14 @@ public enum LogRenderer {
         } else {
             // Logs written before clients were recorded keep the table they always had.
             let named = shown.contains { $0.client != nil }
+            // Likewise the turn column appears only when a shown call carries a correlation id.
+            let correlated = shown.contains { $0.correlation != nil }
             let rows = shown.map { entry in
                 [formatter.string(from: entry.time), printable(entry.tool)] + (named ? [entry.client.map(printable) ?? "-"] : [])
+                    + (correlated ? [entry.correlation.map(printable) ?? "-"] : [])
                     + [entry.kind.rawValue, entry.result.label, latency(entry)]
             }
-            let header = ["TIME", "TOOL"] + (named ? ["CLIENT"] : []) + ["KIND", "RESULT", "LATENCY"]
+            let header = ["TIME", "TOOL"] + (named ? ["CLIENT"] : []) + (correlated ? ["TURN"] : []) + ["KIND", "RESULT", "LATENCY"]
             let widths = header.indices.map { column in
                 ([header] + rows).map { $0[column].count }.max() ?? 0
             }
@@ -85,6 +88,8 @@ public enum LogRenderer {
         var parts = [count(entries.count, "call", "calls") + who]
         parts.append(changed == 0 ? "nothing changed" : count(changed, "change made", "changes made"))
         if denied > 0 { parts.append("\(denied) denied") }
+        let expired = entries.filter { $0.result == .expired }.count
+        if expired > 0 { parts.append("\(expired) expired unanswered") }
         return parts.joined(separator: ", ") + ". Last call " + formatter.string(from: last.time) + "."
     }
 
@@ -96,7 +101,7 @@ public enum LogRenderer {
     /// Nothing ran for a denied, refused or interrupted call, so a latency would mislead.
     private static func latency(_ entry: LogEntry) -> String {
         switch entry.result {
-        case .denied, .notRun, .interrupted: "-"
+        case .denied, .expired, .notRun, .interrupted: "-"
         case .ran, .approved, .failed, .undone: "\(entry.latencyMS) ms"
         }
     }

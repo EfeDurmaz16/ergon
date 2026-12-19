@@ -84,6 +84,32 @@ The catalog also sends `notifications/resources/list_changed` at the same moment
 
 Codex 0.172 re-lists only with `features.mcp_tool_list_changed = true` in its config. Codex marks that setting as under development, and it is off by default. Without it, a new Codex session sees the change ([details](local-catalog.md#codex-and-toolslist_changed)).
 
+## Protocol revisions
+
+The catalog answers MCP 2026-07-28 per request (`server/discover`, `subscriptions/listen`, no handshake) and 2025-11-25 after `initialize`. On 2026-07-28, name your client in `_meta["io.modelcontextprotocol/clientInfo"].name` on every request: grants are per client name, and a request without it sees only what is allowed for every client. Details: [the local catalog](local-catalog.md#mcp-revisions).
+
+## Lazy exposure
+
+If the user turned on lazy mode (`ergon catalog expose lazy`, or `ergon catalog mcp --lazy`), `tools/list` holds `ergon_apps`, `ergon_search` and `ergon_activate` until you activate apps. Search with what the user wants to do, then either call `ergon_activate {"apps": [...]}` and list again after `notifications/tools/list_changed`, or call a returned tool by name: a granted tool runs whether or not its app is active. On 2026-07-28 the list never grows; `ergon_activate` returns the tools with their schemas in `descriptors` instead. `ergon_activate` with an app you may not use returns `isError` with `unknown_app`. Details: [the local catalog](local-catalog.md#lazy-exposure).
+
+## Cross-app turns
+
+A turn that reads from one app and writes to another is two plain calls. Send the same `_meta["dev.ergon/correlationId"]` on both, so both apps' receipts can be matched:
+
+```json
+{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"notes__findNote","arguments":{"title":"groceries"},
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58"}}}
+{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"tasks__addTask","arguments":{"text":"Buy milk"},
+  "_meta":{"dev.ergon/correlationId":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58","dev.ergon/idempotencyKey":"7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58-1"}}}
+```
+
+- Each write is approved by the app that runs it, as always. The id grants nothing: a read does not make a later write approved, and a denied write in one app does not undo a read in another.
+- There is no cross-app transaction. If the second app denies or fails, the first call has already happened; tell the user what ran.
+- The id is your label, not a secret and not proof of anything: any client can send any id, the app does not tie it to your session, and the approval prompt does not show it. Use a fresh random one per turn, such as a UUID; it is 1 to 128 visible ASCII characters.
+- `ergon log <app> --correlation 7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58` shows the turn's calls in each app. Receipt format: [MCP](mcp.md).
+
+With the Swift client: `try await ergon.call("tasks__addTask", arguments: [...], correlationId: "7c3e5a1e-9b2d-4f60-8a41-2d9c0f6b3e58")`. Test: `CrossAppTests` in the root package.
+
 ## Per-client visibility
 
 A user can allow an app for one client only, with `ergon catalog allow <app> --client <name>`. The catalog matches the `clientInfo.name` your client sends in `initialize`. Use a stable name with a fixed prefix. Known names are `codex-mcp-client`, `claude-code`, `claude-ai`, `cursor-vscode` and `Cursor` (Cursor CLI) ([table](local-catalog.md#per-client-grants)).
@@ -97,12 +123,12 @@ A user can allow an app for one client only, with `ergon catalog allow <app> --c
 - **Speed.** The first call to an app starts its server, and a write waits for a person. Neither has a time bound you can rely on, apart from the prompt timeout, 300 s by default.
 - **Who sees the prompt.** The catalog does not know whether the user is at the Mac. A write to an unattended Mac ends in `approval_timeout`.
 - **Opening apps.** The catalog never opens an app for a read. It opens one for a write only when the user allowed it with `--launch`.
-- **Other `_meta`.** Only `dev.ergon/idempotencyKey` reaches the app. Progress tokens and other `_meta` fields are dropped.
+- **Other `_meta`.** Only `dev.ergon/idempotencyKey` and `dev.ergon/correlationId` reach the app. Progress tokens and other `_meta` fields are dropped.
 - **Identity.** `clientInfo.name` is a claim, both to the catalog and in the app's prompt.
 
 ## Swift client
 
-`ErgonClient` is a library product of the root package for macOS 14 and later. It depends only on Foundation, and is a thin layer over the contract on this page. It starts `ergon catalog mcp`, speaks MCP over stdio, and turns refusals into typed errors.
+`ErgonClient` is a library product of the root package for macOS 13 and later. It depends only on Foundation, and is a thin layer over the contract on this page. It starts `ergon catalog mcp`, speaks MCP over stdio, and turns refusals into typed errors.
 
 ```swift
 import ErgonClient
@@ -136,8 +162,9 @@ public actor ErgonCatalogClient {
     /// `tools/list`, without `ergon_apps`.
     public func tools() async throws -> [ErgonTool]
     /// `tools/call`. Throws `ErgonClientError` when the call fails.
-    public func call(_ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil)
-        async throws -> ErgonResult
+    public func call(
+        _ tool: String, arguments: [String: JSONValue] = [:], idempotencyKey: String? = nil, correlationId: String? = nil
+    ) async throws -> ErgonResult
     /// `resources/list`: uri `ergon://<app-id>/<path>`, name, title, description, mimeType.
     public func resources() async throws -> [ErgonResource]
     /// `resources/read`. Throws `ErgonClientError.refused(.unknownResource, ...)` for an address you cannot reach.
@@ -162,6 +189,7 @@ public struct ErgonTool: Sendable, Equatable {
     public var outputSchema: JSONValue?
     public var effect: Effect         // .read when annotations.readOnlyHint is true, else .write
     public var writeRules: WriteRules? // _meta["dev.ergon/write"]: approval, duplicates, windowSeconds, clientKey
+    public var needsApp: Bool          // _meta["dev.ergon/needsApp"]: only the running app answers; closed means app_not_running
 }
 
 public struct ErgonResult: Sendable, Equatable {

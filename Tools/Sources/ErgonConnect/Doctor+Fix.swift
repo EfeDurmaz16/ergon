@@ -57,9 +57,12 @@ public enum DoctorFix {
                 if let folder = value(finding, after: "chmod 700 ") { add(3, finding, ["/bin/chmod", "700", folder]) }
             case "catalog_not_registered", "sandbox_catalog_register":
                 if let binary = value(finding, after: "ergon catalog register ") { add(4, finding, ["ergon", "catalog", "register", binary]) }
-            case "catalog_not_allowed", "catalog_command_changed":
+            case "catalog_not_allowed":
                 // Reads only: a grant for writes is the developer's decision, never a repair.
                 if let id = value(finding, after: "ergon catalog allow "), !id.contains(" ") { add(5, finding, ["ergon", "catalog", "allow", id]) }
+            case "catalog_command_changed":
+                // Accepts the new copy and keeps every grant as it was, so nothing is widened.
+                if let id = value(finding, after: "ergon catalog accept "), !id.contains(" ") { add(5, finding, ["ergon", "catalog", "accept", id]) }
             case "client_entry_missing", "client_entry_broken", "client_entry_other_build":
                 if let fix = finding.fix, fix.hasPrefix("ergon connect ") {
                     // Only the per-app entry is about this project; the catalog entry takes no project.

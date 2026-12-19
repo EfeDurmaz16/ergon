@@ -209,10 +209,31 @@ public enum LogExport {
         document.signature.value = signature.base64EncodedString()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        // Made with its final mode and never over another file: the logs are private, so is a copy.
+        let bytes: Data
         do {
-            try encoder.encode(document).write(to: destination, options: [.withoutOverwriting])
+            bytes = try encoder.encode(document)
         } catch {
             throw ExportError.cannotWrite(file: destination.path, reason: error.localizedDescription)
+        }
+        let fd = open(destination.path, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else {
+            if errno == EEXIST { throw ExportError.exists(destination.path) }
+            throw ExportError.cannotWrite(file: destination.path, reason: String(cString: strerror(errno)))
+        }
+        let written = bytes.withUnsafeBytes { buffer -> Bool in
+            var offset = 0
+            while offset < buffer.count {
+                let count = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+                if count <= 0 { return false }
+                offset += count
+            }
+            return true
+        }
+        close(fd)
+        guard written else {
+            unlink(destination.path)
+            throw ExportError.cannotWrite(file: destination.path, reason: "the disk did not take the whole file")
         }
         let print = fingerprint(key.publicKey.rawRepresentation)
         let receipts = statuses.reduce(0) { $0 + $1.receipts }
@@ -224,6 +245,7 @@ public enum LogExport {
         out += [
             "Signed with key \(print)",
             "The file holds the receipts as the app stored them. If the app records arguments and results, they are in it.",
+            "Only you can read it. Send it the way you would send the receipts themselves.",
             "Give the reader the fingerprint another way than with the file, so they can run:",
             "  ergon log verify \(destination.lastPathComponent) --key \"\(print)\"",
         ]

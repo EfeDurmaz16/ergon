@@ -5,6 +5,7 @@ import Observation
 /// The state behind ``ErgonAccessView``: what is exposed, which clients have the app, what
 /// happened lately, and the user's switches. Everything it shows comes from files, so two
 /// windows, or the app and its `mcp` process, never disagree for longer than one refresh.
+@available(macOS 14, *)
 @MainActor
 @Observable
 final class AccessModel {
@@ -142,6 +143,17 @@ final class AccessModel {
                 : L("%lld entries in the activity log cannot be read and are not shown.", read.skippedLines)
         }
         return nil
+    }
+
+    /// What an ending that is not plain means and what to do, for the row's tooltip and VoiceOver
+    /// hint. nil for the endings that need no explanation.
+    nonisolated static func explained(_ result: ActivityItem.Result, app: String) -> String? {
+        switch result {
+        case .read, .approved, .denied: nil
+        case .notRun: L("It was asked for and did not run: it repeated an earlier change, or %@ refused what was sent. Nothing changed.", app)
+        case .failed: L("It started and reported an error, so it should have changed nothing. If you are unsure, check in %@.", app)
+        case .interrupted: L("You approved it, and %1$@ quit before it finished. Check in %1$@ whether the change was made. It will not run again on its own.", app)
+        }
     }
 
     /// One activity row as one sentence, for VoiceOver: what, how it ended, and who asked.

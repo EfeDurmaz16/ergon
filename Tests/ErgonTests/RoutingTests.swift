@@ -1,7 +1,28 @@
 import Foundation
 import Testing
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 @testable import Ergon
 @testable import ErgonTools
+
+/// `Ergon.availability` can say ready while the system's model service fails every request.
+/// Then these tests say nothing about routing, so they are skipped with that reason.
+func modelServiceAnswers() async -> Bool {
+    #if canImport(FoundationModels)
+    if #available(macOS 26.0, iOS 26.1, *) {
+        guard case .available = SystemLanguageModel.default.availability else { return false }
+        do {
+            _ = try await LanguageModelSession().respond(to: "Reply with the word ok.")
+            return true
+        } catch {
+            print("RoutingTests skipped: the on-device model service failed: \(error)")
+            return false
+        }
+    }
+    #endif
+    return false
+}
 
 /// Routing is prompt-shaped, so it only holds if something exercises the real
 /// classifier over the real toolset menu. This caught two defects a unit test
@@ -9,7 +30,10 @@ import Testing
 /// contacts domain, and the classifier session accumulating transcript until
 /// every route died on a context overflow.
 @MainActor
-@Suite struct RoutingTests {
+@Suite(.enabled("needs the on-device model service to answer; it can be ready and still fail, as with SensitiveContentAnalysisML error 15") {
+    await modelServiceAnswers()
+})
+struct RoutingTests {
     /// Only assert domains that exist on the platform under test: alarms and
     /// device are iOS-only, so on macOS they are not in the menu at all and
     /// their intents have nowhere correct to go.

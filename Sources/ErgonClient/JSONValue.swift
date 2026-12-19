@@ -2,12 +2,19 @@ import Foundation
 
 /// A JSON value, for tool arguments, schemas and results.
 public enum JSONValue: Sendable, Equatable, Hashable, Codable {
+    /// JSON `null`.
     case null
+    /// `true` or `false`.
     case bool(Bool)
+    /// A number with no fraction that fits in 64 bits.
     case integer(Int64)
+    /// Any other number.
     case number(Double)
+    /// A string.
     case string(String)
+    /// An array.
     case array([JSONValue])
+    /// An object. The order of its keys is not kept.
     case object([String: JSONValue])
 
     public init(from decoder: Decoder) throws {
@@ -42,13 +49,17 @@ public enum JSONValue: Sendable, Equatable, Hashable, Codable {
         }
     }
 
+    /// The value for a key of an object. nil for a missing key and for a value that is not an object.
     public subscript(key: String) -> JSONValue? {
         if case .object(let fields) = self { return fields[key] }
         return nil
     }
 
+    /// The string, or nil when this is not a string.
     public var stringValue: String? { if case .string(let value) = self { value } else { nil } }
+    /// The boolean, or nil when this is not a boolean.
     public var boolValue: Bool? { if case .bool(let value) = self { value } else { nil } }
+    /// The whole number, or nil when this is not a number or has a fraction.
     public var intValue: Int? {
         switch self {
         case .integer(let value): Int(exactly: value)
@@ -56,7 +67,9 @@ public enum JSONValue: Sendable, Equatable, Hashable, Codable {
         default: nil
         }
     }
+    /// The elements, or nil when this is not an array.
     public var arrayValue: [JSONValue]? { if case .array(let value) = self { value } else { nil } }
+    /// The keys and values, or nil when this is not an object.
     public var objectValue: [String: JSONValue]? { if case .object(let value) = self { value } else { nil } }
 }
 
