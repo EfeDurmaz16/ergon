@@ -93,6 +93,15 @@ def reexported(raw: dict, module: str) -> bool:
     return "location" not in raw and precise.startswith("s:") and not precise.startswith(f"s:{len(module)}{module}")
 
 
+def projected(raw: dict) -> bool:
+    """The `$name` a property wrapper such as `@TaskLocal` adds next to `name`.
+
+    Some toolchains list it as a public symbol and some do not, so the reference leaves it out.
+    It is the wrapper itself, documented where the property is.
+    """
+    return raw["pathComponents"][-1].startswith("$")
+
+
 def load(folder: Path, module: str) -> list[Symbol]:
     """Every public symbol of a module, extensions to other modules' types included."""
     symbols: dict[tuple, Symbol] = {}
@@ -102,7 +111,7 @@ def load(folder: Path, module: str) -> list[Symbol]:
     for file in files:
         extends = file.name.split("@")[1].split(".")[0] if "@" in file.name else None
         for raw in json.loads(file.read_text(encoding="utf-8"))["symbols"]:
-            if reexported(raw, module):
+            if reexported(raw, module) or projected(raw):
                 continue
             symbol = Symbol(raw, extends)
             # Overloads share a path. The declaration tells them apart.
