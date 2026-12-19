@@ -214,6 +214,8 @@ One app tool, as `tools/list` lists it through the catalog.
   The JSON Schema of the arguments.
 - `var name: String`  
   The catalog name, `<app-id>__<tool>`. Pass this to `call`.
+- `var needsApp: Bool`  
+  `_meta["dev.ergon/needsApp"]`: only the running app answers this tool. While the app is closed a call fails with `appNotRunning`, also for a read.
 - `var outputSchema: JSONValue?`  
   The JSON Schema of the result, when the tool declares one.
 - `var toolName: String`  

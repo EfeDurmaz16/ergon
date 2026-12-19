@@ -217,6 +217,8 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   How often clients may call. Set it before serving.
 - `@MainActor var maximumWaitingWrites: Int`  
   How many writes may wait. One more is refused with `write_pending`.
+- `@discardableResult @MainActor func recordUndo(of id: UUID, failure: String? = nil) async throws -> Receipt`  
+  Record that the person took back the write with receipt `id` themselves, from the app's history or its Edit menu, after the app has done (or tried) the undo. Nobody is asked: it is the person's own action. Writes one `undone` receipt whose `undoOf` is `id`. `failure` says why the undo did not happen, or is nil when it did. Throws when `id` is not the receipt of a write that ran in this log.
 - `nonisolated static let sdkVersion: String`  
   The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
 - `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, limits: CallLimits = .standard, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  

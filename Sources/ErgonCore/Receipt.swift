@@ -221,6 +221,7 @@ public enum ReceiptUndo {
     /// Collects what the write running in this task left behind.
     public final class Recorder: Sendable {
         private let state = OSAllocatedUnfairLock<(undo: Receipt.Undo, name: String?)?>(initialState: nil)
+        /// An empty recorder: nothing recorded yet.
         public init() {}
         /// What was recorded, or nil when nothing was.
         public var value: (undo: Receipt.Undo, name: String?)? { state.withLock { $0 } }
