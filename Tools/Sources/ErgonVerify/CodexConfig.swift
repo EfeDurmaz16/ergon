@@ -40,7 +40,8 @@ public func tomlArray(_ values: [String]) -> String {
 public func renderCodexConfig(command: [String], passing extra: [String] = [], liveTemporary: String? = nil) -> String {
     let own = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
     let variables = own.filter { liveTemporary == nil || ($0 != "TMPDIR" && $0 != "ERGON_LOCAL") } + extra.sorted()
-    // ERGON_SOCKET_DIR is what an app built with it reads; TMPDIR places an older build.
+    // ERGON_SOCKET_DIR is what moves the socket folder. TMPDIR is passed as well, but on macOS 27.2
+    // NSTemporaryDirectory() did not follow it, so nothing may rely on TMPDIR to place or isolate the socket.
     let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
     let live = liveTemporary.map {
         "env = { TMPDIR = \(tomlString($0))" + (moved.map { ", ERGON_SOCKET_DIR = \(tomlString($0))" } ?? "") + " }\n"

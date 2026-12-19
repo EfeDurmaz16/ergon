@@ -1,6 +1,7 @@
 import ErgonCatalog
 import ErgonConnect
 import ErgonScan
+import ErgonVerify
 import Foundation
 import LocalAuthentication
 
@@ -56,7 +57,8 @@ func runDoctor(_ arguments: [String]) {
     }
     let project = options.values["--project"] ?? FileManager.default.currentDirectoryPath
     // Where the app puts its live socket folder: ERGON_SOCKET_DIR when a run moved it, as the app itself reads it.
-    let socketBase = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
+    // The same function `ergon verify --live` and `ergon call --live` use, so they cannot disagree.
+    let socketBase = liveSocketBase()
     func check() -> [Finding] {
         var inputs = DoctorInputs(
             project: project,
