@@ -121,6 +121,13 @@ enum ErgonActions {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
 
+    /// Whether AI access to Timesheet is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Timesheet") }
+
+    /// Pauses or resumes AI access to Timesheet. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }
+
     /// The live server, kept while the app runs.
     @MainActor private static var live: LiveSocketServer?
 
@@ -363,6 +370,38 @@ struct PolicyGeneratorTests {
         #expect(release.contains("confirmWrite: { await confirmWrite($0) })"))
         for word in ["ProcessInfo", "getenv", "CommandLine", "UserDefaults", "environment"] {
             #expect(!release.contains(word), "generated code reads \(word)")
+        }
+    }
+
+    /// An app sets its own call limits in ergon.json, and every generated server call gets them:
+    /// the `mcp` entry and the live server in the running app. Without them the code says nothing
+    /// and the standard applies.
+    @Test func callLimitsFromErgonJSONReachEveryGeneratedServerCall() throws {
+        let fixture = try writeFixture()
+        defer { fixture.cleanUp() }
+        let plain = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(!plain.contains("limits: CallLimits") && plain.contains(#"static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }"#))
+
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "reads=120/1200"))
+        var manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.callLimits == .init(reads: .init(burst: 120, perMinute: 1200), writes: nil))
+        let argument = "limits: CallLimits(reads: CallLimits.Rate(burst: 120, perMinute: 1200), writes: CallLimits.standard.writes)"
+        let actions = try #require(fixture.read("Sources/Timesheet/ErgonActions.generated.swift"))
+        #expect(actions.contains(argument + ","), "the live server does not get the limits")
+        let entries = try FileManager.default.subpathsOfDirectory(atPath: fixture.root.path)
+            .filter { $0.hasSuffix(".swift") && !$0.contains(".build/") && !$0.hasSuffix("ErgonActions.generated.swift") }
+            .compactMap { fixture.read($0) }.filter { $0.contains("MCPServer.serveIfRequested(") }
+        #expect(!entries.isEmpty && entries.allSatisfy { $0.contains(", " + argument + ")") }, "the mcp entry does not get the limits")
+
+        // The other side is added to it, and `standard` takes the app's numbers out again.
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "writes=2/10"))
+        manifest = try #require(try fixture.workspace.loadManifest())
+        #expect(manifest.callLimits == .init(reads: .init(burst: 120, perMinute: 1200), writes: .init(burst: 2, perMinute: 10)))
+        try fixture.add(AddRequest(candidateID: logID, effect: .write, callLimits: "standard"))
+        #expect(try #require(try fixture.workspace.loadManifest()).callLimits == nil)
+        #expect(fixture.body("Sources/Timesheet/ErgonActions.generated.swift") == goldenWriteActions)
+        for bad in ["reads=0/10", "reads=10", "calls=1/1", "reads=a/b", "writes=5/30;reads=1/1"] {
+            #expect(throws: AddError.self) { try Workspace.callLimits(bad) }
         }
     }
 

@@ -1,5 +1,4 @@
-// ergon:generated sha256:7c3814c479211df825491c5636c4d9f58294260a9c8428f635b880f1b0976304. Do not edit; run `ergon generate`.
-// swiftlint:disable all
+// ergon:generated sha256:566eb1e95463e371a912e7a524586bc65b83e8a6d345f34c3ee43a352afd5f7e. Do not edit; run `ergon generate`.
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -31,7 +30,6 @@ enum ErgonActions {
             )
             .registersUndo(as: "Add Note") { try ErgonActions.currentNotebook() }
             .pinnedToReceiver { try ErgonActions.currentNotebook() }
-            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -61,7 +59,6 @@ enum ErgonActions {
             .registersUndo(as: "Archive Selected Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewArchiveSelectedNotes", found: (ErgonActions.self as Any) is ErgonPreviewArchiveSelectedNotes.Type)
-            .runningAppOnly()
         )
         tools.append(
             DynamicTool.approvalRequired(
@@ -91,7 +88,6 @@ enum ErgonActions {
             .registersUndo(as: "Delete Archived Notes") { try ErgonActions.currentNotebook() }
             .pinned { ErgonContextToken.selection(of: try ErgonActions.currentNotebook()) }
             .hook(.preview, "ErgonPreviewDeleteArchivedNotes", found: (ErgonActions.self as Any) is ErgonPreviewDeleteArchivedNotes.Type)
-            .runningAppOnly()
             .requiringDeviceOwner()
         )
         tools.append(
@@ -108,7 +104,6 @@ enum ErgonActions {
                     return ResultPage.page(receiver.noteTitles, limit: pageLimit, offset: pageOffset)
                 }
             )
-            .runningAppOnly()
         )
         tools.append(
             DynamicTool.read(
@@ -126,7 +121,6 @@ enum ErgonActions {
                     return ResultPage.page(receiver.search(for: text), limit: pageLimit, offset: pageOffset)
                 }
             )
-            .runningAppOnly()
         )
         return tools
     }
@@ -138,6 +132,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Notebook is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Notebook") }
+
+    /// Pauses or resumes AI access to Notebook. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Notebook") }
 
     /// The Notebook of the window the user is working in, found again on every call. A window
     /// says which one it shows with `.ergonLive(model)` on its SwiftUI view, or with

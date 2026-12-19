@@ -74,6 +74,7 @@ extension MCPServer {
         prepare: @escaping @MainActor @Sendable () async throws -> Void = {},
         registerInCatalog: Bool = true,
         about: String? = nil,
+        limits: CallLimits = .standard,
         confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }
     ) {
         guard arguments.count >= 2, arguments[1] == "mcp" else {
@@ -208,6 +209,7 @@ extension MCPServer {
                 server.writesUnavailableMessage = writesUnavailable
                 server.appClosedMessage = appClosed
                 server.about = about
+                server.limits = limits
             } catch {
                 fail("Cannot start the MCP server for \(name). \(error)")
             }

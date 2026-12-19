@@ -19,12 +19,12 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--receiver current|hook|menu|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--call-limits reads=N/M,writes=N/M] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
             [--read-context | --no-read-context] [--needs-app | --no-needs-app] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
   ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
-  ergon generate [--project path] [--about text] [--dry-run] [--diff] [--force]
+  ergon generate [--project path] [--about text] [--call-limits reads=N/M,writes=N/M] [--dry-run] [--diff] [--force]
   ergon list [--project path]
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
@@ -134,6 +134,9 @@ usage:
             (--window, the default). --exactly-once refuses it forever; --repeatable never refuses it.
             --about records a sentence or two on what the app is. The app then serves it, with the
             list of exposed actions, as the MCP resource ergon://<app>/about. --about '' removes it.
+            --call-limits sets how many calls a client may make: at once, then per minute, such as
+            reads=120/1200,writes=5/30. The standard is reads=60/600,writes=5/30; --call-limits standard
+            goes back to it. Every write still asks for approval.
             --read is refused when the scan found signs that the function changes something (a file
             write, an assignment to state, a save). Add it with --write, or pass --accept-effect
             after reading the code; ergon.json records which hints you accepted.
