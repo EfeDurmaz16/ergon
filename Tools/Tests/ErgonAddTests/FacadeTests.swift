@@ -221,12 +221,20 @@ struct FacadeRecordTests {
         func post() { Store.shared.set(key: "last", value: rawValue) }
     }
 
+    enum Keys { static let refresh = "refresh" }
+    protocol Sink { func take(_ text: String) }
+    struct Console: Sink { func take(_ text: String) {} }
+    final class Gauge { var title: String = ""; var value: Double = 0; var sink: Sink? }
+    var gauges: [Gauge] = []
+    extension Account { func export(to sink: Sink, limit: Int) -> Int { limit } }
     let pollSeconds = 5
     let palette = ["red", "blue"]
 
     @main struct Main {
         static func main() {
             print(Store.shared.bool(key: "dock", defaultValue: false), Store.shared.int(key: "interval", defaultValue: 1))
+            let module = "cpu", name = "state"
+            print(Store.shared.bool(key: "\(module)@\(name)", defaultValue: true), Store.shared.int(key: Keys.refresh, defaultValue: 2))
         }
     }
     """##
@@ -240,18 +248,18 @@ struct FacadeRecordTests {
     }
 
     @Test func constantsAreNotObjectsTheAppKeeps() {
-        #expect(Self.surfaces.holders.map(\.id).sorted() == ["shared:AccountManager", "shared:Store"])
+        #expect(Self.surfaces.holders.map(\.id).sorted() == ["global:gauges", "shared:AccountManager", "shared:Store"])
     }
 
     @Test func aStoreReadByKeyListsItsKeysAndCopiesTheAppsOwnRead() throws {
         let store = try #require(Self.surfaces.holders.first { $0.id == "shared:Store" })
-        #expect(store.keys?.map(\.key) == ["dock", "interval"])
-        #expect(store.keys?.map(\.type) == ["Bool", "Int"])
+        #expect(store.keys?.map(\.key) == ["dock", "interval", "refresh", "{module}@{name}"])
+        #expect(store.keys?.map(\.type) == ["Bool", "Int", "Int", "Bool"])
         let plan = try plan(FacadeRequest(name: "showsDock", over: "shared:Store", key: "dock"))
         #expect(plan.function.contains("static func showsDock() -> Bool {\n        return Store.shared.bool(key: \"dock\", defaultValue: false)\n    }"))
         #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "nope", over: "shared:Store", key: "missing")) }
         let bare = try self.plan(FacadeRequest(name: "anything", over: "shared:Store"))
-        #expect(bare.notes.contains { $0.contains("--key <key>") && $0.contains("dock, interval") })
+        #expect(bare.notes.contains { $0.contains("--key <key>") && $0.contains("dock, interval, refresh") })
     }
 
     @Test func aMemberOfARecordRunsOnThePathTheAppKeeps() throws {
@@ -289,5 +297,34 @@ struct FacadeRecordTests {
         #expect(named.function.contains("WindowAction.allCases.first(where: { \"\\($0)\" == name })"))
         #expect(named.function.contains("guard WindowAction.active.contains(command) else { throw UnknownName(name: name) }"))
         #expect(named.limits == ["name=leftHalf|rightHalf|maximize|restore"])
+    }
+
+    @Test func aKeyBuiltFromNamesTakesThemAsArgumentsAndAConstantKeyIsCopied() throws {
+        let built = try plan(FacadeRequest(name: "moduleFlag", over: "shared:Store", key: "{module}@{name}"))
+        #expect(built.function.contains("static func moduleFlag(module: String, name: String) -> Bool {\n        return Store.shared.bool(key: \"\\(module)@\\(name)\", defaultValue: true)"))
+        let constant = try plan(FacadeRequest(name: "refreshSeconds", over: "shared:Store", key: "refresh"))
+        #expect(constant.function.contains("return Store.shared.int(key: Keys.refresh, defaultValue: 2)"))
+    }
+
+    @Test func aReadOverAKeptListReturnsItsPlainFields() throws {
+        let plan = try plan(FacadeRequest(name: "gaugeValues", over: "global:gauges"))
+        #expect(plan.function.contains("struct GaugeSummary: Codable, Sendable {\n        var title: String\n        var value: Double\n    }"))
+        #expect(plan.function.contains("static func gaugeValues() -> [GaugeSummary] {\n        let source = gauges\n        return source.map { GaugeSummary(title: $0.title, value: $0.value) }"))
+    }
+
+    @Test func aParameterNoClientCanSendGetsOneValue() throws {
+        let id = "Sources/Feeds/Feeds.swift#Account.export(to:limit:)"
+        let open = try plan(FacadeRequest(name: "exportArticles", from: id, isWrite: true))
+        #expect(open.notes.contains { $0.contains("--fix 'sink=<expression>'") })
+        let fixed = try plan(FacadeRequest(name: "exportArticles", from: id, isWrite: true, fixed: ["sink=Console()"]))
+        #expect(fixed.function.contains("static func exportArticles(limit: Int) -> Int {"))
+        #expect(fixed.function.contains("let sink: Sink = Console()\n        return source.export(to: sink, limit: limit)"))
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "x", from: id, fixed: ["nothing=1"])) }
+    }
+
+    @Test func theFacadesOwnErrorsReachTheClient() throws {
+        let plan = try plan(FacadeRequest(name: "showsDock", over: "shared:Store", key: "dock"))
+        #expect(plan.text.contains("struct NotReady: LocalizedError {\n        var errorDescription: String? {"))
+        #expect(plan.text.contains("struct UnknownName: LocalizedError {"))
     }
 }

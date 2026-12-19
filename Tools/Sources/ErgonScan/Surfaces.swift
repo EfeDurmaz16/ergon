@@ -25,6 +25,9 @@ public struct StoreKey: Codable, Sendable, Equatable {
     public var call: String
     /// The value type, when the accessor declares one.
     public var type: String?
+    /// Names the key is built from, for a key written as `"\(module)@\(name)"`. Each becomes
+    /// an argument of the read.
+    public var parts: [String]? = nil
 }
 
 /// A plain field of an app record.
@@ -143,13 +146,31 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
         for index in holders.indices where holders[index].kind == .shared {
             let expression = holders[index].expression
             let escaped = NSRegularExpression.escapedPattern(for: expression)
-            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?"([^"\\]{1,80})""#) else { continue }
+            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?(?:"((?:[^"\\\n]|\\\([\w.]+\)){1,80})"|((?:\w+)?(?:\.\w+)+))\s*[,)]"#) else { continue }
             var keys: [StoreKey] = []
             for source in sources where source.text.contains(expression) {
                 let text = source.text as NSString
                 for match in pattern.matches(in: source.text, range: NSRange(location: 0, length: text.length)) {
                     let method = text.substring(with: match.range(at: 1))
-                    let key = text.substring(with: match.range(at: 2))
+                    let literal = match.range(at: 2).location != NSNotFound
+                    let written = text.substring(with: match.range(at: literal ? 2 : 3))
+                    // `"\(module)@\(name)"` is filed as `{module}@{name}`; a constant by its last name.
+                    var parts: [String] = []
+                    var key = written
+                    if literal, written.contains("\\(") {
+                        let pieces = written.components(separatedBy: "\\(")
+                        key = pieces[0]
+                        for piece in pieces.dropFirst() {
+                            guard let close = piece.firstIndex(of: ")") else { continue }
+                            let name = String(piece[..<close])
+                            guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else { parts = ["\u{0}"]; break }
+                            parts.append(name)
+                            key += "{\(name)}" + piece[piece.index(after: close)...]
+                        }
+                        if parts == ["\u{0}"] { continue }
+                    } else if !literal {
+                        key = written.split(separator: ".").last.map(String.init) ?? written
+                    }
                     guard !writes.contains(where: { method.lowercased().hasPrefix($0) }), !keys.contains(where: { $0.key == key }) else { continue }
                     // The whole call, to its closing parenthesis.
                     var depth = 0
@@ -167,7 +188,7 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     let type = holders[index].type
                     let returns = files.flatMap(\.members).first { $0.enclosingPath.joined(separator: ".") == type && $0.name == method }?.signature
                     let generic = returns.map { !$0.genericParameters.isEmpty } ?? true
-                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType))
+                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType, parts: parts.isEmpty ? nil : parts))
                 }
             }
             // Two literal reads is a habit, one may be chance.

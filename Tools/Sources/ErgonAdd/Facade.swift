@@ -23,11 +23,14 @@ public struct FacadeRequest: Sendable {
     public var command: String? = nil
     /// Over a keyed store: the key to read.
     public var key: String? = nil
+    /// With `from`: `parameter=expression` pairs. The parameter leaves the tool's arguments and
+    /// the call passes the expression, for a protocol or key-enum parameter a client cannot send.
+    public var fixed: [String] = []
 
     public init(name: String, over: String? = nil, from: String? = nil, parameters: String? = nil, returns: String? = nil,
                 isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil,
-                command: String? = nil, key: String? = nil) {
-        self.command = command; self.key = key
+                command: String? = nil, key: String? = nil, fixed: [String] = []) {
+        self.command = command; self.key = key; self.fixed = fixed
         self.name = name; self.over = over; self.from = from; self.parameters = parameters; self.returns = returns
         self.isWrite = isWrite; self.file = file; self.targetModule = targetModule; self.pairedRead = pairedRead
     }
@@ -192,7 +195,19 @@ public enum Facade {
                 let label = path.parameters?.first?.label.map { "\($0): " } ?? ""
                 return (path.isThrowing ? "try " : "") + "\(path.expression)(\(label)\(argument))"
             }
+            var fixedValues: [String: String] = [:]
+            for pair in request.fixed {
+                guard let equals = pair.firstIndex(of: "="), kept.contains(where: { $0.name == pair[..<equals] || $0.label.map { $0 == pair[..<equals] } == true }) else {
+                    throw AddError("--fix takes parameter=expression for a parameter of the function: \(pair). It has: \(kept.map(\.name).joined(separator: ", ")).")
+                }
+                let named = kept.first { $0.name == pair[..<equals] || $0.label.map { $0 == pair[..<equals] } == true }!
+                fixedValues[named.name] = String(pair[pair.index(after: equals)...])
+            }
             for parameter in kept {
+                if let value = fixedValues[parameter.name] {
+                    lookups.append("let \(parameter.name): \(parameter.type.replacingOccurrences(of: "@escaping ", with: "")) = \(value)")
+                    continue
+                }
                 let label = parameter.label.map { $0 == parameter.name ? $0 : "\($0) \(parameter.name)" } ?? "_ \(parameter.name)"
                 guard isRecord(parameter.type) else {
                     clauses.append("\(label): \(parameter.type)" + (parameter.defaultValue.map { " = \($0)" } ?? ""))
@@ -271,6 +286,13 @@ public enum Facade {
                 body = lookups + body
                 if lookups.contains(where: { $0.contains("throw ") || $0.contains("try ") }), !effects.contains("throws") { effects += " throws" }
             }
+            // A parameter no client can send and nothing was fixed for: say how to fix it.
+            for parameter in kept where fixedValues[parameter.name] == nil && !isRecord(parameter.type) {
+                let core = AppSurfaces.core(parameter.type)
+                if !AppSurfaces.plainTypes.contains(core), source.binding.issues.contains(where: { $0.subject.contains(parameter.name) }) {
+                    notes.append("\(parameter.name) is a \(parameter.type), which a client cannot send. Give it one value with --fix '\(parameter.name)=<expression>', or change it to a plain type in --params.")
+                }
+            }
             let flattened = !lookups.isEmpty || !extra.isEmpty || body.joined().contains("Summary(")
             for issue in source.binding.issues where issue.code != .needsReceiver && issue.code != .closureParameter
                 && !(flattened && (issue.code == .notCodable || issue.code == .unsupportedType)) {
@@ -285,10 +307,30 @@ public enum Facade {
             returns = request.returns ?? found.type ?? "<#the type stored under \(key)#>"
             doc = "Returns \(app)'s \(key) value. <#Say what the value means and when to ask for it.#>"
             body = ["return " + found.call]
+            if let parts = found.parts {
+                // The key is built from names: each is an argument, text unless you change it.
+                parameters = request.parameters ?? parts.map { "\($0): String" }.joined(separator: ", ")
+                notes.append("The key is built from \(parts.joined(separator: ", ")), so each is an argument. They are text here: change a type that is not, and limit them to the values the app uses (--limit).")
+            }
             notes.append("The read is copied from the app's own call for this key. Check that the key holds what the description says.")
         } else {
             body = ["<#Read what you need from `source` and return it.#>"]
             if returns == nil, !request.isWrite { returns = "<#Result#>" }
+            // A kept object, or a list of them, whose type has plain fields: the read is those fields.
+            if !request.isWrite, request.returns == nil, let holder, let written = holder.type, case let core = AppSurfaces.core(written),
+               let fields = surfaces.records[core] {
+                let summary = core.split(separator: ".").last.map(String.init)! + "Summary"
+                let many = written.hasPrefix("[") || written.hasPrefix("Set<") || written.hasPrefix("Array<")
+                returns = many ? "[\(summary)]" : summary
+                let make = "\(summary)(" + fields.map { "\($0.name): $0.\($0.name)" }.joined(separator: ", ") + ")"
+                body = [many ? "return source.map { \(make) }" : "return \(make.replacingOccurrences(of: "$0.", with: "source."))"]
+                doc = "Lists \(app)'s \(holder.expression)\(many ? "" : " values"). <#Say what each one is and when to ask.#>"
+                if existing?.text.contains("struct \(summary)") != true {
+                    extra = ["    /// The plain fields of a \(core), as a client sees one.", "    struct \(summary): Codable, Sendable {"]
+                        + fields.map { "        var \($0.name): \($0.type)" } + ["    }", ""]
+                }
+                notes.append("\(core) is an app type, so the tool returns \(summary) with its plain fields (\(fields.map(\.name).joined(separator: ", "))). Remove what a client should not see.")
+            }
             if let keys = holder?.keys, !keys.isEmpty {
                 notes.append("\(holder?.expression ?? "It") is read by key. Pass --key <key> to write the read: \(keys.prefix(12).map(\.key).joined(separator: ", "))\(keys.count > 12 ? ", ..." : "").")
             }
@@ -357,14 +399,14 @@ public enum Facade {
             lines.append("/// object the app already keeps, so it answers from the running app.")
             lines.append("\(access)enum \(enumName) {")
             lines.append("    /// The app has not finished starting.")
-            lines.append("    struct NotReady: Error, CustomStringConvertible {")
-            lines.append("        var description: String { \"\(app) is not ready yet. Try again in a moment.\" }")
+            lines.append("    struct NotReady: LocalizedError {")
+            lines.append("        var errorDescription: String? { \"\(app) is not ready yet. Try again in a moment.\" }")
             lines.append("    }")
             lines.append("")
             lines.append("    /// A name the app does not have.")
-            lines.append("    struct UnknownName: Error, CustomStringConvertible {")
+            lines.append("    struct UnknownName: LocalizedError {")
             lines.append("        var name: String")
-            lines.append("        var description: String { \"\(app) has nothing named \\(name).\" }")
+            lines.append("        var errorDescription: String? { \"\(app) has nothing named \\(name).\" }")
             lines.append("    }")
             lines.append("")
             text = lines.joined(separator: "\n") + "\n" + functionText + "\n}\n"

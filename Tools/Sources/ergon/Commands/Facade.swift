@@ -37,7 +37,7 @@ func runFacade(_ arguments: [String]) {
         let request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
                                     parameters: options.values["--params"], returns: options.values["--returns"],
                                     isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
-                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"])
+                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"], fixed: options.lists["--fix"] ?? [])
         // An existing facade file is extended, wherever it is.
         let enumName = Facade.enumName(app: app)
         let existing = try existingFacade(workspace, named: enumName, at: options.values["--file"])
