@@ -52,13 +52,14 @@ struct StoreTests {
         let catalog = TempCatalog()
         defer { catalog.remove() }
         let printed = Data(#"{"command":["/Apps/S.app/Contents/MacOS/S","mcp"],"format":1,"id":"sandboxed","name":"Sandboxed","sdk":"0.1.0","socket":"/Users/u/Library/Containers/x/Data/tmp/ergon-501/Sandboxed.sock","tools":[{"description":"","effect":"read","name":"reversed"}]}"#.utf8 + [0x0A])
-        let entry = try #require(try catalog.store.registerPrinted(printed))
+        let binary = "/Apps/S.app/Contents/MacOS/S"
+        let entry = try #require(try catalog.store.registerPrinted(printed, binary: binary))
         #expect(entry.id == "sandboxed" && entry.tools.map(\.name) == ["reversed"])
         #expect(try Data(contentsOf: catalog.root.appending(path: "apps/sandboxed.json")) == printed)
         #expect(catalog.store.entries().apps.map(\.id) == ["sandboxed"])
-        #expect(try catalog.store.registerPrinted(Data("Registered sandboxed in /x\nreversed\tread\n".utf8)) == nil)
+        #expect(try catalog.store.registerPrinted(Data("Registered sandboxed in /x\nreversed\tread\n".utf8), binary: binary) == nil)
         #expect(throws: CatalogError.self) {
-            try catalog.store.registerPrinted(Data(#"{"command":[],"format":1,"id":"../x","name":"X","sdk":"","tools":[]}"#.utf8))
+            try catalog.store.registerPrinted(Data(#"{"command":[],"format":1,"id":"../x","name":"X","sdk":"","tools":[]}"#.utf8), binary: binary)
         }
     }
 

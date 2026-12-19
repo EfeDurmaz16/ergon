@@ -41,6 +41,15 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
         case denied
     }
 
+    /// The failure text of a request that nobody answered in time. It is a fixed marker, not the
+    /// person's data, so it is written as it is in a log that keeps digests too.
+    public static let expiredReason = "ergon:expired"
+
+    /// True for a write nobody answered before the approval timed out. It did not run. The
+    /// decision is `denied`, so a reader that does not know about expiry shows it as denied;
+    /// the outcome tells the two apart: the person did not say no.
+    public var isExpired: Bool { decision == .denied && outcome == .failure(Self.expiredReason) }
+
     public let id: UUID
     /// When the receipt was written.
     public let timestamp: Date
@@ -75,9 +84,11 @@ public struct Receipt: Codable, Sendable, Equatable, Identifiable {
     public let hash: String
 
     /// A correlation id and the random seal that, with it, determines the receipt's `id`.
-    /// `id` is in the hash chain, so changing, adding or removing a correlation breaks the
-    /// line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
-    /// know the field ignores it and sees a valid chain.
+    /// `id` is in the hash chain, so an edit to the correlation alone (changed, added, removed)
+    /// breaks the line for a reader that checks ``Receipt/correlationIntact``, while a reader that
+    /// does not know the field ignores it and sees a valid chain. There is no key: like the chain,
+    /// this detects edits that do not rebuild the chain, not a rewrite of the log and its head.
+    /// The id itself is the client's claim, a label like ``client``.
     public struct Correlation: Codable, Sendable, Equatable {
         /// The correlation id the client sent.
         public let id: String

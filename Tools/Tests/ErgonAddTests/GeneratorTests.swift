@@ -106,6 +106,7 @@ struct Fixture {
 }
 
 private let goldenActions = """
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 
@@ -149,6 +150,13 @@ enum ErgonActions {
     @MainActor static func prepare() async throws {
         if let setup = (ErgonActions.self as Any) as? ErgonSetup.Type { try await setup.setUp() }
     }
+
+    /// Whether AI access to Timesheet is paused. While it is, every tool call from every client fails
+    /// with `paused` and nothing runs. The pause holds across launches until it is taken back.
+    static var isAIPaused: Bool { AIPause.isPaused(app: "Timesheet") }
+
+    /// Pauses or resumes AI access to Timesheet. Wire it to a menu item or a button in your app.
+    static func setAIPaused(_ paused: Bool) throws { try AIPause.set(paused, app: "Timesheet") }
 }
 
 /// Optional app setup for `Timesheet mcp`, such as loading a store the actions read. Conform in your own file:
@@ -206,6 +214,22 @@ struct GeneratorTests {
         #expect(try fixture.add(hoursID, .read).isEmpty)
         let workspace = try fixture.workspace
         #expect(try workspace.plan(try #require(try workspace.loadManifest())).isEmpty)
+    }
+
+    /// A re-add that changes only the description must not rename a tool that has its own name.
+    @Test func aReAddKeepsACustomName() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let workspace = try fixture.workspace
+        var first = AddRequest(candidateID: hoursID, effect: .read, ergonPath: fixture.ergon.path)
+        first.name = "logHours"
+        var manifest = try workspace.add(first)
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        var second = AddRequest(candidateID: hoursID, effect: .read)
+        second.description = "Returns the hours logged for one project."
+        manifest = try workspace.add(second)
+        #expect(manifest.actions.map(\.name) == ["logHours"])
+        #expect(manifest.actions.first?.description == "Returns the hours logged for one project.")
     }
 
     @Test func effectIsRequired() throws {

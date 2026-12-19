@@ -131,7 +131,7 @@ extension DocumentWindowController {
             """)
         // `Any` cannot be made from nothing, so the controller itself stands in.
         #expect(try Self.candidate("DocumentWindowController.revert").binding.issues[0].suggestion?.contains("func ergonRevert() { revert(self) }") == true)
-        #expect(try Self.candidate("AppDelegate.openRecent").binding.issues[0].suggestion?.contains("openRecent(NSMenuItem())") == true)
+        #expect(try Self.candidate("AppDelegate.openRecent").binding.issues.first { $0.code == .actionSender }?.suggestion?.contains("openRecent(NSMenuItem())") == true)
     }
 
     @Test func anActionThatReadsItsSenderNeedsTheRealControl() throws {
@@ -152,7 +152,8 @@ extension DocumentWindowController {
     @Test func theShareThatBinds() {
         let summary = Self.report.summary
         #expect(summary.candidates == 31)
-        #expect(summary.bindable == 14)
+        // The app delegate's action needs the app's own delegate, not a new one.
+        #expect(summary.bindable == 13)
         #expect(summary.byIssue["systemCallback"] == 10 && summary.byIssue["actionSender"] == 4)
     }
 

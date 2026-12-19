@@ -16,9 +16,21 @@ func modelClient(_ options: Options, command: String) -> CLIModelClient {
     return client
 }
 
+/// True when the developer agreed to send: `--send`, or yes at the prompt. With nobody at the
+/// terminal and no `--send`, nothing goes out.
+func confirmSend(_ options: Options, to client: String) -> Bool {
+    if options.flags.contains("--send") { return true }
+    guard isatty(fileno(stdin)) != 0 else {
+        print("Nobody is here to confirm. Pass --send to send without asking.")
+        return false
+    }
+    print("Send it to \(client)? [y/N] ", terminator: "")
+    return ["y", "yes"].contains((readLine() ?? "").trimmingCharacters(in: .whitespaces).lowercased())
+}
+
 /// `ergon describe <tool or candidate id> --with codex|claude [--accept] [--project path]`
 func runDescribe(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--accept", "--dry-run", "--diff", "--force"], values: ["--with", "--project"])
+    let options = parse(arguments, flags: ["--accept", "--dry-run", "--diff", "--force", "--send"], values: ["--with", "--project"])
     guard options.positional.count == 1 else { fail("ergon describe takes one tool name or candidate id\n\n" + usage, code: 64) }
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
@@ -32,8 +44,20 @@ func runDescribe(_ arguments: [String]) {
         guard candidate.binding.status == .bindable else { fail("\(candidate.id) is not bindable, so it cannot be a tool. `ergon scan` says why.") }
         let client = modelClient(options, command: "ergon describe")
 
-        print("Asking \(client.name) for a draft. It is sent the declaration, doc comment, body and callers of \(candidate.qualifiedName), from your source files.")
-        let (context, draft) = try DescriptionDraft.draft(for: candidate, root: workspace.root, client: client)
+        // Nothing leaves this machine before the developer has seen it and said yes.
+        let context = DescriptionDraft.context(for: candidate, root: workspace.root)
+        let payload = DescriptionDraft.prompt(context)
+        print("This is everything \(client.name) would be sent, between the lines. It goes to the model behind your own \(client.name) login.")
+        print(String(repeating: "-", count: 72))
+        print(payload)
+        print(String(repeating: "-", count: 72))
+        print("\(payload.utf8.count) bytes from \(context.location) and \(context.callers.count) caller\(context.callers.count == 1 ? "" : "s"). String literals that read as credentials are replaced with <redacted>.")
+        let dryRun = options.flags.contains("--dry-run")
+        guard let draft = try DescriptionDraft.draftIfAllowed(from: context, client: client, dryRun: dryRun,
+                                                              confirm: { confirmSend(options, to: client.name) }) else {
+            print(dryRun ? "Nothing was sent (--dry-run)." : "Nothing was sent.")
+            return
+        }
         print("")
         print("declaration            \(context.declaration)")
         print("                       \(context.location), \(context.callers.count) caller\(context.callers.count == 1 ? "" : "s") shown to the model")
@@ -43,16 +67,12 @@ func runDescribe(_ arguments: [String]) {
         print("")
         print("A model wrote the draft. Read it against the code: keep it only if every claim is true.")
 
-        let effect = action?.effect == .write ? "--write" : action == nil && !candidate.effectHints.isEmpty ? "--write" : "--read"
+        // For a candidate that is not a tool yet, read or write is the developer's call, not a guess.
+        let effect = action.map { "--\($0.effect.rawValue)" } ?? "<--read or --write>"
         let addLine = "ergon add \(ReportRenderer.shellQuoted(candidate.id)) \(effect) --describe \(ReportRenderer.shellQuoted(draft))"
         guard let action, let manifest else {
             // Not a tool yet: nothing to store. The line adds it with this text.
-            print("This candidate is not a tool yet. To add it with the draft:")
-            print("  " + addLine)
-            return
-        }
-        if options.flags.contains("--dry-run") {
-            print("Nothing stored (--dry-run). To store it:")
+            print("This candidate is not a tool yet. To add it with the draft, choose --read or --write yourself (`ergon scan` shows the evidence):")
             print("  " + addLine)
             return
         }
@@ -103,6 +123,14 @@ func runVerifySelection(_ options: Options, _ workspace: Workspace, _ manifest: 
     let unasked = manifest.actions.filter { $0.prompt == nil }.map(\.name)
     guard !requests.isEmpty else {
         fail("No tool has a request to check. Add one per tool: ergon add <id> --read|--write --prompt \"what a person would type\"")
+    }
+    if real {
+        print("With --real, \(client.name) calls \(manifest.app)'s read tools and what they return goes to the model behind your \(client.name) login.")
+        print("The app runs with empty home, catalog and receipts folders, so reads see a fresh app, not your data. Anything a read returns from elsewhere (files it opens by path, the network) is sent as it is.")
+        guard confirmSend(options, to: client.name) else {
+            print("Nothing was run.")
+            exit(0)
+        }
     }
     if real, let codex = client.executable {
         // The app's own server, as built. Reads run in it; writes are listed and cannot run.

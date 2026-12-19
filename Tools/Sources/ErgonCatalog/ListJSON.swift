@@ -56,7 +56,7 @@ public func catalogListText(store: CatalogStore, statuses: [AppStatus], open: Se
             case .allowed: "allowed"
             case .notAllowed: "not allowed (ergon catalog allow \(id))"
             case .commandChanged:
-                "registered from another place, not allowed until you run `ergon catalog allow \(id)` again"
+                "registered from another place, not allowed until you run `ergon catalog accept \(id)`"
             }
         let running = open.contains(RunningApps.resolved(status.entry.command[0])) ? ", open" : ""
         let missing = status.installed ? "" : ", missing (moved or deleted; open it again to register, or `ergon catalog deny \(id)`)"

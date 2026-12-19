@@ -1,0 +1,3 @@
+// The app's settings. The deployment target comes from the shared file, as in IINA and AltTab.
+#include "Shared.xcconfig"
+PRODUCT_NAME = Configured

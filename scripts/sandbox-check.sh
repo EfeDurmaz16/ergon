@@ -5,7 +5,8 @@
 #   - `mcp` serves a read, and its receipts land in the container, where `ergon log --dir` verifies them
 #   - `ergon catalog register` writes the app's entry in an isolated catalog folder
 #   - `ergon verify --direct` and `ergon verify --writes` pass on the signed binary
-# With --gui it also opens the app hidden, relays a read to it over the live socket and quits it.
+# With --gui it also opens the app hidden, relays a read to it over the live socket, runs
+# `ergon verify --live` against it, quits it and checks that --live then stops with app_not_running.
 # No write is ever called, so no approval sheet is shown.
 #
 # Usage: scripts/sandbox-check.sh <path to ergon> [--gui]
@@ -104,6 +105,15 @@ if [ "$gui" = "--gui" ]; then
     done
     grep -q 'Relaying to the running Sandboxed app' "$work/mcp.err" || { cat "$work/mcp.err"; fail "mcp did not relay"; }
     grep -q '"text":"cba"' "$work/live.out" || fail "no answer through the app"
+
+    step "ergon verify --live reads from the open app, through its container socket"
+    live=$("$ergon" verify --live --direct --binary "$binary") || { echo "$live"; fail "ergon verify --live failed"; }
+    [[ "$live" == *"Live: the answers come from the running Sandboxed"* && "$live" == *"1/1 verified"* ]] || { echo "$live"; fail "ergon verify --live did not verify"; }
+    pkill -f "^$binary\$" || true
+    launched=""
+    for _ in $(seq 1 25); do pgrep -f "^$binary\$" > /dev/null || break; sleep 0.2; done
+    closed=$("$ergon" verify --live --direct --binary "$binary" 2>&1) && fail "ergon verify --live passed with the app closed"
+    [[ "$closed" == *"app_not_running"* ]] || { echo "$closed"; fail "no app_not_running with the app closed"; }
 fi
 
 echo "sandbox-check: passed"

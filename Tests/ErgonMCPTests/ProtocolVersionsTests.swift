@@ -136,6 +136,28 @@ struct ProtocolVersionsTests {
 
     // MARK: 2025-11-25
 
+    /// The app's server does not push list changes. It must say so in the three places a client
+    /// looks: it declares no `listChanged`, it refuses `subscriptions/listen` as a method it does
+    /// not have instead of leaving a stream open that never speaks, and its lists expire at once
+    /// so the client asks again. docs/mcp.md says why.
+    @Test func listChangesArePolledNotPushedAndTheServerSaysSo() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let server = try server(Host()), session = MCPServer.Session()
+        let discover = try #require(try await ask(server, session, "server/discover", modern())["result"])
+        guard case .object(let result) = discover, case .object(let capabilities)? = result["capabilities"],
+            case .object(let tools)? = capabilities["tools"]
+        else { throw CocoaError(.coderInvalidValue) }
+        #expect(tools["listChanged"] == nil)
+        let listen = try await ask(
+            server, session, "subscriptions/listen", modern() + #","notifications":{"toolsListChanged":true}"#)
+        guard case .object(let error)? = listen["error"] else { throw CocoaError(.coderInvalidValue) }
+        #expect(error["code"] == .number(-32601) && listen["result"] == nil)
+        guard case .object(let list)? = try await ask(server, session, "tools/list", modern())["result"] else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        #expect(list["ttlMs"] == .number(0) && list["cacheScope"] == .string("private"))
+    }
+
     @Test func aLegacyClientStillShakesHandsAndGetsLegacyResults() async throws {
         defer { cleanup() }
         let host = Host()

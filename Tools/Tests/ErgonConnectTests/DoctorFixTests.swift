@@ -48,6 +48,16 @@ struct DoctorFixTests {
         #expect(with.skipped.isEmpty)
     }
 
+    /// A moved app's grants are accepted as they were: the repair is `accept`, never an `allow`
+    /// that would replace a narrow, paused or per-client grant with every read for every client.
+    @Test func aMovedAppIsAcceptedNotAllowedAgain() {
+        let findings = [Finding("catalog_command_changed", .warning, "catalog", "", fix: "ergon catalog accept timesheet")]
+        #expect(DoctorFix.plan(findings, project: project, clients: false).repairs.map(\.command)
+            == [["ergon", "catalog", "accept", "timesheet"]])
+        let old = [Finding("catalog_command_changed", .warning, "catalog", "", fix: "ergon catalog allow timesheet")]
+        #expect(DoctorFix.plan(old, project: project, clients: false).repairs.isEmpty)
+    }
+
     @Test func whatNeedsADecisionIsNeverACommand() {
         let findings = [
             // Grants for writes, a dependency change and advice with a placeholder stay advice.

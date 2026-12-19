@@ -92,6 +92,8 @@ enum ErgonErrorCode
 The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalog.md
 "Error codes"). Any other code is `.unknown`, so a new code never breaks a client.
 
+- `case accessOff`  
+  The user turned AI access to this app off in its settings.
 - `case allowlistUnreadable`  
   The catalog's allowlist is damaged or has another format, so nothing is served.
 - `case appMissing`  
@@ -124,6 +126,10 @@ The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalo
   The catalog tried to open the app and could not.
 - `case launchTimeout`  
   The catalog opened the app and it was not ready in time.
+- `case paused`  
+  The user paused AI access to the app. Tools stay listed; calls fail until resumed.
+- `case rateLimited`  
+  Too many calls in a short time. `details` has `retryAfterSeconds`.
 - `case strongAuthFailed`  
   Approved in the app, but Touch ID or the password did not succeed.
 - `case toolFailed`  
@@ -208,6 +214,8 @@ One app tool, as `tools/list` lists it through the catalog.
   The JSON Schema of the arguments.
 - `var name: String`  
   The catalog name, `<app-id>__<tool>`. Pass this to `call`.
+- `var needsApp: Bool`  
+  `_meta["dev.ergon/needsApp"]`: only the running app answers this tool. While the app is closed a call fails with `appNotRunning`, also for a read.
 - `var outputSchema: JSONValue?`  
   The JSON Schema of the result, when the tool declares one.
 - `var toolName: String`  

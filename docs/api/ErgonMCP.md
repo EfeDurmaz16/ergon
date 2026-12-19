@@ -219,9 +219,9 @@ peers, each through its own ``Session``; at most one write waits for a decision 
   How many writes may wait. One more is refused with `write_pending`.
 - `nonisolated static let sdkVersion: String`  
   The Ergon SDK version, also sent as `_meta["dev.ergon/sdk"]` so tooling can detect mismatches.
-- `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  
+- `nonisolated static func serveIfRequested(name: String, actions: @autoclosure () -> [DynamicTool], reads: Set<String>, writes: Set<String> = [], arguments: [String] = CommandLine.arguments, receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, liveSocket: String? = nil, whenAppIsClosed: LiveFallback = .refuse, prepare: @escaping @MainActor @Sendable () async throws -> Void = {}, registerInCatalog: Bool = true, about: String? = nil, limits: CallLimits = .standard, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false })`  
   Serve the selected actions over stdio when the app binary is launched as `<binary> mcp`.
-- `@MainActor static func serveOverSocket(name: String, socketName: String? = nil, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, about: String? = nil, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }) throws -> LiveSocketServer`  
+- `@MainActor static func serveOverSocket(name: String, socketName: String? = nil, actions: [DynamicTool], reads: Set<String>, writes: Set<String> = [], receiptContent: ReceiptContent = .digests, receiptsDirectory: URL? = nil, about: String? = nil, limits: CallLimits = .standard, confirmWrite: @escaping @MainActor @Sendable (Approval) async -> Bool = { _ in false }) throws -> LiveSocketServer`  
   Build a server with the same rules as `serveIfRequested` and serve it on the socket. The receipt log is the app's own, so receipts from the live socket and from a fallback `mcp` process land in the same directory.
 - `@MainActor func serveOverSocket(named socketName: String, in directory: URL? = nil) throws -> LiveSocketServer`  
   Serve this server to the app's own `mcp` relay over a Unix-domain socket.
@@ -280,6 +280,8 @@ The other writes waiting behind the one the app is asking about, readable from i
   The line of the server whose write is being confirmed in this task.
 - `@MainActor func denyAll()`  
   Deny the write being asked about and every write waiting behind it. None of them runs, and the waiting ones are never shown. Requests that arrive later are asked as usual.
+- `@MainActor var expired: Bool`  
+  True once the request being asked about has run out of time. A prompt with its own timer sets it before it answers `false`, so the server records "expired" and not "denied"; the server sets it when its own timer ends first, so the prompt can tell the person.
 - `@MainActor var waiting: Int { get set }`  
   Requests waiting their turn, not counting the one being asked about.
 

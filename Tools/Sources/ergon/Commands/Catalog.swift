@@ -68,7 +68,7 @@ func runCatalog(_ arguments: [String]) async {
                 print(String(decoding: data, as: UTF8.self), terminator: "")
                 fail("\(binary) mcp --register failed (status \(process.terminationStatus)). Rebuild it with the current Ergon.")
             }
-            if let entry = try store.registerPrinted(data) {
+            if let entry = try store.registerPrinted(data, binary: binary) {
                 print("Registered \(entry.id) in \(store.directory.path(percentEncoded: false))")
                 for tool in entry.tools { print("\(tool.name)\t\(tool.effect.rawValue)") }
                 print("Not allowed yet. Review the tools above, then run `ergon catalog allow \(entry.id)`.")
@@ -117,6 +117,15 @@ func runCatalog(_ arguments: [String]) async {
             let who = client.map { " for \($0)" } ?? " for every client"
             print(mode.map { "ergon catalog mcp now lists tools \($0 == .lazy ? "lazily" : "eagerly")\(who). A running session picks it up on its next tools/list." }
                 ?? "Removed the exposure setting\(who).")
+        case "accept":
+            let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
+            guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {
+                fail("ergon catalog accept takes one app id.", code: 64)
+            }
+            let changed = try store.acceptCommand(id, client: options.values["--client"])
+            print(changed == 0
+                ? "Every grant for \(id) already names the command it registers now."
+                : "Accepted the command \(id) registers now for \(changed) grant\(changed == 1 ? "" : "s"). What each grant allows is unchanged.")
         case "pause", "resume":
             let options = parse(Array(rest.dropFirst()), flags: [], values: ["--client"])
             guard let id = rest.first, !id.hasPrefix("--"), options.positional.isEmpty else {

@@ -20,6 +20,7 @@ struct WriteContractTests {
         var limit = 100
         var failWith: (any Error)?
         var callers: [String?] = []
+        var onAsk: (() -> Void)?
     }
 
     private struct Busy: ToolRefusal {
@@ -41,6 +42,7 @@ struct WriteContractTests {
         let code: String?
         let detail: [String: JSONValue]
         let rpcError: Double?
+        var stage: String? { detail["stage"]?.stringValue }
     }
 
     private func tools(_ host: Host) -> [DynamicTool] {
@@ -79,6 +81,7 @@ struct WriteContractTests {
             deviceOwner: DeviceOwnerCheck { _ in host.owner },
             confirmWrite: { _ in
                 host.callers.append(MCPCaller.name)
+                host.onAsk?()
                 // A host that never answers and ignores cancellation, the worst case.
                 if host.neverAnswer {
                     while !host.release { try? await Task.sleep(for: .milliseconds(10)) }
@@ -164,6 +167,10 @@ struct WriteContractTests {
         let reply = await call(server, "log")
         #expect(reply.isError && reply.code == "approval_timeout")
         #expect(host.lateAnswers == 0, "the write waited for the host instead of the timeout")
+        // The log says it expired, not that the person said no. An older reader sees a denial.
+        let expired = try String(contentsOf: directory.appending(path: "log.jsonl"), encoding: .utf8)
+        #expect(expired.contains(#""decision":"denied""#) && expired.contains("ergon:expired") && !expired.contains(#""decision":"approved""#))
+        #expect(server.pendingWrites.expired, "a prompt could not tell that time ran out")
         // The host says yes afterwards. Too late: nothing runs.
         host.release = true
         while host.lateAnswers == 0 { try await Task.sleep(for: .milliseconds(10)) }
@@ -173,6 +180,24 @@ struct WriteContractTests {
         #expect(log.contains(#""decision":"denied""#) && !log.contains(#""decision":"approved""#))
         // The lock is free again.
         host.neverAnswer = false
+        #expect(await call(server, "log").text == "log 1")
+    }
+
+    /// A prompt with its own timer answers `false` when time runs out. That is not a denial: the
+    /// prompt says so on the line it was given, and the client and the log hear "expired".
+    @Test func aPromptWhoseOwnTimerEndsIsExpiredNotDenied() async throws {
+        defer { cleanup() }
+        let host = Host()
+        let server = try server(host)
+        host.approve = false
+        host.onAsk = { PendingWrites.current?.expired = true }
+        let expired = await call(server, "log")
+        #expect(expired.code == "approval_timeout" && host.runs.isEmpty)
+        // The next real "no" is a denial again: the mark does not stick.
+        host.onAsk = nil
+        #expect(await call(server, "log", n: 2).code == "denied")
+        // And the expired call is free to be asked again.
+        host.approve = true
         #expect(await call(server, "log").text == "log 1")
     }
 
@@ -198,6 +223,42 @@ struct WriteContractTests {
         #expect(await call(server, "odd").code == "input_rejected")
     }
 
+    /// A client must be able to tell three things apart, in words and in `stage`: the app refused
+    /// before anyone was asked, the person approved but the app's check then refused so nothing
+    /// ran, and the write ran and its own code failed, which may have changed something.
+    @Test func refusedBeforeRunningApprovedButNotRunAndRanAndFailedReadDifferently() async throws {
+        defer { cleanup() }
+        let host = Host()
+        let server = try server(host)
+        host.limit = 5
+        let before = await call(server, "bounded", n: 9)
+        #expect(before.text == "n is above 5." && before.stage == "refused" && host.callers.isEmpty)
+
+        // The limit drops while the prompt is up: approved, then the check refuses.
+        host.onAsk = { host.limit = 1 }
+        let notRun = await call(server, "bounded", n: 3)
+        #expect(notRun.text == "Approved, but not run: n is above 1." && notRun.stage == "not_run" && notRun.code == "context_changed")
+        #expect(host.runs.isEmpty)
+        host.onAsk = nil
+
+        // The app's own error, as a generated binding reports it: its sentence, said as a failure of a write that ran.
+        struct DiskFull: LocalizedError { var errorDescription: String? { "The disk is full." } }
+        host.failWith = ToolFailure.report(DiskFull())
+        let ran = await call(server, "log")
+        #expect(ran.text == "Approved and run in Ledger, but it failed: The disk is full." && ran.stage == "ran" && ran.code == "tool_failed")
+        // An error with only a description is not a sentence written for the client: its text stays in the app.
+        struct Secretive: Error, CustomStringConvertible { var description: String { "row 7 of /Users/x/db" } }
+        host.failWith = ToolFailure.report(Secretive())
+        let silent = await call(server, "log", n: 2)
+        #expect(silent.text?.contains("/Users/x") == false && silent.stage == "ran" && silent.code == "tool_failed")
+        // With the app's switch off, the sentence stays in the app too.
+        ToolFailure.sendsErrorDescriptions = false
+        defer { ToolFailure.sendsErrorDescriptions = true }
+        host.failWith = ToolFailure.report(DiskFull())
+        let quiet = await call(server, "log", n: 3)
+        #expect(quiet.text?.contains("disk") == false && quiet.stage == "ran")
+    }
+
     @Test func aRefusalThrownWhileRunningIsReportedAndFreesTheCall() async throws {
         defer { cleanup() }
         let host = Host()
@@ -207,7 +268,8 @@ struct WriteContractTests {
         #expect(refused.isError && refused.code == "printer_busy" && refused.text?.contains("The printer is busy.") == true)
         host.failWith = Boom()
         let failed = await call(server, "log", n: 2)
-        #expect(failed.code == "tool_failed" && failed.text == "Write failed.")
+        #expect(failed.code == "tool_failed" && failed.text == "Approved and run in Ledger, but it failed. Ledger gave no reason to pass on.")
+        #expect(failed.stage == "ran")
         // A failure made no change, so the same call may run once the cause is gone.
         host.failWith = nil
         #expect(await call(server, "log").text == "log 1")

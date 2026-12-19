@@ -50,6 +50,12 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case toolFailed
     /// The outcome could not be recorded or read back. Check the app before trying again.
     case unverified
+    /// The user turned AI access to this app off in its settings.
+    case accessOff
+    /// The user paused AI access to the app. Tools stay listed; calls fail until resumed.
+    case paused
+    /// Too many calls in a short time. `details` has `retryAfterSeconds`.
+    case rateLimited
     /// The tool is not registered, or not allowed for this client.
     case unknownTool
     /// The catalog tried to open the app and could not.
@@ -80,6 +86,7 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
         "approval_timeout": .approvalTimeout, "strong_auth_failed": .strongAuthFailed, "duplicate": .duplicate,
         "unresolved": .unresolved, "write_pending": .writePending, "client_closed": .clientClosed,
         "context_changed": .contextChanged, "tool_failed": .toolFailed, "unverified": .unverified,
+        "access_off": .accessOff, "paused": .paused, "rate_limited": .rateLimited,
         "unknown_tool": .unknownTool, "launch_failed": .launchFailed, "launch_timeout": .launchTimeout,
         "app_unreachable": .appUnreachable, "app_missing": .appMissing, "command_changed": .commandChanged,
         "effect_changed": .effectChanged, "allowlist_unreadable": .allowlistUnreadable, "app_paused": .appPaused, "unknown_app": .unknownApp,

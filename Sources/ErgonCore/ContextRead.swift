@@ -54,5 +54,7 @@ extension DynamicTool {
                 document: ErgonLiveObject.name(of: object) ?? "", excerpt: String(shown.prefix(limit)),
                 truncated: shown.count > limit, context: token.digest)
         }
+        // What is selected exists only in the running app.
+        .runningAppOnly()
     }
 }
