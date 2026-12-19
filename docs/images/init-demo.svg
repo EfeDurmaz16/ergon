@@ -27,7 +27,7 @@ text { font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; fill: #C9
 <text class="head" x="20" y="315" style="animation-delay:2.5s" xml:space="preserve">== Add</text>
 <text class="out" x="20" y="334" style="animation-delay:2.5s" xml:space="preserve"></text>
 <text class="out" x="20" y="353" style="animation-delay:2.5s" xml:space="preserve"># &#x27;Sources/Pantry/Pantry.swift#Pantry.items()&#x27;</text>
-<text class="out" x="20" y="372" style="animation-delay:2.5s" xml:space="preserve">  new      Sources/Pantry/ErgonActions.generated.swift  +45 -0</text>
+<text class="out" x="20" y="372" style="animation-delay:2.5s" xml:space="preserve">  new      Sources/Pantry/ErgonActions.generated.swift  +52 -0</text>
 <text class="out" x="20" y="391" style="animation-delay:2.5s" xml:space="preserve">  new      Sources/Pantry/ErgonEntry.generated.swift  +17 -0</text>
 <text class="out" x="20" y="410" style="animation-delay:2.5s" xml:space="preserve">  changed  Sources/Pantry/PantryApp.swift  +0 -1  @main moves from PantryApp to the generated Ergon…</text>
 <text class="out" x="20" y="429" style="animation-delay:2.5s" xml:space="preserve">  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Pantry.</text>

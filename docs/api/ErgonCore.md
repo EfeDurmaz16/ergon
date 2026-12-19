@@ -199,10 +199,14 @@ when an undo affordance exists, and this runtime has no user interface.
   Registered actions in registration order.
 - `@discardableResult @MainActor func approve(_ id: UUID) async throws -> Receipt`  
   Execute a staged write. Exactly-once, with the same rules as `Ergon.approve(_:)`: a key that already succeeded returns the prior receipt, an unresolved key throws, and a tool failure is a receipt.
+- `@MainActor func approveReportingFailure(_ id: UUID) async throws -> (receipt: Receipt, output: String?, failure: (any ToolRefusal)?)`  
+  Run an approved write and say how far it got.
 - `@discardableResult @MainActor func deny(_ id: UUID) async throws -> Receipt`  
   Reject a staged write. Nothing executes; the denial is receipted.
 - `@MainActor static func describe(_ tools: [DynamicTool]) throws -> [Action]`  
   Validate actions without opening a receipt log. Names must be unique and every schema must be expressible exactly as JSON Schema.
+- `@discardableResult @MainActor func expire(_ id: UUID) async throws -> Receipt`  
+  Give up on a staged write nobody answered in time. Nothing executes. The receipt says it expired (``Receipt/isExpired``), not that the person denied it.
 - `@MainActor convenience init(actions tools: [DynamicTool], receiptsURL: URL, content: ReceiptContent = .full) throws`
 - `@MainActor func invoke(named name: String, argumentsJSON: String) async throws -> String`  
   Run a read and record an `autoRead` receipt, success or failure.
@@ -235,6 +239,8 @@ A serializable description of one action. No callbacks.
   JSON Schema for the arguments object.
 - `let name: String`  
   The tool name a client calls.
+- `let needsRunningApp: Bool`  
+  See ``DynamicTool/runningAppOnly()``.
 - `let outputSchema: JSONValue?`  
   Schema of a typed action's result. Legacy registrations omit it.
 
@@ -481,6 +487,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
   A write that runs one command of the app's main menu, after approval.
 - `let name: String`  
   The tool name a client calls.
+- `var needsRunningApp: Bool { get }`  
+  The tool answers from what the running app holds, so it never runs in the `mcp` process. See ``runningAppOnly()``.
 - `let outputSchema: JSONValue?`  
   The schema of a typed Swift action's result, if known.
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`  
@@ -501,6 +509,8 @@ whether the call runs during generation, stops to ask, or offers an undo.
   The same write, never refused as a duplicate. Every call still needs its own approval. Use it where the same arguments twice in a row is a normal request, such as appending a line or starting a timer. A client's blind retry then runs twice if the user approves twice.
 - `func requiringDeviceOwner() -> DynamicTool`  
   The same write, approved only after the device owner authenticates. See ``ApprovalPolicy/deviceOwner``.
+- `func runningAppOnly() -> DynamicTool`  
+  The same tool, served only by the running app. Use it for a tool that reads or changes what the app holds in memory: an open document, the app delegate, a shared object. While the app is closed the `mcp` process would build a second copy of that state and answer from it, so there the call fails with `app_not_running` and none of the tool's code runs.
 - `var schema: ErgonSchema { get }`  
   The argument shape as one object schema, which is what a model backend needs to constrain generation.
 
@@ -806,9 +816,9 @@ command that acts on a document.
 - `@MainActor static func find(action: String, title: String, in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`  
   Finds the command by the action its menu item sends, such as `sortLines:`. Titles change with the user's language; the action does not.
 - `@MainActor let isEnabled: Bool`  
-  Whether the app enables the item now, as its menu would.
+  What the app would show for the item right now: enabled or greyed out.
 - `@MainActor let item: NSMenuItem`  
-  The menu item found at the path.
+  The menu item, which is also what the action gets as its sender.
 - `@MainActor var name: String { get }`  
   The item's titles from the menu bar down, as the user reads them.
 - `nonisolated static func name(_ path: [String]) -> String`  
@@ -831,11 +841,11 @@ The app's menu command cannot run right now. Nothing was done and nobody was ask
 - `let cause: Cause`  
   Why the command cannot run.
 - `var code: String { get }`  
-  The refusal code a client sees: `command_unavailable`.
+  `command_unavailable`, the code a client gets.
 - `let command: String`  
   The path as the user reads it, such as `Text > Sort Lines`.
 - `var reason: String { get }`  
-  One sentence for the client that says why, and what to do.
+  One sentence for the client's user.
 
 ## ErgonMenuUnavailable.Cause
 
@@ -1078,12 +1088,16 @@ that needs a key or anchor outside the file system (planned, not in v0.1).
   False when the line's correlation does not determine its `id`, or when an `id` made from a correlation has lost it. Ids without a correlation are random version 4 UUIDs.
 - `let decision: Decision`  
   Who decided that the call may run, or that it may not.
+- `static let expiredReason: String`  
+  The failure text of a request that nobody answered in time. It is a fixed marker, not the person's data, so it is written as it is in a log that keeps digests too.
 - `let hash: String`  
   The hash of this receipt, which covers its fields and `prevHash`. A changed or removed line breaks the chain from there on.
 - `let idempotencyKey: String?`  
   The key that marks two calls as the same write. nil for a read.
 - `let intent: String`  
   What the call is for, as the host recorded it.
+- `var isExpired: Bool { get }`  
+  True for a write nobody answered before the approval timed out. It did not run. The decision is `denied`, so a reader that does not know about expiry shows it as denied; the outcome tells the two apart: the person did not say no.
 - `let latencyMS: Int`  
   How long the call took, in milliseconds.
 - `let outcome: Outcome`  
@@ -1102,9 +1116,11 @@ struct Correlation
 ```
 
 A correlation id and the random seal that, with it, determines the receipt's `id`.
-`id` is in the hash chain, so changing, adding or removing a correlation breaks the
-line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
-know the field ignores it and sees a valid chain.
+`id` is in the hash chain, so an edit to the correlation alone (changed, added, removed)
+breaks the line for a reader that checks ``Receipt/correlationIntact``, while a reader that
+does not know the field ignores it and sees a valid chain. There is no key: like the chain,
+this detects edits that do not rebuild the chain, not a rewrite of the log and its head.
+The id itself is the client's claim, a label like ``client``.
 
 - `let seal: String`  
   Random hex chosen when the receipt was written; with `id` it determines the receipt's `id`.

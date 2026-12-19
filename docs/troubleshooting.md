@@ -112,6 +112,10 @@ No `ergon.json` yet.
 
 A read's function shows signs of changing something that nobody accepted with `--accept-effect`.
 
+### deployment_below_pane
+
+The app deploys below macOS 14: ErgonMCP runs there, but the access pane needs macOS 14 and must be shown inside `if #available(macOS 14, *)`. macOS 13 support was built and verified on macOS 27.2 only.
+
 ### app_not_running
 
 The app has writes and is not open, so writes are refused.
@@ -269,6 +273,10 @@ Xcode folder that ergon does not edit, and no `--binary`.
 The client was not found on this Mac.
 
 ## Hints
+
+### call_limits
+
+How many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits`.
 
 ### write_not_pinned
 
