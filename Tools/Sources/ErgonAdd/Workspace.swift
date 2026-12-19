@@ -553,8 +553,88 @@ public struct Workspace {
             // Recorded once, when ergon writes its lines; later plans find them and add nothing.
             if edit.text != text, manifest.target.addedCommas == nil { manifest.target.addedCommas = edit.commas }
         }
+        for edit in try liveSiteEdits(manifest, skipping: [actionsPath, entryPath]) {
+            change(edit.path, edit.text, note: edit.note)
+        }
         change(ErgonManifest.fileName, try manifest.encoded())
         return changes
+    }
+
+    /// The model classes that `--receiver current` looks up in a window: a SwiftUI view holds
+    /// the instance, so only the view can say which one its window shows.
+    func liveModelTypes(_ manifest: ErgonManifest) throws -> Set<String> {
+        let wanted = manifest.actions.filter { $0.receiver == .current }
+        guard !wanted.isEmpty else { return [] }
+        let models: Set<String> = ["Observable", "ObservableObject", "ReferenceFileDocument"]
+        let candidates = try scan(manifest).candidates
+        var types = Set<String>()
+        for action in wanted {
+            guard let receiver = candidates.first(where: { $0.id == action.id })?.binding.receiver,
+                let base = receiver.liveBase, models.contains(base), let type = receiver.type
+            else { continue }
+            types.insert(type)
+        }
+        return types
+    }
+
+    /// One sentence for each model class that a tool looks up in a window while no view of the
+    /// app says which window shows which one, after the edits of ``liveSiteEdits(_:skipping:)``.
+    /// It names the view that holds the model, when the sources show one.
+    public func unattachedLiveModels(_ manifest: ErgonManifest) throws -> [String] {
+        let types = try liveModelTypes(manifest)
+        guard !types.isEmpty else { return [] }
+        let base = URL(fileURLWithPath: root + "/" + manifest.target.path).standardizedFileURL
+        guard let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
+        let prefix = URL(fileURLWithPath: root).standardizedFileURL.path + "/"
+        var attached = Set<String>()
+        var holders: [(holder: LiveHolder, file: String)] = []
+        for case let url as URL in walker where url.pathExtension == "swift" {
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(prefix), !path.hasSuffix(".generated.swift") else { continue }
+            let relative = String(path.dropFirst(prefix.count))
+            guard let original = read(relative), types.contains(where: { original.contains($0) }) else { continue }
+            let text = LiveSites.attach(types, in: original) ?? original
+            attached.formUnion(LiveSites.find(in: text).filter { $0.kind == .ergonLive }.map(\.type))
+            holders += LiveSites.holders(of: types, in: text).map { ($0, relative) }
+        }
+        return types.subtracting(attached).sorted().map { type in
+            let example = type.prefix(1).lowercased() + type.dropFirst()
+            let start = "No view says which \(type) its window shows, so a call finds none. "
+            // A view's own state first: that is where a window gets its model.
+            guard let found = holders.filter({ $0.holder.type == type }).sorted(by: { $0.holder.isViewState && !$1.holder.isViewState }).first else {
+                return start + "Add `.ergonLive(\(example))` to the SwiftUI view that holds it (and `import ErgonMCP`)."
+            }
+            return start + "Add `.ergonLive(\(found.holder.property))` to the body of \(found.holder.view), which holds it at \(found.file):\(found.holder.line) (and `import ErgonMCP`)."
+        }
+    }
+
+    /// Where a view of the app already publishes such a model as a focused value, it gets
+    /// `.ergonLive(model)` on the same line, marked, so the developer writes nothing. The edits
+    /// of an earlier plan that are no longer needed go away.
+    func liveSiteEdits(_ manifest: ErgonManifest, skipping: [String]) throws -> [(path: String, text: String, note: String)] {
+        let types = try liveModelTypes(manifest)
+        let base = URL(fileURLWithPath: root + "/" + manifest.target.path).standardizedFileURL
+        guard let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
+        var edits: [(String, String, String)] = []
+        let prefix = URL(fileURLWithPath: root).standardizedFileURL.path + "/"
+        for case let url as URL in walker where url.pathExtension == "swift" {
+            let path = url.standardizedFileURL.path
+            guard path.hasPrefix(prefix) else { continue }
+            let relative = String(path.dropFirst(prefix.count))
+            guard !skipping.contains(relative), let text = read(relative),
+                text.contains(LiveSites.marker) || (!types.isEmpty && text.contains("focused"))
+            else { continue }
+            guard let edited = LiveSites.attach(types, in: text) else { continue }
+            let added = LiveSites.find(in: edited).filter { site in
+                site.kind == .ergonLive && edited.contains(".ergonLive(\(site.expression)) /* \(LiveSites.marker) */")
+            }
+            let note = added.isEmpty
+                ? "The marked `.ergonLive` is removed because no tool uses that model any more."
+                : "`.ergonLive(\(added[0].expression))` goes where \(added[0].view) publishes its \(added[0].type) as a focused value. "
+                    + "SwiftUI gives focused values to the active app only, so this is how Ergon finds each window's \(added[0].type) while the user is in another app."
+            edits.append((relative, edited, note))
+        }
+        return edits.sorted { $0.0 < $1.0 }
     }
 
     // MARK: Apply

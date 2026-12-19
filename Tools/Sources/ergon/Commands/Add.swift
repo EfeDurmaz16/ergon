@@ -221,6 +221,7 @@ func runProjectCommand(_ command: String, _ arguments: [String]) {
                         + "If \(object) holds what the running app has in memory, add it again with --needs-app.")
                 }
             }
+            for line in try workspace.unattachedLiveModels(manifest) { print(line) }
             if try applyPlan(workspace, manifest, options: options) || !options.flags.contains("--dry-run") {
                 nextSteps(workspace, manifest)
             }
