@@ -27,6 +27,62 @@ struct DiagnosisTests {
 
     func report() -> CatalogReport { CatalogReport.make(store: catalog.store, open: []) }
 
+    /// After `ergon catalog accept`, status and doctor say what each grant does now, and every
+    /// fix they offer is one that works for that grant.
+    @Test func everyStateAfterAcceptIsExplainedWithAFixThatWorks() throws {
+        defer { catalog.remove() }
+        let store = catalog.store
+        func rows() -> [[String]] {
+            report().findings.filter { $0.app == "notes" }.map { [$0.kind, $0.client ?? "-", $0.fix] }
+        }
+        let old = try binary("old"), new = try binary("new"), third = try binary("third")
+        let tools: [(String, Effect)] = [("look", .read), ("save", .write)]
+        try catalog.register(entry("notes", old, tools, socket: "/tmp/old.sock"))
+        try store.allow("notes", only: ["look"])
+        try store.allow("notes", writes: true, client: "codex", launch: true)
+        try store.allow("notes", client: "cursor")
+        try store.setPaused(true, app: "notes", client: "cursor")
+
+        // Moved to a copy with a live socket: one finding per grant, each fixed by accept.
+        try catalog.register(entry("notes", new, tools, socket: "/tmp/new.sock"))
+        #expect(Set(rows()) == [
+            ["command_changed", "*", "ergon catalog accept notes"],
+            ["command_changed", "codex", "ergon catalog accept notes --client codex"],
+            ["command_changed", "cursor", "ergon catalog accept notes --client cursor"],
+        ])
+
+        // Per-client accept: that client is served again, the others still say accept.
+        try store.acceptCommand("notes", client: "codex")
+        #expect(Set(rows()) == [
+            ["command_changed", "*", "ergon catalog accept notes"],
+            ["command_changed", "cursor", "ergon catalog accept notes --client cursor"],
+        ])
+        #expect(report().statusText().contains("codex       1 read, 1 write, opens the app for a write\n"))
+
+        // Accepted everywhere: the paused grant stays paused and says how to resume.
+        try store.acceptCommand("notes")
+        #expect(rows() == [["paused", "cursor", "ergon catalog resume notes --client cursor"]])
+        #expect(report().statusText().contains("any client  1 read\n"))
+        #expect(report().statusText().contains("cursor      1 read, paused\n"))
+
+        // A new socket with the same command: accept follows it and keeps the grant's shape.
+        try catalog.register(entry("notes", new, tools, socket: "/tmp/newer.sock"))
+        #expect(rows().contains(["launch_changed", "codex", "ergon catalog accept notes --client codex"]))
+        #expect(try store.acceptCommand("notes", client: "codex") == 1)
+        #expect(try store.allowList().clients["codex"]?["notes"]?.launch?.socket == "/tmp/newer.sock")
+        #expect(!rows().contains { $0[0] == "launch_changed" })
+
+        // Changed again, to a copy with no live socket: codex's grant opens the app, so accept
+        // refuses it; doctor says so and offers what works instead.
+        try catalog.register(entry("notes", third, tools))
+        #expect(throws: CatalogError.self) { try store.acceptCommand("notes", client: "codex") }
+        let refused = try #require(report().findings.first { $0.kind == "command_changed" && $0.client == "codex" })
+        #expect(refused.message.contains("cannot follow"))
+        #expect(refused.fix == "ergon catalog allow notes --client codex --writes")
+        #expect(rows().contains(["command_changed", "*", "ergon catalog accept notes"]))
+        #expect(try store.acceptCommand("notes", client: "*") == 1)
+    }
+
     @Test func aHealthyCatalogHasNoFindings() throws {
         defer { catalog.remove() }
         try catalog.register(entry("notes", try binary("notes"), [("look", .read), ("save", .write)]))
@@ -89,7 +145,7 @@ struct DiagnosisTests {
         #expect(rows.contains(["problem", "effect_changed", "flipped", "cursor", "effect_changed", "ergon catalog allow flipped --client cursor --only tag"]))
         #expect(rows.contains(["problem", "app_missing", "gone", "-", "app_missing", "Open Gone from its new place so it registers, then allow it again; or ergon catalog deny gone"]))
         #expect(rows.contains(["problem", "unregistered_grant", "orphan", "-", "unknown_tool", "ergon catalog deny orphan"]))
-        #expect(rows.contains(["problem", "launch_changed", "opener", "*", "-", "ergon catalog allow opener --writes --launch"]))
+        #expect(rows.contains(["problem", "launch_changed", "opener", "*", "-", "ergon catalog accept opener"]))
         #expect(rows.contains(["note", "paused", "napping", "claude-code", "app_paused", "ergon catalog resume napping --client claude-code"]))
         #expect(rows.contains(["note", "not_allowed", "idle", "-", "unknown_tool", "ergon catalog allow idle --writes"]))
         let broken = try #require(report.findings.first { $0.kind == "entry_unreadable" })

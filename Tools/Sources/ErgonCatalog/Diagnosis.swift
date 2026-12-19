@@ -129,12 +129,18 @@ public struct CatalogReport: Equatable, Sendable {
         let who = client == AppStatus.anyClient ? "any client" : client
         let flag = client == AppStatus.anyClient ? "" : " --client \(client)"
         var found: [Finding] = []
+        // `accept` keeps the grant as it is, so it cannot keep "opens the app for a write" for a
+        // copy that registers no way to open it. Then the fix is a new grant without --launch.
+        let launchLost = grant.launch != nil && entry.launchTarget == nil
+        let lostText = " \(entry.name) registers no app bundle and live socket now, so `ergon catalog accept` cannot follow a grant that opens it for a write."
+        let regrant = "ergon catalog allow \(entry.id)\(flag) --writes"
         if grant.command != entry.command {
             found.append(Finding(
                 severity: .problem, kind: "command_changed", app: entry.id, client: client, tool: nil,
                 code: CatalogServer.ErrorCode.commandChanged,
-                message: "The grant for \(who) is for \(grant.command.joined(separator: " ")), but \(entry.name) now registers as \(entry.command.joined(separator: " ")). Nothing is served to \(who).",
-                fix: "ergon catalog accept \(entry.id)\(flag)"))
+                message: "The grant for \(who) is for \(grant.command.joined(separator: " ")), but \(entry.name) now registers as \(entry.command.joined(separator: " ")). Nothing is served to \(who)."
+                    + (launchLost ? lostText : ""),
+                fix: launchLost ? regrant : "ergon catalog accept \(entry.id)\(flag)"))
             return found
         }
         if grant.isPaused {
@@ -155,8 +161,9 @@ public struct CatalogReport: Equatable, Sendable {
             found.append(Finding(
                 severity: .problem, kind: "launch_changed", app: entry.id, client: client, tool: nil,
                 code: nil,
-                message: "\(entry.name) registered with another bundle, path or socket, so a write for \(who) no longer opens it while it is closed.",
-                fix: "ergon catalog allow \(entry.id)\(flag) --writes --launch"))
+                message: "\(entry.name) registered with another bundle, path or socket, so a write for \(who) no longer opens it while it is closed."
+                    + (launchLost ? lostText : ""),
+                fix: launchLost ? regrant : "ergon catalog accept \(entry.id)\(flag)"))
         }
         return found
     }

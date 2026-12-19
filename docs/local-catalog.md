@@ -119,7 +119,7 @@ Tests: `ResourceTests` in `Tools` (`anUngrantedActionIsNeverNamedInTheAbout` che
 
 The app opens in front, not with `open -g`: the approval prompt is a sheet on the app's window, and the sheet does not bring the app forward by itself (only the standalone panel of an app without a visible window does). Opened in the background, the prompt would wait behind other windows.
 
-Reads never open an app. The grant pins the bundle id, app path and socket from the entry. If the app re-registers with others, its reads and writes stay allowed and the opening stops until `allow --launch` runs again. `--launch` is refused for an entry without a live socket or without a way to open it, and without a write in the grant. An app built with Ergon records `bundleID`, `appPath` and `socket` itself when it runs inside an `.app` bundle with a live socket.
+Reads never open an app. The grant pins the bundle id, app path and socket from the entry. If the app re-registers with others, its reads and writes stay allowed and the opening stops until `ergon catalog accept <app-id>` follows the new bundle, path or socket and keeps the rest of the grant. When the new copy registers no live socket, `accept` refuses that grant and `ergon catalog doctor` offers `allow --writes` without `--launch` instead. `--launch` is refused for an entry without a live socket or without a way to open it, and without a write in the grant. An app built with Ergon records `bundleID`, `appPath` and `socket` itself when it runs inside an `.app` bundle with a live socket.
 
 ## File contract
 
