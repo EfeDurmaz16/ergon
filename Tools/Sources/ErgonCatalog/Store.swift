@@ -206,6 +206,8 @@ public enum ClientKey {
         "claude-code": ["claude-code"],
         "claude-desktop": ["claude-ai"],
         "cursor": ["cursor-vscode"],
+        // packages/core/src/tools/mcp-client.ts in google-gemini/gemini-cli, read 2026-12-19; not recorded live.
+        "gemini": ["gemini-cli-mcp-client"],
     ]
 }
 

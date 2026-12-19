@@ -74,7 +74,7 @@ struct BarTests {
         #expect(notes.access.map(\.client.label) == ["Codex", "Cursor", "Any client"])
         #expect(notes.access.map(\.summary) == ["2 reads", "Paused", "2 reads"])
         #expect(notes.access[1].writes == ["save"] && notes.access[1].paused)
-        #expect(notes.allowable.map(\.key) == ["claude-code", "claude-desktop"])
+        #expect(notes.allowable.map(\.key) == ["claude-code", "claude-desktop", "gemini"])
         let timer = try #require(snapshot.apps.last)
         #expect(timer.state == "Missing" && timer.access.isEmpty)
     }
@@ -177,6 +177,6 @@ struct BarTests {
         #expect(BarClient.label(forClientName: "zed") == "zed")
         var list = AllowList()
         list.clients["zed"] = [:]
-        #expect(BarClient.all(in: list).map(\.key) == ["claude-code", "claude-desktop", "codex", "cursor", "zed", "*"])
+        #expect(BarClient.all(in: list).map(\.key) == ["claude-code", "claude-desktop", "codex", "cursor", "gemini", "zed", "*"])
     }
 }

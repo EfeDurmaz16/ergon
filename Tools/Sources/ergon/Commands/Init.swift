@@ -343,7 +343,7 @@ func runInit(_ arguments: [String]) async {
         }
         if let uncheckedNote { print(uncheckedNote) }
         print("One command left, for the client you use:")
-        print("  ergon connect codex          (or claude-desktop, claude-code, cursor)")
+        print("  ergon connect codex          (or claude-desktop, claude-code, cursor, gemini)")
         exit(0)
     } catch let error as AddError {
         fail(error.description)

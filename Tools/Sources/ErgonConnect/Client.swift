@@ -6,6 +6,8 @@ public enum Client: String, CaseIterable, Sendable, Codable {
     case claudeDesktop = "claude-desktop"
     case claudeCode = "claude-code"
     case cursor
+    /// Gemini CLI. Its user settings file holds `mcpServers` beside its other settings.
+    case gemini
 
     public var displayName: String {
         switch self {
@@ -13,6 +15,7 @@ public enum Client: String, CaseIterable, Sendable, Codable {
         case .claudeDesktop: "Claude Desktop"
         case .claudeCode: "Claude Code"
         case .cursor: "Cursor"
+        case .gemini: "Gemini CLI"
         }
     }
 
@@ -27,6 +30,7 @@ public enum Client: String, CaseIterable, Sendable, Codable {
         case .claudeDesktop: "Quit and reopen Claude Desktop."
         case .claudeCode: "Start a new Claude Code session, then run /mcp to see it."
         case .cursor: "Open Cursor Settings > MCP and check that the server is on."
+        case .gemini: "Start a new Gemini CLI session, then run /mcp to see it."
         }
     }
 }
@@ -62,6 +66,7 @@ public struct ClientEnvironment: Sendable {
         case .claudeDesktop: home.appending(path: "Library/Application Support/Claude", directoryHint: .isDirectory)
         case .claudeCode: override("CLAUDE_CONFIG_DIR") ?? home
         case .cursor: home.appending(path: ".cursor", directoryHint: .isDirectory)
+        case .gemini: home.appending(path: ".gemini", directoryHint: .isDirectory)
         }
     }
 
@@ -72,6 +77,7 @@ public struct ClientEnvironment: Sendable {
         case .claudeDesktop: folder.appending(path: "claude_desktop_config.json")
         case .claudeCode: folder.appending(path: ".claude.json")
         case .cursor: folder.appending(path: "mcp.json")
+        case .gemini: folder.appending(path: "settings.json")
         }
     }
 

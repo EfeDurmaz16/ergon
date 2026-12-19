@@ -58,7 +58,7 @@ struct CompletionsTests {
         #expect(try flag("scan", "--max").takesValue && !flag("scan", "--all").takesValue)
         // `--example` is a switch for init and takes JSON for add.
         #expect(try !flag("init", "--example").takesValue && flag("add", "--example").takesValue)
-        #expect(spec.commands.first { $0.name == "connect" }?.words == ["codex", "claude-desktop", "claude-code", "cursor", "all"])
+        #expect(spec.commands.first { $0.name == "connect" }?.words == ["codex", "claude-desktop", "claude-code", "cursor", "gemini", "all"])
         let catalog = try #require(spec.commands.first { $0.name == "catalog" }).subcommands
         #expect(Set(["list", "register", "allow", "deny", "mcp"]).isSubset(of: catalog))
         #expect(spec.commands.first { $0.name == "completions" }?.words == ["zsh", "bash", "fish"])

@@ -53,7 +53,7 @@ usage:
   ergon catalog mcp [--lazy | --eager]
   ergon doctor [--project path] [--binary path] [--json | --report]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
-  ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
+  ergon connect [codex | claude-desktop | claude-code | cursor | gemini | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
   ergon connect <client>... --remove [--per-app [--project path] | --name entry] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]

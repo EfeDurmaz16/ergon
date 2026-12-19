@@ -31,6 +31,7 @@ public struct BarClient: Equatable, Hashable, Sendable, Identifiable {
         case "claude-code": "Claude Code"
         case "claude-desktop": "Claude Desktop"
         case "cursor": "Cursor"
+        case "gemini": "Gemini CLI"
         default: key
         }
     }

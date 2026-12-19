@@ -187,7 +187,7 @@ $ ergon connect codex           # add the entry to Codex
 $ ergon connect all --dry-run   # show the diffs for every client found, write nothing
 ```
 
-Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the ones found on this Mac.
+Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, `gemini`, or `all` for the ones found on this Mac.
 
 | Client | File |
 |---|---|
@@ -195,6 +195,7 @@ Clients: `codex`, `claude-desktop`, `claude-code`, `cursor`, or `all` for the on
 | Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` |
 | Claude Code | `~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` (user scope) |
 | Cursor | `~/.cursor/mcp.json` |
+| Gemini CLI | `~/.gemini/settings.json` |
 
 By default it adds one entry named `ergon` that runs `ergon catalog mcp`. That single entry reaches every app you allowed with `ergon catalog allow`; see [local-catalog.md](local-catalog.md). `--per-app` adds this project's app on its own instead, named as `ergon.json` says, running `<App> mcp`.
 

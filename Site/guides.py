@@ -43,6 +43,7 @@ CLIENTS = [
     ("claude-code", "Claude Code", "claudeCode"),
     ("cursor", "Cursor", "cursor"),
     ("claude-desktop", "Claude Desktop", "claudeDesktop"),
+    ("gemini", "Gemini CLI", "gemini"),
 ]
 
 
@@ -164,7 +165,7 @@ def setup_page(client: str, name: str, case: str) -> str:
     out += [
         "## How far this was tested",
         "",
-        "`ergon connect` was run against Codex in a real session. For Claude Desktop, Claude Code and Cursor the file is written in the documented shape and covered by tests, and those clients were not started to confirm it. The exact statement is in [connect.md](../connect.md#ergon-connect).",
+        "`ergon connect` was run against Codex in a real session. For Claude Desktop, Claude Code, Cursor and Gemini CLI the file is written in the documented shape and covered by tests, and those clients were not started to confirm it. The exact statement is in [connect.md](../connect.md#ergon-connect).",
         "",
         "## When it does not work",
         "",

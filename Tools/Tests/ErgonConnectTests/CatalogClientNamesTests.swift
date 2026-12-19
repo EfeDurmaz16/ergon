@@ -12,6 +12,7 @@ struct CatalogClientNamesTests {
     /// editor name is assumed; the CLI sends `Cursor` (see theNameCursorsCLISendsMatchesTheCursorKeyOnly).
     static let sent: [Client: String] = [
         .codex: "codex-mcp-client", .claudeCode: "claude-code", .claudeDesktop: "claude-ai", .cursor: "cursor-vscode",
+        .gemini: "gemini-cli-mcp-client",
     ]
 
     @Test(arguments: Client.allCases)

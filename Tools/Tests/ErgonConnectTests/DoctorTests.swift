@@ -178,7 +178,7 @@ struct DoctorTests {
         let all = Doctor.run(site.inputs)
         #expect(all.allSatisfy { $0.status == .ok }, "\(all.filter { $0.status != .ok })")
         #expect(all.map(\.id) == ["swift", "ergon", "project", "manifest", "generated", "dependency", "app", "mcp_check", "live_app",
-                                  "access", "write_rules", "catalog", "client", "client", "client", "client"])
+                                  "access", "write_rules", "catalog", "client", "client", "client", "client", "client"])
         #expect(Doctor.render(all).hasSuffix("Everything checked is fine."))
     }
 

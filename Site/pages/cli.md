@@ -224,7 +224,7 @@ ergon completions fish > ~/.config/fish/completions/ergon.fish
 ### `ergon connect`
 
 ```usage
-ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
+ergon connect [codex | claude-desktop | claude-code | cursor | gemini | all]... [--per-app] [--project path]
               [--binary path] [--live-list] [--remove] [--dry-run] [--yes] [--json]
 ```
 
