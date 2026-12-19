@@ -71,6 +71,30 @@ struct ReceiptUndoTests {
         #expect(ReceiptStore.verifyChain(at: log))
     }
 
+    /// The app keeps its undo handle with the recorder; the recorder learns the receipt's id
+    /// only when the write ended well.
+    @Test func theRecorderLearnsTheReceiptIdOfAWriteThatRan() async throws {
+        defer { cleanup() }
+        final class Seen: @unchecked Sendable { var recorders: [String: ReceiptUndo.Recorder] = [:] }
+        let seen = Seen()
+        func write(_ name: String, fails: Bool) -> DynamicTool {
+            DynamicTool.approvalRequired(name, description: name, inputs: [], preview: { _ in ActionPreview(title: name, detail: "") }) { _ in
+                seen.recorders[name] = ReceiptUndo.recorder
+                #expect(ReceiptUndo.recorder?.receiptID == nil)
+                if fails { throw Boom() }
+                return "done"
+            }
+        }
+        let server = try MCPServer(
+            name: "Ledger", actions: [write("good", fails: false), write("bad", fails: true)], exposing: [], allowingWrites: ["good", "bad"],
+            receiptsURL: log, confirmWrite: { _ in true })
+        await call(server, "good")
+        await call(server, "bad")
+        let text = try #require(try terminal("good")["id"]?.stringValue)
+        #expect(seen.recorders["good"]?.receiptID == UUID(uuidString: text))
+        #expect(seen.recorders["bad"] != nil && seen.recorders["bad"]?.receiptID == nil)
+    }
+
     @Test func nobodyIsToldAboutUndoWhenTheWriteWasDenied() async throws {
         defer { cleanup() }
         let server = try server(approve: false)
