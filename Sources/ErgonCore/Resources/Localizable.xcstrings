@@ -551,6 +551,26 @@
         }
       }
     },
+    "Copied. Paste it into %1$@, then restart %2$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyalandı. %1$@ dosyasına yapıştırın, sonra %2$@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
+    "Copied. Run it in Terminal, then restart %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyalandı. Terminal'de çalıştırın, sonra %@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
     "Copies what to add to %1$@ for %2$@.": {
       "localizations": {
         "tr": {

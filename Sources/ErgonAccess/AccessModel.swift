@@ -111,6 +111,15 @@ final class AccessModel {
     func setupText(_ client: AIClient) -> String { store.setupText(client) }
 
     /// Where a client keeps the file the panel would change, for the confirmation text.
+    /// Says that the setup text is on the clipboard and where it goes. Copying shows nothing by
+    /// itself, so without this a click on Copy Setup looks like it did nothing.
+    func copiedSetup(_ client: AIClient) {
+        problem = nil
+        note = client == .claudeCode
+            ? L("Copied. Run it in Terminal, then restart %@.", client.displayName)
+            : L("Copied. Paste it into %1$@, then restart %2$@.", configPath(client), client.displayName)
+    }
+
     func configPath(_ client: AIClient) -> String {
         store.location(client).file.path.replacingOccurrences(of: store.home.path, with: "~")
     }

@@ -85,6 +85,8 @@ public struct ErgonAccessView: View {
                     } label: {
                         Text(row.client.displayName)
                         Text(statusText(row))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(statusSpoken(row))
                     }
                 }
             } header: {
@@ -121,8 +123,10 @@ public struct ErgonAccessView: View {
                                 Text(grant.client.map(AccessModel.title) ?? L("Every AI app"))
                                 if grant.opensApp {
                                     Text(L("Opens %@ when a change is asked for while it is closed, so you can approve it.", model.appName))
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
+                            .accessibilityElement(children: .combine)
                         }
                     case .notAllowed:
                         Text(L("Not allowed. Nothing is shared this way.")).foregroundStyle(.secondary)
@@ -236,11 +240,15 @@ public struct ErgonAccessView: View {
             Text(AccessModel.title(item.tool))
             // The name is whatever the AI app called itself, so it is shown as a quote of that.
             if showsClient, let client = item.client { Text(L("Asked by %@", String(client.prefix(40)))) }
+            // On the row, not in a tooltip: a tooltip needs a pointer, and this is the part that
+            // tells the person whether to check their data.
+            if let explained = AccessModel.explained(item.result, app: model.appName) {
+                Text(explained).fixedSize(horizontal: false, vertical: true)
+            }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AccessModel.spoken(item))
         .accessibilityValue(Text(item.time, format: timeFormat(item.time)))
-        .help(AccessModel.explained(item.result, app: model.appName) ?? "")
         .accessibilityHint(AccessModel.explained(item.result, app: model.appName) ?? "")
     }
 
@@ -265,6 +273,7 @@ public struct ErgonAccessView: View {
                 Button(L("Copy Setup")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.setupText(row.client), forType: .string)
+                    model.copiedSetup(row.client)
                 }
                 .help(L("Copies what to add to %1$@ for %2$@.", row.client.displayName, model.appName))
                 .accessibilityLabel(L("Copy setup for %@", row.client.displayName))
@@ -280,6 +289,12 @@ public struct ErgonAccessView: View {
         case .outdated: L("Added, but it opens another copy of %@", model.appName)
         case .unreadable(let reason): reason
         }
+    }
+
+    /// A status that is a problem says so before the text, since colour and position do not reach VoiceOver.
+    private func statusSpoken(_ row: AccessModel.Client) -> String {
+        if case .unreadable(let reason) = row.status { return L("Problem: %@", reason) }
+        return statusText(row)
     }
 
     private func grantText(_ grant: CatalogAccess.Grant) -> String {
