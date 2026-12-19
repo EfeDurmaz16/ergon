@@ -125,6 +125,14 @@ public enum Descriptions {
 
     /// `text` without characters that draw nothing: Unicode tag characters, direction overrides,
     /// zero width marks, controls, private use. A model reads them and a developer cannot.
+    /// What to tell the author when a candidate throws errors whose text a client never sees.
+    public static func silentErrorNote(_ candidate: Candidate) -> String? {
+        guard let names = candidate.silentErrors, !names.isEmpty else { return nil }
+        let list = names.joined(separator: ", ")
+        return "throws \(list), which \(names.count == 1 ? "is" : "are") not LocalizedError, so a client sees a general failure and not your message. "
+            + "fix: add `extension \(names[0]): LocalizedError { var errorDescription: String? { ... } }`, or throw a ToolRefusal."
+    }
+
     public static func visible(_ text: String) -> String {
         var scalars = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {

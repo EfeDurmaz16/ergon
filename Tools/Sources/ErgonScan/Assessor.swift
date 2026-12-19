@@ -185,6 +185,7 @@ struct Assessor {
             effect: "unknown", effectHints: member.hints,
             docComment: member.docComment.map(UntrustedText.init))
         if !member.liveState.isEmpty { candidate.readsLiveState = member.liveState }
+        if !member.silentErrors.isEmpty { candidate.silentErrors = member.silentErrors }
         return candidate
     }
 
