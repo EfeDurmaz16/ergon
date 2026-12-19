@@ -50,6 +50,8 @@ func removeAll(_ workspace: Workspace, options: Options) throws {
     }
     try workspace.apply(plan.changes, manifest: manifest)
     print("Wrote \(plan.changes.count) file(s): \(plan.changes.map(\.path).joined(separator: ", "))")
+    let folders = workspace.removeEmptyPackageFolders(manifest)
+    if !folders.isEmpty { print("Removed the empty folders xcodebuild made for the package: \(folders.joined(separator: ", "))") }
     if !keepCatalog, registered || granted {
         do { try store?.unregister(id) } catch { print("warning: the catalog entry could not be removed: \(error)") }
     }

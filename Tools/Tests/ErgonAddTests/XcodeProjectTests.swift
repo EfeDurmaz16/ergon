@@ -754,6 +754,20 @@ struct XcodeProjectTests {
         #expect(Workspace.yamlTargets("name: X\ntargets:\n  Other:\n    type: application\n    sources: [S]\nschemes:\n  Gen:\n    build: {}\n") == ["Other"])
     }
 
+    @Test func onlyEmptyPackageFoldersGoWithRemoveAll() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let shared = fixture.root.appendingPathComponent("Plain.xcodeproj/project.xcworkspace/xcshareddata")
+        try FileManager.default.createDirectory(at: shared.appendingPathComponent("swiftpm/configuration"), withIntermediateDirectories: true)
+        try fixture.write("Plain.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist", "<plist/>")
+        #expect(workspace.removeEmptyPackageFolders(manifest) == ["Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration",
+                                                                   "Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"])
+        #expect(fixture.read("Plain.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist") == "<plist/>")
+    }
+
     @Test func oneSourceFileGoesInAndOutByteForByte() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }
@@ -1073,6 +1087,42 @@ struct XcodeBuildTests {
             let pod = NSDictionary(contentsOfFile: products + "PodKit.framework/Resources/Info.plist")?["CFBundleIdentifier"] as? String
             #expect(shop == "dev.ergon.fixture.Shop.ergon-test" && pod == "dev.ergon.fixture.PodKit", "\(shop ?? "-") \(pod ?? "-")")
         }
+    }
+
+    /// `ergon init` (build, verify --direct) then `ergon remove --all` gives back every file and
+    /// folder of the project as it was, byte for byte: classic, synchronized folders, a CocoaPods
+    /// workspace, several app targets.
+    @Test(arguments: [("Plain", greetingID, nil), ("Synced", "Kit/plugins/Store.swift#Store.exist(key:)", nil),
+                      ("Pods", dollarsID, nil), ("Multi", wordsID, "Editor")] as [(String, String, String?)])
+    func initThenRemoveAllLeavesTheProjectAsItWas(name: String, id: String, target: String?) throws {
+        let fixture = try XcodeFixture(name, realErgon: true)
+        defer { fixture.cleanUp() }
+        let ergon = ProcessInfo.processInfo.environment["ERGON_BIN"] ?? fixture.ergon.path + "/Tools/.build/debug/ergon"
+        try #require(FileManager.default.isExecutableFile(atPath: ergon), "build the ergon product first, or set ERGON_BIN")
+        let before = try snapshot(fixture.root)
+        var arguments = ["init", "--yes", "--direct", "--no-catalog", "--no-write", "--pick", id,
+                         "--ergon-path", fixture.ergon.path, "--project", fixture.root.path]
+        if let target { arguments += ["--target", target] }
+        let initialized = try run(ergon, arguments, timeout: 900)
+        #expect(initialized.status == 0 && initialized.output.contains("1/1 verified."), "\(initialized.output.suffix(4000))")
+        let removed = try run(ergon, ["remove", "--all", "--yes", "--project", fixture.root.path], timeout: 60)
+        #expect(removed.status == 0, "\(removed.output)")
+        let after = try snapshot(fixture.root)
+        #expect(Set(after.keys) == Set(before.keys), "added: \(Set(after.keys).subtracting(before.keys).sorted()), gone: \(Set(before.keys).subtracting(after.keys).sorted())")
+        #expect(before.keys.sorted().filter { before[$0] != after[$0] } == [])
+    }
+
+    /// Every file (with its bytes) and folder (with nil) under `root`, by relative path.
+    private func snapshot(_ root: URL) throws -> [String: Data?] {
+        var result: [String: Data?] = [:]
+        let base = root.resolvingSymlinksInPath()
+        let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey])
+        while let url = enumerator?.nextObject() as? URL {
+            let path = String(url.resolvingSymlinksInPath().path.dropFirst(base.path.count + 1))
+            let directory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            result[path] = directory ? .some(nil) : .some(try Data(contentsOf: url))
+        }
+        return result
     }
 
     @Test func appWithAnExtensionAndALoginItemBuildsUnderTheTestBundleID() throws {
