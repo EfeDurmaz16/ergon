@@ -74,6 +74,11 @@ func runVerify(_ arguments: [String]) async {
             command = [binary, "mcp"]
         }
         for line in hooks.lines { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+        if live, let manifest, !LiveNeed.hasLiveServer(manifest.actions.map { $0.effect == .write }, needing: LiveNeed.tools(root: workspace.root)) {
+            // Only an app with a write, or a read that needs the app, serves from the running app.
+            fail("\(manifest.app) has no live server: every tool it has is a read that answers without the running app, "
+                + "so `ergon verify` already checks all of it. --live is for an app with a write, or a read marked needsApp.")
+        }
         if live, let app = manifest?.app, !LiveApp.isListening(app: app, binary: command[0]) {
             // With the app closed its `mcp` entry may answer reads from a second process, and
             // that answer would pass for the app's.
@@ -344,6 +349,11 @@ enum LiveNeed {
         let subject = tools.count == 1 ? "1 tool was not checked" : "\(tools.count) tools were not checked"
         return "\(subject) (\(tools.joined(separator: ", "))): \(tools.count == 1 ? "it answers" : "they answer") only from the running \(app), and it is closed. "
             + "Open it (\(open)), then run `ergon verify --live`."
+    }
+
+    /// The generated app serves from the running app only when it has a write or a read that needs it.
+    static func hasLiveServer(_ isWrite: [Bool], needing: Set<String>) -> Bool {
+        isWrite.contains(true) || !needing.isEmpty
     }
 
     static func notCheckedLine(_ tool: String, open: String) -> String {

@@ -222,6 +222,8 @@ struct InitPlanTests {
         #expect(closed.closed.map(\.tool) == ["items"] && closed.live.isEmpty && closed.notChecked.map(\.tool) == ["selected"])
         #expect(LiveNeed.notCheckedLine("selected", open: "open X.app").contains("app_not_running"))
         #expect(LiveNeed.initNote([], app: "Feeds", open: "open X.app") == nil)
+        #expect(!LiveNeed.hasLiveServer([false, false], needing: []) && LiveNeed.hasLiveServer([false, true], needing: []))
+        #expect(LiveNeed.hasLiveServer([false], needing: ["selected"]))
         #expect(LiveNeed.initNote(["selected"], app: "Feeds", open: "open X.app")
             == "1 tool was not checked (selected): it answers only from the running Feeds, and it is closed. Open it (open X.app), then run `ergon verify --live`.")
         #expect(LiveNeed.initNote(["a", "b"], app: "Feeds", open: "open X.app")?.hasPrefix("2 tools were not checked (a, b): they answer") == true)
