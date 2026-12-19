@@ -46,7 +46,9 @@ jobs:
             ERGON_REQUIRE_CLIENT_TESTS=1 swift test --filter ErgonClientTests
       # The Codex tests use a fake codex written in Python, never the real CLI.
       # ERGON_REQUIRE_CLIENT_TESTS makes the reference client test fail instead of skip.
-      - run: ERGON_REQUIRE_CLIENT_TESTS=1 swift test --package-path Tools
+      # The watchdog samples every test process and stops the run when it prints nothing for four
+      # minutes, so a hang shows where each thread waits instead of ending at the job's time limit.
+      - run: ERGON_REQUIRE_CLIENT_TESTS=1 ./scripts/ci-watchdog.sh --quiet-seconds 240 -- swift test --package-path Tools
       # Builds the Xcode fixture projects after `ergon add` with xcodebuild and the real ErgonMCP.
       - name: Build Xcode fixtures with ErgonMCP
         run: ERGON_XCODEBUILD_TESTS=1 swift test --package-path Tools --filter XcodeBuildTests
