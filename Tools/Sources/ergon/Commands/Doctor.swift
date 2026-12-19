@@ -55,11 +55,13 @@ func runDoctor(_ arguments: [String]) {
         URL(filePath: $0, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
     }
     let project = options.values["--project"] ?? FileManager.default.currentDirectoryPath
+    // Where the app puts its live socket folder: ERGON_SOCKET_DIR when a run moved it, as the app itself reads it.
+    let socketBase = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
     func check() -> [Finding] {
         var inputs = DoctorInputs(
             project: project,
             environment: .current(), ergon: ergonExecutablePath(), ergonVersion: "ergon \(ErgonScanner.version)",
-            binary: binary, catalog: catalog, temporaryDirectory: NSTemporaryDirectory(), userID: getuid(),
+            binary: binary, catalog: catalog, temporaryDirectory: socketBase, userID: getuid(),
             run: { runWithTimeout($0, $1, environment: $2) },
             // Asks whether a prompt could be shown. It shows none.
             deviceOwnerAvailable: { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) })
