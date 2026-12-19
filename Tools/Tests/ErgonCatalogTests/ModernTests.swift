@@ -246,4 +246,34 @@ struct ModernTests {
         #expect(names(try await ask(server, 6, "tools/list", meta: modern())) == three)
         await cleanUp(server)
     }
+
+    /// The path a user's client takes on 2026-07-28 with lazy exposure: search, activate, a read
+    /// in each of two apps, then a write refused because the user paused that app. Model-free;
+    /// the 2025-11-25 path runs through the real `ergon` in ErgonClientTests.
+    @Test func searchActivateReadInTwoAppsAndAPausedWrite() async throws {
+        try install("notes")
+        try install("timer")
+        try catalog.store.allow("notes", writes: true)
+        try catalog.store.allow("timer", only: ["echo"])
+        let server = server(exposure: .lazy)
+        func call(_ id: Int64, _ name: String, _ arguments: JSON) async throws -> JSON {
+            try await ask(server, id, "tools/call", ["name": .string(name), "arguments": arguments], meta: modern())
+        }
+        let hits = try await call(1, "ergon_search", ["query": "echo"])["result"]?["structuredContent"]?["value"]?.arrayValue ?? []
+        #expect(Set(hits.compactMap { $0["tool"]?.stringValue }) == ["notes__echo", "timer__echo"])
+        #expect(!FileManager.default.fileExists(atPath: folder + "/notes.log"), "searching starts no app")
+        let activated = try #require(try await call(2, "ergon_activate", ["apps": ["notes", "timer"]])["result"]?["structuredContent"]?["value"])
+        #expect(Set(activated["tools"]?.arrayValue?.compactMap(\.stringValue) ?? []) == ["notes__echo", "notes__save", "timer__echo"])
+        #expect(try await call(3, "notes__echo", ["text": "hi"])["result"]?["structuredContent"]?["value"] == "hi")
+        #expect(try await call(4, "timer__echo", ["text": "yo"])["result"]?["structuredContent"]?["value"] == "yo")
+
+        #expect(try catalog.store.setPaused(true, app: "notes"))
+        let refused = try await call(5, "notes__save", ["text": "x"])
+        #expect(refused["error"]?["data"]?["dev.ergon/error"]?["code"] == "app_paused", "\(refused)")
+        let notesCalls = ((try? String(contentsOfFile: folder + "/notes.log", encoding: .utf8)) ?? "").split(separator: "\n")
+            .compactMap { try? JSON.parse(String($0)) }.filter { $0["method"] == "tools/call" }.compactMap { $0["params"]?["name"]?.stringValue }
+        #expect(notesCalls == ["echo"], "the paused write never reached Notes")
+        #expect(try await call(6, "timer__echo", ["text": "ok"])["result"]?["structuredContent"]?["value"] == "ok")
+        await cleanUp(server)
+    }
 }
