@@ -279,4 +279,29 @@ struct FailureTextTests {
         #expect(decoded.expectedError == "module_off" && decoded.expected == .null)
         #expect(throws: (any Error).self) { try JSONDecoder().decode(VerifyCase.self, from: Data(#"{"tool":"cpu"}"#.utf8)) }
     }
+
+    /// Found in review: an app's refusal text could put escape sequences on the terminal.
+    @Test func textFromAnAppIsPrintedWithoutControlCharacters() {
+        let escape = "\u{1B}[2Jgone\u{07}\u{202E}"
+        #expect(printable(escape) == " [2Jgone  ")
+        #expect(printable("a\nb\tc", keeping: ["\n", "\t"]) == "a\nb\tc" && printable("a\nb") == "a b")
+        let result: [String: JSON] = ["isError": .bool(true), "content": .array([.object(["type": .string("text"), "text": .string(escape)])])]
+        let said = evaluate(result, expected: .null).failure?.message ?? ""
+        #expect(!said.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x202E } && said.contains("gone"))
+        let wrong = evaluateError(result, expected: "other").failure?.message ?? ""
+        #expect(!wrong.unicodeScalars.contains { $0.value < 0x20 })
+    }
+
+    /// Found in review: the app could quit while Codex starts, and a second process would answer.
+    @Test func aLiveCallIsRefusedOnceTheAppStoppedListening() throws {
+        #expect(throws: Never.self) { try stillLive(nil) }
+        #expect(throws: Never.self) { try stillLive({ true }) }
+        do { try stillLive({ false }); Issue.record("not refused") } catch { #expect(error.kind == .appNotRunning) }
+        // A direct live call carries one id, so the app's receipts for it can be told apart.
+        let id = verifyCorrelation()
+        #expect(id.hasPrefix("ergon-verify-") && id.utf8.allSatisfy { (0x21...0x7E).contains($0) })
+        let c = VerifyCase(tool: "items", arguments: .object([:]), expected: .null)
+        #expect(directCall(c, correlation: id)["_meta"] == .object(["dev.ergon/correlationId": .string(id)]))
+        #expect(directCall(c, correlation: nil)["_meta"] == nil)
+    }
 }

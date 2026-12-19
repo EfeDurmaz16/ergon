@@ -141,7 +141,7 @@ public let testedCodexVersionPrefix = "0.172."
 public func verifyWithCodex(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(65),
     startupTimeout: Duration = .seconds(180), codexExecutable: URL? = nil, serverEnvironment: [String: String] = [:],
-    live: Bool = false, progress: (@Sendable (String) -> Void)? = nil
+    live: Bool = false, liveCheck: (@Sendable () -> Bool)? = nil, progress: (@Sendable (String) -> Void)? = nil
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -158,7 +158,7 @@ public func verifyWithCodex(
     }
     var results = await CodexRun(
         codex: codex, home: home, path: path, command: command, cases: cases, repeatCount: repeatCount,
-        timeout: timeout, startupTimeout: startupTimeout, progress: progress
+        timeout: timeout, startupTimeout: startupTimeout, liveCheck: liveCheck, progress: progress
     ).run()
     cleanUp(home, &results)
     return results
@@ -169,7 +169,7 @@ public func verifyWithCodex(
 /// cannot drive. Results are labeled `.direct`; this never claims a Codex verification.
 public func verifyDirect(
     command: [String], cases: [VerifyCase], repeat repeatCount: Int = 0, timeout: Duration = .seconds(30),
-    serverEnvironment: [String: String] = [:], live: Bool = false
+    serverEnvironment: [String: String] = [:], live: Bool = false, liveCheck: (@Sendable () -> Bool)? = nil
 ) async throws -> [VerifyResult] {
     try validate(command: command, cases: cases, repeatCount: repeatCount)
     let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
@@ -183,7 +183,8 @@ public func verifyDirect(
         throw VerifyFailure(.invalidInput, "Cannot create a temporary directory for the server.")
     }
     var results = await DirectRun(
-        home: home, path: path, command: command, cases: cases, repeatCount: repeatCount, timeout: timeout
+        home: home, path: path, command: command, cases: cases, repeatCount: repeatCount, timeout: timeout,
+        liveCheck: liveCheck, correlation: live ? verifyCorrelation() : nil
     ).run()
     cleanUp(home, &results)
     return results
@@ -395,7 +396,7 @@ func evaluateError(_ result: [String: JSON], expected: String) -> Outcome {
         return Outcome(actual: actual, source: "error")
     }
     return Outcome(actual: actual, source: "error", failure: VerifyFailure(
-        .wrongValue, "Expected the tool error \"\(expected)\". The tool's error was: \(code.map { "[\($0)] " } ?? "")\(String(said.prefix(300)))"))
+        .wrongValue, "Expected the tool error \"\(expected)\". The tool's error was: \(code.map { "[\(printable($0))] " } ?? "")\(printable(String(said.prefix(300))))"))
 }
 
 /// Reads a `tools/call`-shaped result and compares it with the expectation.
@@ -410,7 +411,7 @@ func evaluate(_ result: [String: JSON], expected: JSON, expectedError: String? =
             guard case .string(let text)? = item.objectValue?["text"] else { return nil }
             return text
         }.joined(separator: " ")
-        let detail = said.isEmpty ? "Check the input schema and provider availability." : String(said.prefix(300))
+        let detail = said.isEmpty ? "Check the input schema and provider availability." : printable(String(said.prefix(300)))
         return Outcome(failure: VerifyFailure(.toolError, "The tool returned an error: \(detail)"))
     }
     var actual: JSON
@@ -551,6 +552,7 @@ struct CodexRun {
     var repeatCount: Int
     var timeout: Duration
     var startupTimeout: Duration = .seconds(180)
+    var liveCheck: (@Sendable () -> Bool)?
     var progress: (@Sendable (String) -> Void)?
 
     func run() async -> [VerifyResult] {
@@ -691,6 +693,7 @@ struct CodexRun {
             results = []
             for c in cases {
                 let result = await runner.run(c, tools: tools) { c async throws(VerifyFailure) in
+                    try stillLive(liveCheck)
                     do throws(RPCError) {
                         return try await rpc.request(
                             "mcpServer/tool/call",
@@ -729,6 +732,8 @@ struct DirectRun {
     var cases: [VerifyCase]
     var repeatCount: Int
     var timeout: Duration
+    var liveCheck: (@Sendable () -> Bool)?
+    var correlation: String?
 
     func run() async -> [VerifyResult] {
         var runner = CaseRunner(
@@ -810,9 +815,9 @@ struct DirectRun {
             results = []
             for c in cases {
                 let result = await runner.run(c, tools: tools) { c async throws(VerifyFailure) in
+                    try stillLive(liveCheck)
                     do throws(RPCError) {
-                        return try await rpc.request(
-                            "tools/call", ["name": .string(c.tool), "arguments": c.arguments])
+                        return try await rpc.request("tools/call", .object(directCall(c, correlation: correlation)))
                     } catch {
                         if case .remote(let code, _) = error {
                             throw VerifyFailure(
@@ -867,3 +872,38 @@ final class StartupPhase: @unchecked Sendable {
 public func liveSocketBase(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
     environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 } ?? NSTemporaryDirectory()
 }
+
+/// Text an app or a tool wrote, safe to print on a terminal: control and invisible format
+/// characters (escape sequences, bidirectional overrides) become spaces. `keeping` lets a
+/// caller keep line breaks and tabs in text it laid out itself.
+public func printable(_ text: String, keeping: Set<Character> = []) -> String {
+    String(text.map { character -> Character in
+        if keeping.contains(character) { return character }
+        let hidden = character.unicodeScalars.contains {
+            switch $0.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse: return true
+            default: return false
+            }
+        }
+        return hidden ? " " : character
+    })
+}
+
+/// Asked right before each call of a live check. Starting Codex can take minutes; if the app
+/// quit meanwhile, its entry could answer a read from a second process and pass for the app.
+func stillLive(_ check: (@Sendable () -> Bool)?) throws(VerifyFailure) {
+    if let check, !check() {
+        throw VerifyFailure(.appNotRunning, "The app stopped listening before this call, so nothing was called.")
+    }
+}
+
+/// The params of a direct `tools/call`. A live check tags each call, so the receipts the
+/// running app writes for it can be told apart from a client's.
+func directCall(_ c: VerifyCase, correlation: String?) -> [String: JSON] {
+    var params: [String: JSON] = ["name": .string(c.tool), "arguments": c.arguments]
+    if let correlation { params["_meta"] = .object(["dev.ergon/correlationId": .string(correlation)]) }
+    return params
+}
+
+/// One id for every call of one `ergon verify --live` run.
+public func verifyCorrelation() -> String { "ergon-verify-" + UUID().uuidString.prefix(8).lowercased() }

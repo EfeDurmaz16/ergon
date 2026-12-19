@@ -86,7 +86,8 @@ struct IsolatedHome {
     /// folder for `ergon catalog mcp`. The caller names each one; nothing else passes through.
     var extra: [String: String] = [:]
     /// Set for a check against the running app: the folder its socket is under (the caller's
-    /// own temporary folder). The server then relays to the app; home and receipts stay isolated.
+    /// own temporary folder). The server then relays to the app. The server's own home and receipt
+    /// folder stay isolated; the running app writes its receipt for each call in its real log.
     var liveTemporary: String?
     var codex: URL { root.appending(path: "codex", directoryHint: .isDirectory) }
 
@@ -169,7 +170,7 @@ struct IsolatedHome {
     func serverEnvironment(path: String) -> [String: String] {
         let home = plain(root)
         // Foundation resolves ~/Library from CFFIXED_USER_HOME, not HOME.
-        // ERGON_LOCAL: never relay into the user's running app, even if the socket were reachable.
+        // ERGON_LOCAL: without a live check, never relay into the user's running app, even if the socket were reachable.
         var variables = ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": liveTemporary ?? home, "PATH": path,
                          "ERGON_RECEIPTS_DIR": plain(receipts)]
         if liveTemporary == nil { variables["ERGON_LOCAL"] = "1" }

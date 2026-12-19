@@ -288,7 +288,8 @@ build folder, and client config (`ergon connect <client> --remove`).
 ## `ergon verify --live`: reads from the running app
 
 `ergon verify` starts the app's binary as a second process with an empty home, so the open app
-and its data are never touched. A tool that reads what is open in the app (the selected
+and its data are not touched, with one exception: a read marked `needsApp` (or one with a receiver)
+goes to the open app when it is open, under the rules below. A tool that reads what is open in the app (the selected
 document, the front window) has nothing to read there, and the check fails or passes on the
 wrong data.
 
@@ -297,7 +298,23 @@ ergon verify --live                                   # every read with an examp
 ergon verify --live --tool items --expected '["tea"]' # one read
 ```
 
-The check keeps its empty home and its own receipt folder. The one change is that the app's
+What a live read does to your Mac, plainly:
+
+- It runs inside the open app on your real data. The value it returns is printed as `actual`,
+  and is in `--json`.
+- The app records each call in its own real receipts, as it does for any client (through Codex
+  the client name is `codex-mcp-client`; a `--direct` run tags its calls with a
+  `dev.ergon/correlationId` that starts with `ergon-verify-`). `--repeat` multiplies the calls
+  and draws on the app's read allowance.
+- A read whose function now shows a sign of changing something that nobody accepted is refused,
+  not run: nothing is called. So is every live read when the project cannot be scanned, or when
+  there is no `ergon.json`.
+- The app is checked again right before each call. If it quit while Codex was starting, the call
+  is not made.
+- When the process behind the socket is not this project's build, nothing is called, and the
+  message names the executable that is open. `Answered by:` names the process that answered.
+
+The check itself keeps its empty home and its own receipt folder. The one change is that the app's
 `mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
 the app's socket is under. The answers then come from the running app with its real data. It
 calls reads only, refuses a `--tool` that is a write, and approves nothing; a write is checked

@@ -245,4 +245,26 @@ struct InitPlanTests {
         #expect(InitText.without(register, InitText.registerHint) == "Registered pantry in /c/\nitems\tread\n")
         #expect(InitText.without("a\nb\n", InitText.registerHint) == "a\nb\n")
     }
+
+    /// Found in review: a read edited to save something ran in the open app after one warning.
+    @Test func aReadThatNowLooksLikeAWriteIsNotRunInTheOpenApp() throws {
+        let hint = try JSONDecoder().decode(EffectHint.self, from: Data(#"{"code":"fileSystemWrite","evidence":"write(to:)","line":3}"#.utf8))
+        let finding = EffectGate.Finding(tool: "title", id: "Doc.swift#Doc.title()", hints: [hint])
+        let refused = LiveGate.refused(["items", "title"], findings: [finding])
+        #expect(refused.count == 1 && refused[0].hasPrefix("refused\ttitle\t") && refused[0].contains("--write"))
+        #expect(LiveGate.refused(["items"], findings: []).isEmpty)
+        // No scan, no proof that anything is a plain read.
+        #expect(LiveGate.refused(["items", "title"], findings: nil).count == 2)
+    }
+
+    @Test func theProcessBehindTheSocketIsComparedAsAFile() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-same-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("App").path, link = folder.appendingPathComponent("Link").path
+        FileManager.default.createFile(atPath: file, contents: Data())
+        try? FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: file)
+        #expect(LiveApp.isSameFile(link, file))
+        #expect(!LiveApp.isSameFile("/Applications/App.app/Contents/MacOS/App", "/tmp/x/App"))
+    }
 }
