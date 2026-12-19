@@ -148,6 +148,10 @@ public enum CIInit {
             let fix = "Fix it with: ergon upgrade --ergon-url \(CIWorkflow.repository) --ergon-branch main"
             notes.append("ergon.json uses a local Ergon checkout (\(path)). CI has no such folder, so the build step fails there. " + fix)
         }
+        let sensitive = Workspace.xcodeArgumentsNeedingApproval(manifest)
+        if !sensitive.isEmpty {
+            notes.append("ergon.json's xcodebuildArguments choose what runs or where the build writes (\(sensitive.joined(separator: ", "))). With no one to approve them, `ergon build` stops in CI. If they are meant, change the build step to: ergon build --accept-arguments")
+        }
         let examples = manifest.actions.filter { $0.effect == .read && $0.verify != nil }.count
         if examples == 0 {
             notes.append("No read has an example yet, so `ergon verify` fails with nothing to verify. Add one: ergon call <tool>, then ergon add ... --example ... --expect ...")

@@ -1,4 +1,5 @@
 import ErgonScan
+import ErgonVerify
 import Foundation
 
 // `ergon add` for an Xcode app: the target comes from the .xcodeproj, and the project file gets the
@@ -14,8 +15,30 @@ public enum XcodeChoice: Equatable, Sendable {
 
 /// The command that builds an Xcode app for `ergon call` and `ergon verify`, and what to know about it.
 public struct XcodeBuildPlan: Equatable, Sendable {
+    /// The line as a person reads or pastes it. Only shown: never given to a shell.
     public var command: String
     public var notes: [String]
+    /// What runs: `xcodebuild` and its arguments, one element each, for an argument-list process.
+    public var arguments: [String] = []
+}
+
+/// One argument of an Ergon build line: what xcodebuild receives, and how the shown line writes it.
+struct XcodeArgument: Equatable {
+    var raw: String
+    var shown: String
+    /// Shown as it is: a fixed word of Ergon's own.
+    static func word(_ text: String) -> XcodeArgument { .init(raw: text, shown: text) }
+    /// Always quoted in the shown line: a path or a name.
+    static func quoted(_ text: String, prefix: String = "") -> XcodeArgument {
+        .init(raw: prefix + text, shown: prefix + ShellWord.quoted(text))
+    }
+    /// Bare when every scalar is ASCII and safe, else quoted.
+    static func checked(_ text: String, also: String) -> XcodeArgument { .init(raw: text, shown: ShellWord.shown(text, also: also)) }
+}
+
+extension Array where Element == XcodeArgument {
+    var line: String { map(\.shown).joined(separator: " ") }
+    var raw: [String] { map(\.raw) }
 }
 
 extension Workspace {
@@ -68,17 +91,35 @@ extension Workspace {
     /// The command that builds an Xcode app target where `xcodeBinary` finds it.
     public func xcodeBuildCommand(_ manifest: ErgonManifest) -> String? { xcodeBuild(manifest)?.command }
 
+    /// The xcodebuild flags that turn off this Mac's trust check for package plugins and Swift
+    /// macros, and the `ergon build` option that passes each. They come from the command line of
+    /// the person building, never from ergon.json: a committed file must not trust code for them.
+    public static let xcodeTrustFlags: [(flag: String, option: String, what: String)] = [
+        ("-skipPackagePluginValidation", "--trust-plugins", "package plugins"),
+        ("-skipMacroValidation", "--trust-macros", "Swift macros"),
+    ]
+
+    /// Why ergon.json cannot be built as it is: it lists a trust flag in xcodebuildArguments.
+    public static func xcodeTrustRefusal(_ manifest: ErgonManifest) -> String? {
+        let listed = xcodeTrustFlags.filter { (manifest.target.xcodebuildArguments ?? []).contains($0.flag) }
+        guard !listed.isEmpty else { return nil }
+        return "ergon.json lists \(listed.map(\.flag).joined(separator: " and ")) in \"xcodebuildArguments\". That turns off the check that asks this Mac's user to trust \(listed.map(\.what).joined(separator: " and ")) before they run, for everyone who builds the project, so ergon does not take it from a file. Take it out of ergon.json, then pass \(listed.map(\.option).joined(separator: " ")) to ergon build (or ergon init) when you trust that code: it applies to that build only."
+    }
+
     /// How to build an Xcode app target where `xcodeBinary` finds it: with its shared scheme
     /// (inside the workspace that holds the project, when there is one), else with `-target`.
     /// A target that signs with a team, or embeds signed frameworks such as Sparkle, does not
     /// launch from an ad hoc build, so the command builds it unsigned under a test bundle id.
-    public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
+    ///
+    /// `trust` holds trust flags the person building passed (see `xcodeTrustFlags`); the same flags
+    /// in ergon.json are left off the line, with a note.
+    public func xcodeBuild(_ manifest: ErgonManifest, trust: [String] = []) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let quote = ReportRenderer.shellQuoted
-        var (parts, notes) = xcodeOptions(manifest, project: project, target: name)
+        var (parts, notes) = xcodeOptions(manifest, project: project, target: name, trust: trust)
         if let signing = xcodeSigning(project: project, target: name) {
             parts += xcodeTestBundleIDs(signing, target: name)
-            parts.append("CODE_SIGNING_ALLOWED=NO")
+            parts.append(.word("CODE_SIGNING_ALLOWED=NO"))
             let bundle = signing.bundleID.flatMap { $0.contains("$") ? nil : $0 + ".ergon-test" } ?? "its bundle id plus .ergon-test"
             notes.append("\(name) \(signing.reason). The command builds it unsigned as \(bundle), apart from your installed app.")
             if let dropped = xcodeDroppedEntitlements(project: project, target: name) { notes.append(dropped) }
@@ -87,48 +128,62 @@ extension Workspace {
             notes.append("An older Ergon build is in \(Self.legacyXcodeBuildFolder), inside the project, where SwiftLint and other tools see it. Builds now go to \(xcodeBuildFolder); remove the old one with: rm -rf \(quote(root + "/" + Self.legacyXcodeBuildFolder))")
         }
         if let problem = xcodeEntitlementsProblem(project: project, target: name) { notes.append(problem) }
-        parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(xcodeBuildFolder), "build"]
-        return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
+        if let setup = xcodeGenerator(project: project, target: name, dependency: manifest.ergon), setup.inGit, !setup.specHasErgon {
+            notes.append("\(setup.spec) also describes \(name). If you regenerate the project with \(setup.tool.rawValue), Ergon's changes go; add Ergon to the spec too: " + setup.specEdits.replacingOccurrences(of: "\n", with: " / "))
+        }
+        parts += [.word("COMPILER_INDEX_STORE_ENABLE=NO"), .quoted(xcodeBuildFolder, prefix: "SYMROOT="), .word("build")]
+        return XcodeBuildPlan(command: parts.line, notes: notes, arguments: parts.raw)
     }
 
     /// `xcodebuild` and what it builds (workspace or project, scheme or target), before any build
     /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
-    private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String) -> (parts: [String], notes: [String]) {
-        let quote = ReportRenderer.shellQuoted
+    private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String, trust: [String]) -> (parts: [XcodeArgument], notes: [String]) {
         let output = xcodeBuildFolder
         var notes: [String] = []
-        var parts = ["xcodebuild"]
+        var parts: [XcodeArgument] = [.word("xcodebuild")]
         let workspace = xcodeWorkspace(project: project)
         let name_ = Self.xcodeConfiguration(manifest)
         // Debug and Release are written bare, as before; a name with spaces is quoted.
-        let configuration = name_.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" } ? name_ : quote(name_)
+        let configuration = XcodeArgument.checked(name_, also: "_-")
         if let scheme = manifest.target.scheme ?? xcodeScheme(project: project, target: name) {
             if let workspace {
-                parts += ["-workspace", quote(root + "/" + workspace)]
+                parts += [.word("-workspace"), .quoted(root + "/" + workspace)]
             } else {
-                parts += ["-project", quote(root + "/" + project)]
+                parts += [.word("-project"), .quoted(root + "/" + project)]
             }
-            parts += ["-scheme", quote(scheme), "-configuration", configuration, "-derivedDataPath", quote(output + "/DerivedData")]
+            parts += [.word("-scheme"), .quoted(scheme), .word("-configuration"), configuration, .word("-derivedDataPath"), .quoted(output + "/DerivedData")]
         } else {
             // -derivedDataPath needs a scheme; this default keeps the logs and index out of
             // ~/Library/Developer/Xcode/DerivedData, and OBJROOT keeps intermediates out of build/.
-            parts += ["-project", quote(root + "/" + project), "-target", quote(name), "-configuration", configuration,
-                      "-IDECustomDerivedDataLocation=" + quote(output + "/DerivedData"), "OBJROOT=" + quote(output + "/Intermediates")]
+            parts += [.word("-project"), .quoted(root + "/" + project), .word("-target"), .quoted(name), .word("-configuration"), configuration,
+                      .quoted(output + "/DerivedData", prefix: "-IDECustomDerivedDataLocation="), .quoted(output + "/Intermediates", prefix: "OBJROOT=")]
             if let workspace {
                 notes.append("\(workspace) builds with a shared scheme, and no shared scheme builds \(name). In Xcode: Product > Scheme > Manage Schemes, tick Shared for it, then run ergon add again for the -workspace command.")
             }
         }
-        parts += ["-clonedSourcePackagesDirPath", quote(output + "/" + Self.sourcePackagesFolder)]
-        let extra = manifest.target.xcodebuildArguments ?? []
-        parts += extra.map { $0.allSatisfy { $0.isLetter || $0.isNumber || "-_=./:".contains($0) } ? $0 : quote($0) }
-        notes += xcodeValidationNotes(project: project, target: name, arguments: extra)
+        parts += [.word("-clonedSourcePackagesDirPath"), .quoted(output + "/" + Self.sourcePackagesFolder)]
+        let flags = Set(Self.xcodeTrustFlags.map(\.flag))
+        let extra = (manifest.target.xcodebuildArguments ?? []).filter { !flags.contains($0) }
+        parts += extra.map { .checked($0, also: "-_=./:") }
+        let trusted = Self.xcodeTrustFlags.map(\.flag).filter(trust.contains)
+        parts += trusted.map { .word($0) }
+        if let refusal = Self.xcodeTrustRefusal(manifest) { notes.append(refusal) }
+        notes += xcodeValidationNotes(project: project, target: name, arguments: trusted)
         return (parts, notes)
     }
 
-    /// The executable `xcodeBuild` produces.
+    /// The executable `xcodeBuild` produces. nil when the names in ergon.json would lead out of
+    /// the build folder, or when what is there is a link to somewhere outside it: doctor, verify,
+    /// call and init run this path.
     public func xcodeBinary(_ manifest: ErgonManifest) -> String? {
         guard manifest.target.project != nil, let product = manifest.target.product else { return nil }
-        return xcodeBuildFolder + "/\(Self.xcodeConfiguration(manifest))/\(product).app/Contents/MacOS/\(product)"
+        let configuration = Self.xcodeConfiguration(manifest)
+        guard ErgonManifest.isPlainName(product), ErgonManifest.isPlainName(configuration) else { return nil }
+        let path = xcodeBuildFolder + "/\(configuration)/\(product).app/Contents/MacOS/\(product)"
+        guard FileManager.default.fileExists(atPath: path) else { return path }
+        guard let real = realpath(path, nil), let folder = realpath(xcodeBuildFolder, nil) else { return nil }
+        defer { free(real); free(folder) }
+        return String(cString: real).hasPrefix(String(cString: folder) + "/") ? path : nil
     }
 
     /// The build configuration `xcodeBuild` builds: the one `--configuration` picked, else Debug.
@@ -395,11 +450,11 @@ extension Workspace {
         let text = read(project + "/project.pbxproj") ?? ""
         let plugins = Set(text.components(separatedBy: "productName = \"plugin:").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) }).sorted()
         if !plugins.isEmpty, !arguments.contains("-skipPackagePluginValidation") {
-            notes.append("The project runs the package plugin\(plugins.count == 1 ? "" : "s") \(plugins.joined(separator: ", ")). Command-line xcodebuild stops at \"Validate plug-in\" until a plugin is trusted in Xcode. If you trust \(plugins.count == 1 ? "it" : "them"), add \"xcodebuildArguments\": [\"-skipPackagePluginValidation\"] to \"target\" in ergon.json.")
+            notes.append("The project runs the package plugin\(plugins.count == 1 ? "" : "s") \(plugins.joined(separator: ", ")). Command-line xcodebuild stops at \"Validate plug-in\" until a plugin is trusted in Xcode. If you trust \(plugins.count == 1 ? "it" : "them"), trust \(plugins.count == 1 ? "it" : "them") in Xcode once, or pass --trust-plugins to ergon build, which adds -skipPackagePluginValidation to that build only.")
         }
         let macros = xcodeMacroPackages()
         if !macros.isEmpty, !arguments.contains("-skipMacroValidation") {
-            notes.append("The package\(macros.count == 1 ? "" : "s") \(macros.joined(separator: ", ")) declare\(macros.count == 1 ? "s" : "") Swift macros. Command-line xcodebuild stops at \"Validate macro\" until a macro is trusted in Xcode. If you trust \(macros.count == 1 ? "it" : "them"), add \"-skipMacroValidation\" to \"xcodebuildArguments\" in ergon.json's \"target\".")
+            notes.append("The package\(macros.count == 1 ? "" : "s") \(macros.joined(separator: ", ")) declare\(macros.count == 1 ? "s" : "") Swift macros. Command-line xcodebuild stops at \"Validate macro\" until a macro is trusted in Xcode. If you trust \(macros.count == 1 ? "it" : "them"), trust \(macros.count == 1 ? "it" : "them") in Xcode once, or pass --trust-macros to ergon build, which adds -skipMacroValidation to that build only.")
         }
         return notes
     }
@@ -416,26 +471,29 @@ extension Workspace {
     /// The command that resolves the app target's remote packages into `xcodeBuildFolder`, when it
     /// links some and they are not resolved yet. `ergon build` runs it first, so the signing check
     /// can see binary frameworks before the first build.
-    public func xcodeResolveCommand(_ manifest: ErgonManifest) -> String? {
+    public func xcodeResolveCommand(_ manifest: ErgonManifest) -> String? { xcodeResolve(manifest)?.command }
+
+    /// `xcodeResolveCommand`, with the argument list that runs it.
+    public func xcodeResolve(_ manifest: ErgonManifest, trust: [String] = []) -> (command: String, arguments: [String])? {
         guard let project = manifest.target.project, let name = manifest.target.name,
               let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
         let checkouts = xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
         guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
-        return (xcodeOptions(manifest, project: project, target: name).parts + ["-resolvePackageDependencies"]).joined(separator: " ")
+        let parts = xcodeOptions(manifest, project: project, target: name, trust: trust).parts + [.word("-resolvePackageDependencies")]
+        return (parts.line, parts.raw)
     }
 
     /// Build settings that give the app target a test bundle id. Each target reads
     /// ERGON_BUNDLE_ID_<its name>, and keeps its own id when that is not set (Pods, packages).
     /// Targets whose id starts with the app's (extensions, login items) move under the test id
     /// too, because Xcode refuses to embed a bundle whose id does not start with the app's.
-    func xcodeTestBundleIDs(_ signing: (reason: String, bundleID: String?, others: [String: String]), target name: String) -> [String] {
+    func xcodeTestBundleIDs(_ signing: (reason: String, bundleID: String?, others: [String: String]), target name: String) -> [XcodeArgument] {
         guard let app = signing.bundleID else { return [] }
-        let quote = ReportRenderer.shellQuoted
-        var parts = [quote("PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))"),
-                     quote("ERGON_BUNDLE_ID_\(c99Identifier(name))=\(app).ergon-test")]
+        var parts: [XcodeArgument] = [.quoted("PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))"),
+                                      .quoted("ERGON_BUNDLE_ID_\(c99Identifier(name))=\(app).ergon-test")]
         for (other, id) in signing.others.sorted(by: { $0.key < $1.key }) where id.hasPrefix(app + ".") {
-            parts.append(quote("ERGON_BUNDLE_ID_\(c99Identifier(other))=\(app).ergon-test\(id.dropFirst(app.count))"))
+            parts.append(.quoted("ERGON_BUNDLE_ID_\(c99Identifier(other))=\(app).ergon-test\(id.dropFirst(app.count))"))
         }
         return parts
     }
@@ -621,6 +679,17 @@ extension Workspace {
         }
         if let swift = chosen.swiftVersion, versionLess(swift, "5.0") {
             throw AddError("\(chosen.name) uses Swift \(swift) (SWIFT_VERSION). The generated code needs Swift 5 or later.")
+        }
+        // A generated .xcodeproj that git does not keep is rebuilt from its spec: an edit to it
+        // alone is gone at the next checkout. The spec must name ErgonMCP first.
+        if let setup = xcodeGenerator(project: project, target: chosen.name, dependency: dependency), setup.regenerated, !setup.specHasErgon {
+            throw AddError("""
+            \(project) is generated by \(setup.tool.rawValue) from \(setup.spec), and git does not keep it, so the next generate takes Ergon's changes out again. Add Ergon to the spec first:
+
+            \(setup.specEdits)
+
+            The generated files go in \(chosen.sourceFiles.first.map { ($0 as NSString).deletingLastPathComponent } ?? "the target's folder"), which the target's sources must include. Regenerate the project, then run ergon add again.
+            """)
         }
         // The entry is one of the target's own files: main.swift, or a type marked @main.
         var entry: ErgonManifest.EntryInfo?

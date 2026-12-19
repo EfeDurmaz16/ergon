@@ -13,6 +13,30 @@ public struct RemovalPlan: Sendable {
 }
 
 extension Workspace {
+    /// Takes away the empty `xcshareddata/swiftpm/configuration` folders xcodebuild makes in the
+    /// project's (and its workspace's) shared data once the project has a package, which Ergon's
+    /// was. Only empty folders go, deepest first; anything with a file in it stays. Returns what
+    /// was removed, relative to the root.
+    @discardableResult
+    public func removeEmptyPackageFolders(_ manifest: ErgonManifest) -> [String] {
+        guard let project = manifest.target.project else { return [] }
+        var containers = [project + "/project.xcworkspace"]
+        if let workspace = xcodeWorkspace(project: project) { containers.append(workspace) }
+        var removed: [String] = []
+        let manager = FileManager.default
+        for container in containers {
+            for folder in ["xcshareddata/swiftpm/configuration", "xcshareddata/swiftpm", "xcshareddata"] {
+                let path = container + "/" + folder
+                var isDirectory: ObjCBool = false
+                guard manager.fileExists(atPath: root + "/" + path, isDirectory: &isDirectory), isDirectory.boolValue,
+                      (try? manager.contentsOfDirectory(atPath: root + "/" + path))?.isEmpty == true else { break }
+                guard (try? manager.removeItem(atPath: root + "/" + path)) != nil else { break }
+                removed.append(path)
+            }
+        }
+        return removed
+    }
+
     /// Takes every tool, the generated files, the entry point edit, the package dependency and
     /// ergon.json out of the project. Pure: reads files, writes none.
     public func planRemoveAll(force: Bool = false) throws -> RemovalPlan {

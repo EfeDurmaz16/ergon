@@ -167,10 +167,10 @@ extension Workspace {
         var notes: [String] = []
         let lines = log.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if log.contains("Validate plug-in") || log.contains("must be enabled before it can be used") && log.contains("plug-in") {
-            notes.append("xcodebuild stopped at \"Validate plug-in\": a package plugin is not trusted on this Mac. If you trust it, add \"xcodebuildArguments\": [\"-skipPackagePluginValidation\"] to \"target\" in ergon.json.")
+            notes.append("xcodebuild stopped at \"Validate plug-in\": a package plugin is not trusted on this Mac. If you trust it, trust it in Xcode once, or run ergon build --trust-plugins, which adds -skipPackagePluginValidation to that build only.")
         }
         if log.contains("Validate macro") || log.contains("must be enabled before it can be used") && log.contains("macro") {
-            notes.append("xcodebuild stopped at \"Validate macro\": a Swift macro is not trusted on this Mac. If you trust it, add \"-skipMacroValidation\" to \"xcodebuildArguments\" in ergon.json's \"target\".")
+            notes.append("xcodebuild stopped at \"Validate macro\": a Swift macro is not trusted on this Mac. If you trust it, trust it in Xcode once, or run ergon build --trust-macros, which adds -skipMacroValidation to that build only.")
         }
         // A failed script phase: "PhaseScriptExecution <name with escaped spaces> <script path> ..."
         // followed later by "Command PhaseScriptExecution failed with a nonzero exit code".
@@ -219,5 +219,16 @@ extension Workspace {
             else { name.append(character) }
         }
         return name
+    }
+}
+
+extension Workspace {
+    /// The build's arguments pointed at `copy` (the project without Ergon's changes) and at
+    /// `output` for its build folder. Each argument is rewritten on its own, as the text it is, so a
+    /// root with a quote or a space in it is still found; nothing goes through a shell.
+    public static func baselineArguments(_ arguments: [String], buildFolder: String, root: String, copy: String, output: String) -> [String] {
+        arguments.map { argument in
+            argument.replacingOccurrences(of: buildFolder, with: output).replacingOccurrences(of: root + "/", with: copy + "/")
+        }
     }
 }

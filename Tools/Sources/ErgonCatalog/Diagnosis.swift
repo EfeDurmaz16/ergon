@@ -171,8 +171,7 @@ public struct CatalogReport: Equatable, Sendable {
     /// One shell word: kept as it is when it holds only safe characters, else single-quoted with
     /// each `'` closed, escaped and reopened. Inside single quotes the shell expands nothing.
     static func shellQuote(_ text: String) -> String {
-        text.allSatisfy { $0.isLetter || $0.isNumber || "/._-+".contains($0) }
-            ? text : "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        ShellWord.shown(text, also: "/._-+")
     }
 }
 

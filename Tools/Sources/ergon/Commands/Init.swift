@@ -95,7 +95,8 @@ enum InitPlan {
 
 /// `ergon init`: scan, pick, add, build, record an example, verify, register and allow.
 func runInit(_ arguments: [String]) async {
-    var options = parse(arguments, flags: ["--yes", "--no-catalog", "--dry-run", "--direct", "--diff", "--force", "--example", "--no-write"],
+    var options = parse(arguments, flags: ["--yes", "--no-catalog", "--dry-run", "--direct", "--diff", "--force", "--example", "--no-write",
+                                           "--trust-plugins", "--trust-macros", "--accept-arguments"],
                         values: ["--project", "--target", "--ergon-path", "--ergon-url", "--ergon-from", "--ergon-branch", "--pick",
                                  "--write", "--receiver", "--context"])
     guard options.positional.isEmpty else { fail("ergon init takes no positional argument\n\n" + usageForThisCommand(), code: 64) }
@@ -206,7 +207,7 @@ func runInit(_ arguments: [String]) async {
         var binary = ""
         while true {
             step("Build")
-            let status = buildApp(workspace, manifest, summary: true)
+            let status = buildApp(workspace, manifest, summary: true, trust: trustFlags(options.flags), acceptArguments: options.flags.contains("--accept-arguments"))
             guard status == 0 else { fail("\nThe build failed (status \(status)). Fix it, then run `ergon init` again: the tools stay added.") }
             binary = appBinary(options, workspace, manifest)
 
@@ -288,13 +289,13 @@ func runInit(_ arguments: [String]) async {
             if let withWrite = try initOfferWrite(workspace: workspace, manifest: manifest, report: report, options: options, confirm: confirm) {
                 manifest = withWrite
                 step("Build")
-                if buildApp(workspace, manifest, summary: true) != 0 {
+                if buildApp(workspace, manifest, summary: true, trust: trustFlags(options.flags), acceptArguments: options.flags.contains("--accept-arguments")) != 0 {
                     // The read is verified and must stay usable: the write goes back out.
                     let added = manifest.actions.filter { action in !before.actions.contains { $0.id == action.id } }
                     for action in added { _ = try applyPlan(workspace, try workspace.remove(name: action.name), options: options) }
                     print("\nThe build failed with the write in it, so it was taken back out (\(added.map(\.name).joined(separator: ", "))). The usual cause is a missing ErgonReceiver hook.")
                     manifest = try workspace.loadManifest() ?? before
-                    guard buildApp(workspace, manifest, summary: true) == 0 else { fail("\nThe build still fails. Fix it, then run `ergon init` again.") }
+                    guard buildApp(workspace, manifest, summary: true, trust: trustFlags(options.flags), acceptArguments: options.flags.contains("--accept-arguments")) == 0 else { fail("\nThe build still fails. Fix it, then run `ergon init` again.") }
                 } else {
                     binary = appBinary(options, workspace, manifest)
                     step("Verify the write, app closed")
