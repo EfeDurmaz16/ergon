@@ -95,6 +95,57 @@ public struct BarActivity: Equatable, Sendable, Identifiable {
     public var id: String { "\(time.timeIntervalSince1970)|\(app ?? "")|\(tool)|\(result.rawValue)" }
 }
 
+extension BarActivity {
+    /// How the menu bar shows a call's result. It is built from the result's raw value, so a
+    /// result that ErgonLog adds later is shown as itself with no change here: a request nobody
+    /// answered in time (`expired`, from PR 49's `Receipt.isExpired`) is shown apart from one
+    /// the user denied as soon as ErgonLog reports it. Until then such a call reads `denied`.
+    public enum Outcome: Equatable, Sendable {
+        case ran, approved, denied, expired, notRun, failed, interrupted, undone
+        /// A result this build does not know, shown by its raw value.
+        case other(String)
+
+        public init(_ result: LogEntry.Result) { self.init(rawValue: result.rawValue) }
+
+        public init(rawValue: String) {
+            switch rawValue {
+            case "ran": self = .ran
+            case "approved": self = .approved
+            case "denied": self = .denied
+            case "expired": self = .expired
+            case "notRun": self = .notRun
+            case "failed": self = .failed
+            case "interrupted": self = .interrupted
+            case "undone": self = .undone
+            default: self = .other(rawValue)
+            }
+        }
+
+        public enum Tone: Sendable { case quiet, attention, failure }
+
+        public var label: String {
+            switch self {
+            case .notRun: "not run"
+            case .expired: "expired, not answered"
+            case .other(let raw): raw
+            default: "\(self)"
+            }
+        }
+
+        /// `attention` for a call the user should look at but that changed nothing: nobody
+        /// answered in time, Ergon refused to run it, or it never finished.
+        public var tone: Tone {
+            switch self {
+            case .ran, .approved, .denied, .undone, .other: .quiet
+            case .expired, .notRun, .interrupted: .attention
+            case .failed: .failure
+            }
+        }
+    }
+
+    public var outcome: Outcome { Outcome(result) }
+}
+
 public struct BarSnapshot: Equatable, Sendable {
     public var apps: [BarApp]
     public var activity: [BarActivity]

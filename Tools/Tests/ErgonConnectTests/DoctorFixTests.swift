@@ -56,6 +56,10 @@ struct DoctorFixTests {
             == [["ergon", "catalog", "accept", "timesheet"]])
         let old = [Finding("catalog_command_changed", .warning, "catalog", "", fix: "ergon catalog allow timesheet")]
         #expect(DoctorFix.plan(old, project: project, clients: false).repairs.isEmpty)
+        // A launch grant that cannot follow the copy gets advice, which is never run.
+        let lost = [Finding("catalog_command_changed", .warning, "catalog", "",
+                            fix: "Run ergon catalog doctor: a grant that opens timesheet for a write cannot follow this copy, which registers no live socket.")]
+        #expect(DoctorFix.plan(lost, project: project, clients: false).repairs.isEmpty)
     }
 
     @Test func whatNeedsADecisionIsNeverACommand() {

@@ -32,8 +32,8 @@ func runBuild(_ arguments: [String]) {
 /// stand-in replaces for this build only; and when the build fails, a copy of the project without
 /// Ergon's changes is built once (`baseline`) to say whether the failure is the project's own.
 ///
-/// With `summary`, the build's own output goes to a log file: an Xcode build prints thousands
-/// of lines, and the ones that matter are the errors. `ergon init` builds this way.
+/// With `summary`, the build's own output goes to the log file instead of this terminal: an Xcode
+/// build prints thousands of lines, and the ones that matter are the errors.
 func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool = false, summary: Bool = false,
               stubs: [String] = [], preflight: Bool = true, baseline: Bool = true) -> Int32 {
     let command: String
@@ -73,36 +73,56 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
     print(command)
     fflush(stdout)
     if printOnly { return 0 }
-    let xcode = manifest.target.kind != .swiftpm
+    let swiftpm = manifest.target.kind == .swiftpm
+    guard !swiftpm || summary else { return shell(command, environment: environment) }
+
+    // An Xcode build's log sits with its build cache, outside the source tree.
+    let folder = swiftpm ? workspace.root + "/.build" : workspace.xcodeBuildFolder
+    let log = folder + (swiftpm ? "/ergon-build.log" : "/last-build.log")
+    try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    let started = Date()
+    let status: Int32
     if summary {
-        let folder = xcode ? workspace.xcodeBuildFolder : workspace.root + "/.build"
-        let log = folder + (xcode ? "/last-build.log" : "/ergon-build.log")
-        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         print("Building. The full log is in \(log)")
         fflush(stdout)
-        let started = Date()
-        let status = shell("( \(command) ) > \(ReportRenderer.shellQuoted(log)) 2>&1", environment: environment)
-        let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
-        for line in BuildSummary.lines(log: text, status: status, seconds: Int(Date().timeIntervalSince(started))) { print(line) }
-        guard xcode, status != 0 else { return status }
-        for line in workspace.xcodeBuildFailureNotes(log: text) { note(line) }
-        if baseline { buildWithoutErgon(workspace, command: command, environment: environment) }
-        return status
+        status = shell("( \(command) ) > \(ReportRenderer.shellQuoted(log)) 2>&1", environment: environment)
+    } else {
+        status = shell("set -o pipefail; ( \(command) ) 2>&1 | tee \(ReportRenderer.shellQuoted(log))", environment: environment)
     }
-    guard xcode else { return shell(command, environment: environment) }
+    let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+    if summary {
+        for line in BuildSummary.lines(log: text, status: status, seconds: Int(Date().timeIntervalSince(started))) { print(line) }
+    }
+    guard !swiftpm else { return status }
 
-    let log = workspace.xcodeBuildFolder + "/last-build.log"
-    try? FileManager.default.createDirectory(atPath: workspace.xcodeBuildFolder, withIntermediateDirectories: true)
-    let status = shell("set -o pipefail; ( \(command) ) 2>&1 | tee \(ReportRenderer.shellQuoted(log))", environment: environment)
     let size = workspace.xcodeBuildCacheSize().map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "empty"
     FileHandle.standardError.write(Data("Build cache: \(workspace.xcodeBuildFolder) (\(size)). `ergon build --clean` removes it.\n".utf8))
     guard status != 0 else { return status }
 
-    let text = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
     for line in workspace.xcodeBuildFailureNotes(log: text) { note(line) }
     note("The whole build log: \(log)")
     if baseline { buildWithoutErgon(workspace, command: command, environment: environment) }
     return status
+}
+
+/// What to show of a build log: one line when it worked, the errors when it did not.
+enum BuildSummary {
+    static let shown = 15
+
+    static func lines(log: String, status: Int32, seconds: Int) -> [String] {
+        let all = log.split(whereSeparator: \.isNewline).map(String.init)
+        let warnings = all.filter { $0.contains(": warning:") }.count
+        guard status != 0 else {
+            return ["Built in \(seconds) s" + (warnings > 0 ? ", \(warnings) warning line(s) in the log." : ".")]
+        }
+        // The same error is printed once per architecture and again in the closing summary.
+        var seen = Set<String>()
+        let errors = all.filter { $0.contains(": error:") || $0.hasPrefix("error:") || $0.contains("** BUILD FAILED **") }.filter { seen.insert($0).inserted }
+        var out = ["The build failed after \(seconds) s (status \(status)), \(all.count) log lines."]
+        out += errors.isEmpty ? all.suffix(shown) : errors.prefix(shown)
+        if errors.count > shown { out.append("... and \(errors.count - shown) more error line(s) in the log.") }
+        return out
+    }
 }
 
 /// Builds a copy of the project with everything `ergon add` changed taken out again, and says
@@ -141,26 +161,6 @@ private func buildWithoutErgon(_ workspace: Workspace, command: String, environm
         try? manager.removeItem(atPath: saved)
         try? manager.copyItem(atPath: log, toPath: saved)
         note("Without Ergon's changes the project fails to build too, so the failure is in the project or in this Mac's setup (Xcode version, tools, dependencies), not in what ergon added. That build's log: \(saved). The copy held only \(workspace.root); a project that reaches outside that folder can fail in the copy for that reason alone.")
-    }
-}
-
-/// What to show of a build log: one line when it worked, the errors when it did not.
-enum BuildSummary {
-    static let shown = 15
-
-    static func lines(log: String, status: Int32, seconds: Int) -> [String] {
-        let all = log.split(whereSeparator: \.isNewline).map(String.init)
-        let warnings = all.filter { $0.contains(": warning:") }.count
-        guard status != 0 else {
-            return ["Built in \(seconds) s" + (warnings > 0 ? ", \(warnings) warning line(s) in the log." : ".")]
-        }
-        // The same error is printed once per architecture and again in the closing summary.
-        var seen = Set<String>()
-        let errors = all.filter { $0.contains(": error:") || $0.hasPrefix("error:") || $0.contains("** BUILD FAILED **") }.filter { seen.insert($0).inserted }
-        var out = ["The build failed after \(seconds) s (status \(status)), \(all.count) log lines."]
-        out += errors.isEmpty ? all.suffix(shown) : errors.prefix(shown)
-        if errors.count > shown { out.append("... and \(errors.count - shown) more error line(s) in the log.") }
-        return out
     }
 }
 
