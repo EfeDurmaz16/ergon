@@ -156,8 +156,7 @@ struct BarTests {
     }
 
     /// A request nobody answered is shown apart from one the user denied. The Bar maps results
-    /// by name, so every result ErgonLog reports today is known, and `expired` lights up as soon
-    /// as ErgonLog has it (PR 49).
+    /// by name, so every result ErgonLog reports is known, `expired` included.
     @Test func anExpiredRequestIsShownApartFromADenial() {
         for result in LogEntry.Result.allCases {
             if case .other = BarActivity.Outcome(result) { Issue.record("\(result) is not shown as itself") }
@@ -167,9 +166,7 @@ struct BarTests {
         #expect(BarActivity.Outcome.denied.tone == .quiet && BarActivity.Outcome.denied.label == "denied")
         #expect(BarActivity.Outcome(rawValue: "notRun").label == "not run")
         #expect(BarActivity.Outcome(rawValue: "someday").label == "someday")
-        withKnownIssue("ErgonLog reports expired requests once PR 49 is in this branch; then remove this wrapper") {
-            #expect(LogEntry.Result(rawValue: "expired") != nil)
-        }
+        #expect(LogEntry.Result(rawValue: "expired") != nil)
     }
 
     @Test func recentActivityIsNewestFirstAndNamesTheApp() throws {
