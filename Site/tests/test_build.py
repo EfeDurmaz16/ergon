@@ -232,6 +232,14 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(symbol(["Array", "actionOutputFields"]).doc, "")
         self.assertEqual(symbol(["ActionOutputObject", "actionOutputFields"]).doc, "The fields of the encoded object.")
 
+    def test_the_check_ignores_how_a_toolchain_spells_a_declaration_but_not_a_comment(self):
+        page = "## Recorder\n\n```swift\nfinal class Recorder\n```\n\n- `init(_ c: (_ r: String) -> Bool)`  \n  Makes one.\n- On `Int` (Swift): `static func f() -> `Self`?`\n"
+        respelled = page.replace("(_ r: String)", "(String)").replace("`Self`?", "Int?")
+        self.assertEqual(api.skeleton(page), api.skeleton(respelled))
+        self.assertNotEqual(api.skeleton(page), api.skeleton(page.replace("Makes one.", "Makes two.")))
+        self.assertNotEqual(api.skeleton(page), api.skeleton(page.replace("On `Int`", "On `Bool`")))
+        self.assertNotEqual(api.skeleton(page), api.skeleton(page + "- `var extra: Int`\n"))
+
     def test_a_property_wrappers_projected_value_is_left_out(self):
         # Swift 6.3 lists `ReceiptUndo.$recorder` as public; 6.4 does not.
         self.assertTrue(api.projected({"pathComponents": ["ReceiptUndo", "$recorder"]}))

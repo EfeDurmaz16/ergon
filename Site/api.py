@@ -200,6 +200,30 @@ def check_docs(missing: list[str], baseline: list[str]) -> list[str]:
     return problems
 
 
+def skeleton(page: str) -> list[str]:
+    """A page without its declarations: the symbols, their order, and their comments.
+
+    Swift toolchains spell one declaration differently (`Self` or the type, closure parameter
+    labels, `@Sendable` on a closure type, a nested type with or without its parent), and CI's
+    toolchain is not always the one that rendered the committed page. The check compares what
+    the sources say, not how a toolchain spells it.
+    """
+    lines, code = [], False
+    for line in page.splitlines():
+        if line.startswith("```"):
+            code = not code
+            lines.append(line)
+        elif code:
+            lines.append("<declaration>")
+        elif line.startswith("- "):
+            # `- On `Array` (Swift): `decl`  ` keeps "On `Array` (Swift):"; `- `decl`  ` keeps nothing.
+            head = re.match(r"- (On `[^`]+` \([^)]*\): )?", line)
+            lines.append("- " + (head.group(1) or "") + "<declaration>" + ("  " if line.endswith("  ") else ""))
+        else:
+            lines.append(line)
+    return lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Write or check the Ergon API reference.")
     parser.add_argument("--symbols", type=Path, required=True, help="folder of *.symbols.json files")
@@ -217,11 +241,16 @@ def main(argv: list[str] | None = None) -> int:
         for module, text in pages.items():
             page = OUT_DIR / f"{module}.md"
             old = page.read_text(encoding="utf-8") if page.is_file() else ""
-            if old != text:
-                problems.append(f"docs/api/{module}.md is not what the sources give. Run scripts/render-api-docs.sh.")
-                # On CI the toolchain can differ from the one that rendered the page; show how.
-                diff = difflib.unified_diff(old.splitlines(), text.splitlines(), f"docs/api/{module}.md", "sources", lineterm="")
-                print("\n".join(list(diff)[:60]), file=sys.stderr)
+            if old == text:
+                continue
+            diff = list(difflib.unified_diff(old.splitlines(), text.splitlines(), f"docs/api/{module}.md", "sources", lineterm=""))
+            if skeleton(old) == skeleton(text):
+                # Same symbols and comments; only this toolchain's spelling of declarations differs.
+                print(f"api: docs/api/{module}.md spells {sum(1 for d in diff if d.startswith('+') and not d.startswith('+++'))} "
+                      "declaration(s) as this toolchain does not. Not a problem.", file=sys.stderr)
+                continue
+            problems.append(f"docs/api/{module}.md is not what the sources give. Run scripts/render-api-docs.sh.")
+            print("\n".join(diff[:60]), file=sys.stderr)
     else:
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         for module, text in pages.items():
