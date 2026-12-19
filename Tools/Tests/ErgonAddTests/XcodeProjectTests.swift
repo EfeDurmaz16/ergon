@@ -607,17 +607,28 @@ struct XcodeProjectTests {
         try ".macro(name: \"CasePathsMacros\")".write(toFile: macros + "/Package.swift", atomically: true, encoding: .utf8)
         var manifest = try #require(try workspace.loadManifest())
         let notes = try #require(workspace.xcodeBuild(manifest)).notes
-        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("\"-skipPackagePluginValidation\"") }, "\(notes)")
-        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") }, "\(notes)")
-        // Arguments in ergon.json go on the line, after the folders and before the settings, and silence the notes.
+        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("pass --trust-plugins to ergon build") }, "\(notes)")
+        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") && $0.contains("--trust-macros") }, "\(notes)")
+        #expect(!notes.contains { $0.contains("xcodebuildArguments") }, "\(notes)")
+        // Arguments in ergon.json go on the line, after the folders and before the settings; the
+        // trust flags do not: a committed file must not trust code for whoever builds.
         try fixture.write("ergon.json", try #require(fixture.read("ergon.json")).replacingOccurrences(
             of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"xcodebuildArguments\" : [\"-skipPackagePluginValidation\", \"-skipMacroValidation\", \"OTHER_SWIFT_FLAGS=-D ERGON\"],"))
         manifest = try #require(try workspace.loadManifest())
         #expect(manifest.target.xcodebuildArguments?.count == 3)
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.contains("/SourcePackages' -skipPackagePluginValidation -skipMacroValidation 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
-        #expect(plan.notes.isEmpty, "\(plan.notes)")
-        // A later add keeps them.
+        #expect(plan.command.contains("/SourcePackages' 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
+        #expect(!plan.arguments.contains("-skipPackagePluginValidation") && !plan.arguments.contains("-skipMacroValidation"))
+        let refusal = try #require(Workspace.xcodeTrustRefusal(manifest))
+        #expect(refusal.hasPrefix("ergon.json lists -skipPackagePluginValidation and -skipMacroValidation in \"xcodebuildArguments\".") && refusal.contains("--trust-plugins --trust-macros"))
+        #expect(plan.notes.contains(refusal) && plan.notes.count == 3, "\(plan.notes)")
+        // From the command line of the person building, they go on the line and silence the notes.
+        manifest.target.xcodebuildArguments = ["OTHER_SWIFT_FLAGS=-D ERGON"]
+        #expect(Workspace.xcodeTrustRefusal(manifest) == nil)
+        let trusted = try #require(workspace.xcodeBuild(manifest, trust: ["-skipPackagePluginValidation", "-skipMacroValidation"]))
+        #expect(trusted.command.contains("/SourcePackages' 'OTHER_SWIFT_FLAGS=-D ERGON' -skipPackagePluginValidation -skipMacroValidation "), "\(trusted.command)")
+        #expect(trusted.notes.isEmpty, "\(trusted.notes)")
+        // A later add keeps the field.
         try fixture.add(greetingID)
         #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
     }
@@ -717,7 +728,7 @@ struct XcodeProjectTests {
             "The script phase \"Run SwiftLint\" failed. It runs swiftlint, which is not installed. Install it, or skip it for Ergon builds only: ergon build --stub swiftlint.",
             "The build cannot find the module Kingfisher: a dependency that was never fetched (pod install, carthage bootstrap, git submodule update --init) or a package that did not resolve.",
         ])
-        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("-skipPackagePluginValidation") == true)
+        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("run ergon build --trust-plugins, which adds -skipPackagePluginValidation to that build only") == true)
         #expect(workspace.xcodeBuildFailureNotes(log: "** BUILD FAILED **").isEmpty)
     }
 

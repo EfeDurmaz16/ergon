@@ -4,7 +4,8 @@ import Foundation
 
 /// `ergon build`: runs the build line `ergon add` prints, so `call` and `verify` find the app.
 func runBuild(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--print", "--clean", "--no-preflight", "--no-baseline"], values: ["--project", "--stub"])
+    let options = parse(arguments, flags: ["--print", "--clean", "--no-preflight", "--no-baseline", "--trust-plugins", "--trust-macros"],
+                        values: ["--project", "--stub"])
     guard options.positional.isEmpty else { fail("ergon build takes no tool name\n\n" + usageForThisCommand(), code: 64) }
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
@@ -16,7 +17,8 @@ func runBuild(_ arguments: [String]) {
         guard let manifest = try workspace.loadManifest() else { fail("No ergon.json in \(workspace.root). Run ergon add first.") }
         let stubs = (options.values["--stub"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         exit(buildApp(workspace, manifest, printOnly: options.flags.contains("--print"), stubs: stubs,
-                      preflight: !options.flags.contains("--no-preflight"), baseline: !options.flags.contains("--no-baseline")))
+                      preflight: !options.flags.contains("--no-preflight"), baseline: !options.flags.contains("--no-baseline"),
+                      trust: trustFlags(options.flags)))
     } catch let error as AddError {
         fail(error.description)
     } catch {
@@ -32,7 +34,7 @@ func runBuild(_ arguments: [String]) {
 /// stand-in replaces for this build only; and when the build fails, a copy of the project without
 /// Ergon's changes is built once (`baseline`) to say whether the failure is the project's own.
 func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool = false,
-              stubs: [String] = [], preflight: Bool = true, baseline: Bool = true) -> Int32 {
+              stubs: [String] = [], preflight: Bool = true, baseline: Bool = true, trust: [String] = []) -> Int32 {
     // What runs is an argument list, never a shell line: `command` is only shown.
     let command: String
     let argv: [String]
@@ -41,6 +43,10 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
         argv = ["swift", "build", "--package-path", workspace.root]
         command = "swift build --package-path " + ReportRenderer.shellQuoted(workspace.root)
     } else if workspace.xcodeBuild(manifest) != nil {
+        if let refusal = Workspace.xcodeTrustRefusal(manifest) { fail(refusal) }
+        for entry in Workspace.xcodeTrustFlags where trust.contains(entry.flag) {
+            note("This build skips this Mac's trust check for \(entry.what) (\(entry.flag), from \(entry.option)). Only pass it for code you trust.")
+        }
         if !stubs.isEmpty {
             do {
                 let folder = try workspace.xcodeStubFolder(stubs)
@@ -59,12 +65,12 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
             }
         }
         // Resolve packages first, so a binary framework (Sparkle) can change the line.
-        if let resolve = workspace.xcodeResolve(manifest), !printOnly {
+        if let resolve = workspace.xcodeResolve(manifest, trust: trust), !printOnly {
             print(resolve.command)
             let status = run(resolve.arguments, environment: environment)
             guard status == 0 else { return status }
         }
-        guard let build = workspace.xcodeBuild(manifest) else { fail("ergon.json names no Xcode target.") }
+        guard let build = workspace.xcodeBuild(manifest, trust: trust) else { fail("ergon.json names no Xcode target.") }
         for line in build.notes { note(line) }
         command = build.command
         argv = build.arguments
@@ -126,6 +132,11 @@ private func buildWithoutErgon(_ workspace: Workspace, arguments: [String], envi
         try? manager.copyItem(atPath: log, toPath: saved)
         note("Without Ergon's changes the project fails to build too, so the failure is in the project or in this Mac's setup (Xcode version, tools, dependencies), not in what ergon added. That build's log: \(saved). The copy held only \(workspace.root); a project that reaches outside that folder can fail in the copy for that reason alone.")
     }
+}
+
+/// The xcodebuild trust flags that `--trust-plugins` and `--trust-macros` in `flags` stand for.
+func trustFlags(_ flags: Set<String>) -> [String] {
+    Workspace.xcodeTrustFlags.filter { flags.contains($0.option) }.map(\.flag)
 }
 
 private func note(_ line: String) {

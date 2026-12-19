@@ -51,8 +51,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
         /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
-        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
-        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        /// the line doctor and CI print), such as a "SETTING=value" override. Written by hand;
+        /// ergon add keeps it. The trust flags (-skipPackagePluginValidation, -skipMacroValidation)
+        /// are refused here: they come from `ergon build --trust-plugins` / `--trust-macros`.
         public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.

@@ -91,14 +91,32 @@ extension Workspace {
     /// The command that builds an Xcode app target where `xcodeBinary` finds it.
     public func xcodeBuildCommand(_ manifest: ErgonManifest) -> String? { xcodeBuild(manifest)?.command }
 
+    /// The xcodebuild flags that turn off this Mac's trust check for package plugins and Swift
+    /// macros, and the `ergon build` option that passes each. They come from the command line of
+    /// the person building, never from ergon.json: a committed file must not trust code for them.
+    public static let xcodeTrustFlags: [(flag: String, option: String, what: String)] = [
+        ("-skipPackagePluginValidation", "--trust-plugins", "package plugins"),
+        ("-skipMacroValidation", "--trust-macros", "Swift macros"),
+    ]
+
+    /// Why ergon.json cannot be built as it is: it lists a trust flag in xcodebuildArguments.
+    public static func xcodeTrustRefusal(_ manifest: ErgonManifest) -> String? {
+        let listed = xcodeTrustFlags.filter { (manifest.target.xcodebuildArguments ?? []).contains($0.flag) }
+        guard !listed.isEmpty else { return nil }
+        return "ergon.json lists \(listed.map(\.flag).joined(separator: " and ")) in \"xcodebuildArguments\". That turns off the check that asks this Mac's user to trust \(listed.map(\.what).joined(separator: " and ")) before they run, for everyone who builds the project, so ergon does not take it from a file. Take it out of ergon.json, then pass \(listed.map(\.option).joined(separator: " ")) to ergon build (or ergon init) when you trust that code: it applies to that build only."
+    }
+
     /// How to build an Xcode app target where `xcodeBinary` finds it: with its shared scheme
     /// (inside the workspace that holds the project, when there is one), else with `-target`.
     /// A target that signs with a team, or embeds signed frameworks such as Sparkle, does not
     /// launch from an ad hoc build, so the command builds it unsigned under a test bundle id.
-    public func xcodeBuild(_ manifest: ErgonManifest) -> XcodeBuildPlan? {
+    ///
+    /// `trust` holds trust flags the person building passed (see `xcodeTrustFlags`); the same flags
+    /// in ergon.json are left off the line, with a note.
+    public func xcodeBuild(_ manifest: ErgonManifest, trust: [String] = []) -> XcodeBuildPlan? {
         guard let project = manifest.target.project, let name = manifest.target.name else { return nil }
         let quote = ReportRenderer.shellQuoted
-        var (parts, notes) = xcodeOptions(manifest, project: project, target: name)
+        var (parts, notes) = xcodeOptions(manifest, project: project, target: name, trust: trust)
         if let signing = xcodeSigning(project: project, target: name) {
             parts += xcodeTestBundleIDs(signing, target: name)
             parts.append(.word("CODE_SIGNING_ALLOWED=NO"))
@@ -119,7 +137,7 @@ extension Workspace {
 
     /// `xcodebuild` and what it builds (workspace or project, scheme or target), before any build
     /// setting. Packages resolve inside the project, where the signing check finds binary frameworks.
-    private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String) -> (parts: [XcodeArgument], notes: [String]) {
+    private func xcodeOptions(_ manifest: ErgonManifest, project: String, target name: String, trust: [String]) -> (parts: [XcodeArgument], notes: [String]) {
         let output = xcodeBuildFolder
         var notes: [String] = []
         var parts: [XcodeArgument] = [.word("xcodebuild")]
@@ -144,9 +162,13 @@ extension Workspace {
             }
         }
         parts += [.word("-clonedSourcePackagesDirPath"), .quoted(output + "/" + Self.sourcePackagesFolder)]
-        let extra = manifest.target.xcodebuildArguments ?? []
+        let flags = Set(Self.xcodeTrustFlags.map(\.flag))
+        let extra = (manifest.target.xcodebuildArguments ?? []).filter { !flags.contains($0) }
         parts += extra.map { .checked($0, also: "-_=./:") }
-        notes += xcodeValidationNotes(project: project, target: name, arguments: extra)
+        let trusted = Self.xcodeTrustFlags.map(\.flag).filter(trust.contains)
+        parts += trusted.map { .word($0) }
+        if let refusal = Self.xcodeTrustRefusal(manifest) { notes.append(refusal) }
+        notes += xcodeValidationNotes(project: project, target: name, arguments: trusted)
         return (parts, notes)
     }
 
@@ -420,11 +442,11 @@ extension Workspace {
         let text = read(project + "/project.pbxproj") ?? ""
         let plugins = Set(text.components(separatedBy: "productName = \"plugin:").dropFirst().compactMap { $0.split(separator: "\"").first.map(String.init) }).sorted()
         if !plugins.isEmpty, !arguments.contains("-skipPackagePluginValidation") {
-            notes.append("The project runs the package plugin\(plugins.count == 1 ? "" : "s") \(plugins.joined(separator: ", ")). Command-line xcodebuild stops at \"Validate plug-in\" until a plugin is trusted in Xcode. If you trust \(plugins.count == 1 ? "it" : "them"), add \"xcodebuildArguments\": [\"-skipPackagePluginValidation\"] to \"target\" in ergon.json.")
+            notes.append("The project runs the package plugin\(plugins.count == 1 ? "" : "s") \(plugins.joined(separator: ", ")). Command-line xcodebuild stops at \"Validate plug-in\" until a plugin is trusted in Xcode. If you trust \(plugins.count == 1 ? "it" : "them"), trust \(plugins.count == 1 ? "it" : "them") in Xcode once, or pass --trust-plugins to ergon build, which adds -skipPackagePluginValidation to that build only.")
         }
         let macros = xcodeMacroPackages()
         if !macros.isEmpty, !arguments.contains("-skipMacroValidation") {
-            notes.append("The package\(macros.count == 1 ? "" : "s") \(macros.joined(separator: ", ")) declare\(macros.count == 1 ? "s" : "") Swift macros. Command-line xcodebuild stops at \"Validate macro\" until a macro is trusted in Xcode. If you trust \(macros.count == 1 ? "it" : "them"), add \"-skipMacroValidation\" to \"xcodebuildArguments\" in ergon.json's \"target\".")
+            notes.append("The package\(macros.count == 1 ? "" : "s") \(macros.joined(separator: ", ")) declare\(macros.count == 1 ? "s" : "") Swift macros. Command-line xcodebuild stops at \"Validate macro\" until a macro is trusted in Xcode. If you trust \(macros.count == 1 ? "it" : "them"), trust \(macros.count == 1 ? "it" : "them") in Xcode once, or pass --trust-macros to ergon build, which adds -skipMacroValidation to that build only.")
         }
         return notes
     }
@@ -444,13 +466,13 @@ extension Workspace {
     public func xcodeResolveCommand(_ manifest: ErgonManifest) -> String? { xcodeResolve(manifest)?.command }
 
     /// `xcodeResolveCommand`, with the argument list that runs it.
-    public func xcodeResolve(_ manifest: ErgonManifest) -> (command: String, arguments: [String])? {
+    public func xcodeResolve(_ manifest: ErgonManifest, trust: [String] = []) -> (command: String, arguments: [String])? {
         guard let project = manifest.target.project, let name = manifest.target.name,
               let text = read(project + "/project.pbxproj"),
               let info = try? XcodeProjectEditor.signing(text, target: name), !info.remotePackages.isEmpty else { return nil }
         let checkouts = xcodeBuildFolder + "/" + Self.sourcePackagesFolder + "/checkouts"
         guard !FileManager.default.fileExists(atPath: checkouts) else { return nil }
-        let parts = xcodeOptions(manifest, project: project, target: name).parts + [.word("-resolvePackageDependencies")]
+        let parts = xcodeOptions(manifest, project: project, target: name, trust: trust).parts + [.word("-resolvePackageDependencies")]
         return (parts.line, parts.raw)
     }
 
