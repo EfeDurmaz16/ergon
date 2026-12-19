@@ -90,7 +90,7 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
         print("")
         print("Writes run in the open app: `\(manifest.app) mcp` relays to it and the app asks Approve or Deny in a sheet, or in a panel when it has no window.")
         print("When the app is closed, `mcp` serves reads only. A write fails with a message to open the app.")
-        print("The same write call within 10 minutes of a success is refused as a duplicate. Change that per write with --exactly-once or --repeatable; add --strong to also ask for Touch ID or the password.")
+        print("The same write call with the same arguments within 10 minutes of a success is refused as a duplicate; a write with no arguments is repeatable. Change that per write with --exactly-once, --repeatable or --window; add --strong to also ask for Touch ID or the password.")
         for action in manifest.actions where action.effect == .write {
             for line in writeRuleLines(action) { print("  \(action.name) \(line)") }
         }
@@ -140,6 +140,8 @@ func writeRuleLines(_ action: ErgonManifest.Action) -> [String] {
     if action.strong == true { lines.append("strong: asks for Touch ID or the password after the prompt") }
     switch action.repeats {
     case .exactlyOnce?: lines.append("repeats: exactly once, the same arguments never run twice")
+    case .repeatable? where action.repeatsInferred == true:
+        lines.append("repeats: repeatable, every approved call runs. It takes no arguments, so the same call twice is normal; --window refuses a repeat for 10 minutes")
     case .repeatable?: lines.append("repeats: repeatable, every approved call runs")
     case nil: break
     }

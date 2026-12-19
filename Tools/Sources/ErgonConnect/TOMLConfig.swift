@@ -63,9 +63,20 @@ public enum TOMLConfig {
     /// `enableFeature` turned on is a Codex setting and stays.
     public static func remove(_ name: String, in text: String) -> (text: String?, exact: Bool)? {
         let lines = split(text)
-        guard let table = tables(lines).last(where: { $0.path == [serversKey, name] }) else { return nil }
+        let all = tables(lines)
+        guard let table = all.last(where: { $0.path == [serversKey, name] }) else { return nil }
         let body = Body(lines: lines, table: table)
         let entry = body.command?.value.map { ServerEntry(name: name, command: $0, args: body.args?.value ?? []) }
+        // The entry's subtables (`[mcp_servers.<name>.env]`) go with it, wherever they are in the
+        // file: one left behind is a server with no command. The file is then not proven to be
+        // as it was before, so it is reported as a plain cut.
+        let nested = all.filter { $0.path.count > 2 && Array($0.path.prefix(2)) == [serversKey, name] }
+        if !nested.isEmpty {
+            var kept = lines
+            for cut in ([table] + nested).sorted(by: { $0.header > $1.header }) { kept.removeSubrange(cut.header..<cut.end) }
+            let joined = kept.joined(separator: "\n")
+            return (joined.allSatisfy(\.isWhitespace) ? nil : joined, false)
+        }
         func proves(_ candidate: String?) -> Bool {
             guard let entry else { return false }
             return (try? upsert(entry, in: candidate)) == text

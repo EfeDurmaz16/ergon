@@ -81,7 +81,8 @@ extension CodeGenerator {
             return ("String", name, .failable { "\(name)(rawValue: \($0))" }, cases.map(\.rawValue))
         case let .enumeration(name, "case", cases):
             // A plain enum has no `init(rawValue:)`, so the case is picked by its name.
-            let arms = cases.map { "case \(literal($0.name)): return .\($0.name)" }.joined(separator: "; ")
+            // Qualified, because in a function that returns `Name?` a bare `.none` is `Optional.none`.
+            let arms = cases.map { "case \(literal($0.name)): return \(name).\($0.name)" }.joined(separator: "; ")
             return ("String", name, .failable { "({ (name: String) -> \(name)? in switch name { \(arms); default: return nil } })(\($0))" }, cases.map(\.name))
         case let .entity(name, _): return ("String", name, .entity(type: name), nil)
         case let .object(name, _) where Self.shapes[name] != nil:

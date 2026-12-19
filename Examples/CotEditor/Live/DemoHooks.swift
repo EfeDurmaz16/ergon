@@ -30,11 +30,24 @@ import OSLog
             ("dev.ergon.demo.dump", { _ in dump() }),
             ("dev.ergon.demo.sheet", { _ in dumpSheet() }),
             ("dev.ergon.demo.newdoc", { _ in newDocument() }),
+            ("dev.ergon.demo.editable", editable),
         ]
         for (name, hook) in hooks {
             center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { notification in
                 let argument = notification.object as? String ?? ""
                 MainActor.assumeIsolated { hook(argument) }
+            }
+        }
+        // ERGON_DEMO_HIDDEN=1 keeps an unattended run off the screen: no Dock icon, and every
+        // window, the approval sheet too, is fully transparent. The hooks still press its buttons.
+        if ProcessInfo.processInfo.environment["ERGON_DEMO_HIDDEN"] == "1" {
+            NSApp.setActivationPolicy(.accessory)
+            NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { notification in
+                nonisolated(unsafe) let window = notification.object as? NSWindow
+                MainActor.assumeIsolated {
+                    window?.alphaValue = 0
+                    window?.ignoresMouseEvents = true
+                }
             }
         }
         // Loud on purpose: with these hooks any local process can press Approve.
@@ -55,6 +68,8 @@ import OSLog
         
         let parts = argument.split(separator: ",").compactMap { Int($0) }
         guard parts.count == 2, let textView else { return }
+        // A drag over the text also puts the keyboard in it, which is where menu commands go.
+        textView.window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: parts[0], length: parts[1]))
         self.log.notice("selected \(argument, privacy: .public)")
     }
@@ -72,6 +87,15 @@ import OSLog
     }
     
     
+    /// "0" makes the front document read-only, as a locked file is. "1" makes it editable again.
+    /// CotEditor grays out its text commands in the menu while a document cannot be edited.
+    private static func editable(_ argument: String) {
+        
+        self.textView?.isEditable = argument != "0"
+        self.log.notice("editable \(argument, privacy: .public)")
+    }
+    
+    
     /// Edit > Undo on the front document.
     private static func undo() {
         
@@ -86,8 +110,22 @@ import OSLog
     /// File > New, which puts another document and window in front.
     private static func newDocument() {
         
+        let before = NSDocumentController.shared.documents
         NSDocumentController.shared.newDocument(nil)
         self.log.notice("new document")
+        // In an app that is not active a new window opens behind the others. A person who chooses
+        // File > New has the app in front, and there the new window is in front. The window is
+        // made a moment after the document.
+        Task { @MainActor in
+            for _ in 0..<40 {
+                let fresh = NSDocumentController.shared.documents.first { document in !before.contains { $0 === document } }
+                if let window = fresh?.windowControllers.first?.window {
+                    window.orderFrontRegardless()
+                    break
+                }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
     
     

@@ -8,8 +8,11 @@ public struct Approval: Identifiable, Sendable, Equatable {
     /// The natural-language intent this call was resolved from, frozen at
     /// staging time. Receipts use this, not whatever the user typed later.
     public let intent: String
+    /// The tool that would run.
     public let toolName: String
+    /// What to show the user before they decide.
     public let preview: ActionPreview
+    /// Whether the change can be undone after it ran.
     public let isReversible: Bool
     /// The resolved typed arguments, canonical JSON. What you approve is
     /// exactly what executes.

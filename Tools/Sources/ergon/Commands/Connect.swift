@@ -33,7 +33,7 @@ private struct ConnectReport: Encodable {
 }
 
 func runConnect(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--per-app", "--live-list", "--remove", "--dry-run", "--yes", "--json"], values: ["--project", "--binary"])
+    let options = parse(arguments, flags: ["--per-app", "--live-list", "--remove", "--dry-run", "--yes", "--json"], values: ["--project", "--binary", "--name"])
     let environment = ClientEnvironment.current()
     let json = options.flags.contains("--json")
 
@@ -52,7 +52,13 @@ func runConnect(_ arguments: [String]) {
     clients = clients.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
 
     let entry: ServerEntry
-    if options.flags.contains("--per-app") {
+    if let name = options.values["--name"] {
+        // An entry by its name, for a project whose ergon.json is gone (`ergon remove --all`).
+        guard options.flags.contains("--remove"), !options.flags.contains("--per-app"), options.values["--project"] == nil, options.values["--binary"] == nil else {
+            fail("--name goes with --remove alone: it names the entry to take out.", code: 64)
+        }
+        entry = .app(name: name, binary: "/")
+    } else if options.flags.contains("--per-app") {
         do {
             let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
             guard let manifest = try workspace.loadManifest() else {

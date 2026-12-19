@@ -154,6 +154,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
             case current
             /// The app's `ErgonReceiver<Type>` conformance finds it.
             case hook
+            /// The action is a menu command: it is sent the way its menu item sends it, to the
+            /// front window's responder chain, and refused while the menu item is disabled.
+            case menu
         }
 
         public enum Context: String, Codable, Sendable {
@@ -172,6 +175,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         public var prompt: String?
         /// When the same write call counts as a duplicate. Absent means the 10 minute window.
         public var repeats: Repeats?
+        /// True when `ergon add` chose `repeatable` because the write takes no arguments, and the
+        /// developer has not chosen a rule. Absent once they pass one.
+        public var repeatsInferred: Bool?
 
         public enum Repeats: String, Codable, Sendable {
             /// The same arguments never run twice.
@@ -184,8 +190,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil, prompt: String? = nil) {
+                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil) {
             self.prompt = prompt
+            self.repeatsInferred = repeatsInferred
             self.showChanges = showChanges
             self.readContext = readContext
             self.acceptedEffects = acceptedEffects

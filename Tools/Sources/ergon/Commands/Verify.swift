@@ -67,7 +67,13 @@ func runVerify(_ arguments: [String]) async {
         var path: VerifyClient = options.flags.contains("--direct") ? .direct : .codex
         if path == .codex {
             do {
-                results = try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment)
+                // Starting Codex is the slow part, and it says nothing while it does.
+                let quiet = options.flags.contains("--json")
+                if !quiet { FileHandle.standardError.write(Data("Starting Codex and the app's server...\n".utf8)) }
+                var progress: (@Sendable (String) -> Void)?
+                if !quiet { progress = { line in FileHandle.standardError.write(Data((line + "\n").utf8)) } }
+                results = try await verifyWithCodex(command: command, cases: cases, repeat: repeatCount, serverEnvironment: serverEnvironment,
+                                                    progress: progress)
             } catch let failure as VerifyFailure where failure.kind == .codexMissing {
                 FileHandle.standardError.write(Data("Codex was not found, so this run speaks MCP directly. \(failure.message)\n".utf8))
                 path = .direct
@@ -85,6 +91,10 @@ func runVerify(_ arguments: [String]) async {
             let codexVersion = results.first?.codexVersion.map { " (\($0))" } ?? ""
             print("Path: \(path == .codex ? "Codex app-server" + codexVersion : "direct MCP over stdio, not a Codex verification")")
             print("Server: \(command.joined(separator: " "))")
+            if let startup = results.first?.startupMs {
+                let discovery = results.first?.discoveryMs.map { ", tool list \(Int($0)) ms" } ?? ""
+                print("Startup: \(String(format: "%.1f", startup / 1000)) s\(discovery)")
+            }
             for result in results {
                 let mark = result.verified ? "verified" : "FAILED"
                 let actual = result.actual.map { (try? String(decoding: $0.encoded(), as: UTF8.self)) ?? "?" } ?? "-"

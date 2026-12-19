@@ -611,4 +611,14 @@ struct IntentGenerationTests {
             #expect(actions.contains(line + "\n"), "missing: \(line)")
         }
     }
+
+    /// Only a default that reads the same anywhere is repeated in generated code.
+    @Test func onlyLiteralDefaultsAreRepeatedAtTheCall() {
+        for text in ["1", "-1.5", "1_000", "true", "false", "[]", "[:]", "\"km\"", "\"\"", ".name"] {
+            #expect(CodeGenerator.literalDefault(text) == text, "\(text)")
+        }
+        for text in ["Library.defaultPrefix", "defaultPage", "Filter(text: \"\")", ".now()", "\"a\\(b)\"", "nil", "[1]", ".a.b", "1 + 1", "\"a\" + \"b\""] {
+            #expect(CodeGenerator.literalDefault(text) == nil, "\(text)")
+        }
+    }
 }

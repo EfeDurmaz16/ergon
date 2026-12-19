@@ -2,6 +2,8 @@
 
 Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.
 
+![A recorded run of ergon init --example in an empty folder: it writes a small app, scans it, adds one read, builds, calls it and verifies.](docs/images/init-demo.svg)
+
 **Early alpha.** No release is tagged yet. APIs, generated code and the `ergon.json` format can change.
 
 | You are | Start here |
@@ -63,6 +65,7 @@ There are two ways in:
 - **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
 - **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
 - **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read. [What Ergon protects, and what it does not](docs/security.md).
+- **Nothing leaves the Mac** on Ergon's account: no server, no telemetry, and no network code in what ships inside your app or in the `ergon` tool. [What Ergon stores and what leaves the Mac](docs/privacy.md).
 
 ## Requirements
 
@@ -81,7 +84,7 @@ cd ergon
 ./scripts/install.sh
 ```
 
-The script builds `Tools/` in release mode and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and took 256 s on our Mac. It is the slowest step of a first run; after it, `ergon init` is one command.
+The script builds `Tools/` with optimization (`-c debug -Xswiftc -O`) and copies `ergon` to `~/.local/bin`. Use `--prefix DIR` to install to `DIR/bin` instead. It never uses `sudo`, and it prints a `PATH` line if the folder is not on your `PATH` yet. The first build fetches swift-syntax, XcodeProj, AEXML, Spectre and PathKit and the whole install took 99 s on our Mac ([measurements](docs/reports/2026-12-19-install-time.md)). It is the slowest step of a first run; after it, `ergon init` is one command.
 
 Keep the checkout. Until a release is tagged, `ergon init --ergon-path <checkout>` (or `ergon add --ergon-path`) points your app's `Package.swift` at it, or `--ergon-url https://github.com/EfeDurmaz16/ergon.git --ergon-branch main` follows the branch.
 

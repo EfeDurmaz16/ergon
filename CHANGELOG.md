@@ -6,12 +6,29 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 First version meant for outside developers. Not tagged yet.
 
+### Privacy
+
+- [docs/privacy.md](docs/privacy.md) lists every file Ergon writes and every case where data leaves the Mac, each tied to a test. A source scan fails the build if network code appears in what ships inside an app or in the `ergon` tool.
+- `AnthropicBackend` keeps tool results on the device by default. `sharing: .ask` adds a consent step for each result and `.always` sends them. This changes the default: an app that relied on results reaching the remote model passes `.always`.
+- A `ServiceDescriptor` read from JSON must use HTTPS (plain HTTP only to this Mac), and gets a stored secret only for a host the credential store lists for it: `InMemoryCredentials(_:hosts:)`, `KeychainCredentials(service:hosts:)`. The name `anthropic-api-key` is only ever sent to api.anthropic.com.
+
+### Fixes found on real apps
+
+- A menu bar or agent app with no window gets the approval prompt as a panel made for that case: it comes to the space the person is on, also over a full screen app, takes the keyboard without the app having to activate, is titled with the app's name, and hands the keyboard back to the app the person was in once answered. The prompt names the app by its display name, not its executable.
+- A write with no arguments, such as "move the front window left", is repeatable by default: `ergon add` records it and says so, and `--window` or `--exactly-once` changes it. The 10 minute duplicate rule stays for writes with arguments, and its refusal now names `--repeatable`. Every write still asks for approval.
+- `<App> mcp` keeps standard output for the protocol. What the app prints, as it starts or inside a tool, goes to standard error instead of into the stream the client parses.
+- `<App> mcp` runs the main run loop on the main thread, so a main actor tool body that touches AppKit no longer crashes.
+- A receipt log has one writer across processes: a second process that opens the same file is refused instead of writing over the first one's lines.
+- `ergon log --export` writes a file only the user can read, and `ergon log` ignores a link, pipe or folder named like a log.
+
 ### The `ergon` CLI (`Tools/`)
 
 - `ergon scan` reads Swift sources only and lists functions, methods, computed properties and App Intents that can become MCP tools, with JSON types, the receiver to call, effect hints, the reason a candidate cannot be bound, and the exact id for `add`.
 - `ergon add <id> --read | --write` records the tool in `ergon.json` and generates the binding, a new entry point for `<App> mcp`, and the `ErgonMCP` dependency in `Package.swift`. Every change is printed as a diff first; `--dry-run` writes nothing. The dependency is a local checkout (`--ergon-path`) or a URL and version (`--ergon-url`, `--ergon-from`).
 - `ergon describe <tool> --with codex|claude` asks a model for a tool description through the developer's own `codex` or `claude` command line login. Ergon holds no key. The model is sent the declaration, doc comment, body and up to five callers, runs in an empty folder with its tools off, and its draft is shown next to the one built from the declaration. Nothing is stored until the developer accepts, and the source is never changed. It never runs on its own or in CI.
 - `ergon verify --selection --with codex|claude` asks a model which tool it would call for each tool's own request (`ergon add ... --prompt "..."`), among all the app's tools, and reports per tool, naming the tool a miss went to. No tool is called. `--real` connects Codex to the app's own MCP server in empty home, catalog and receipts folders and records the tools it calls; writes are listed, cannot run there and are never approved.
+- Scan tells apart three kinds of member an AppKit or UIKit app exposes to the Objective-C runtime. Plain work binds as before. A member the system calls (a lifecycle override, a delegate or data source method, a notification, timer, event or AppleScript handler) gets one reason, `systemCallback`, and is no longer offered as a tool. An action method whose parameter is the control that sent it gets `actionSender`: a wrapper to paste when the body never reads the sender, and a plain statement that it needs the real control when it does. Objective-C files are counted in `limits` and not read.
+- A function with more than three default arguments is no longer refused by `ergon add` when the extra defaults are literals (a number, a string, `true`, `false`, `[]`, `.member`): those are repeated at the generated call. Only defaults that are expressions need one call form per combination, and more than three of those is still refused, by name.
 - `--limit` puts value ranges, string lengths, allowed values and array sizes in the tool's input schema, and the server enforces the same schema. `--check` adds a typed hook for bounds that depend on app data.
 - `--write` generates in-app approval: `<App> mcp` relays to the running app over a per-user Unix socket, and the app asks Approve or Deny. `--preview` adds a hook for the text of that prompt.
 - `--receiver current` binds a member of a live app object, such as a document, a window or a text view, and finds the object the user is working in on every call. `--receiver hook` asks the app for it through a generated protocol.
@@ -23,6 +40,9 @@ First version meant for outside developers. Not tagged yet.
 - A live write that leaves an undo step gets a readable name in the Edit menu when the app gave it none, and the approval prompt says whether the write can be undone. `DynamicTool.registersUndo(as:on:)` does it for handwritten tools.
 - `--read-context` adds a read of what a pinned write would act on: a bounded excerpt and a `context` value. A write that is passed a stale value is refused with `context_changed` before anyone is asked.
 - A SwiftData `@Model` class or an `NSManagedObject` subclass binds with `--receiver hook`. The write is pinned to the record the hook returned, so another row selected at approval means nothing is written.
+- `ergon menus` lists the commands of the main menu that a storyboard, a xib or SwiftUI `Commands` declare. `ergon add "menu:Text > Lines > Sort" --write` exposes one by its titles, and `--receiver menu` exposes an `@IBAction` as the menu command it is. The call is refused with `command_unavailable`, before anyone is asked, while the menu item is disabled, and the action gets the real menu item as its sender.
+- An action bound with `--receiver current` or `--receiver hook` that a menu item can also send is refused while the app would show that item disabled.
+- A member of the app delegate binds with `--receiver current` and runs on `NSApp.delegate`. Before, the only way in was a new delegate for every call.
 - Fixed: a write on a newly opened document could be refused as a duplicate of the same write on a document that was closed before it, because the new object was allocated at the old one's address.
 - Fixed: a write pinned to table rows could be refused right after the table reloaded, with nothing changed by the user.
 - `ErgonLiveObject.replace(_:in:with:)` changes text from code the way AppKit expects. `insertText` is typing, so the user's automatic substitutions rewrite it after the approval.

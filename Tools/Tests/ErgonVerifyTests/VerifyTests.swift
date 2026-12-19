@@ -225,3 +225,20 @@ struct CallTests {
         #expect(fails.failure?.message == "The tool returned an error: failed")
     }
 }
+
+@Suite("Failure text")
+struct FailureTextTests {
+    /// A crash names its reason once, at the top, and then prints a trace that pushes it out of
+    /// the last lines. The reason is shown first.
+    @Test func theReasonOfACrashComesBeforeItsTrace() {
+        let trace = (0..<12).map { "\($0)  AppKit  0x000000018 -[NSApplication run] + \($0)" }
+        let reason = "*** Terminating app due to uncaught exception 'NSInternalInconsistencyException', reason: 'NSWindow should only be instantiated on the main thread!'"
+        let failure = VerifyFailure(.serverFailedToStart, "The server exited with status 6 during tools/call.", stderr: [reason] + trace)
+        let lines = failure.description.split(separator: "\n").map(String.init)
+        #expect(lines[1] == "Reason: " + reason)
+        #expect(lines[2] == "Last stderr lines:" && lines.count == 3 + trace.count)
+        #expect(CrashReason.find(in: ["  Fatal error: Unexpectedly found nil  "]) == "Fatal error: Unexpectedly found nil")
+        #expect(CrashReason.find(in: trace) == nil)
+        #expect(VerifyFailure(.timeout, "Timed out.", stderr: ["a", "b"]).description == "Timed out.\nLast stderr lines:\na\nb")
+    }
+}

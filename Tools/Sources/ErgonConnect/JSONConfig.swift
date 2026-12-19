@@ -25,6 +25,12 @@ public enum JSONConfig {
         return out
     }
 
+    /// Whether any member of `mcpServers` has this name, stdio or not.
+    public static func hasMember(_ name: String, in text: String) -> Bool {
+        guard !text.allSatisfy(\.isWhitespace), let root = try? parseRoot(text) else { return false }
+        return root[serversKey]?[name] != nil
+    }
+
     /// The text with `entry` present under `mcpServers`. Returns the input unchanged when an
     /// entry of that name already has the same command and arguments, whatever else it holds.
     /// `text` is nil or blank for a file that does not exist yet.
@@ -56,8 +62,29 @@ public enum JSONConfig {
             let current = parsed[serversKey]?[entry.name]
             let sameArguments = (current?["args"]?.arrayValue ?? []) == entry.args.map(JSON.string)
             if current?["command"]?.stringValue == entry.command, sameArguments { return text }
+            // Only the command and arguments change: what the user put beside them (env, cwd,
+            // disabled) stays byte for byte.
+            guard scanner.bytes[existing.valueStart] == UInt8(ascii: "{") else { throw ConnectError("\"\(entry.name)\" is not an object.") }
+            let inner = try scanner.object(at: existing.valueStart)
             var bytes = scanner.bytes
-            bytes.replaceSubrange(existing.valueStart..<existing.valueEnd, with: Array(value.utf8))
+            var edits: [(range: Range<Int>, text: String)] = []
+            var missing: [String] = []
+            let wanted = [("command", quote(entry.command)), ("args", "[" + entry.args.map(quote).joined(separator: ", ") + "]")]
+            for (key, rendered) in wanted {
+                if let member = inner.members.last(where: { $0.key == key }) {
+                    edits.append((member.valueStart..<member.valueEnd, rendered))
+                } else {
+                    missing.append("\(quote(key)): \(rendered)")
+                }
+            }
+            if !missing.isEmpty, let last = inner.members.last {
+                let indent = lineIndent(bytes, before: last.keyStart)
+                edits.append((last.valueEnd..<last.valueEnd, missing.map { ",\n\(indent)\($0)" }.joined()))
+            }
+            // From the end, so earlier offsets stay valid.
+            for edit in edits.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) {
+                bytes.replaceSubrange(edit.range, with: Array(edit.text.utf8))
+            }
             return String(decoding: bytes, as: UTF8.self)
         }
         return insert("\(quote(entry.name)): \(value)", into: object, bytes: scanner.bytes,

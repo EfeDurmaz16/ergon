@@ -87,7 +87,9 @@ final class AppModel {
         do {
             router = try Router(
                 toolsets: ErgonToolkit.allToolsets(),
-                backend: connected ? AnthropicBackend(credentials: credentials) : nil)
+                // The person connected their own key in Settings to have this model answer with their
+                // data. A host that has not asked for that uses `.ask` or leaves the default.
+                backend: connected ? AnthropicBackend(credentials: credentials, sharing: .always) : nil)
             initErrorMessage = nil
             isConnected = connected
         } catch let error as ErgonError {

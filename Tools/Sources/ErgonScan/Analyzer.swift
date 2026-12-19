@@ -27,6 +27,9 @@ private let liveObjectBases: Set<String> = [
     "NSOutlineView", "NSCollectionView", "NSScrollView", "NSControl", "NSButton", "NSTextField", "NSMenu",
     "NSPanel", "NSSplitViewController", "NSTabViewController", "NSAlert", "UITableViewController",
     "UICollectionViewController", "UINavigationController", "UITabBarController", "UIScene", "NSStatusItem",
+    // The app delegate lives as long as the app. A second one made for a call would be a second
+    // copy of the app's state.
+    "NSApplicationDelegate",
 ]
 /// Protocols of model classes that SwiftUI views observe. Like a document, the instance that
 /// matters is the one a window shows, but unlike one it can often be created freely too.
