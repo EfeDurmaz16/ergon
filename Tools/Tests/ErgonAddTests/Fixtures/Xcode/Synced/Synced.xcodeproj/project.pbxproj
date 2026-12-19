@@ -1,0 +1,180 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXFileReference section */
+		F54F8B5E5DA28FF0681D528F /* Synced.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Synced.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		DB4E51C99D6FED0628EB9718 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		FE9B955A56E0F09B6E431870 /* Synced */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Synced;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXGroup section */
+		AFCA76DD7C4653903B8101C0 = {
+			isa = PBXGroup;
+			children = (
+				FE9B955A56E0F09B6E431870 /* Synced */,
+				C35D05B9FC67101C9732CE2A /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C35D05B9FC67101C9732CE2A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F54F8B5E5DA28FF0681D528F /* Synced.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4B32C1CDDD0A4D2F137F5F2A /* Synced */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7C9AECB5673038CB6E37B334 /* Build configuration list for PBXNativeTarget "Synced" */;
+			buildPhases = (
+				45E5421A2D2079D73E0F5B19 /* Sources */,
+				DB4E51C99D6FED0628EB9718 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				FE9B955A56E0F09B6E431870 /* Synced */,
+			);
+			name = Synced;
+			packageProductDependencies = (
+			);
+			productName = Synced;
+			productReference = F54F8B5E5DA28FF0681D528F /* Synced.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1CE545037161400820E47F68 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 101771FB2CD5B0EBFF7E6F52 /* Build configuration list for PBXProject "Synced" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = AFCA76DD7C4653903B8101C0;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C35D05B9FC67101C9732CE2A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4B32C1CDDD0A4D2F137F5F2A /* Synced */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		45E5421A2D2079D73E0F5B19 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		1C8191C288528BEF24CC09AB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Synced;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		5B3298E508409319730370B0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+			name = Release;
+		};
+		9C9EF0F4FED1DE86A7FC1006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		D29D4D1A10919D05BD5CB1EF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.ergon.fixture.Synced;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		101771FB2CD5B0EBFF7E6F52 /* Build configuration list for PBXProject "Synced" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9C9EF0F4FED1DE86A7FC1006 /* Debug */,
+				5B3298E508409319730370B0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7C9AECB5673038CB6E37B334 /* Build configuration list for PBXNativeTarget "Synced" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D29D4D1A10919D05BD5CB1EF /* Debug */,
+				1C8191C288528BEF24CC09AB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1CE545037161400820E47F68 /* Project object */;
+}
