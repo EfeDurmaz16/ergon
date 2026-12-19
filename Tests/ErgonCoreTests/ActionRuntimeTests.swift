@@ -119,7 +119,15 @@ struct ActionRuntimeTests {
             _ = try await store.reserve(intent: "", toolName: "save", argumentsJSON: #"{"text":"draft"}"#, idempotencyKey: key)
         }
         let shelf = Shelf()
-        let runtime = try ActionRuntime(actions: actions(shelf), receiptsURL: log)
+        // The first store lets go of the file when it is deallocated, which under load can be a
+        // moment after its scope ends.
+        var opened: ActionRuntime?
+        for _ in 0..<200 where opened == nil {
+            do { opened = try ActionRuntime(actions: actions(shelf), receiptsURL: log) } catch ErgonError.receiptLogInUse {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        let runtime = try #require(opened, "the receipt log stayed in use")
         await #expect(throws: ActionRuntime.InvocationError.unresolved("save")) {
             try await runtime.stage(named: "save", argumentsJSON: #"{"text":"draft"}"#)
         }
