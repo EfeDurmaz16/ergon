@@ -182,6 +182,38 @@ struct LaunchTests {
         await cleanUp(recorder, server)
     }
 
+    /// An update of Ergon renames the app's socket (it is named after the executable now). The
+    /// same command, bundle and path keep the launch grant, and the catalog waits on the socket
+    /// the app registered last. Another executable still drops it.
+    @Test func aNewSocketNameAloneKeepsTheLaunchGrant() async throws {
+        try catalog.register(fakeEntry(socket: socketFolder + "/Fake.sock"))
+        try catalog.store.allow("fake", writes: true, launch: true)
+        try catalog.register(fakeEntry())
+        let entries = { catalog.store.entries().apps }
+        #expect(CatalogPolicy.allowed(entries: entries(), list: try catalog.store.allowList()).first?.launch?.socket == socketPath)
+        #expect(CatalogPolicy.status(entries: entries(), list: try catalog.store.allowList()).first?.launchFor == ["*"])
+        let report = CatalogReport.make(store: catalog.store, open: [])
+        #expect(report.findings.filter { $0.kind == "launch_changed" }.isEmpty)
+        #expect(report.apps.first?.grants.first?.opensApp == true)
+
+        let recorder = Recorder()
+        let server = try await server(recorder, timeout: .seconds(5))
+        let saved = try await tool(server, 2, "fake__save")
+        #expect(saved["content"]?[0]?["text"] == "saved", "\(saved)")
+        #expect(recorder.launched.map(\.socket) == [socketPath])
+        await server.shutdown()
+
+        // Another executable: the grant pins the command, so nothing is served, opening included.
+        var moved = fakeEntry()
+        moved.command[0] = "/usr/bin/python3-other"
+        try catalog.register(moved)
+        #expect(CatalogPolicy.allowed(entries: entries(), list: try catalog.store.allowList()).isEmpty)
+        #expect(CatalogPolicy.status(entries: entries(), list: try catalog.store.allowList()).first?.launchFor == [])
+        recorder.close()
+        removeSocket()
+        catalog.remove()
+    }
+
     @Test func withoutTheLaunchGrantTheAppsRefusalPassesThrough() async throws {
         try catalog.store.allow("fake", writes: true)
         let recorder = Recorder()

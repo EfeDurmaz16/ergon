@@ -72,8 +72,9 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
         /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
-        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
-        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        /// the line doctor and CI print), such as a "SETTING=value" override. Written by hand;
+        /// ergon add keeps it. The trust flags (-skipPackagePluginValidation, -skipMacroValidation)
+        /// are refused here: they come from `ergon build --trust-plugins` / `--trust-macros`.
         public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
@@ -286,9 +287,28 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         guard manifest.version == currentVersion else {
             throw AddError("ergon.json has version \(manifest.version); this ergon reads version \(currentVersion).")
         }
+        // The configuration and the product name become folders of the path that doctor, verify,
+        // call and init run: one name each, never a way out of the build folder.
+        for (key, value) in [("configuration", manifest.target.configuration), ("product", manifest.target.product)] {
+            guard let value else { continue }
+            guard isPlainName(value) else {
+                throw AddError("ergon.json's target \(key) is \(value.debugDescription). It must be one name, with no / and not . or ..; run ergon add again to record it.")
+            }
+        }
+        // Generated files are written into target.path, and remove --all reads every file there.
+        let components = manifest.target.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !manifest.target.path.hasPrefix("/"), !manifest.target.path.hasPrefix("~"), !components.contains(".."),
+              !manifest.target.path.contains("\u{0}") else {
+            throw AddError("ergon.json's target path is \(manifest.target.path.debugDescription). It must be a folder inside the project, relative to it, with no ..; run ergon add again to record it.")
+        }
         // One rule, never a hand-picked value: older files gain the field, edited ones are reset.
         manifest.clientName = clientConfigName(manifest.app)
         return manifest
+    }
+
+    /// One file or folder name: not empty, not `.` or `..`, and no `/` or NUL in it.
+    static func isPlainName(_ text: String) -> Bool {
+        !text.isEmpty && text != "." && text != ".." && !text.contains("/") && !text.contains("\u{0}")
     }
 
     /// The folder `MCPServer.serveIfRequested` writes receipts to by default. Mirrors

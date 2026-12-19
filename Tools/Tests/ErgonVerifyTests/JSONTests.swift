@@ -98,3 +98,19 @@ struct JSONComparisonTests {
         #expect(percentile(Array(1...20).map(Double.init), 95) == 19)
     }
 }
+
+
+@Suite("Shell words")
+struct ShellWordTests {
+    @Test func onlyASCIIScalarsAreBare() {
+        #expect(ShellWord.isBare("Debug", also: "_-"))
+        #expect(ShellWord.isBare("-skipMacroValidation", also: "-_=./:"))
+        // One Character, two scalars: U+0D4E and `;`. A Character test called it a letter.
+        #expect("\u{0D4E};".count == 1 && "\u{0D4E};".first!.isLetter)
+        #expect(!ShellWord.isBare("\u{0D4E};", also: "-_=./:"))
+        #expect(!ShellWord.isBare("é", also: ""))
+        #expect(!ShellWord.isBare("", also: ""))
+        #expect(ShellWord.shown("\u{0D4E};", also: "") == "'\u{0D4E};'")
+        #expect(ShellWord.shown("it's", also: "") == "'it'\\''s'")
+    }
+}

@@ -1,0 +1,24 @@
+name: Platforms
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Mac:
+    type: application
+    platform: macOS
+    sources: [Mac]
+  Phone:
+    type: application
+    platform: iOS
+    sources: [Phone]
+  Cat:
+    type: application
+    supportedDestinations: [iOS, macCatalyst]
+    platform: auto
+    sources: [Cat]

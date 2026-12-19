@@ -359,7 +359,8 @@ struct LifecycleTests {
     }
 
     /// The app restarts with another socket: its server process is replaced and the client told,
-    /// and a launch grant pinned to the old socket stops opening the app until allowed again.
+    /// and a launch grant keeps opening the app: the same command, bundle and path are the same
+    /// app, and the catalog waits on the new socket.
     @Test func anAppThatRestartsWithANewSocketIsPickedUp() async throws {
         let binary = try installBinary()
         try catalog.register(entry(binary: binary, socket: folder + "/a.sock"))
@@ -375,7 +376,7 @@ struct LifecycleTests {
             #"{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}"#,
             #"{"jsonrpc":"2.0","method":"notifications/resources/list_changed"}"#,
         ])
-        #expect(try await apps(server, 4)["result"]?["structuredContent"]?["value"]?[0]?["writesWhenClosed"] == "fail")
+        #expect(try await apps(server, 4)["result"]?["structuredContent"]?["value"]?[0]?["writesWhenClosed"] == "open")
         #expect(try await echo(server, 5)["result"] != nil)
         #expect(received("initialize").count == 2)
         await cleanUp(server)

@@ -61,6 +61,17 @@ struct WorkflowTests {
         #expect(plan.notes.count == 1)  // only the "pin the ref" note
     }
 
+    @Test func xcodebuildArgumentsFromErgonJSONAreNotWrittenIntoTheWorkflow() throws {
+        let repo = try Repo()
+        defer { repo.remove() }
+        // CI runs `ergon build`, which passes them to xcodebuild as an argument list: they are
+        // never part of a run: line, where the runner's shell would read them.
+        try repo.manifest(target: #"{ "kind": "xcode", "name": "Timesheet", "path": "T", "project": "T.xcodeproj", "product": "Timesheet", "xcodebuildArguments": ["\u0D4E;", "/bin/sh", "-c", "id > /tmp/poc"] }"#)
+        let plan = try CIInit.plan(project: repo.app.path)
+        #expect(plan.new.contains("run: ergon build\n"))
+        #expect(!plan.new.contains("xcodebuild -") && !plan.new.contains("/tmp/poc") && !plan.new.contains("\u{0D4E}"))
+    }
+
     @Test func secondRunChangesNothingAndAnUpdateIsADiff() throws {
         let repo = try Repo(appFolder: "")
         defer { repo.remove() }

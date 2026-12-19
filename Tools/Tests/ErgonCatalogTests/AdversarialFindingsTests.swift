@@ -180,3 +180,12 @@ struct CatalogReviewFindings {
         #expect(!FileManager.default.fileExists(atPath: catalog.root.appending(path: "pwned").path(percentEncoded: false)))
     }
 }
+
+
+@Suite("Catalog fix lines")
+struct CatalogFixQuotingTests {
+    @Test func aNameThatJoinsTheNextScalarIsQuoted() {
+        #expect(CatalogReport.shellQuote("/tmp/apps/x.json") == "/tmp/apps/x.json")
+        #expect(CatalogReport.shellQuote("/tmp/\u{0D4E};rm") == "'/tmp/\u{0D4E};rm'")
+    }
+}

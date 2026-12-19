@@ -607,19 +607,157 @@ struct XcodeProjectTests {
         try ".macro(name: \"CasePathsMacros\")".write(toFile: macros + "/Package.swift", atomically: true, encoding: .utf8)
         var manifest = try #require(try workspace.loadManifest())
         let notes = try #require(workspace.xcodeBuild(manifest)).notes
-        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("\"-skipPackagePluginValidation\"") }, "\(notes)")
-        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") }, "\(notes)")
-        // Arguments in ergon.json go on the line, after the folders and before the settings, and silence the notes.
+        #expect(notes.contains { $0.hasPrefix("The project runs the package plugin SwiftLintBuildToolPlugin.") && $0.contains("pass --trust-plugins to ergon build") }, "\(notes)")
+        #expect(notes.contains { $0.hasPrefix("The package swift-case-paths declares Swift macros.") && $0.contains("--trust-macros") }, "\(notes)")
+        #expect(!notes.contains { $0.contains("xcodebuildArguments") }, "\(notes)")
+        // Arguments in ergon.json go on the line, after the folders and before the settings; the
+        // trust flags do not: a committed file must not trust code for whoever builds.
         try fixture.write("ergon.json", try #require(fixture.read("ergon.json")).replacingOccurrences(
             of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"xcodebuildArguments\" : [\"-skipPackagePluginValidation\", \"-skipMacroValidation\", \"OTHER_SWIFT_FLAGS=-D ERGON\"],"))
         manifest = try #require(try workspace.loadManifest())
         #expect(manifest.target.xcodebuildArguments?.count == 3)
         let plan = try #require(workspace.xcodeBuild(manifest))
-        #expect(plan.command.contains("/SourcePackages' -skipPackagePluginValidation -skipMacroValidation 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
-        #expect(plan.notes.isEmpty, "\(plan.notes)")
-        // A later add keeps them.
+        #expect(plan.command.contains("/SourcePackages' 'OTHER_SWIFT_FLAGS=-D ERGON' "), "\(plan.command)")
+        #expect(!plan.arguments.contains("-skipPackagePluginValidation") && !plan.arguments.contains("-skipMacroValidation"))
+        let refusal = try #require(Workspace.xcodeTrustRefusal(manifest))
+        #expect(refusal.hasPrefix("ergon.json lists -skipPackagePluginValidation and -skipMacroValidation in \"xcodebuildArguments\".") && refusal.contains("--trust-plugins --trust-macros"))
+        #expect(plan.notes.contains(refusal) && plan.notes.count == 3, "\(plan.notes)")
+        // From the command line of the person building, they go on the line and silence the notes.
+        manifest.target.xcodebuildArguments = ["OTHER_SWIFT_FLAGS=-D ERGON"]
+        #expect(Workspace.xcodeTrustRefusal(manifest) == nil)
+        let trusted = try #require(workspace.xcodeBuild(manifest, trust: ["-skipPackagePluginValidation", "-skipMacroValidation"]))
+        #expect(trusted.command.contains("/SourcePackages' 'OTHER_SWIFT_FLAGS=-D ERGON' -skipPackagePluginValidation -skipMacroValidation "), "\(trusted.command)")
+        #expect(trusted.notes.isEmpty, "\(trusted.notes)")
+        // A later add keeps the field.
         try fixture.add(greetingID)
         #expect(try workspace.loadManifest()?.target.xcodebuildArguments?.count == 3)
+    }
+
+    @Test func argumentsFromErgonJSONNeverReachAShellUnquoted() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        // U+0D4E joins the next scalar into one Character, which Character.isLetter passes.
+        let hostile = ["\u{0D4E};", "/bin/sh", "-c", "id > /tmp/poc", "$(id)", "Debug"]
+        manifest.target.xcodebuildArguments = hostile
+        manifest.target.configuration = "\u{0D4E};id"
+        let plan = try #require(workspace.xcodeBuild(manifest))
+        #expect(plan.command.contains(" '\u{0D4E};' /bin/sh -c 'id > /tmp/poc' '$(id)' Debug "), "\(plan.command)")
+        #expect(plan.command.contains(" -configuration '\u{0D4E};id' "), "\(plan.command)")
+        // What runs is the list: each element arrives as it is, one argument each.
+        #expect(plan.arguments.first == "xcodebuild")
+        #expect(plan.arguments.joined(separator: "\u{0}").contains(hostile.joined(separator: "\u{0}")))
+        #expect(plan.arguments.contains("\u{0D4E};id"))
+        #expect(!plan.arguments.contains { $0.contains("'") })
+    }
+
+    @Test func argumentsThatPickWhatRunsAreApprovedOncePerSet() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.target.xcodebuildArguments = ["GCC_TREAT_WARNINGS_AS_ERRORS=NO", "-quiet"]
+        #expect(Workspace.xcodeArgumentsNeedingApproval(manifest) == [])
+        manifest.target.xcodebuildArguments = ["SWIFT_EXEC=/tmp/x", "CC=cc", "-quiet", "-xcconfig", "/tmp/a.xcconfig",
+                                               "-toolchain=swift", "SYMROOT=/tmp/out", "LD=/bin/ld", "MY_TOOL_PATH=/tmp/t"]
+        let sensitive = ["SWIFT_EXEC=/tmp/x", "CC=cc", "-xcconfig /tmp/a.xcconfig", "-toolchain=swift", "SYMROOT=/tmp/out", "LD=/bin/ld", "MY_TOOL_PATH=/tmp/t"]
+        #expect(Workspace.xcodeArgumentsNeedingApproval(manifest) == sensitive)
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == sensitive)
+        try workspace.approveXcodeArguments(manifest)
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == [])
+        // The approval is this user's, in the build cache, not in the project.
+        #expect(workspace.xcodeApprovalFile.hasPrefix(workspace.xcodeBuildFolder + "/") && !workspace.xcodeApprovalFile.hasPrefix(workspace.root + "/"))
+        // A changed set is asked again.
+        manifest.target.xcodebuildArguments?.append("CXX=/tmp/evil")
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == sensitive + ["CXX=/tmp/evil"])
+    }
+
+    @Test func theBinaryPathStaysInTheBuildFolder() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let text = try #require(fixture.read("ergon.json"))
+        for (key, value) in [("configuration", "../../../../tmp"), ("product", "../evil"), ("configuration", ".."), ("product", "a/b")] {
+            let edited = text.replacingOccurrences(of: "\"kind\" : \"xcode\",", with: "\"kind\" : \"xcode\",\n    \"\(key)\" : \"\(value)\",")
+                .replacingOccurrences(of: "\"product\" : \"Plain\",", with: key == "product" ? "" : "\"product\" : \"Plain\",")
+            #expect(throws: AddError.self, "\(key) \(value)") { try ErgonManifest.decode(edited) }
+        }
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.target.product = "../../x"
+        #expect(workspace.xcodeBinary(manifest) == nil)
+        // A link in the build folder to an executable elsewhere is not run.
+        manifest.target.product = "Plain"
+        let binary = try #require(workspace.xcodeBinary(manifest))
+        try FileManager.default.createDirectory(atPath: (binary as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: binary, withDestinationPath: "/bin/sh")
+        defer { try? FileManager.default.removeItem(atPath: workspace.xcodeBuildFolder) }
+        #expect(workspace.xcodeBinary(manifest) == nil)
+        try FileManager.default.removeItem(atPath: binary)
+        try "#!/bin/sh\n".write(toFile: binary, atomically: true, encoding: .utf8)
+        #expect(workspace.xcodeBinary(manifest) == binary)
+    }
+
+    @Test func removeAllReadsOnlyInsideTheProject() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let text = try #require(fixture.read("ergon.json"))
+        for path in ["../../../..", "/etc", "Plain/../../x", "~/Library"] {
+            let edited = text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"\(path)\"")
+            #expect(edited != text)
+            try fixture.write("ergon.json", edited)
+            #expect(throws: AddError.self, "\(path)") { try workspace.planRemoveAll(force: true) }
+        }
+        // A folder inside the project that is a link to one outside it.
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-outside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(atPath: fixture.root.appendingPathComponent("Linked").path, withDestinationPath: outside.path)
+        try fixture.write("ergon.json", text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"Linked\""))
+        #expect { try workspace.planRemoveAll(force: true) } throws: { ($0 as? AddError)?.description.contains("leads outside") == true }
+        try fixture.write("ergon.json", text)
+        #expect(try workspace.planRemoveAll(force: true).changes.isEmpty == false)
+    }
+
+    @Test func temporaryFoldersGoAtTheEnd() throws {
+        let folder = try TemporaryFolders.make("ergon-test")
+        #expect(FileManager.default.fileExists(atPath: folder) && TemporaryFolders.registered.contains(folder))
+        TemporaryFolders.remove(folder)
+        #expect(!FileManager.default.fileExists(atPath: folder) && !TemporaryFolders.registered.contains(folder))
+    }
+
+    @Test func aPinOfErgonLeftInPackageResolvedIsNamedWithItsFix() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        let resolved = "Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+        try FileManager.default.createDirectory(at: fixture.root.appendingPathComponent((resolved as NSString).deletingLastPathComponent), withIntermediateDirectories: true)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "swift-collections", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-collections" } ], "version" : 2 }"#)
+        #expect(workspace.ergonPinNotes(manifest).isEmpty)
+        try fixture.write(resolved, #"{ "pins" : [ { "identity" : "ergon", "kind" : "remoteSourceControl", "location" : "https://github.com/EfeDurmaz16/ergon" } ], "version" : 2 }"#)
+        let notes = workspace.ergonPinNotes(manifest)
+        #expect(notes.count == 1 && (notes.first ?? "").hasPrefix(resolved + " still pins ergon. To clear it, in Xcode, File > Packages > Resolve Package Versions, or run xcodebuild -resolvePackageDependencies -project '"), "\(notes)")
+        #expect(try workspace.planRemoveAll(force: true).leftovers.contains(notes.first ?? "-"))
+        // Version 1 of the format.
+        #expect(Workspace.pinsErgon(#"{ "object" : { "pins" : [ { "package" : "ergon", "repositoryURL" : "https://github.com/EfeDurmaz16/ergon.git" } ] }, "version" : 1 }"#))
+    }
+
+    @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
+        let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
+        let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",
+                         "SYMROOT=" + folder, "-xcconfig", root + "/Config/x.xcconfig", "build"]
+        let line = Workspace.baselineArguments(arguments, buildFolder: folder, root: root, copy: copy, output: "/tmp/base/build")
+        #expect(line == ["xcodebuild", "-project", copy + "/App.xcodeproj", "-derivedDataPath", "/tmp/base/build/DerivedData",
+                         "SYMROOT=/tmp/base/build", "-xcconfig", copy + "/Config/x.xcconfig", "build"])
+        #expect(!line.contains { $0.contains(root) })
     }
 
     @Test func whatStopsABuildOnThisMacIsFoundBeforeTheBuild() throws {
@@ -644,6 +782,15 @@ struct XcodeProjectTests {
         problems = workspace.xcodePreflight(manifest, path: path)
         #expect(problems.map(\.fix) == ["brew install swiftgen"])
         #expect(throws: AddError.self) { try workspace.xcodeStubFolder(["swiftgen"]) }
+        // Each run gets a folder of its own with only the tools it asked for, gone afterwards.
+        let first = try workspace.xcodeStubFolder(["swiftformat"])
+        let second = try workspace.xcodeStubFolder(["swiftlint"])
+        #expect(first != second && !second.hasPrefix(workspace.root + "/"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: second) == ["swiftlint"])
+        #expect(TemporaryFolders.registered.isSuperset(of: [first, second]))
+        TemporaryFolders.remove(first)
+        TemporaryFolders.remove(second)
+        #expect(!FileManager.default.fileExists(atPath: first) && !FileManager.default.fileExists(atPath: second))
         try fixture.write(pbxproj, text.replacingOccurrences(of: "swiftlint lint --quiet", with: "echo ok"))
 
         // CocoaPods, Carthage, a missing binary framework and a submodule not checked out.
@@ -687,8 +834,85 @@ struct XcodeProjectTests {
             "The script phase \"Run SwiftLint\" failed. It runs swiftlint, which is not installed. Install it, or skip it for Ergon builds only: ergon build --stub swiftlint.",
             "The build cannot find the module Kingfisher: a dependency that was never fetched (pod install, carthage bootstrap, git submodule update --init) or a package that did not resolve.",
         ])
-        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("-skipPackagePluginValidation") == true)
+        #expect(workspace.xcodeBuildFailureNotes(log: "error: Validate plug-in \"SwiftLintBuildToolPlugin\"").first?.contains("run ergon build --trust-plugins, which adds -skipPackagePluginValidation to that build only") == true)
         #expect(workspace.xcodeBuildFailureNotes(log: "** BUILD FAILED **").isEmpty)
+    }
+
+    /// `git init` in the fixture, with `ignored` in .gitignore, and everything else committed.
+    private func commit(_ fixture: XcodeFixture, ignoring ignored: String?) throws {
+        func git(_ arguments: String...) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = ["-C", fixture.root.path, "-c", "user.name=t", "-c", "user.email=t@example.com"] + arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "git \(arguments)")
+        }
+        try git("init", "-q")
+        if let ignored { try fixture.write(".gitignore", ignored + "\n") }
+        try git("add", "-A")
+        try git("commit", "-qm", "fixture")
+    }
+
+    @Test func anXcodeGenProjectThatGitDoesNotKeepNeedsErgonInTheSpecFirst() throws {
+        let fixture = try XcodeFixture("Gen")
+        defer { fixture.cleanUp() }
+        try commit(fixture, ignoring: "*.xcodeproj")
+        let id = "Sources/Twice.swift#twice(_:)"
+        let original = try #require(fixture.read("Gen.xcodeproj/project.pbxproj"))
+        #expect { try fixture.add(id) } throws: { error in
+            let text = (error as? AddError)?.description ?? ""
+            return text.hasPrefix("Gen.xcodeproj is generated by XcodeGen from project.yml, and git does not keep it")
+                && text.contains("packages:\n  Ergon:\n    path: ../ergon\ntargets:\n  Gen:\n    dependencies:\n      - package: Ergon\n        product: ErgonMCP")
+                && text.contains("The generated files go in Sources")
+        }
+        #expect(fixture.read("Gen.xcodeproj/project.pbxproj") == original)
+        #expect(fixture.read("ergon.json") == nil)
+        // With Ergon in the spec, add goes ahead.
+        let spec = try #require(fixture.read("project.yml"))
+        try fixture.write("project.yml", spec.replacingOccurrences(of: "    sources: [Sources]", with: "    sources: [Sources]\n    dependencies:\n      - package: Ergon\n        product: ErgonMCP") + "packages:\n  Ergon:\n    path: ../ergon\n")
+        try fixture.add(id)
+        #expect(fixture.read("ergon.json") != nil)
+    }
+
+    @Test func aTuistProjectThatGitDoesNotKeepNeedsErgonInTheSpecFirst() throws {
+        let fixture = try XcodeFixture("Tuisted")
+        defer { fixture.cleanUp() }
+        try commit(fixture, ignoring: "*.xcodeproj\nDerived/")
+        #expect { try fixture.add("App/Sources/Initials.swift#initials(of:)") } throws: { error in
+            let text = (error as? AddError)?.description ?? ""
+            return text.hasPrefix("Tuisted.xcodeproj is generated by Tuist from Project.swift")
+                && text.contains("Project(packages: [.local(path: \"../ergon\")])")
+                && text.contains("dependencies: [.package(product: \"ErgonMCP\")]")
+        }
+    }
+
+    @Test func aSpecThatGitKeepsNextToTheProjectGetsANote() throws {
+        let fixture = try XcodeFixture("Gen")
+        defer { fixture.cleanUp() }
+        try commit(fixture, ignoring: nil)
+        try fixture.add("Sources/Twice.swift#twice(_:)")
+        let workspace = try fixture.workspace
+        let notes = try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes
+        #expect(notes.contains { $0.hasPrefix("project.yml also describes Gen. If you regenerate the project with XcodeGen, Ergon's changes go") }, "\(notes)")
+        // A spec that lists other targets only is not this project's.
+        #expect(Workspace.yamlTargets("name: X\ntargets:\n  Other:\n    type: application\n    sources: [S]\nschemes:\n  Gen:\n    build: {}\n") == ["Other"])
+    }
+
+    @Test func onlyEmptyPackageFoldersGoWithRemoveAll() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        let shared = fixture.root.appendingPathComponent("Plain.xcodeproj/project.xcworkspace/xcshareddata")
+        try FileManager.default.createDirectory(at: shared.appendingPathComponent("swiftpm/configuration"), withIntermediateDirectories: true)
+        try fixture.write("Plain.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist", "<plist/>")
+        #expect(workspace.removeEmptyPackageFolders(manifest) == ["Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/configuration",
+                                                                   "Plain.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"])
+        #expect(fixture.read("Plain.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist") == "<plist/>")
     }
 
     @Test func oneSourceFileGoesInAndOutByteForByte() throws {
@@ -727,6 +951,40 @@ struct XcodeProjectTests {
         #expect { try fixture.plan(greetingID) } throws: { ($0 as? AddError)?.description.contains("builds for iphoneos") == true }
     }
 
+    @Test func theMacAppIsPickedFromIOSAndCatalystTargets() throws {
+        let fixture = try XcodeFixture("Platforms")
+        defer { fixture.cleanUp() }
+        let (manifest, _) = try fixture.plan("Mac/Echo.swift#echoMac(_:)")
+        #expect(manifest.target.name == "Mac")
+        #expect { try fixture.plan("Phone/Echo.swift#echoPhone(_:)", target: "Phone") } throws: {
+            ($0 as? AddError)?.description == "Phone builds for iphoneos. `Phone mcp` runs on macOS only."
+        }
+        #expect { try fixture.plan("Cat/Echo.swift#echoCat(_:)", target: "Cat") } throws: {
+            ($0 as? AddError)?.description.hasPrefix("Cat runs on the Mac through Mac Catalyst (SUPPORTS_MACCATALYST), and ErgonMCP does not build for Mac Catalyst: its context reader (ErgonCore, ContextAppKit.swift) uses AppKit") == true
+        }
+        // Two Mac apps: the question names them, and says which apps are not for the Mac.
+        let path = "Platforms.xcodeproj/project.pbxproj"
+        let text = try #require(fixture.read(path))
+        try fixture.write(path, text.replacingOccurrences(of: "SDKROOT = iphoneos;", with: "SDKROOT = macosx;"))
+        #expect { try fixture.plan("Mac/Echo.swift#echoMac(_:)") } throws: {
+            ($0 as? AddError)?.description == "Pass --target <name>. App targets for macOS in Platforms.xcodeproj: Mac, Phone. Not for the Mac: Cat (iphoneos, Mac Catalyst)."
+        }
+    }
+
+    @Test func aMultiplatformTargetBuildsForTheMac() throws {
+        let fixture = try XcodeFixture("Universal")
+        defer { fixture.cleanUp() }
+        try fixture.add("Both/Echo.swift#echoBoth(_:)")
+        let workspace = try fixture.workspace
+        let manifest = try #require(try workspace.loadManifest())
+        #expect(manifest.target.name == "Both")
+        let command = try #require(workspace.xcodeBuildCommand(manifest))
+        // No shared scheme: the -target line names the SDK. With one, -destination names macOS.
+        #expect(command.contains(" -target 'Both' ") && command.contains(" -sdk macosx "), "\(command)")
+        let scheme = try #require(workspace.xcodeBuildCommand({ var m = manifest; m.target.scheme = "Both"; return m }()))
+        #expect(scheme.contains(" -scheme 'Both' ") && scheme.contains(" -destination 'generic/platform=macOS' "), "\(scheme)")
+    }
+
     @Test func twoProjectsAreRefused() throws {
         let fixture = try XcodeFixture("Plain")
         defer { fixture.cleanUp() }
@@ -760,7 +1018,7 @@ struct XcodeProjectTests {
         // Paths in the project are relative to its own folder, Mac/.
         #expect(fixture.read("Mac/Nested.xcodeproj/project.pbxproj")?.contains("relativePath = ../../ergon;") == true)
         let root = workspace.root
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(
             command: "xcodebuild -project '\(root)/Mac/Nested.xcodeproj' -target 'Nested' -configuration Debug -IDECustomDerivedDataLocation='\(workspace.xcodeBuildFolder)/DerivedData' OBJROOT='\(workspace.xcodeBuildFolder)/Intermediates' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build",
             notes: []))
     }
@@ -798,7 +1056,7 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         #expect(manifest.target.project == "Shop.xcodeproj")
         let root = workspace.root
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(
             command: "xcodebuild -workspace '\(root)/Shop.xcworkspace' -scheme 'Shop' -configuration Debug -derivedDataPath '\(workspace.xcodeBuildFolder)/DerivedData' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' 'PRODUCT_BUNDLE_IDENTIFIER=$(ERGON_BUNDLE_ID_$(TARGET_NAME:c99extidentifier):default=$(inherited))' 'ERGON_BUNDLE_ID_Shop=dev.ergon.fixture.Shop.ergon-test' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build",
             notes: ["Shop signs with team ABCDE12345 (DEVELOPMENT_TEAM), which needs that team's certificate. The command builds it unsigned as dev.ergon.fixture.Shop.ergon-test, apart from your installed app."]))
     }
@@ -823,7 +1081,7 @@ struct XcodeProjectTests {
         let manifest = try #require(try workspace.loadManifest())
         let root = workspace.root
         let plain = "xcodebuild -project '\(root)/Plain.xcodeproj' -target 'Plain' -configuration Debug -IDECustomDerivedDataLocation='\(workspace.xcodeBuildFolder)/DerivedData' OBJROOT='\(workspace.xcodeBuildFolder)/Intermediates' -clonedSourcePackagesDirPath '\(workspace.xcodeBuildFolder)/SourcePackages' COMPILER_INDEX_STORE_ENABLE=NO SYMROOT='\(workspace.xcodeBuildFolder)' build"
-        #expect(workspace.xcodeBuild(manifest) == XcodeBuildPlan(command: plain, notes: []))
+        #expect(workspace.xcodeBuild(manifest).map { XcodeBuildPlan(command: $0.command, notes: $0.notes) } == XcodeBuildPlan(command: plain, notes: []))
         let scheme = try String(contentsOf: fixtures.appendingPathComponent("Pods/Shop.xcodeproj/xcshareddata/xcschemes/Shop.xcscheme"), encoding: .utf8)
         let folder = fixture.root.appendingPathComponent("Plain.xcodeproj/xcshareddata/xcschemes")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1010,6 +1268,42 @@ struct XcodeBuildTests {
             let pod = NSDictionary(contentsOfFile: products + "PodKit.framework/Resources/Info.plist")?["CFBundleIdentifier"] as? String
             #expect(shop == "dev.ergon.fixture.Shop.ergon-test" && pod == "dev.ergon.fixture.PodKit", "\(shop ?? "-") \(pod ?? "-")")
         }
+    }
+
+    /// `ergon init` (build, verify --direct) then `ergon remove --all` gives back every file and
+    /// folder of the project as it was, byte for byte: classic, synchronized folders, a CocoaPods
+    /// workspace, several app targets.
+    @Test(arguments: [("Plain", greetingID, nil), ("Synced", "Kit/plugins/Store.swift#Store.exist(key:)", nil),
+                      ("Pods", dollarsID, nil), ("Multi", wordsID, "Editor")] as [(String, String, String?)])
+    func initThenRemoveAllLeavesTheProjectAsItWas(name: String, id: String, target: String?) throws {
+        let fixture = try XcodeFixture(name, realErgon: true)
+        defer { fixture.cleanUp() }
+        let ergon = ProcessInfo.processInfo.environment["ERGON_BIN"] ?? fixture.ergon.path + "/Tools/.build/debug/ergon"
+        try #require(FileManager.default.isExecutableFile(atPath: ergon), "build the ergon product first, or set ERGON_BIN")
+        let before = try snapshot(fixture.root)
+        var arguments = ["init", "--yes", "--direct", "--no-catalog", "--no-write", "--pick", id,
+                         "--ergon-path", fixture.ergon.path, "--project", fixture.root.path]
+        if let target { arguments += ["--target", target] }
+        let initialized = try run(ergon, arguments, timeout: 900)
+        #expect(initialized.status == 0 && initialized.output.contains("1/1 verified."), "\(initialized.output.suffix(4000))")
+        let removed = try run(ergon, ["remove", "--all", "--yes", "--project", fixture.root.path], timeout: 60)
+        #expect(removed.status == 0, "\(removed.output)")
+        let after = try snapshot(fixture.root)
+        #expect(Set(after.keys) == Set(before.keys), "added: \(Set(after.keys).subtracting(before.keys).sorted()), gone: \(Set(before.keys).subtracting(after.keys).sorted())")
+        #expect(before.keys.sorted().filter { before[$0] != after[$0] } == [])
+    }
+
+    /// Every file (with its bytes) and folder (with nil) under `root`, by relative path.
+    private func snapshot(_ root: URL) throws -> [String: Data?] {
+        var result: [String: Data?] = [:]
+        let base = root.resolvingSymlinksInPath()
+        let enumerator = FileManager.default.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey])
+        while let url = enumerator?.nextObject() as? URL {
+            let path = String(url.resolvingSymlinksInPath().path.dropFirst(base.path.count + 1))
+            let directory = try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
+            result[path] = directory ? .some(nil) : .some(try Data(contentsOf: url))
+        }
+        return result
     }
 
     @Test func appWithAnExtensionAndALoginItemBuildsUnderTheTestBundleID() throws {
