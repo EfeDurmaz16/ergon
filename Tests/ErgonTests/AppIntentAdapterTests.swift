@@ -5,6 +5,7 @@ import Testing
 
 @MainActor
 struct AppIntentAdapterTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private struct WordCount: AppIntent {
         static let title: LocalizedStringResource = "Count Words"
         @Parameter(title: "Text") var text: String
@@ -13,23 +14,27 @@ struct AppIntentAdapterTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private struct Ping: AppIntent {
         static let title: LocalizedStringResource = "Ping"
         func perform() async throws -> some IntentResult & ReturnsValue<String> { .result(value: "pong") }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private struct Protected: AppIntent {
         static let title: LocalizedStringResource = "Protected"
         static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
         func perform() async throws -> some IntentResult & ReturnsValue<String> { .result(value: "private") }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private struct Interactive: AppIntent {
         static let title: LocalizedStringResource = "Show UI"
         static let supportedModes: IntentModes = .foreground
         func perform() async throws -> some IntentResult & ReturnsValue<String> { .result(value: "foreground") }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func refusesIntentsThatNeedSystemChecksOrUI() {
         #expect(throws: ErgonError.self) {
             try AppIntentAdapter.read(Protected.self, name: "private", description: "Auth", authorize: { true })
@@ -39,6 +44,7 @@ struct AppIntentAdapterTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func resolvesTypedReadsAndRejectsUnauthorizedInputBeforeBinding() async throws {
         let log = temporaryLogURL()
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
@@ -61,11 +67,13 @@ struct AppIntentAdapterTests {
         #expect(try await engine.invokeTool(named: "countWords", argumentsJSON: #"{"text":"bir"}"#) == "1")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private actor Store {
         var values: [String] = []
         func save(_ value: String) { values.append(value) }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private struct Save: AppIntent {
         static let title: LocalizedStringResource = "Save"
         @Parameter(title: "Value") var value: String
@@ -79,6 +87,7 @@ struct AppIntentAdapterTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func approvalAndCurrentHostAuthorizationAreBothRequired() async throws {
         let log = temporaryLogURL()
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ergon": {
+      "command": "/path/to/ergon",
+      "args": ["catalog", "mcp"]
+    }
+  }
+}

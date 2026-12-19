@@ -1,0 +1,44 @@
+{
+  "repo": {
+    "url": "https://github.com/EfeDurmaz16/ergon",
+    "ref": "main"
+  },
+  "assets": {
+    "docs/images": "images"
+  },
+  "cli": {
+    "page": "Site/pages/cli.md",
+    "usage": "Tools/Sources/ergon/Commands/Support.swift"
+  },
+  "pages": [
+    {"source": "Site/pages/index.html", "output": "index.html", "title": "Ergon: your Mac app's own actions as MCP tools", "description": "Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app."},
+    {"source": "docs/quickstart.md", "output": "quickstart.html", "nav": "Quickstart", "group": "For Mac app developers"},
+    {"source": "Examples/Notebook/README.md", "output": "notebook.html", "nav": "Walkthrough: Notebook", "group": "For Mac app developers"},
+    {"source": "Examples/Sheaf/README.md", "output": "sheaf.html", "nav": "Walkthrough: Sheaf", "group": "For Mac app developers"},
+    {"source": "docs/guides/existing-app.md", "output": "existing-app.html", "nav": "An app you already ship", "group": "For Mac app developers"},
+    {"source": "docs/live-writes.md", "output": "live-writes.html", "nav": "Live writes", "group": "For Mac app developers"},
+    {"source": "docs/action-marker.md", "output": "action-marker.html", "nav": "Marking actions in code", "group": "For Mac app developers"},
+    {"source": "docs/access-pane.md", "output": "access-pane.html", "nav": "The AI access pane", "group": "For Mac app developers"},
+    {"source": "docs/intent-adapter.md", "output": "intent-adapter.html", "nav": "Use an App Intent", "group": "For Mac app developers"},
+    {"source": "docs/swift-actions.md", "output": "swift-actions.html", "nav": "Register functions by hand", "group": "For Mac app developers"},
+    {"source": "docs/first-run.md", "output": "first-run.html", "nav": "Tell the user once", "group": "For Mac app developers"},
+    {"source": "docs/localization.md", "output": "localization.html", "nav": "Languages", "group": "For Mac app developers"},
+    {"source": "docs/connect.md", "output": "connect.html", "nav": "Connect a client", "group": "For Mac app developers"},
+    {"source": "docs/setup/codex.md", "output": "setup-codex.html", "nav": "Set up Codex", "group": "For Mac app developers"},
+    {"source": "docs/setup/claude-code.md", "output": "setup-claude-code.html", "nav": "Set up Claude Code", "group": "For Mac app developers"},
+    {"source": "docs/setup/cursor.md", "output": "setup-cursor.html", "nav": "Set up Cursor", "group": "For Mac app developers"},
+    {"source": "docs/setup/claude-desktop.md", "output": "setup-claude-desktop.html", "nav": "Set up Claude Desktop", "group": "For Mac app developers"},
+    {"source": "docs/troubleshooting.md", "output": "troubleshooting.html", "nav": "Troubleshooting", "group": "For Mac app developers"},
+    {"source": "docs/ci.md", "output": "ci.html", "nav": "Verify in CI", "group": "For Mac app developers"},
+    {"source": "Site/pages/cli.md", "output": "cli.html", "nav": "CLI reference", "group": "For Mac app developers"},
+    {"source": "docs/api/ErgonMCP.md", "output": "api-ergonmcp.html", "nav": "ErgonMCP", "group": "API reference"},
+    {"source": "docs/api/ErgonCore.md", "output": "api-ergoncore.html", "nav": "ErgonCore", "group": "API reference"},
+    {"source": "docs/api/ErgonAccess.md", "output": "api-ergonaccess.html", "nav": "ErgonAccess", "group": "API reference"},
+    {"source": "docs/api/ErgonClient.md", "output": "api-ergonclient.html", "nav": "ErgonClient", "group": "API reference"},
+    {"source": "docs/clients.md", "output": "clients.html", "nav": "Client contract", "group": "For AI client builders"},
+    {"source": "docs/mcp.md", "output": "mcp.html", "nav": "MCP server", "group": "For AI client builders"},
+    {"source": "docs/local-catalog.md", "output": "local-catalog.html", "nav": "The local catalog", "group": "For AI client builders"},
+    {"source": "docs/end-users.md", "output": "end-users.html", "nav": "Using an Ergon app", "group": "For people using the app"},
+    {"source": "docs/security.md", "output": "security.html", "nav": "What Ergon protects", "group": "For everyone"}
+  ]
+}

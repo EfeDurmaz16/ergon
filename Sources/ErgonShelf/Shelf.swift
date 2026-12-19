@@ -20,7 +20,8 @@ actor Shelf {
         return "Bookmarked \(title)"
     }
 
-    static func toolsets(_ shelf: Shelf = Shelf()) -> [Toolset] {
+    /// Plain actions. The MCP server needs nothing more, down to macOS 14.
+    static func actions(_ shelf: Shelf = Shelf()) -> [DynamicTool] {
         let search = DynamicTool.read(
             "searchBooks", description: "Find a book by a keyword in its title.", argument: "query",
             run: { (query: String) in Shelf.search(query) })
@@ -28,11 +29,17 @@ actor Shelf {
             "bookmarkBook", description: "Bookmark an exact book title.", argument: "title",
             preview: { title in ActionPreview(title: "Bookmark book", detail: title) },
             run: { (title: String) in try await shelf.bookmark(title) })
-        return [Toolset(name: "books", description: "Sample bookshelf", dynamicTools: [search, bookmark])]
+        return [search, bookmark]
+    }
+
+    @available(macOS 26.0, iOS 26.1, *)
+    static func toolsets(_ shelf: Shelf = Shelf()) -> [Toolset] {
+        [Toolset(name: "books", description: "Sample bookshelf", dynamicTools: actions(shelf))]
     }
 }
 
 /// Used by the generated shortcut. Recheck the read policy in the running app.
+@available(macOS 26.0, iOS 26.1, *)
 enum ErgonIntentHost {
     @MainActor
     static func invoke(_ name: String, arguments: ToolArguments) async throws -> String {
@@ -59,17 +66,24 @@ enum ErgonIntentHost {
             do {
                 switch Array(CommandLine.arguments.dropFirst()) {
                 case []:
-                    let server = try MCPServer(toolsets: Shelf.toolsets(), exposing: ["searchBooks"], receiptsURL: log)
+                    let server = try MCPServer(actions: Shelf.actions(), exposing: ["searchBooks"], receiptsURL: log)
                     while let line = readLine() {
                         if let reply = await server.handle(line) {
                             try FileHandle.standardOutput.write(contentsOf: Data((reply + "\n").utf8))
                         }
                     }
+                case _ where !modelAvailable:
+                    throw ErgonError.generation("--demo, --ask and --generate need macOS 26.")
                 case ["--generate"]:
+                    guard #available(macOS 26.0, *) else { return }
                     let catalog = try CapabilityCatalog(toolsets: Shelf.toolsets())
                     print(try catalog.appIntentSource(exposing: ["searchBooks"]), terminator: "")
-                case ["--demo"]: try await demo(log)
-                case ["--ask"]: try await ask(log)
+                case ["--demo"]:
+                    guard #available(macOS 26.0, *) else { return }
+                    try await demo(log)
+                case ["--ask"]:
+                    guard #available(macOS 26.0, *) else { return }
+                    try await ask(log)
                 default: throw ErgonError.generation("Expected --demo, --ask, --generate or no arguments for MCP.")
                 }
             } catch {
@@ -78,6 +92,12 @@ enum ErgonIntentHost {
             }
         }
 
+        static var modelAvailable: Bool {
+            if #available(macOS 26.0, *) { return true }
+            return false
+        }
+
+        @available(macOS 26.0, *)
         static func ask(_ log: URL) async throws {
             let engine = try Ergon.localWorkflow(
                 toolsets: Shelf.toolsets(), allowing: ["searchBooks"], receiptsURL: log)
@@ -88,6 +108,7 @@ enum ErgonIntentHost {
             print("Local model search verified: Swift by Example")
         }
 
+        @available(macOS 26.0, *)
         static func demo(_ log: URL) async throws {
             print("Scripted decisions on an in-memory shelf")
             let shelf = Shelf()

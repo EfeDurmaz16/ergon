@@ -7,6 +7,7 @@ import Foundation
 // boundary. Each tool does its fetch, filter, and mutation entirely inside
 // the completion handler and resumes with a Sendable String result.
 
+@available(macOS 26.0, iOS 26.1, *)
 func withReminders(
     _ body: @escaping @Sendable ([EKReminder]) throws -> String
 ) async throws -> String {
@@ -22,6 +23,7 @@ func withReminders(
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct ListRemindersTool: ReadTool {
     public let name = "listReminders"
     public let description = "Lists titles and due dates of incomplete reminders."
@@ -55,6 +57,7 @@ public struct ListRemindersTool: ReadTool {
 
 // ReminderCreateTool lives in ReminderTool.swift.
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct CompleteReminderTool: ReversibleTool {
     public let name = "completeReminder"
     public let description = "Marks the first incomplete reminder matching a title fragment as complete."
@@ -102,6 +105,7 @@ public struct CompleteReminderTool: ReversibleTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct DeleteReminderTool: ConsequentialTool {
     public let name = "deleteReminder"
     public let description = "Deletes the first reminder matching a title fragment."
@@ -141,6 +145,7 @@ public struct DeleteReminderTool: ConsequentialTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum ReminderToolError: Error, LocalizedError {
     case notFound(String)
     case ambiguous([String])

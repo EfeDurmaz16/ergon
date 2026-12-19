@@ -5,6 +5,7 @@ import Testing
 
 @MainActor
 struct LocalToolSelectionTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func tool(_ name: String, _ description: String = "Read a storage sensor.") -> DynamicTool {
         DynamicTool(name: name, description: description, arguments: [], effect: .read) { _ in
             Issue.record("Selection must not run tools.")
@@ -12,6 +13,7 @@ struct LocalToolSelectionTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func tools() -> [Toolset] {
         [
             Toolset(
@@ -31,6 +33,7 @@ struct LocalToolSelectionTests {
 
     private let allowed = ["countWords"] + (1...100).map { "sensor\($0)" } + ["getSelection"]
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func selectsAcrossBatchesWithoutCallingTools() async throws {
         var seen = [String]()
         let selected = try await Ergon.selectLocalTools(for: "count words", toolsets: tools(), allowing: allowed) {
@@ -48,6 +51,7 @@ struct LocalToolSelectionTests {
         #expect(selected == ["getSelection", "countWords"])
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func invalidHostInputFailsBeforeRanking() async {
         for (request, names) in [
             (" ", allowed), ("test", []), ("test", ["missing"]), ("test", ["countWords", "countWords"]),
@@ -61,6 +65,7 @@ struct LocalToolSelectionTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func rejectsInvalidAndOutOfBatchSelections() async {
         for picks in [[], ["privateDocument"], ["getSelection"], ["sensor1", "sensor1"], Array(allowed.prefix(6))] {
             await #expect(throws: (any Error).self) {
@@ -69,6 +74,7 @@ struct LocalToolSelectionTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func rejectsFailedRankingAndUnselectedFinalPicks() async {
         await #expect(throws: TestError.self) {
             try await Ergon.selectLocalTools(for: "test", toolsets: tools(), allowing: allowed) { _, batch, final in
@@ -83,6 +89,7 @@ struct LocalToolSelectionTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ERGON_LOCAL_SELECTION"] == "1"))
     func realLocalSelection() async throws {
         let result = try await Ergon.selectLocalTools(

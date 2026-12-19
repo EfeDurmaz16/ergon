@@ -51,7 +51,7 @@ struct IntentCheck {
 SWIFT
 swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" \
     -D SHELF_LIBRARY Sources/ErgonShelf/Shelf.swift "$probe/ShelfIntents.swift" \
-    -I "$bin" -L "$bin" -lErgonTools -lErgon \
+    -I "$bin" -L "$bin" -lErgonTools -lErgon -lErgonCore \
     Examples/ErgonDemo/ErgonDemo/CapabilityIntents.swift "$probe/IntentCheck.swift" \
     -o "$probe/Check"
 "$probe/Check"

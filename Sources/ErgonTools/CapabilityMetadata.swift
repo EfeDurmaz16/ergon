@@ -1,5 +1,6 @@
 import Ergon
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ErgonToolkit {
     /// Describes the built-ins registered on this platform without invoking them.
     /// Permissions list potential resource access, including network use. Some

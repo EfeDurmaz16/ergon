@@ -9,11 +9,13 @@ import FoundationModels
 /// hand-conformed ErgonTools argument schemas.
 @MainActor
 @Suite struct HardeningTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeEngine(tools: [any ErgonTool],
                             url: URL = temporaryLogURL()) throws -> Ergon {
         try Ergon(tools: tools, receiptsURL: url)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func concurrentDistinctApprovalsSharingKeyExecuteOnce() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -43,6 +45,7 @@ import FoundationModels
         #expect(Set(successes.map(\.id)).count <= 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func receiptsCarryTheStagingIntentNotTheCurrentOne() async throws {
         let spy = SpyConsequentialTool()
         let engine = try makeEngine(tools: [spy])
@@ -60,6 +63,7 @@ import FoundationModels
         #expect(receipt.intent == "book the dentist")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func refusalIsReceipted() async throws {
         let url = temporaryLogURL()
         let argumentsJSON = SpyArguments(value: "x").generatedContent.jsonString
@@ -85,6 +89,7 @@ import FoundationModels
         #expect(spy.executionCount == 0)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func bothConformancesAreGatedConsequentially() async throws {
         let tool = SpyBothTool()
         let engine = try makeEngine(tools: [tool])
@@ -96,6 +101,7 @@ import FoundationModels
         #expect(engine.pendingApprovals.count == 1)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func tornTailIsTruncatedAndStoreRecovers() async throws {
         let url = temporaryLogURL()
         do {
@@ -122,6 +128,7 @@ import FoundationModels
         #expect(await reopened.all().count == 3)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func secondStoreOnSamePathFailsClosed() async throws {
         let url = temporaryLogURL()
         let store = try ReceiptStore(url: url)
@@ -131,6 +138,7 @@ import FoundationModels
         withExtendedLifetime(store) {}
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func verifyReceiptsOnEmptyAndMissingLogs() throws {
         let missing = temporaryLogURL()
         #expect(Ergon.verifyReceipts(at: missing))
@@ -142,6 +150,7 @@ import FoundationModels
         #expect(Ergon.verifyReceipts(at: empty))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func quarantineMovesCorruptLogAside() async throws {
         let url = temporaryLogURL()
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
@@ -155,6 +164,7 @@ import FoundationModels
         _ = try ReceiptStore(url: url)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func denyingARestagedActionKeepsTheCrashInterlock() async throws {
         let url = temporaryLogURL()
         let argumentsJSON = SpyArguments(value: "x").generatedContent.jsonString
@@ -186,6 +196,7 @@ import FoundationModels
         #expect(spy.executionCount == 0)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func trailingTruncationIsDetectedByTheHeadAnchor() async throws {
         let url = temporaryLogURL()
         do {
@@ -208,6 +219,7 @@ import FoundationModels
         #expect(throws: ErgonError.self) { _ = try ReceiptStore(url: url) }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func idempotencyKeyIsStableAcrossJSONKeyOrder() {
         let a = Ergon.idempotencyKey(intent: "i", toolName: "t",
                                      argumentsJSON: #"{"a":1,"b":"x"}"#)
@@ -216,6 +228,7 @@ import FoundationModels
         #expect(a == b)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func idempotencyKeyFieldsCannotCollideAcrossBoundaries() {
         // Under a naive delimiter scheme these two would concatenate to the
         // same material; length prefixes must keep them distinct.
@@ -224,6 +237,7 @@ import FoundationModels
         #expect(a != b)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func calendarArgumentsRoundTripWithAndWithoutNotes() throws {
         let full = try CalendarCreateTool.Arguments(GeneratedContent(json: #"""
             {"title": "Dis randevusu", "startISO8601": "2026-07-25T09:00:00+03:00",
@@ -256,6 +270,7 @@ import FoundationModels
     /// has no Swift type to fail decoding, so the guarantee that matters is
     /// that missing fields read as absent rather than as zero, which would
     /// silently forecast the Gulf of Guinea.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func dynamicToolArgumentsTreatMissingFieldsAsAbsent() {
         let given = ToolArguments(jsonString: #"{"latitude": 40.4897, "longitude": 29.308}"#)
         #expect(given.number("latitude") == 40.4897)
@@ -269,6 +284,7 @@ import FoundationModels
         #expect(ToolArguments(jsonString: "not json").fields.isEmpty)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func unrepresentableToolIntegersReturnNil() {
         let values = ToolArguments(jsonString: #"{"positive":1e80,"negative":-1e80,"fraction":-2.9}"#)
         #expect(values.integer("positive") == nil)
@@ -278,6 +294,7 @@ import FoundationModels
 
     /// The schema is the whole point of the data-driven catalog: if it does not
     /// render, no descriptor can ever reach the model.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aDataDefinedSchemaRendersForTheModel() throws {
         let tool = DynamicTool(
             name: "probe",
@@ -295,6 +312,7 @@ import FoundationModels
     }
 
     /// Simulate an unanswered prompt without starting Core Location.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func locationFixHonorsItsDeadline() async {
         let result = await CurrentLocation.fix(timeout: .milliseconds(25)) {
             try? await Task.sleep(for: .seconds(5))

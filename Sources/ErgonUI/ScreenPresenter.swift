@@ -6,6 +6,7 @@ import Observation
 /// into a streamed ``ErgonScreen``. This is a read-only presentation pass: it
 /// generates structured content, never actions, so it needs no approval. Use
 /// it for informational answers where a native layout beats prose.
+@available(macOS 26.0, iOS 26.1, *)
 @MainActor
 @Observable
 public final class ScreenPresenter {

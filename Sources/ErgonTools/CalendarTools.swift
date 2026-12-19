@@ -10,6 +10,7 @@ import Ergon
 
 /// Finds events in a time window. Read-only: runs during generation so the
 /// model can detect conflicts before proposing an event.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CalendarQueryTool: ReadTool {
     public struct Arguments: Generable {
         public var startISO8601: String
@@ -66,6 +67,7 @@ public struct CalendarQueryTool: ReadTool {
 
 /// Creates a real calendar event. Reversible, so it runs during generation
 /// and offers an undo instead of interrupting with an approval sheet.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CalendarCreateTool: ReversibleTool {
     public struct Arguments: Generable {
         public var title: String

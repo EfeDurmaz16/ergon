@@ -3,6 +3,7 @@ import FoundationModels
 import EventKit
 import Foundation
 
+@available(macOS 26.0, iOS 26.1, *)
 func findSingleEvent(
     titleContains: String,
     start: Date,
@@ -22,6 +23,7 @@ func findSingleEvent(
     return matches[0]
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum ErgonToolError: Error, CustomStringConvertible {
     case message(String)
     var description: String {
@@ -31,6 +33,7 @@ enum ErgonToolError: Error, CustomStringConvertible {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct UpdateCalendarEventTool: ConsequentialTool {
     public let name = "updateCalendarEvent"
     public let description = "Updates the start time, duration, or title of an upcoming calendar event found by matching its current title."
@@ -95,6 +98,7 @@ public struct UpdateCalendarEventTool: ConsequentialTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct DeleteCalendarEventTool: ConsequentialTool {
     public let name = "deleteCalendarEvent"
     public let description = "Deletes a calendar event found by matching its title near a given start time."

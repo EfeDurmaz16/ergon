@@ -2,10 +2,12 @@ import Ergon
 import Testing
 
 struct IntentSourceTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func catalog(_ tools: [DynamicTool]) throws -> CapabilityCatalog {
         try CapabilityCatalog(toolsets: [Toolset(name: "editor", description: "", dynamicTools: tools)])
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func onlySelectedReadsBecomeTypedIntentsInStableOrder() throws {
         let tools: [DynamicTool] = [
             .read("countWords", description: #"\(unsafe())"#, argument: "text") { (text: String) in text.count },
@@ -27,6 +29,7 @@ struct IntentSourceTests {
         #expect(!source.contains("unsafe") && !source.contains("privateNote"))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func refusesEmptyUnknownConflictingAndUnsupportedSelections() throws {
         let tools: [DynamicTool] = [
             .read("item", description: "") { 1 },
@@ -55,6 +58,7 @@ struct IntentSourceTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func rejectsUntrustedNamesBeforeInsertingLiterals() throws {
         let hostile = #"x"); unsafe(); // x"#
         for (name, key) in [(hostile, "valid"), ("valid", #"\(unsafe())"#)] {

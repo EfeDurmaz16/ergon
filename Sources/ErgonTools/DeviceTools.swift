@@ -4,6 +4,7 @@ import FoundationModels
 import UIKit
 
 /// Reads battery percentage, charging state, and low-power mode. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct BatteryStatusTool: ReadTool {
     @Generable
     public struct Arguments {}
@@ -36,6 +37,7 @@ public struct BatteryStatusTool: ReadTool {
 }
 
 /// Reads the current clipboard text. Read-only; triggers the system paste banner.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ReadClipboardTool: ReadTool {
     @Generable
     public struct Arguments {}
@@ -54,6 +56,7 @@ public struct ReadClipboardTool: ReadTool {
 
 /// Overwrites the clipboard with the given text. Consequential, reversible
 /// (the old clipboard content can simply be copied back).
+@available(macOS 26.0, iOS 26.1, *)
 public struct CopyToClipboardTool: ConsequentialTool {
     @Generable
     public struct Arguments {

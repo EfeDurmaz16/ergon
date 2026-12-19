@@ -4,6 +4,7 @@ import Testing
 
 @MainActor
 @Suite struct RouterTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeRouter() throws -> (Router, SpyConsequentialTool, SpyReadTool) {
         let spy = SpyConsequentialTool()
         let read = SpyReadTool()
@@ -16,6 +17,7 @@ import Testing
         return (router, spy, read)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func perDomainEnginesGetSeparateChainedLogs() throws {
         let (router, _, _) = try makeRouter()
         let acting = try #require(router.engine(for: "acting"))
@@ -24,6 +26,7 @@ import Testing
         #expect(acting.receiptsURL.lastPathComponent == "receipts-acting.jsonl")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func approvalForwardingFindsTheOwningEngine() async throws {
         let (router, spy, _) = try makeRouter()
         let acting = try #require(router.engine(for: "acting"))
@@ -38,6 +41,7 @@ import Testing
         #expect(router.pendingApprovals.isEmpty)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func denyForwardingAndUnknownIDs() async throws {
         let (router, spy, _) = try makeRouter()
         let acting = try #require(router.engine(for: "acting"))
@@ -54,6 +58,7 @@ import Testing
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func stagedApprovalIsVisibleThroughTheRouter() async throws {
         // The approval sheet reads router.pendingApprovals. If the engines
         // dictionary were observation-ignored, a staged call would be
@@ -69,6 +74,7 @@ import Testing
         #expect(spy.executionCount == 0)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func mergedReceiptsSortByTimestamp() async throws {
         let (router, spy, _) = try makeRouter()
         let acting = try #require(router.engine(for: "acting"))

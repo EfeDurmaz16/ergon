@@ -1,0 +1,26 @@
+--- one-app/codex.toml
++++ two-apps/codex.toml
+@@ -2,3 +2,8 @@
+ command = "$APPS/Fixture Notes.app/Contents/MacOS/Fixture Notes"
+ args = ["mcp"]
+ startup_timeout_sec = 30
++
++[mcp_servers.fixture-clips]
++command = "$APPS/Fixture Clips.app/Contents/MacOS/Fixture Clips"
++args = ["mcp"]
++startup_timeout_sec = 30
+--- one-app/claude_desktop_config.json
++++ two-apps/claude_desktop_config.json
+@@ -5,6 +5,12 @@
+       "args": [
+         "mcp"
+       ]
++    },
++    "fixture-clips": {
++      "command": "$APPS/Fixture Clips.app/Contents/MacOS/Fixture Clips",
++      "args": [
++        "mcp"
++      ]
+     }
+   }
+ }

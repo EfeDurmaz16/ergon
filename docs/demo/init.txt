@@ -1,0 +1,48 @@
+$ mkdir ~/try && cd ~/try
+$ ergon init --example --yes --direct --no-catalog --ergon-path ~/src/ergon
+== Sample app
+Wrote Pantry, a small Mac app with no Ergon in it, to ~/try/Pantry:
+  Package.swift
+  Sources/Pantry/PantryApp.swift
+  Sources/Pantry/Pantry.swift
+Run it at any time with: swift run --package-path '~/try/Pantry'
+
+== Scan ~/try/Pantry
+5 candidates, 3 can become tools, 0 already are.
+Picked for you (--yes): Sources/Pantry/Pantry.swift#Pantry.items()
+
+== Add
+
+# 'Sources/Pantry/Pantry.swift#Pantry.items()'
+  new      Sources/Pantry/ErgonActions.generated.swift  +52 -0
+  new      Sources/Pantry/ErgonEntry.generated.swift  +17 -0
+  changed  Sources/Pantry/PantryApp.swift  +0 -1  @main moves from PantryApp to the generated Ergon…
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Pantry.
+  new      ergon.json  +31 -0
+Wrote 5 file(s): Sources/Pantry/ErgonActions.generated.swift, Sources/Pantry/ErgonEntry.generated.s…
+For every changed line, run it with --diff, or look with git diff.
+
+== Build
+swift build --package-path '~/try/Pantry'
+Building. The full log is in ~/try/Pantry/.build/ergon-build.log
+Built.
+
+== First call
+items {} returned ["rice","lentils","olive oil"]
+  changed  ergon.json  +11 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
+== Verify
+Path: direct MCP over stdio, not a Codex verification
+Server: ~/try/Pantry/.build/debug/Pantry mcp
+Startup: 0.0 s, tool list 0 ms
+verified  items {}  expected ["rice","lentils","olive oil"]  actual ["rice","lentils","olive oil"] …
+1/1 verified.
+
+== A write (optional)
+Functions that change something, the ones you marked first:
+  1. Pantry.add  (marked)   --write
+None is added for you. To add one: ergon init --write <number or name>
+
+Verified. Skipped the catalog (--no-catalog). To let a client reach this app alone: ergon connect <…

@@ -10,15 +10,17 @@ Send JSON objects via POST with `Authorization: Bearer <token>` and `Content-Typ
 | --- | --- | --- |
 | `/v1/register` | Provider sends `appId, tools` | Fresh `session` invalidating the previous one and its outstanding job |
 | `/v1/apps` | Client sends `{}` | `apps` with per-client allowed descriptors |
-| `/v1/call` | Client sends `appId, name, arguments`, optionally `readOnly: true` | `value` after provider completion |
+| `/v1/call` | Client sends `appId, name, arguments`, optionally `readOnly: true` and an expected `outputType` | `value` after provider completion |
 | `/v1/poll` | Provider sends `appId, session` | `job` is null or contains `id, caller, name, arguments` |
 | `/v1/claim` | Provider sends `appId, session, id` immediately after user approval | One `ok: true` before the write |
 | `/v1/finish` | Provider sends `appId, session, id` with `ok: true, value` or `ok: false, error` | `ok: true` acknowledges completion |
 | `/mcp` | Client sends a supported JSON-RPC request | One read-only JSON response, or HTTP 202 for notifications |
 
-App and tool names use ASCII letters followed by up to 31 letters, digits or underscores. Object prototype property names are reserved. Each registration advertises 1 to 16 tools. Each tool has a description up to 256 UTF-8 bytes, effect `read` or `approval`, and a flat object schema with 0 to 8 required properties. Fields support strings, booleans, finite numbers and safe integers. Extra arguments fail. Strings in arguments and results are limited to 4096 UTF-8 bytes. Results are strings. Request bodies are limited to 256 KiB. [Sample descriptors](src/books.ts).
+App and tool names use ASCII letters followed by up to 31 letters, digits or underscores. Object prototype property names are reserved. Each registration advertises 1 to 16 tools. Each tool has a description up to 256 UTF-8 bytes, effect `read` or `approval`, and a flat object schema with 0 to 8 required properties. Fields support strings, booleans, finite numbers and safe integers. Extra arguments fail. Strings in arguments and results are limited to 4096 UTF-8 bytes. V1 wire results are strings. Request bodies are limited to 256 KiB. [Sample descriptors](src/books.ts).
 
-The operator pins the allowed names, effects, input schemas including required-field order, and model-facing descriptions. The provider must enforce the declared effect itself. A compromised provider can misrepresent its behavior. The gateway cannot attest to an app's identity or proof of a human decision. Never give the provider credential to an agent.
+A descriptor may declare [outputType](typed.md) as `string` (default), `boolean`, `integer` or `number`. A provider encodes non-string scalars as the exact text produced by JavaScript `JSON.stringify`, with negative zero represented as `0`. The gateway checks the declared type and canonical encoding. For `/v1/apps`, send `X-Ergon-Typed-Outputs: 1` to include declared types. Older clients get their original descriptor shape. Typed clients also include the expected type on `/v1/call`, and a mismatch returns HTTP 409 before dispatch. Upgrade the gateway before enabling typed calls.
+
+The operator pins the allowed names, effects, output types, input schemas including required-field order, and model-facing descriptions. The provider must enforce the declared effect itself. A compromised provider can misrepresent its behavior. The gateway cannot attest to an app's identity or proof of a human decision. Never give the provider credential to an agent.
 
 ## Lifecycle
 

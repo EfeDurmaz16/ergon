@@ -1,5 +1,6 @@
 import Foundation
 
+@available(macOS 26.0, iOS 26.1, *)
 extension Ergon {
     /// Give one local model session a small set of tools from multiple domains.
     ///

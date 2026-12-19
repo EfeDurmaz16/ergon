@@ -7,6 +7,7 @@ import Synchronization
 // @Generable: the FoundationModelsMacros plugin ships only inside Xcode, and
 // these tests must also run under plain Command Line Tools. This is the same
 // shape the macro generates, built from public API only.
+@available(macOS 26.0, iOS 26.1, *)
 struct SpyArguments: Generable {
     var value: String
 
@@ -31,6 +32,7 @@ struct SpyArguments: Generable {
 /// A reversible tool: runs during generation, and counts how often it was
 /// put back. Reversibility is the reason it never asks, so the undo count is
 /// the thing worth asserting on.
+@available(macOS 26.0, iOS 26.1, *)
 final class SpyReversibleTool: ReversibleTool {
     typealias Arguments = SpyArguments
 
@@ -61,6 +63,7 @@ final class SpyReversibleTool: ReversibleTool {
 
 /// A consequential tool that counts executions. The count is the whole test:
 /// it must stay at zero until approval, and never exceed one per key.
+@available(macOS 26.0, iOS 26.1, *)
 final class SpyConsequentialTool: ConsequentialTool {
     typealias Arguments = SpyArguments
 
@@ -95,6 +98,7 @@ final class SpyConsequentialTool: ConsequentialTool {
 
 /// A tool claiming BOTH classifications. Deny by default: the consequential
 /// gate must win, or a "both" tool would run freely during generation.
+@available(macOS 26.0, iOS 26.1, *)
 final class SpyBothTool: ReadTool, ConsequentialTool {
     typealias Arguments = SpyArguments
 
@@ -114,6 +118,7 @@ final class SpyBothTool: ReadTool, ConsequentialTool {
 }
 
 /// A tool that opts into no classification at all. Must be gated.
+@available(macOS 26.0, iOS 26.1, *)
 final class UnclassifiedTool: ErgonTool {
     typealias Arguments = SpyArguments
 
@@ -127,6 +132,7 @@ final class UnclassifiedTool: ErgonTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 final class SpyReadTool: ReadTool {
     typealias Arguments = SpyArguments
 

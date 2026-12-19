@@ -1,0 +1,11 @@
+>> {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw-driver", "version": "1"}}}
+<< {"id":1,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/sdk":{"version":"0.1.0"}},"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"CotEditor","version":"0.1.0"}}}
+>> {"jsonrpc": "2.0", "method": "notifications/initialized"}
+>> {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "selectionInfo", "arguments": {}}}
+<< {"id":2,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"input_rejected"}},"content":[{"text":"No document is open in CotEditor. Open one first.","type":"text"}],"isError":true}}
+(answered after 0.0s)
+>> {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "deleteDuplicateLines", "arguments": {}}}
+<< {"id":3,"jsonrpc":"2.0","result":{"_meta":{"dev.ergon\/error":{"code":"app_not_running"}},"content":[{"text":"CotEditor is not running. Open CotEditor to approve this write.","type":"text"}],"isError":true}}
+(answered after 0.0s)
+stderr: No CotEditor server is listening. If CotEditor is open, its Ergon live server failed to start; quit and reopen it, and check its log for the reason. Serving reads only from this process. Writes fail until it is open.
+PASS

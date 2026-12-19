@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "notes-demo": {
+      "command": "$APPS/apps/Notes Demo.app/Contents/MacOS/NotesDemo",
+      "args": [
+        "mcp"
+      ]
+    },
+    "clips-demo": {
+      "command": "$APPS/apps/Clips Demo.app/Contents/MacOS/ClipsDemo",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

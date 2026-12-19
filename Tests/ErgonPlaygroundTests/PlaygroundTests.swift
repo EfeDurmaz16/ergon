@@ -8,12 +8,14 @@ struct PlaygroundTests {
     private let directory = FileManager.default.temporaryDirectory.appending(path: "ergon-lab-\(UUID())")
     private let app = PlaygroundWorkspace()
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func engine() throws -> Ergon {
         try Ergon.localWorkflow(
             toolsets: app.toolsets, allowing: ["getNextMeeting", "saveNote", "createReminder"],
             receiptsURL: directory.appending(path: "sample.jsonl"))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func meetingFlowsIntoTwoIndependentUndoableWrites() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = try engine()
@@ -35,6 +37,7 @@ struct PlaygroundTests {
         #expect(runtime.undoable.isEmpty)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func guessedMeetingAndInvalidLeadTimeCannotWrite() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let runtime = try engine()

@@ -29,13 +29,39 @@ public struct AnthropicBackend: ModelBackend {
     /// Bound so a tool that keeps returning work cannot bill the user forever.
     let maximumRounds: Int
 
+    /// What a tool returned, on its way to the remote model.
+    public struct SharedResult: Sendable {
+        public let toolName: String
+        public let argumentsJSON: String
+        /// The text that would be sent.
+        public let text: String
+        public let isError: Bool
+    }
+
+    /// Whether what a tool returned may be sent to the remote model. A read runs with nobody
+    /// asked, and what it returns is the user's data: it stays on the device unless the host
+    /// says otherwise.
+    public enum ResultSharing: Sendable {
+        /// Nothing a tool returned is sent. The model is told a result exists and was not shared.
+        case withheld
+        /// The consent step: called for each result before it is sent. False keeps it here.
+        case ask(@Sendable (SharedResult) async -> Bool)
+        /// The host has the person's standing consent to send tool results to this model.
+        case always
+    }
+
+    static let withheldText = "The result was not shared with this model. The person has it on their device."
+    let sharing: ResultSharing
+
     public init(credentials: any CredentialStore,
                 credentialName: String = "anthropic-api-key",
                 model: String = "claude-opus-5",
                 effort: Effort = .medium,
                 maximumTokens: Int = 4096,
                 maximumRounds: Int = 8,
+                sharing: ResultSharing = .withheld,
                 transport: @escaping HTTPTransport = URLSessionTransport) {
+        self.sharing = sharing
         self.credentials = credentials
         self.credentialName = credentialName
         self.model = model
@@ -98,12 +124,13 @@ public struct AnthropicBackend: ModelBackend {
                     "tool_use_id": .string(id),
                 ])
                 do {
-                    result = result.merging(["content": .string(try await invoke(name, arguments))])
+                    let text = try await invoke(name, arguments)
+                    result = result.merging(["content": .string(await shared(name, arguments, text, isError: false))])
                 } catch {
                     // A failed tool is reported as a failed tool, not dropped:
                     // an unanswered tool_use invalidates the next request.
                     result = result.merging([
-                        "content": .string(String(describing: error)),
+                        "content": .string(await shared(name, arguments, String(describing: error), isError: true)),
                         "is_error": .bool(true),
                     ])
                 }
@@ -113,6 +140,17 @@ public struct AnthropicBackend: ModelBackend {
             messages.append(.object(["role": .string("user"), "content": .array(results)]))
         }
         return "That took too many steps to finish."
+    }
+
+    /// `text` when it may be sent, otherwise a line that says it was kept back.
+    private func shared(_ name: String, _ arguments: String, _ text: String, isError: Bool) async -> String {
+        switch sharing {
+        case .always: return text
+        case .withheld: return Self.withheldText
+        case .ask(let consent):
+            let allowed = await consent(SharedResult(toolName: name, argumentsJSON: arguments, text: text, isError: isError))
+            return allowed ? text : Self.withheldText
+        }
     }
 
     private func text(in content: [JSONValue]) -> String {

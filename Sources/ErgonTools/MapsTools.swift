@@ -16,16 +16,19 @@ import CoreLocation
 /// does not carry a usable coordinate, which is not a cosmetic problem: a
 /// drive to a hotel forty kilometres away was reported as 0.5 km because the
 /// destination coordinate read back as roughly the search region's centre.
+@available(macOS 26.0, iOS 26.1, *)
 private func describe(_ item: MKMapItem) -> String {
     let name = item.name ?? "Unknown place"
     let address = item.address?.fullAddress ?? item.address?.shortAddress ?? "no address"
     return "\(name) - \(address)"
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private func coordinate(of item: MKMapItem) -> CLLocationCoordinate2D {
     item.location.coordinate
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private func transportType(for mode: String) -> MKDirectionsTransportType {
     switch mode {
     case "walking": return .walking
@@ -36,6 +39,7 @@ private func transportType(for mode: String) -> MKDirectionsTransportType {
 
 /// Either a fix, or the sentence to tell the user why there isn't one. Tools
 /// surface the reason as normal output; a throw would abort the generation.
+@available(macOS 26.0, iOS 26.1, *)
 enum LocationFix {
     case at(CLLocation)
     case unavailable(String)
@@ -47,6 +51,7 @@ enum LocationFix {
 /// authorization prompt and delivers the fix: no delegate, no explicit
 /// `requestWhenInUseAuthorization` (WWDC24 "What's new in location
 /// authorization"). The host must still ship NSLocationWhenInUseUsageDescription.
+@available(macOS 26.0, iOS 26.1, *)
 enum CurrentLocation {
     /// The sequence yields diagnostic updates while the user decides on the
     /// prompt and can stall indefinitely if they never answer, so the fix is
@@ -81,6 +86,7 @@ enum CurrentLocation {
 }
 
 /// Reports where the user is right now. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct CurrentLocationTool: ReadTool {
     @Generable
     public struct Arguments {}
@@ -107,6 +113,7 @@ public struct CurrentLocationTool: ReadTool {
 }
 
 /// Searches nearby places by name or category. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct SearchPlacesTool: ReadTool {
     @Generable
     public struct Arguments {
@@ -160,6 +167,7 @@ public struct SearchPlacesTool: ReadTool {
 }
 
 /// Turns an address into a coordinate. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct GeocodeAddressTool: ReadTool {
     @Generable
     public struct Arguments {
@@ -189,6 +197,7 @@ public struct GeocodeAddressTool: ReadTool {
 }
 
 /// Turns a coordinate into an address. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct ReverseGeocodeTool: ReadTool {
     @Generable
     public struct Arguments {
@@ -220,6 +229,7 @@ public struct ReverseGeocodeTool: ReadTool {
 }
 
 /// Estimates travel time and distance between two points. Read-only.
+@available(macOS 26.0, iOS 26.1, *)
 public struct TravelETATool: ReadTool {
     @Generable
     public struct Arguments {

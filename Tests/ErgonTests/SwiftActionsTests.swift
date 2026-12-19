@@ -7,6 +7,7 @@ import Testing
 struct SwiftActionsTests {
     private let log = temporaryLogURL()
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func infersInputAndOutputWithoutCallingHandlers() async throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         let calls = Mutex(0)
@@ -44,6 +45,7 @@ struct SwiftActionsTests {
         #expect(await engine.receipts().map(\.decision) == [.autoRead, .autoRead, .autoRead])
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func customStringOutputsHaveNoExtraJSONQuotes() async throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         enum Status: String, ActionOutput {
@@ -55,6 +57,7 @@ struct SwiftActionsTests {
         #expect(try await engine.invokeTool(named: "status", argumentsJSON: "{}") == "ready")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func duplicateNamesCannotAliasTwoInputsEvenWithoutTheCatalog() throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         let read = DynamicTool.read("join", description: "", arguments: ("a", "a")) { (a: String, b: String) in a + b }
@@ -63,6 +66,7 @@ struct SwiftActionsTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func rejectsBadFieldsBeforePreviewOrExecution() async throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         let change = DynamicTool.approvalRequired(
@@ -97,6 +101,7 @@ struct SwiftActionsTests {
         #expect(await engine.receipts().isEmpty)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func previewAndExecutionUseTheSameValuesOnlyAfterApproval() async throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         let changes = Mutex([String]())
@@ -121,6 +126,7 @@ struct SwiftActionsTests {
         #expect(changes.withLock { $0 } == ["Dune:3"])
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func invalidOutputAfterSuccessCannotEnableAnotherWrite() async throws {
         defer { try? FileManager.default.removeItem(at: log.deletingLastPathComponent()) }
         let calls = Mutex(0)

@@ -8,6 +8,7 @@ import Testing
 /// it rejects. Silently dropping a malformed field would produce a tool that
 /// exists but sends the wrong request.
 @Suite struct DescriptorTests {
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theBundledGitHubDescriptorLoadsAndProducesTools() throws {
         let descriptor = try bundledService(named: "github")
 
@@ -23,6 +24,7 @@ import Testing
 
     /// The wire name differs from the name the model reasons about, and the
     /// path parameters have to survive decoding as path parameters.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func parametersKeepTheirWireNamesAndLocations() throws {
         let descriptor = try bundledService(named: "github")
         let search = try #require(descriptor.operations.first { $0.name == "searchRepositories" })
@@ -36,6 +38,7 @@ import Testing
 
     /// A descriptor from JSON must build the same request as one written in
     /// Swift, or the format is decorative.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aDecodedDescriptorBuildsTheRequestItDescribes() async throws {
         let descriptor = try bundledService(named: "github")
         let issues = try #require(descriptor.operations.first { $0.name == "listIssues" })
@@ -51,6 +54,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "Accept") == "application/vnd.github+json")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aMalformedDescriptorNamesTheFieldThatIsWrong() {
         let missingURL = #"{"name": "X", "operations": []}"#
         #expect(throws: DescriptorError("baseURL", "expected a string")) {
@@ -73,6 +77,7 @@ import Testing
 
     /// A remote tool has no inverse to run, so a descriptor claiming
     /// reversibility would let it act unasked with an undo that cannot exist.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aDescriptorCannotDeclareARemoteOperationReversible() {
         let json = """
             {"name": "X", "baseURL": "https://x.test", "operations": [
@@ -84,6 +89,7 @@ import Testing
 
     /// Without a projection the raw body reaches the model, which is how a
     /// single response eats the whole context window.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func anOperationWithoutAProjectionIsRejected() {
         let json = """
             {"name": "X", "baseURL": "https://x.test", "operations": [
@@ -92,6 +98,7 @@ import Testing
         #expect(throws: DescriptorError.self) { try ServiceDescriptor(json: json) }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func schemaTypesDecodeIncludingBoundsAndClosedSets() throws {
         let json = """
             {"name": "X", "baseURL": "https://x.test", "operations": [

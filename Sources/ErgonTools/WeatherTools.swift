@@ -6,6 +6,7 @@ import Foundation
 /// No API key, no entitlement, pure Foundation + URLSession, cross-platform.
 
 /// Maps a WMO weather code to a short human phrase.
+@available(macOS 26.0, iOS 26.1, *)
 func weatherPhrase(forCode code: Int) -> String {
     switch code {
     case 0: return "clear sky"
@@ -19,6 +20,7 @@ func weatherPhrase(forCode code: Int) -> String {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private struct OpenMeteoResponse: Decodable {
     struct Current: Decodable {
         var temperature_2m: Double
@@ -44,6 +46,7 @@ private struct OpenMeteoResponse: Decodable {
 /// Weather as a data-defined tool. It is a remote HTTP service with no
 /// platform API behind it, which is exactly the class the descriptor path
 /// exists for, so it is defined as a value rather than as a Swift type.
+@available(macOS 26.0, iOS 26.1, *)
 public func weatherTool() -> DynamicTool {
     DynamicTool(
         name: "getWeather",
@@ -67,6 +70,7 @@ public func weatherTool() -> DynamicTool {
 
 /// Returns a described failure instead of throwing: a thrown read-tool error
 /// aborts the whole generation, while a sentence lets the model explain it.
+@available(macOS 26.0, iOS 26.1, *)
 func forecast(latitude: Double?, longitude: Double?) async -> String {
     let point: (lat: Double, lon: Double)
     if let latitude, let longitude {

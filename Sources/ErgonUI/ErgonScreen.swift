@@ -8,6 +8,7 @@ import FoundationModels
 /// The schema is deliberately small. The on-device model shares a 4096-token
 /// budget across instructions, tool output, and this schema, so the vocabulary
 /// is four fields, not an open component tree.
+@available(macOS 26.0, iOS 26.1, *)
 @Generable
 public struct ErgonScreen: Equatable, Sendable {
     @Guide(description: "A short headline for the answer, a few words.")
@@ -35,6 +36,7 @@ public struct ErgonScreen: Equatable, Sendable {
 
 /// One label/value row. `value` is the hero on a data surface, so keep it the
 /// concrete number or name and let `label` carry the context.
+@available(macOS 26.0, iOS 26.1, *)
 @Generable
 public struct ErgonFact: Equatable, Sendable {
     @Guide(description: "Short context label, e.g. 'Now' or 'High'.")

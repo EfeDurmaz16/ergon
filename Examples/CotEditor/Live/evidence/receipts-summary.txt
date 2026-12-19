@@ -1,0 +1,7 @@
+autoRead selectionInfo failure
+autoRead selectionInfo success
+approved deleteDuplicateLines pending
+approved deleteDuplicateLines success
+denied deleteDuplicateLines denied
+refused deleteDuplicateLines failure
+refused deleteDuplicateLines failure

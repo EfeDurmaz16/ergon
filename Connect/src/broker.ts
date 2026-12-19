@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { isDeepStrictEqual } from "node:util"
-import { parseTools, validateArgs, validateValue, type App, type Arguments, type Tool } from "./sdk.ts"
+import { decodeOutput, parseKind, parseTools, validateArgs, type App, type Arguments, type Tool } from "./sdk.ts"
 
 export type Policy = {
   providers: (App & { token: string })[]
@@ -31,7 +31,7 @@ type Job = {
 }
 type Pending = {
   job: Job
-  effect: Tool["effect"]
+  tool: Tool
   stage: "queued" | "delivered" | "claimed"
   deadline: number
   end: (result: string | Fault) => void
@@ -125,7 +125,7 @@ export class Broker {
         }
         return apps
       },
-      call: async (qualified: string, args: Arguments, readOnly?: true): Promise<string> => {
+      call: async (qualified: string, args: Arguments, readOnly?: true, outputType?: Tool["outputType"]): Promise<string> => {
         check()
         if (!peer.allow.has(qualified)) throw new Fault(403, "forbidden")
         const [appId, name] = qualified.split(".")
@@ -133,6 +133,7 @@ export class Broker {
         const tool = state?.tools.find(t => t.name === name)
         if (!state || !tool || !this.#online(state)) throw new Fault(503, "offline")
         if (readOnly && tool.effect !== "read") throw new Fault(403, "forbidden")
+        if (outputType !== undefined && outputType !== (tool.outputType ?? "string")) throw new Fault(409, "output_type")
         const job = { id: nonce(), name, caller: peer.name, arguments: validateArgs(tool, args) }
         // No durable queue or retry. An ambiguous write must be reconciled by the caller.
         if (state.pending) throw new Fault(409, "busy")
@@ -148,7 +149,7 @@ export class Broker {
             if (result instanceof Fault) reject(result)
             else resolve(result)
           }
-          state.pending = { job, stage: "queued", deadline: performance.now() + this.#timeout, effect: tool.effect, end }
+          state.pending = { job, stage: "queued", deadline: performance.now() + this.#timeout, tool, end }
           this.#record(peer.name, "queued", qualified, job.id)
           signal.addEventListener("abort", abort, { once: true })
         })
@@ -163,7 +164,9 @@ export class Broker {
       fields(body, "appId", "tools")
       const tools = parseTools(body.tools).map(tool => {
         const allowed = peer.tools.find(t => t.name === tool.name)
-        if (!allowed || allowed.effect !== tool.effect || !isDeepStrictEqual(tool.inputSchema, allowed.inputSchema)) {
+        if (!allowed || allowed.effect !== tool.effect
+            || (allowed.outputType ?? "string") !== (tool.outputType ?? "string")
+            || !isDeepStrictEqual(tool.inputSchema, allowed.inputSchema)) {
           throw new Fault(403, "forbidden")
         }
         return allowed // Only operator-reviewed descriptions are shown to models.
@@ -188,14 +191,21 @@ export class Broker {
     if (pending.stage === "queued") throw invalidSession()
     if (path === "/v1/claim") {
       fields(body, "appId", "session", "id")
-      if (pending.stage !== "delivered" || pending.effect !== "approval") throw invalidSession()
+      if (pending.stage !== "delivered" || pending.tool.effect !== "approval") throw invalidSession()
       pending.stage = "claimed"
       this.#record(peer.name, "claimed", pending.job.name, pending.job.id)
     } else if (path === "/v1/finish") {
       if (body.ok === true) {
         fields(body, "appId", "session", "id", "ok", "value")
-        if (pending.effect === "approval" && pending.stage !== "claimed") throw invalidSession()
-        pending.end(validateValue(body.value))
+        if (pending.tool.effect === "approval" && pending.stage !== "claimed") throw invalidSession()
+        try {
+          requireValid(typeof body.value === "string")
+          decodeOutput(body.value, pending.tool.outputType ?? "string")
+          pending.end(body.value)
+        } catch {
+          pending.end(new Fault(502, "failed"))
+          throw new Fault(400, "invalid")
+        }
       } else {
         fields(body, "appId", "session", "id", "ok", "error")
         requireValid(body.ok === false && (body.error === "denied" || body.error === "failed"))
@@ -213,8 +223,10 @@ export function parseCall(value: Record<string, unknown>) {
     requireValid(value.readOnly === true)
     keys.push("readOnly")
   }
+  const outputType = Object.hasOwn(value, "outputType") ? parseKind(value.outputType) : undefined
+  if (outputType) keys.push("outputType")
   fields(value, ...keys)
   requireValid(typeof value.appId === "string" && typeof value.name === "string")
-  return { qualified: value.appId + "." + value.name, args: value.arguments as Arguments,
+  return { qualified: value.appId + "." + value.name, args: value.arguments as Arguments, outputType,
     readOnly: value.readOnly === true ? true as const : undefined }
 }

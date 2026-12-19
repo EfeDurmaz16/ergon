@@ -1,0 +1,9 @@
+[mcp_servers.notes-demo]
+command = "$APPS/apps/Notes Demo.app/Contents/MacOS/NotesDemo"
+args = ["mcp"]
+startup_timeout_sec = 30
+
+[mcp_servers.clips-demo]
+command = "$APPS/apps/Clips Demo.app/Contents/MacOS/ClipsDemo"
+args = ["mcp"]
+startup_timeout_sec = 30

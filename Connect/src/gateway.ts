@@ -46,11 +46,16 @@ async function dispatch(broker: Broker, req: IncomingMessage, res: ServerRespons
   const client = broker.client(peer, controller.signal)
   if (path === "/v1/apps") {
     requireValid(Object.keys(body).length === 0)
-    return { apps: await client.connectedApps() }
+    const apps = await client.connectedApps()
+    // Older peers require exactly four descriptor fields and consume only the wire text.
+    if (req.headers["x-ergon-typed-outputs"] !== "1") {
+      for (const app of apps) for (const tool of app.tools) delete tool.outputType
+    }
+    return { apps }
   }
   if (path === "/v1/call") {
     const call = parseCall(body)
-    return { value: await client.call(call.qualified, call.args, call.readOnly) }
+    return { value: await client.call(call.qualified, call.args, call.readOnly, call.outputType) }
   }
   if (path === "/mcp") {
     if (!validMCPHeaders(body, req.headers)) {

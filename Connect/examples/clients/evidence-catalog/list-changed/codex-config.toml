@@ -1,0 +1,22 @@
+check_for_update_on_startup = false
+cli_auth_credentials_store = "file"
+mcp_oauth_credentials_store = "file"
+analytics.enabled = false
+chatgpt_base_url = "http://127.0.0.1:1"
+model_provider = "offline"
+model_providers.offline.name = "Offline"
+model_providers.offline.base_url = "http://127.0.0.1:1/v1"
+model_providers.offline.supports_websockets = false
+features.apps = false
+features.shell_tool = false
+features.plugins = false
+features.hooks = false
+features.mcp_lazy_stdio_startup = false
+features.mcp_tool_list_changed = true
+
+# The only MCP entry. Adding an app never changes this file.
+[mcp_servers.ergon-catalog]
+command = "$ERGON_BIN/ergon"
+args = ["catalog", "mcp"]
+env_vars = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_CATALOG_DIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
+startup_timeout_sec = 30

@@ -1,5 +1,6 @@
 import SwiftUI
 
+@available(macOS 26.0, iOS 26.1, *)
 extension View {
     /// Drop-in approval surface. Presents a sheet whenever the engine has a
     /// pending approval; approvals queue through it one at a time.
@@ -29,6 +30,7 @@ extension View {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 struct UndoBarModifier: ViewModifier {
     let latest: () -> Ergon.UndoableAction?
     let undo: @MainActor (UUID) async throws -> Receipt
@@ -66,6 +68,7 @@ struct UndoBarModifier: ViewModifier {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 struct ApprovalSheetModifier: ViewModifier {
     let pending: () -> [Approval]
     let approve: @MainActor (UUID) async throws -> Receipt
@@ -90,6 +93,7 @@ struct ApprovalSheetModifier: ViewModifier {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 struct ApprovalSheetView: View {
     let approval: Approval
     let approve: @MainActor (UUID) async throws -> Receipt

@@ -1,0 +1,103 @@
+--- a/Mixed.xcodeproj/project.pbxproj
++++ b/Mixed.xcodeproj/project.pbxproj
+@@ -8,19 +8,35 @@
+ 
+ /* Begin PBXBuildFile section */
+ 		3CBF47B164755C83BC75930A /* Loud.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFD09C00D2AAA9AB671932D0 /* Loud.swift */; };
++		7367E7675FC2885F8AB14FE5 /* ErgonEntry.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD9D85D2BBD03AF0A5ABA5C3 /* ErgonEntry.generated.swift */; };
+ 		74FD812833CE95177834EF2D /* Shouter.m in Sources */ = {isa = PBXBuildFile; fileRef = A772C4F0E858851A2601961D /* Shouter.m */; };
++		83DD7EE08544A790DF1FCE33 /* ErgonActions.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 251CB655D9C8AE2C0FBBD6B4 /* ErgonActions.generated.swift */; };
+ 		CF9CF3C844C6D50CAE5C4B05 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C5B7D504E33F2A0A1C0456D /* AppDelegate.swift */; };
++		D391A80B6E72E498676B6F07 /* ErgonMCP in Frameworks */ = {isa = PBXBuildFile; productRef = 463E3430010EE3E625DED829 /* ErgonMCP */; };
+ /* End PBXBuildFile section */
+ 
+ /* Begin PBXFileReference section */
++		251CB655D9C8AE2C0FBBD6B4 /* ErgonActions.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonActions.generated.swift; sourceTree = "<group>"; };
+ 		5C5B7D504E33F2A0A1C0456D /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+ 		612D43E12E035F58711DE22D /* Mixed.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Mixed.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ 		A772C4F0E858851A2601961D /* Shouter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Shouter.m; sourceTree = "<group>"; };
+ 		CA97DEBFFC8236DAA1E8689A /* Shouter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Shouter.h; sourceTree = "<group>"; };
+ 		DFD09C00D2AAA9AB671932D0 /* Loud.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Loud.swift; sourceTree = "<group>"; };
+ 		E2FAEF004BAB304CC0EA2DA4 /* Mixed-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Mixed-Bridging-Header.h"; sourceTree = "<group>"; };
++		FD9D85D2BBD03AF0A5ABA5C3 /* ErgonEntry.generated.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErgonEntry.generated.swift; sourceTree = "<group>"; };
+ /* End PBXFileReference section */
+ 
++/* Begin PBXFrameworksBuildPhase section */
++		72E05CD035124930755D9053 /* Frameworks */ = {
++			isa = PBXFrameworksBuildPhase;
++			buildActionMask = 2147483647;
++			files = (
++				D391A80B6E72E498676B6F07 /* ErgonMCP in Frameworks */,
++			);
++			runOnlyForDeploymentPostprocessing = 0;
++		};
++/* End PBXFrameworksBuildPhase section */
++
+ /* Begin PBXGroup section */
+ 		0C39D9AB855747EE3AA2A76C /* Mixed */ = {
+ 			isa = PBXGroup;
+@@ -30,6 +46,8 @@
+ 				E2FAEF004BAB304CC0EA2DA4 /* Mixed-Bridging-Header.h */,
+ 				CA97DEBFFC8236DAA1E8689A /* Shouter.h */,
+ 				A772C4F0E858851A2601961D /* Shouter.m */,
++				251CB655D9C8AE2C0FBBD6B4 /* ErgonActions.generated.swift */,
++				FD9D85D2BBD03AF0A5ABA5C3 /* ErgonEntry.generated.swift */,
+ 			);
+ 			path = Mixed;
+ 			sourceTree = "<group>";
+@@ -58,6 +76,7 @@
+ 			buildConfigurationList = B6387217A0E3C241E34A4CD7 /* Build configuration list for PBXNativeTarget "Mixed" */;
+ 			buildPhases = (
+ 				06118FBF4CD3F4F01F84690D /* Sources */,
++				72E05CD035124930755D9053 /* Frameworks */,
+ 			);
+ 			buildRules = (
+ 			);
+@@ -65,6 +84,7 @@
+ 			);
+ 			name = Mixed;
+ 			packageProductDependencies = (
++				463E3430010EE3E625DED829 /* ErgonMCP */,
+ 			);
+ 			productName = Mixed;
+ 			productReference = 612D43E12E035F58711DE22D /* Mixed.app */;
+@@ -90,6 +110,9 @@
+ 			);
+ 			mainGroup = 0F7EFFF8D2DD0518F25BBD65;
+ 			minimizedProjectReferenceProxies = 1;
++			packageReferences = (
++				CDE98A1CAFF57BA740B486D8 /* XCLocalSwiftPackageReference "../ergon" */,
++			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = 266E9EAF68FA9BB05B650BEE /* Products */;
+ 			projectDirPath = "";
+@@ -108,6 +131,8 @@
+ 				CF9CF3C844C6D50CAE5C4B05 /* AppDelegate.swift in Sources */,
+ 				3CBF47B164755C83BC75930A /* Loud.swift in Sources */,
+ 				74FD812833CE95177834EF2D /* Shouter.m in Sources */,
++				83DD7EE08544A790DF1FCE33 /* ErgonActions.generated.swift in Sources */,
++				7367E7675FC2885F8AB14FE5 /* ErgonEntry.generated.swift in Sources */,
+ 			);
+ 			runOnlyForDeploymentPostprocessing = 0;
+ 		};
+@@ -287,6 +312,20 @@
+ 			defaultConfigurationName = Debug;
+ 		};
+ /* End XCConfigurationList section */
++
++/* Begin XCLocalSwiftPackageReference section */
++		CDE98A1CAFF57BA740B486D8 /* XCLocalSwiftPackageReference "../ergon" */ = {
++			isa = XCLocalSwiftPackageReference;
++			relativePath = ../ergon;
++		};
++/* End XCLocalSwiftPackageReference section */
++
++/* Begin XCSwiftPackageProductDependency section */
++		463E3430010EE3E625DED829 /* ErgonMCP */ = {
++			isa = XCSwiftPackageProductDependency;
++			productName = ErgonMCP;
++		};
++/* End XCSwiftPackageProductDependency section */
+ 	};
+ 	rootObject = 1647C480CD02F72CA9A6D99F /* Project object */;
+ }

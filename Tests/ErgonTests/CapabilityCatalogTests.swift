@@ -4,6 +4,7 @@ import Foundation
 import Testing
 
 struct CapabilityCatalogTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func dynamic(_ name: String, arguments: [SchemaProperty] = []) -> DynamicTool {
         DynamicTool(
             name: name, description: "Read a fixture", arguments: arguments, effect: .read,
@@ -13,6 +14,7 @@ struct CapabilityCatalogTests {
             })
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func reflectsGatesAndHostMetadataWithoutCallingTools() throws {
         let read = SpyReadTool()
         let undoable = SpyReversibleTool()
@@ -32,6 +34,7 @@ struct CapabilityCatalogTests {
         #expect(undoable.executionCount == 0)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func catalogMatchesBackendSchemasIncludingBundledServices() throws {
         let entries = try CapabilityCatalog(toolsets: ErgonToolkit.allToolsets()).capabilities
         let data = try JSONEncoder().encode(entries)
@@ -44,6 +47,7 @@ struct CapabilityCatalogTests {
         #expect(ToolArguments(jsonString: github.inputSchema.jsonString)["required"] == .array([.string("query")]))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func ambiguousNamesAndStaleMetadataAreRejected() {
         let first = Toolset(name: "one", description: "", tools: [SpyReadTool()])
         let second = Toolset(name: "two", description: "", dynamicTools: [dynamic("spyRead")])
@@ -62,6 +66,7 @@ struct CapabilityCatalogTests {
         ErgonSchema.integer(minimum: 2, maximum: 1), .integer(minimum: 1, maximum: nil),
         .number(minimum: nil, maximum: 2.5),
     ])
+    @available(macOS 26.0, iOS 26.1, *)
     func rejectsInvalidNestedRangesBeforeSchemaGeneration(range: ErgonSchema) {
         let field = SchemaProperty(name: "items", description: "", schema: .array(of: range))
         let set = Toolset(name: "one", description: "", dynamicTools: [dynamic("bad", arguments: [field])])
@@ -70,6 +75,7 @@ struct CapabilityCatalogTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func refusesDuplicatePropertiesAndBlankToolNames() {
         let field = SchemaProperty(name: "id", description: "", schema: .string(oneOf: []))
         let duplicate = dynamic("ambiguous", arguments: [field, field])
@@ -82,6 +88,7 @@ struct CapabilityCatalogTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func selectionNeverFallsBackToTheFullSet() throws {
         let set = Toolset(
             name: "one", description: "Fixtures", tools: [SpyReadTool(), SpyConsequentialTool()],

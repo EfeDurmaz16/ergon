@@ -15,15 +15,22 @@ public actor PlaygroundWorkspace {
         return Self.meeting
     }
 
-    public nonisolated var readOnlyToolsets: [Toolset] {
+    /// The read alone, for hosts without a model, such as the MCP server.
+    public nonisolated var readOnlyActions: [DynamicTool] {
         let lookup = DynamicTool(
             name: "getNextMeeting",
             description: "Find the next meeting in the sample calendar. Returns its title and time.",
             arguments: [], effect: .read,
             run: { _ in await self.lookup() })
-        return [Toolset(name: "calendar", description: "Sample meetings", dynamicTools: [lookup])]
+        return [lookup]
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
+    public nonisolated var readOnlyToolsets: [Toolset] {
+        [Toolset(name: "calendar", description: "Sample meetings", dynamicTools: readOnlyActions)]
+    }
+
+    @available(macOS 26.0, iOS 26.1, *)
     public nonisolated var toolsets: [Toolset] {
         let text = SchemaProperty(
             name: "text", description: "The complete string returned by getNextMeeting, unchanged.",

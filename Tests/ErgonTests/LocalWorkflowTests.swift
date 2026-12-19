@@ -5,6 +5,7 @@ import Testing
 
 @MainActor
 struct LocalWorkflowTests {
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func invalidSelectionFailsBeforeOpeningTheReceiptLog() {
         let url = temporaryLogURL()
         let source = Toolset(name: "source", description: "", tools: [SpyReadTool()])
@@ -26,6 +27,7 @@ struct LocalWorkflowTests {
         #expect(!FileManager.default.fileExists(atPath: url.path))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func crossDomainCallsRetainGatesAndExcludeUnselectedTools() async throws {
         let url = temporaryLogURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }

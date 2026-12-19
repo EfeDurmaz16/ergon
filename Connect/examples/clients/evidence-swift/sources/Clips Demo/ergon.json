@@ -1,0 +1,31 @@
+{
+  "actions" : [
+    {
+      "description" : "Return the newest clip that contains the text.",
+      "effect" : "read",
+      "id" : "Sources/ClipsDemo/main.swift#ClipHistory.latestClip(containing:)",
+      "name" : "latestClip",
+      "snapshot" : "sha256:b8f74de5b408a53946d892c9144a3cdd5d46440fc56624c042caa123d6400631",
+      "verify" : {
+        "arguments" : {
+          "text" : "swift"
+        },
+        "expected" : "swift test"
+      }
+    }
+  ],
+  "app" : "ClipsDemo",
+  "entry" : {
+    "file" : "Sources/ClipsDemo/main.swift",
+    "style" : "mainSwift"
+  },
+  "ergon" : {
+    "path" : "$ERGON"
+  },
+  "target" : {
+    "kind" : "swiftpm",
+    "name" : "ClipsDemo",
+    "path" : "Sources/ClipsDemo"
+  },
+  "version" : 1
+}

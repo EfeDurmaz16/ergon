@@ -161,8 +161,9 @@ export function createProtectedMCP(config: ProtectedMCPConfig) {
         const selected = tools.find(t => appId + "." + t.name === name)
         const actual = (await client.reader.listTools()).find(t => t.appId === appId && t.name === selected?.name)
         if (request.signal.aborted || Date.now() >= client.expires || !actual || actual.effect !== "read"
+            || (actual.outputType ?? "string") !== (selected?.outputType ?? "string")
             || !isDeepStrictEqual(actual.inputSchema, selected?.inputSchema)) throw new Error("Unavailable")
-        return client.reader.call(name, args, true)
+        return client.reader.call(name, args, true, selected?.outputType ?? "string")
       },
     })
     const reply = await handle(message)

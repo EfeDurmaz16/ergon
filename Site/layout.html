@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>$title</title>
+<meta name="description" content="$description">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="$body_class">
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+<a class="brand" href="index.html">Ergon</a>
+<form class="search" role="search" hidden>
+<label class="visually-hidden" for="search-box">Search the documentation</label>
+<input id="search-box" type="search" placeholder="Search" autocomplete="off" spellcheck="false" aria-controls="search-results" aria-expanded="false">
+<ul id="search-results" hidden></ul>
+<p class="visually-hidden search-status" role="status"></p>
+</form>
+<a class="header-link" href="$repo_url">Source</a>
+</header>
+$nav_mobile
+<div class="layout">
+$nav_side
+<main id="main" class="prose">
+$body
+$pager
+</main>
+</div>
+<footer class="site-footer">
+<p>This page is built from <a href="$source_url">$source_path</a>. Ergon is an early alpha: no release is tagged yet.</p>
+</footer>
+<script src="search.js" defer></script>
+</body>
+</html>

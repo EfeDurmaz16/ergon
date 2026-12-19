@@ -4,6 +4,7 @@ import Contacts
 
 // A function, not a global constant: [any CNKeyDescriptor] is not Sendable,
 // so a top-level let trips Swift 6 concurrency checking.
+@available(macOS 26.0, iOS 26.1, *)
 private func contactKeys() -> [CNKeyDescriptor] {
     [
         CNContactGivenNameKey as CNKeyDescriptor,
@@ -13,6 +14,7 @@ private func contactKeys() -> [CNKeyDescriptor] {
     ]
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private func requestContactsAccess(_ store: CNContactStore) async throws {
     switch CNContactStore.authorizationStatus(for: .contacts) {
     case .authorized, .limited:
@@ -31,6 +33,7 @@ private func requestContactsAccess(_ store: CNContactStore) async throws {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 enum ContactsToolError: Error, CustomStringConvertible {
     case accessDenied
     case ambiguousUndo(String)
@@ -43,6 +46,7 @@ enum ContactsToolError: Error, CustomStringConvertible {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct FindContactTool: ReadTool {
     public let name = "findContact"
     public let description = "Searches the user's contacts by name and returns matching phone numbers and emails."
@@ -88,6 +92,7 @@ public struct FindContactTool: ReadTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 public struct CreateContactTool: ReversibleTool {
     public let name = "createContact"
     public let description = "Creates a new contact in the user's address book."

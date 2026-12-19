@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 
 /// A consequential call captured mid-generation, waiting for a decision.
+@available(macOS 26.0, iOS 26.1, *)
 struct StagedAction: Sendable {
     let toolName: String
     let preview: ActionPreview
@@ -13,6 +14,7 @@ struct StagedAction: Sendable {
 
 /// A reversible call, executed during generation instead of being staged.
 /// Carries its own undo so the engine can offer one without knowing the tool.
+@available(macOS 26.0, iOS 26.1, *)
 struct AutoAction: Sendable {
     let toolName: String
     let preview: ActionPreview
@@ -21,7 +23,9 @@ struct AutoAction: Sendable {
     let undo: @Sendable () async throws -> String
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 typealias StageCallback = @Sendable (StagedAction) async -> UUID
+@available(macOS 26.0, iOS 26.1, *)
 typealias AutoRunCallback = @Sendable (AutoAction) async throws -> String
 
 /// A gate reached by name and raw JSON instead of by its Swift argument type.
@@ -30,6 +34,7 @@ typealias AutoRunCallback = @Sendable (AutoAction) async throws -> String
 /// cannot: it returns a tool name and a JSON object. This is the narrow door
 /// that lets both backends run the same gate, so approval, undo, idempotency,
 /// and receipts stay in one implementation rather than two.
+@available(macOS 26.0, iOS 26.1, *)
 protocol JSONInvokable: Sendable {
     var toolName: String { get }
     var toolDescription: String { get }
@@ -41,6 +46,7 @@ protocol JSONInvokable: Sendable {
 /// FoundationModels' `GenerationSchema` is `Codable` and encodes to standard
 /// JSON Schema, so the schema a typed Swift tool already declares is the same
 /// document a remote model wants. No second schema language.
+@available(macOS 26.0, iOS 26.1, *)
 func jsonSchema(of schema: GenerationSchema) -> String {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
@@ -50,6 +56,7 @@ func jsonSchema(of schema: GenerationSchema) -> String {
     }
     return text
 }
+@available(macOS 26.0, iOS 26.1, *)
 typealias ReadRecordCallback = @Sendable (_ toolName: String, _ argumentsJSON: String,
                                           _ outcome: Receipt.Outcome, _ latencyMS: Int) async -> Void
 
@@ -57,6 +64,7 @@ typealias ReadRecordCallback = @Sendable (_ toolName: String, _ argumentsJSON: S
 /// nothing executes: the typed call is staged and the model is told so.
 /// Arguments survive as `GeneratedContent` (Sendable) and are re-materialized
 /// at execution time, which is the same round trip the framework itself uses.
+@available(macOS 26.0, iOS 26.1, *)
 final class ConsequentialGate<T: Tool>: FoundationModels.Tool {
     typealias Arguments = T.Arguments
     typealias Output = String
@@ -104,6 +112,7 @@ final class ConsequentialGate<T: Tool>: FoundationModels.Tool {
 /// Wraps a reversible tool: runs it during generation and hands the engine an
 /// undo. The model sees the tool's real output, so it can report what actually
 /// happened instead of announcing a pending approval that never comes.
+@available(macOS 26.0, iOS 26.1, *)
 final class ReversibleGate<T: ReversibleTool>: FoundationModels.Tool {
     typealias Arguments = T.Arguments
     typealias Output = String
@@ -139,6 +148,7 @@ final class ReversibleGate<T: ReversibleTool>: FoundationModels.Tool {
 
 /// Wraps a read tool: executes immediately, forwards the tool's own output
 /// to the model untouched, and leaves an autoRead receipt.
+@available(macOS 26.0, iOS 26.1, *)
 final class ReadGate<T: ReadTool>: FoundationModels.Tool {
     typealias Arguments = T.Arguments
     typealias Output = T.Output
@@ -170,15 +180,12 @@ final class ReadGate<T: ReadTool>: FoundationModels.Tool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 func summarize(_ output: some PromptRepresentable) -> String {
     output as? String ?? String(describing: output)
 }
 
-func latencyMS(since start: ContinuousClock.Instant) -> Int {
-    let elapsed = start.duration(to: .now).components
-    return Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
-}
-
+@available(macOS 26.0, iOS 26.1, *)
 extension ConsequentialTool {
     func gate(stage: @escaping StageCallback) -> any FoundationModels.Tool {
         ConsequentialGate(self, isReversible: isReversible,
@@ -186,18 +193,21 @@ extension ConsequentialTool {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ReversibleTool {
     func gate(run: @escaping AutoRunCallback) -> any FoundationModels.Tool {
         ReversibleGate(self, preview: { self.preview($0) }, run: run)
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ReadTool {
     func gate(record: @escaping ReadRecordCallback) -> any FoundationModels.Tool {
         ReadGate(self, record: record)
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension Tool {
     /// Deny by default: a tool that declared no classification is treated as
     /// consequential and irreversible, with a generic preview.
@@ -211,6 +221,7 @@ extension Tool {
 
 // MARK: - Reaching a gate by name and JSON
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ConsequentialGate: JSONInvokable {
     var toolName: String { name }
     var toolDescription: String { description }
@@ -221,6 +232,7 @@ extension ConsequentialGate: JSONInvokable {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ReversibleGate: JSONInvokable {
     var toolName: String { name }
     var toolDescription: String { description }
@@ -231,6 +243,7 @@ extension ReversibleGate: JSONInvokable {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ReadGate: JSONInvokable {
     var toolName: String { name }
     var toolDescription: String { description }
@@ -241,6 +254,7 @@ extension ReadGate: JSONInvokable {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension DynamicGate: JSONInvokable {
     var toolName: String { name }
     var toolDescription: String { description }

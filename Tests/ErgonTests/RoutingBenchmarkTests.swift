@@ -5,6 +5,7 @@ import Testing
 @testable import Ergon
 
 /// A non-nil backend enables the second local question in Router.classify.
+@available(macOS 26.0, iOS 26.1, *)
 private struct UnreachableBackend: ModelBackend {
     func respond(
         to intent: String, instructions: String, tools: [BackendTool],
@@ -16,6 +17,7 @@ private struct UnreachableBackend: ModelBackend {
 }
 
 // One-based pair IDs stay stable when replaying a subset of the suite.
+@available(macOS 26.0, iOS 26.1, *)
 private enum Sample: String, CaseIterable {
     case original, replay, fresh, additional, all
 
@@ -30,6 +32,7 @@ private enum Sample: String, CaseIterable {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 private struct RoutingMetrics {
     var skipped = 0
     var errors = 0
@@ -84,6 +87,7 @@ struct RoutingBenchmarkTests {
     private let pairs = RoutingScenario.all
     private let menu = ["calendar", "reminders", "maps", "weather", "contacts", "notes", "github"]
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func pairedLabelsMatchTheCatalog() throws {
         #expect(RoutingScenario.pairs.count == Sample.original.ids.count)
         #expect(RoutingScenario.replay.count == Sample.replay.ids.count)
@@ -107,6 +111,7 @@ struct RoutingBenchmarkTests {
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func domainAndScopeHaveIndependentDenominators() {
         var stats = RoutingMetrics()
         stats.skipped = 2
@@ -140,6 +145,7 @@ struct RoutingBenchmarkTests {
         #expect(combined.p95 == .milliseconds(100))
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @MainActor
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ERGON_ROUTING_BENCHMARK"] == "1"))
     func localRoutingBaseline() async throws {

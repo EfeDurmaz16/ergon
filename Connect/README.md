@@ -2,6 +2,17 @@
 
 Let an assistant ask a cooperating app to do something. The app owns the data, the operator grants access to named tools, and the app's user decides each proposed write. This experimental kit runs separately from the Swift package.
 
+## Verify one function
+
+With Node 22.23 or 24.19 and Codex CLI installed, run the following from `Connect`. Choose a new directory.
+
+```sh
+mkdir -p build
+node --experimental-strip-types src/cli.ts init ./build/words --verify
+```
+
+Codex discovers a local read and checks its integer result. No model turn or account is needed. [Create a Swift host, adapt a JavaScript function and measure calls](first-call.md). [Inspect source](inspect.md) without running the project or [return typed values](typed.md). The [ten application trials](examples/trials/results.md) cover both native components and command-line tools.
+
 ## Try the complete flow
 
 From this directory, use Node 22.23 or 24.19. There are no runtime dependencies. The demo creates temporary credentials and a loopback server, discovers Books, searches for Swift, denies one bookmark, approves a fresh request and revokes the assistant. It checks the resulting in-memory state. Decisions are scripted.

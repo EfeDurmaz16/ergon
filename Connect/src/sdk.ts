@@ -1,9 +1,11 @@
-type Kind = "string" | "boolean" | "number" | "integer"
+type Values = { string: string; boolean: boolean; number: number; integer: number }
+type Kind = keyof Values
 export type Arguments = Record<string, string | number | boolean>
 export type Tool = {
   name: string
   description: string
   effect: "read" | "approval"
+  outputType?: Kind
   inputSchema: {
     type: "object"
     properties: Record<string, { type: Kind }>
@@ -14,7 +16,7 @@ export type Tool = {
 export type App = { appId: string; tools: Tool[] }
 type Peer = { url: string; token: string }
 type Provider = Peer & App & {
-  run(name: string, args: Arguments): Promise<string>
+  run(name: string, args: Arguments): Promise<Values[Kind]>
   approve?(caller: string, name: string, args: Arguments): Promise<boolean>
 }
 
@@ -54,11 +56,38 @@ export function validateValue(value: unknown): string {
   return bounded(value, 4096)
 }
 
+export function parseKind(value: unknown): Kind {
+  check(value === "string" || value === "boolean" || value === "number" || value === "integer")
+  return value
+}
+
+// The v1 wire value stays a string, including for a native boolean or number.
+export function encodeOutput(value: unknown, type: Kind = "string"): string {
+  if (type === "string") return validateValue(value)
+  if (type === "boolean") check(typeof value === "boolean")
+  else if (type === "integer") check(Number.isSafeInteger(value))
+  else check(type === "number" && Number.isFinite(value))
+  return JSON.stringify(value)
+}
+
+export function decodeOutput<T extends Kind>(value: unknown, type: T): Values[T]
+export function decodeOutput(value: unknown, type: Kind): Values[Kind] {
+  const text = validateValue(value)
+  if (type === "string") return text
+  const parsed = type === "boolean" ? text === "true" : Number(text)
+  check(encodeOutput(parsed, type) === text)
+  return parsed
+}
+
 export function parseTools(value: unknown): Tool[] {
   check(Array.isArray(value) && value.length > 0 && value.length <= 16)
   const names = new Set<string>()
   return Array.from(value, raw => {
-    const tool = record(raw, ["name", "description", "effect", "inputSchema"])
+    const tool = record(raw)
+    const keysToCheck = ["name", "description", "effect", "inputSchema"]
+    const outputType = Object.prototype.hasOwnProperty.call(tool, "outputType") ? parseKind(tool.outputType) : undefined
+    if (outputType) keysToCheck.push("outputType")
+    record(tool, keysToCheck)
     const name = identifier(tool.name)
     check(!names.has(name))
     names.add(name)
@@ -75,11 +104,9 @@ export function parseTools(value: unknown): Tool[] {
     record(fields, keys)
     const properties: Tool["inputSchema"]["properties"] = {}
     for (const key of keys) {
-      const type = record(fields[key], ["type"]).type
-      check(type === "string" || type === "boolean" || type === "number" || type === "integer")
-      properties[key] = { type }
+      properties[key] = { type: parseKind(record(fields[key], ["type"]).type) }
     }
-    return { name, description, effect,
+    return { name, description, effect, ...(outputType && { outputType }),
       inputSchema: { type: "object", properties, required: keys, additionalProperties: false } }
   })
 }
@@ -143,7 +170,8 @@ function connection({ url, token }: Peer) {
     try {
       const options = {
         method: "POST", redirect: "error", credentials: "omit", signal: controller.signal,
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token,
+          ...(path === "apps" && { "X-Ergon-Typed-Outputs": "1" }) },
         body: JSON.stringify(payload),
       } as const
       const response = await fetch(url + "/v1/" + path, options)
@@ -191,12 +219,21 @@ export class ErgonClient {
     return (await this.connectedApps()).flatMap(app => app.tools.map(tool => ({ ...tool, appId: app.appId })))
   }
 
-  async call(qualified: string, args: Arguments, readOnly?: true): Promise<string> {
+  async callTyped<T extends Kind>(qualified: string, args: Arguments, outputType: T, readOnly?: true): Promise<Values[T]> {
+    parseKind(outputType)
+    const tool = (await this.listTools()).find(t => t.appId + "." + t.name === qualified)
+    check(tool && (tool.outputType ?? "string") === outputType && (!readOnly || tool.effect === "read"))
+    const text = await this.call(qualified, validateArgs(tool, args), readOnly, outputType)
+    return decodeOutput(text, outputType)
+  }
+
+  async call(qualified: string, args: Arguments, readOnly?: true, outputType?: Kind): Promise<string> {
     check(typeof qualified === "string" && (readOnly === undefined || readOnly === true))
     const [appId, name, ...extra] = qualified.split(".")
     check(extra.length === 0)
     return validateValue(await this.#post("call", {
       appId: identifier(appId), name: identifier(name), arguments: argumentsFor(args), readOnly,
+      outputType: outputType === undefined ? undefined : parseKind(outputType),
     }, "value"))
   }
 }
@@ -264,7 +301,7 @@ export class ErgonProvider {
     // The user may have left the prompt open past expiry or revocation.
     if (tool.effect === "approval") check(await this.#post("claim", claim, "ok") === true)
     try {
-      return { ok: true, value: validateValue(await this.#run(tool.name, args)) }
+      return { ok: true, value: encodeOutput(await this.#run(tool.name, args), tool.outputType) }
     } catch {
       return { ok: false, error: "failed" }
     }

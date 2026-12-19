@@ -1,6 +1,7 @@
 import Foundation
 import FoundationModels
 
+@available(macOS 26.0, iOS 26.1, *)
 extension Ergon {
     /// Ask the local model which one to five allowed tools suit this request.
     /// Does not run any tool. Review the names before passing them to localWorkflow.

@@ -6,6 +6,7 @@ import Testing
 /// tests pin the two things that go silently wrong: a request built with the
 /// wrong values, and a response big enough to eat the whole context window.
 @Suite struct RemoteTests {
+    @available(macOS 26.0, iOS 26.1, *)
     private func service(auth: ServiceAuthentication = .none) -> ServiceDescriptor {
         ServiceDescriptor(
             name: "probe",
@@ -35,12 +36,14 @@ import Testing
             ])
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func executor(_ descriptor: ServiceDescriptor,
                           credentials: any CredentialStore = InMemoryCredentials([:])) -> HTTPExecutor {
         HTTPExecutor(service: descriptor, operation: descriptor.operations[0],
                      credentials: credentials, transport: URLSessionTransport)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func argumentsLandInTheRightPartOfTheRequest() async throws {
         let request = try await executor(service()).buildRequest(ToolArguments(jsonString: #"""
             {"owner": "efe", "query": "engine", "limit": 3}
@@ -53,6 +56,7 @@ import Testing
 
     /// An integer argument is a JSON number, and half of the APIs in the world
     /// reject "3.0" where they accept "3".
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func integersGoOnTheWireWithoutADecimalPoint() async throws {
         let request = try await executor(service()).buildRequest(
             ToolArguments(jsonString: #"{"owner": "efe", "query": "x", "limit": 10}"#))
@@ -60,6 +64,7 @@ import Testing
     }
 
     /// A path parameter carrying a slash would address a different endpoint.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aPathArgumentCannotEscapeItsSegment() async throws {
         let request = try await executor(service()).buildRequest(
             ToolArguments(jsonString: #"{"owner": "efe/../admin", "query": "x"}"#))
@@ -69,12 +74,14 @@ import Testing
     }
 
     /// Omitted optional arguments must vanish, not appear as empty or null.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func omittedOptionalsDoNotReachTheWire() async throws {
         let request = try await executor(service()).buildRequest(
             ToolArguments(jsonString: #"{"owner": "efe", "query": "x"}"#))
         #expect(request.url?.absoluteString.contains("limit") == false)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func credentialsBecomeAHeaderAndNothingElse() async throws {
         let descriptor = service(auth: .bearer(credential: "probe-token"))
         let request = try await executor(descriptor,
@@ -87,6 +94,7 @@ import Testing
         #expect(request.url?.absoluteString.contains("s3cret") == false)
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func anUnconnectedServiceFailsBeforeSendingAnything() async {
         let descriptor = service(auth: .bearer(credential: "probe-token"))
         await #expect(throws: ErgonError.self) {
@@ -95,6 +103,7 @@ import Testing
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func theResponseIsProjectedDownToWhatWasAskedFor() {
         let json = try! #require(JSONValue(jsonString: #"""
             {"items": [
@@ -114,6 +123,7 @@ import Testing
         #expect(!summary.contains("long body"), "unasked-for fields must not reach the model")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aMissingPathYieldsNothingRatherThanCrashing() {
         let run = executor(service())
         let json = try! #require(JSONValue(jsonString: #"{"items": [{"title": "Only"}]}"#))
@@ -126,6 +136,7 @@ import Testing
     /// real GitHub search returns a repository whose description alone is
     /// 190,000 characters, twelve times the context window, and the generation
     /// dies before it can answer.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func oneEnormousFieldCannotEatTheContextWindow() {
         let huge = String(repeating: "x", count: 200_000)
         let json = try! #require(JSONValue(jsonString: JSONValue.object([
@@ -143,6 +154,7 @@ import Testing
     /// Most list endpoints answer with a bare array. Without a way to say so,
     /// a descriptor has to address items by index and can only ever describe
     /// the first one, which reads to the user as "there is only one".
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aRootLevelArrayCanBeProjectedAsTheItemList() {
         let descriptor = ServiceDescriptor(
             name: "probe",
@@ -159,6 +171,7 @@ import Testing
         #expect(run.project(json) == "1. Title: One\n2. Title: Two")
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func anEmptyResultReadsAsEmptyRatherThanAsAnError() {
         let json = try! #require(JSONValue(jsonString: #"{"items": []}"#))
         #expect(executor(service()).project(json) == "No results.")
@@ -167,6 +180,7 @@ import Testing
     /// A descriptor produces tools the engine gates like any other, and a
     /// remote tool is never reversible because no descriptor declares an
     /// inverse operation.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func aDescriptorProducesGatedTools() {
         let tools = service().tools()
         #expect(tools.count == 1)

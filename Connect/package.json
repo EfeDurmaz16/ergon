@@ -4,7 +4,7 @@
   "type": "module",
   "engines": { "node": ">=22.18" },
   "scripts": {
-    "test": "node --experimental-strip-types --test tests/*.test.ts examples/web/*.test.ts examples/adoption/*.test.ts examples/chatgpt/*.test.ts examples/self-host/*.test.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts examples/web/*.test.ts examples/trials/*.test.ts examples/adoption/*.test.ts examples/chatgpt/*.test.ts examples/self-host/*.test.ts",
     "test:kit": "node --experimental-strip-types --test portal/*.test.ts examples/clients/*.test.ts",
     "playground": "bun run package:check && node --experimental-strip-types portal/server.ts",
     "verify": "bun run check && bun run test && bun run package:check && bun run test:kit",

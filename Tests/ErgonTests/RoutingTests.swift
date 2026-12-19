@@ -1,7 +1,28 @@
 import Foundation
 import Testing
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 @testable import Ergon
 @testable import ErgonTools
+
+/// `Ergon.availability` can say ready while the system's model service fails every request.
+/// Then these tests say nothing about routing, so they are skipped with that reason.
+func modelServiceAnswers() async -> Bool {
+    #if canImport(FoundationModels)
+    if #available(macOS 26.0, iOS 26.1, *) {
+        guard case .available = SystemLanguageModel.default.availability else { return false }
+        do {
+            _ = try await LanguageModelSession().respond(to: "Reply with the word ok.")
+            return true
+        } catch {
+            print("RoutingTests skipped: the on-device model service failed: \(error)")
+            return false
+        }
+    }
+    #endif
+    return false
+}
 
 /// Routing is prompt-shaped, so it only holds if something exercises the real
 /// classifier over the real toolset menu. This caught two defects a unit test
@@ -9,7 +30,10 @@ import Testing
 /// contacts domain, and the classifier session accumulating transcript until
 /// every route died on a context overflow.
 @MainActor
-@Suite struct RoutingTests {
+@Suite(.enabled("needs the on-device model service to answer; it can be ready and still fail, as with SensitiveContentAnalysisML error 15") {
+    await modelServiceAnswers()
+})
+struct RoutingTests {
     /// Only assert domains that exist on the platform under test: alarms and
     /// device are iOS-only, so on macOS they are not in the menu at all and
     /// their intents have nowhere correct to go.
@@ -36,6 +60,7 @@ import Testing
         ("read my notes", "notes"),
     ]
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func intentsReachTheDomainThatOwnsThem() async throws {
         guard case .ready = Ergon.availability else { return }
         let toolsets = ErgonToolkit.allToolsets()
@@ -53,6 +78,7 @@ import Testing
     /// Single-step intents must stay on device. Sending them to a paid remote
     /// model would be slower, cost the user money, and leak intent metadata for
     /// something the phone can answer offline.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func ordinaryIntentsStayOnDeviceEvenWithAModelConnected() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: StubBackend())
@@ -71,6 +97,7 @@ import Testing
 
     /// A request whose steps span domains cannot be served by one domain's
     /// tools, which is the whole reason the capable tier exists.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func intentsThatSpanDomainsReachTheCapableTier() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: StubBackend())
@@ -84,6 +111,7 @@ import Testing
 
     /// Without a connected model there is no tier to escalate to. Failing an
     /// intent because a key is missing would be worse than answering it badly.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func withoutAConnectedModelEverythingStaysOnDevice() async throws {
         guard case .ready = Ergon.availability else { return }
         let router = try makeRouter(backend: nil)
@@ -95,6 +123,7 @@ import Testing
         }
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     private func makeRouter(backend: (any ModelBackend)?) throws -> Router {
         try Router(toolsets: ErgonToolkit.allToolsets(),
                    receiptsDirectory: FileManager.default.temporaryDirectory
@@ -110,6 +139,7 @@ import Testing
     /// The classifier used to keep one session forever, so its transcript grew
     /// with every request and crossed the 4096-token window after roughly a
     /// dozen intents, killing routing for the rest of the app's life.
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func classifyingManyIntentsDoesNotExhaustTheContextWindow() async throws {
         guard case .ready = Ergon.availability else { return }
         let directory = FileManager.default.temporaryDirectory

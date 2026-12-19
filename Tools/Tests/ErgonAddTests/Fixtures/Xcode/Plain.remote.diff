@@ -1,0 +1,38 @@
+--- a/Plain.xcodeproj/project.pbxproj
++++ b/Plain.xcodeproj/project.pbxproj
+@@ -102,7 +102,7 @@
+ 			mainGroup = AFCA76DD7C4653903B8101C0;
+ 			minimizedProjectReferenceProxies = 1;
+ 			packageReferences = (
+-				4F781738F4531E3028808A5E /* XCLocalSwiftPackageReference "../ergon" */,
++				1DED4F8604729C4541943A4E /* XCRemoteSwiftPackageReference "ergon" */,
+ 			);
+ 			preferredProjectObjectVersion = 77;
+ 			productRefGroup = C35D05B9FC67101C9732CE2A /* Products */;
+@@ -197,16 +197,21 @@
+ 		};
+ /* End XCConfigurationList section */
+ 
+-/* Begin XCLocalSwiftPackageReference section */
+-		4F781738F4531E3028808A5E /* XCLocalSwiftPackageReference "../ergon" */ = {
+-			isa = XCLocalSwiftPackageReference;
+-			relativePath = ../ergon;
++/* Begin XCRemoteSwiftPackageReference section */
++		1DED4F8604729C4541943A4E /* XCRemoteSwiftPackageReference "ergon" */ = {
++			isa = XCRemoteSwiftPackageReference;
++			repositoryURL = "https://github.com/EfeDurmaz16/ergon.git";
++			requirement = {
++				branch = main;
++				kind = branch;
++			};
+ 		};
+-/* End XCLocalSwiftPackageReference section */
++/* End XCRemoteSwiftPackageReference section */
+ 
+ /* Begin XCSwiftPackageProductDependency section */
+ 		840CC0E7DB8D14ADEFDFC6AE /* ErgonMCP */ = {
+ 			isa = XCSwiftPackageProductDependency;
++			package = 1DED4F8604729C4541943A4E /* XCRemoteSwiftPackageReference "ergon" */;
+ 			productName = ErgonMCP;
+ 		};
+ /* End XCSwiftPackageProductDependency section */

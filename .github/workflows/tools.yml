@@ -1,0 +1,85 @@
+name: Tools
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tools-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ergon-cli:
+    runs-on: macos-26
+    timeout-minutes: 30
+    # Nothing a job runs may write the runner user's own Ergon folders: apps and `ergon` started
+    # by tests and fixture steps inherit these. The last step fails if anything got there anyway.
+    env:
+      ERGON_CATALOG_REGISTER: "0"
+      # Waits for a started process are four times as long as on a developer's Mac. The runner
+      # has three cores and runs every suite at once.
+      ERGON_TIMEOUT_SCALE: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner context is not available in job env, so the folders are set here.
+      - name: Point the Ergon folders at the runner's temporary folder
+        run: |
+          echo "ERGON_CATALOG_DIR=$RUNNER_TEMP/ergon-catalog" >> "$GITHUB_ENV"
+          echo "ERGON_RECEIPTS_DIR=$RUNNER_TEMP/ergon-receipts" >> "$GITHUB_ENV"
+      - name: Record the real Ergon folders
+        run: ./scripts/check-real-folders.sh record "$RUNNER_TEMP/ergon-real-folders.txt"
+      - name: Show Apple toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - run: swift build --package-path Tools
+      # The root ErgonClient tests drive the ergon just built. Required, so they fail rather than skip.
+      - name: ErgonClient against the built ergon
+        run: |
+          ERGON_BIN="$(swift build --package-path Tools --show-bin-path)/ergon" \
+            ERGON_REQUIRE_CLIENT_TESTS=1 swift test --filter ErgonClientTests
+      # The Codex tests use a fake codex written in Python, never the real CLI.
+      # ERGON_REQUIRE_CLIENT_TESTS makes the reference client test fail instead of skip.
+      # The watchdog samples every test process and stops the run when it prints nothing for four
+      # minutes, so a hang shows where each thread waits instead of ending at the job's time limit.
+      - run: ERGON_REQUIRE_CLIENT_TESTS=1 ./scripts/ci-watchdog.sh --quiet-seconds 240 -- swift test --package-path Tools
+      # Builds the Xcode fixture projects after `ergon add` with xcodebuild and the real ErgonMCP.
+      - name: Build Xcode fixtures with ErgonMCP
+        run: ERGON_XCODEBUILD_TESTS=1 swift test --package-path Tools --filter XcodeBuildTests
+      # Builds a fixture app with every kind of live receiver and runs its self-test: each generated
+      # tool is called, approved, and refused when the app changed while the approval was open.
+      - name: Build the live receiver fixture and run its self-test
+        run: ERGON_LIVE_BUILD_TESTS=1 swift test --package-path Tools --filter LiveFixtureBuildTests
+      # Four small apps, each one way a real Mac app keeps its state, each with a hand-written facade.
+      # Every app is launched with nothing on screen and its tools are called through `<App> mcp`,
+      # so the answers come from the running app.
+      - name: Build the facade shape fixtures and call them in the running app
+        run: ERGON_SHAPE_TESTS=1 swift test --package-path Tools --filter ShapeFixtureTests
+      - name: Install with the documented script
+        run: |
+          ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"
+          "$RUNNER_TEMP/ergon/bin/ergon" --version
+          "$RUNNER_TEMP/ergon/bin/ergon" scan Examples/Timesheet
+      # A Release build of the Sandboxed fixture, signed ad hoc with hardened runtime and the App
+      # Sandbox: the container socket path is longer than sun_path, `mcp` still serves a read,
+      # receipts land in the container, and `ergon catalog register` and `ergon verify` work.
+      # The app is never opened here (`--gui` does that locally) and no write is called.
+      - name: Signed sandboxed app end to end
+        run: ./scripts/sandbox-check.sh "$(swift build --package-path Tools --show-bin-path)/ergon"
+      # The lowest deployment target ErgonMCP supports, as a SwiftPM package and as an Xcode
+      # project, in Swift 5 and in Swift 6 with complete concurrency checking: ergon add, a build
+      # with no warning in the generated files, and ergon verify --direct and --writes.
+      - name: Lowest deployment target, Swift 5 and Swift 6
+        run: |
+          ergon="$(swift build --package-path Tools --show-bin-path)/ergon"
+          for shape in package project; do
+            for mode in 5 6; do ./scripts/deployment-check.sh "$ergon" "$shape" 13.0 "$mode"; done
+          done
+      - name: Real Ergon folders untouched
+        run: ./scripts/check-real-folders.sh check "$RUNNER_TEMP/ergon-real-folders.txt"

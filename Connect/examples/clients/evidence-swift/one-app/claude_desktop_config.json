@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "notes-demo": {
+      "command": "$APPS/apps/Notes Demo.app/Contents/MacOS/NotesDemo",
+      "args": [
+        "mcp"
+      ]
+    }
+  }
+}

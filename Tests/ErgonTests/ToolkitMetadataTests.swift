@@ -3,6 +3,7 @@ import ErgonTools
 import Testing
 
 struct ToolkitMetadataTests {
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func discoveryDescribesPotentialAccessWithoutClaimingAuthorization() throws {
         let catalog = try ErgonToolkit.capabilityCatalog()
         let entries = catalog.capabilities
@@ -32,6 +33,7 @@ struct ToolkitMetadataTests {
         #endif
     }
 
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func locationFallbacksAreVisibleButGeocodingOnlyNeedsNetwork() throws {
         let catalog = try ErgonToolkit.capabilityCatalog()
         for name in ["getWeather", "currentLocation", "searchPlaces", "travelETA"] {

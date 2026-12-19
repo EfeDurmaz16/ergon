@@ -1,0 +1,106 @@
+<section class="hero">
+<h1>Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.</h1>
+<p class="cta"><a class="button" href="quickstart.html">Start the quickstart</a></p>
+<p class="note">Install the CLI, then run <code>ergon init</code> in your project folder. Expect about 3 minutes, most of it the first build of the CLI. Ergon is an early alpha: no release is tagged yet, and APIs, generated code and the <code>ergon.json</code> format can change.</p>
+<div class="demo" tabindex="0" role="group" aria-label="Terminal demo, scrolls sideways on a small screen">
+<img src="images/init-demo.svg" width="825" height="739" alt="A terminal: in an empty folder, ergon init --example writes a small app named Pantry, scans it, adds one read, builds, calls it and ends with 1/1 verified.">
+</div>
+<p class="note">A real run, recorded by <code>scripts/render-terminal-demo.sh</code>. It verifies directly and skips the catalog, so it needs no AI client installed.</p>
+</section>
+
+<section class="paths" aria-labelledby="paths">
+<h2 id="paths">Start where you are</h2>
+<ul class="paths-list">
+<li>
+<h3><a href="quickstart.html">You build a Mac app</a></h3>
+<p>Give an AI client a few chosen actions of your app, typed and checked, without writing an MCP server by hand. You pick each action, say whether it reads or writes, and give an example result. Ergon never guesses those for you.</p>
+<p class="more">Then: <a href="live-writes.html">live writes</a>, <a href="connect.html">connect a client</a>, <a href="cli.html">CLI reference</a>.</p>
+</li>
+<li>
+<h3><a href="clients.html">You build an AI client or agent</a></h3>
+<p>The user adds one MCP entry, <code>ergon catalog mcp</code>. You write one integration, and it covers every app the user allows. The contract, error codes, a Python client and a Swift client.</p>
+<p class="more">Then: <a href="mcp.html#what-a-client-can-rely-on">what a client can rely on</a>, <a href="local-catalog.html">the local catalog</a>.</p>
+</li>
+<li>
+<h3><a href="end-users.html">You use an app built with Ergon</a></h3>
+<p>What an AI app can do in your app, what you see, and what you control. An action that changes your data asks you first, in your app, every time.</p>
+<p class="more">Then: <a href="security.html">what Ergon protects, and what it does not</a>.</p>
+</li>
+</ul>
+</section>
+
+<section class="chooser" aria-labelledby="which-path">
+<h2 id="which-path">Which path is mine?</h2>
+<p>For a Mac app developer. Open the line that describes your app.</p>
+<details name="path">
+<summary>My app is a Swift package (<code>Package.swift</code>)</summary>
+<p>Follow the <a href="quickstart.html">quickstart</a> as written: <code>ergon init</code> runs every step. <code>ergon add</code> adds the dependency to <code>Package.swift</code>, writes two generated files and one line in your <code>App</code>, and <code>ergon remove</code> takes all of it out again.</p>
+<p class="more">A full app to read: <a href="notebook.html">Notebook</a>.</p>
+</details>
+<details name="path">
+<summary>My app is an Xcode project (<code>.xcodeproj</code>)</summary>
+<p>The same commands, <code>ergon init</code> included. <code>ergon add</code> edits <code>project.pbxproj</code> only: it adds the package, links <code>ErgonMCP</code> to the app target and puts the generated files in its Sources phase. Schemes and user data are left alone. Signing, embedded frameworks and the App Sandbox each need one more step.</p>
+<p class="more">Read <a href="quickstart.html#an-xcode-app">An Xcode app</a> in the quickstart, which runs on an unmodified clone of Maccy.</p>
+</details>
+<details name="path">
+<summary>My app already has App Intents</summary>
+<p><code>ergon scan</code> lists your <code>AppIntent</code> types next to your functions, and <code>ergon add</code> turns one into a tool with the same flow. The intent keeps working in Shortcuts and Siri as before.</p>
+<p class="more">To bind an intent in Swift yourself: <a href="intent-adapter.html">use an App Intent</a>.</p>
+</details>
+<details name="path">
+<summary>What the AI should read lives in my running app</summary>
+<p>A shared store, a singleton, the app delegate, the front document: a second process has none of it. Mark the tool <code>--needs-app</code> so it answers from the open app and fails with <code>app_not_running</code> while the app is closed, then check it with <code>ergon verify --live</code>.</p>
+<p class="more">Read <a href="quickstart.html#when-a-tool-reads-what-the-open-app-holds">when a tool reads what the open app holds</a>, then <a href="existing-app.html">an app you already ship</a>.</p>
+</details>
+<details name="path">
+<summary>I have plain Swift functions and no App Intents</summary>
+<p>That is the main path. A function, method or computed property whose inputs and result map to JSON can be a tool. Put a <a href="action-marker.html">one-line comment</a> above each one you choose, or pick them by name with <code>ergon add</code>. If an action works on the open window or document, read <a href="live-writes.html">live writes</a>.</p>
+<p class="more">A document app to read: <a href="sheaf.html">Sheaf</a>. Without the CLI: <a href="swift-actions.html">register functions by hand</a>.</p>
+</details>
+</section>
+
+<section aria-labelledby="one-command">
+<h2 id="one-command">In one command</h2>
+<p>From the package root of a SwiftPM or Xcode Mac app that has no Ergon code, run <code>ergon init</code>. It scans, lets you pick, builds, verifies and registers, then prints the <code>ergon connect &lt;client&gt;</code> line. A real run on the Timesheet example, with <code>--yes</code> to take the first safe candidate, output shortened:</p>
+<p>You write no Swift for this, and the run took 31 s on our Mac. <code>ergon verify</code> starts an isolated <code>codex app-server</code> and calls the tool through it without a model turn, so it needs no API key and does not change your own Codex config. Each step is also a command of its own: see <a href="quickstart.html#what-init-does-by-hand">what init does, by hand</a>.</p>
+</section>
+
+<section aria-labelledby="reads-and-writes">
+<h2 id="reads-and-writes">Reads and writes</h2>
+<ul class="facts">
+<li><strong>Reads run without asking.</strong> <code>ergon verify</code> and <code>ergon call</code> check them against your recorded example.</li>
+<li><strong>Writes run only in the open app, after the user approves them.</strong> The app shows a sheet with the tool name and arguments, and Deny is the default button. An approved write runs once. The same call with the same arguments within 10 minutes is refused as a duplicate.</li>
+<li><strong>Undo is your app's own.</strong> If the function you expose registers its change with the app's undo manager, Edit &gt; Undo reverses it like any other edit.</li>
+<li><strong>Limits are checked before your code runs.</strong> A limit such as <code>--limit hourlyRate=1...1000</code> is put in the tool's input schema, so the client sees it too.</li>
+</ul>
+<p><a href="security.html">What Ergon protects, and what it does not</a></p>
+</section>
+
+<section aria-labelledby="the-pane">
+<h2 id="the-pane">The person using the app stays in charge</h2>
+<div class="pane">
+<div class="pane-text">
+<p><code>ErgonAccessView</code> is a SwiftUI settings pane for the person who uses your app. It lists the AI apps on the Mac and whether your app is added to each, every action you exposed and whether it only reads or changes data, and the recent activity.</p>
+<p>One switch turns all access off, another turns one action off. Every Ergon server for the app reads them on each request, so a change applies to the next call, also for a client that is already connected.</p>
+<p class="more"><a href="access-pane.html">Add the pane to your app</a>, or read <a href="end-users.html">what the person using the app is told</a>.</p>
+</div>
+<figure>
+<img src="images/access-pane.png" width="1040" height="2200" alt="The AI access pane of the Timesheet example: one switch for all access, four AI apps with Add, Remove or Copy Setup, two actions with a switch each, what the shared catalog serves, three recent calls, and the calls grouped by AI app.">
+</figure>
+</div>
+</section>
+
+<section aria-labelledby="not">
+<h2 id="not">What it is not</h2>
+<ul class="facts">
+<li><strong>Not a way to control apps you do not build.</strong> Only actions the app's developer selects are exposed.</li>
+<li><strong>Not a hosted service.</strong> There is no account, server or network part: the client starts your app binary over stdio.</li>
+<li><strong>Not a replacement for your own review.</strong> The developer decides what is a read. A function marked <code>--read</code> that changes data will run without approval.</li>
+<li><strong>Not released.</strong> Nothing is published to a package index, and no Homebrew tap serves the formula yet.</li>
+</ul>
+</section>
+
+<section class="sitemap" aria-labelledby="all-pages">
+<h2 id="all-pages">All pages</h2>
+<!-- sitemap -->
+</section>

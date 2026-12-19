@@ -1,0 +1,1 @@
+{"tool":"encodeComponent","input":{"text":"foo%20bar + baz"},"expected":"foo%20bar%20%2B%20baz"}

@@ -1,11 +1,11 @@
 import Foundation
-import CryptoKit
 import FoundationModels
 import Observation
 
 /// The runtime. Owns one model session, the approval gates around your tools,
 /// and the receipt log. Natural language goes in through `run(_:)`; nothing
 /// consequential comes out the other side without an approval.
+@available(macOS 26.0, iOS 26.1, *)
 @MainActor
 @Observable
 public final class Ergon {
@@ -26,12 +26,7 @@ public final class Ergon {
         case unavailable(UnavailableReason)
     }
 
-    public enum UnavailableReason: Sendable, Equatable {
-        case deviceNotEligible
-        case appleIntelligenceNotEnabled
-        case modelNotReady
-        case unknown
-    }
+    public typealias UnavailableReason = ErgonUnavailableReason
 
     /// Staged calls waiting for a decision. Observable: drive your own UI
     /// from this, or attach the built-in sheet with `.approvalSheet(_:)`.
@@ -54,6 +49,8 @@ public final class Ergon {
     /// told happened; `undo` puts it back.
     public struct UndoableAction: Identifiable, Sendable {
         public let id: UUID
+        /// The receipt of the action this takes back. The undo's own receipt names it in `undoOf`.
+        public let receiptID: UUID
         public let toolName: String
         public let preview: ActionPreview
         let undo: @Sendable () async throws -> String
@@ -69,6 +66,10 @@ public final class Ergon {
     @ObservationIgnored private var continuation: AsyncThrowingStream<Event, Error>.Continuation?
     @ObservationIgnored var currentIntent = ""
     @ObservationIgnored private var runGeneration = 0
+    /// The clock for the duplicate window. Internal so tests can move it.
+    @ObservationIgnored var now: @Sendable () -> Date = { Date() }
+    /// A success older than this is not a duplicate any more: the same window the MCP path uses.
+    private var duplicatesSince: Date { now().addingTimeInterval(-DynamicTool.DuplicatePolicy.defaultWindow) }
     /// The wrapped tools actually handed to the model session. Internal so
     /// tests can drive a gate exactly the way the model would.
     @ObservationIgnored private(set) var gatedTools: [any FoundationModels.Tool] = []
@@ -213,7 +214,7 @@ public final class Ergon {
         }
     }
 
-    /// Execute a staged call. Exactly-once: a key that already succeeded
+    /// Execute a staged call. A key that succeeded in the last 10 minutes
     /// returns the original receipt without executing; a key whose previous
     /// execution was interrupted throws instead of re-executing (fail closed).
     /// Tool failures do not throw; they return a receipt with a `failure`
@@ -241,7 +242,8 @@ public final class Ergon {
             reservation = try await store.reserve(intent: approval.intent,
                                                   toolName: approval.toolName,
                                                   argumentsJSON: approval.argumentsJSON,
-                                                  idempotencyKey: approval.idempotencyKey)
+                                                  idempotencyKey: approval.idempotencyKey,
+                                                  successSince: duplicatesSince)
         } catch let error as ErgonError {
             // The refusal itself is part of the audit trail.
             _ = try? await store.append(intent: approval.intent, toolName: approval.toolName,
@@ -309,7 +311,7 @@ public final class Ergon {
         return try await store.append(intent: action.intent, toolName: action.toolName,
                                       argumentsJSON: action.argumentsJSON,
                                       idempotencyKey: nil, decision: .undone,
-                                      outcome: outcome, latencyMS: latencyMS(since: start))
+                                      outcome: outcome, latencyMS: latencyMS(since: start), undoOf: action.receiptID)
     }
 
     /// This engine's tools as a model backend sees them. The same gates the
@@ -418,7 +420,8 @@ public final class Ergon {
                                       argumentsJSON: action.argumentsJSON)
         let reservation = try await store.reserve(intent: currentIntent, toolName: action.toolName,
                                                  argumentsJSON: action.argumentsJSON,
-                                                 idempotencyKey: key, decision: .autoRun)
+                                                 idempotencyKey: key, decision: .autoRun,
+                                                 successSince: duplicatesSince)
         if case .alreadySucceeded(let prior) = reservation {
             if case .success(let summary) = prior.outcome { return summary }
             return "Already done."
@@ -442,7 +445,7 @@ public final class Ergon {
             if case .failure(let reason) = outcome { return reason }
             return "Could not do that."
         }
-        undoable.append(UndoableAction(id: UUID(), toolName: action.toolName,
+        undoable.append(UndoableAction(id: UUID(), receiptID: receipt.id, toolName: action.toolName,
                                        preview: action.preview, undo: action.undo,
                                        intent: currentIntent, argumentsJSON: action.argumentsJSON))
         return summary
@@ -493,28 +496,10 @@ public final class Ergon {
         }
     }
 
-    /// Keys are exact, not semantic: same intent string, same tool, same
-    /// canonical arguments. Arguments are re-serialized with sorted keys so
-    /// a tool whose JSON key order varies between processes cannot dodge
-    /// idempotency; fields are length-prefixed so no crafted delimiter can
-    /// make two different calls collide.
+    /// Keys are exact, not semantic. See ``IdempotencyKey``, which the
+    /// model-free runtime shares so both paths derive the same key.
     nonisolated static func idempotencyKey(intent: String, toolName: String, argumentsJSON: String) -> String {
-        var material = Data()
-        for field in [intent, toolName, canonicalJSON(argumentsJSON)] {
-            let bytes = Data(field.utf8)
-            material.append(Data("\(bytes.count):".utf8))
-            material.append(bytes)
-        }
-        return SHA256.hash(data: material).map { String(format: "%02x", $0) }.joined()
-    }
-
-    nonisolated static func canonicalJSON(_ raw: String) -> String {
-        guard let object = try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]),
-              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .fragmentsAllowed]),
-              let string = String(data: data, encoding: .utf8) else {
-            return raw
-        }
-        return string
+        IdempotencyKey.derive(intent: intent, toolName: toolName, argumentsJSON: argumentsJSON)
     }
 
     private nonisolated static func composed(_ instructions: String?) -> String {
@@ -527,6 +512,7 @@ public final class Ergon {
     }
 }
 
+@available(macOS 26.0, iOS 26.1, *)
 extension ErgonError {
     init(_ error: LanguageModelSession.GenerationError) {
         self = switch error {

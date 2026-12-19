@@ -5,6 +5,7 @@ import FoundationModels
 @testable import ErgonTools
 
 @Suite struct TempSchemaProbe {
+    @available(macOS 26.0, iOS 26.1, *)
     @Test func encodeSchemas() throws {
         let dynamic = try generationSchema(for: .object(name: "probe", properties: [
             SchemaProperty(name: "query", description: "what to find", schema: .string(oneOf: [])),
