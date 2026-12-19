@@ -29,6 +29,8 @@ public final class ActionRuntime {
         public let approval: DynamicTool.ApprovalPolicy
         /// When a write with the same arguments counts as a repeat.
         public let duplicates: DynamicTool.DuplicatePolicy
+        /// See ``DynamicTool/runningAppOnly()``.
+        public let needsRunningApp: Bool
     }
 
     /// Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
@@ -75,6 +77,10 @@ public final class ActionRuntime {
         let call: DynamicTool.Call
         /// Successes at or after this time make the same key a duplicate.
         let successSince: Date
+        /// The client and turn of the request that staged the write. Its receipts carry these,
+        /// whichever request later approves or denies it.
+        let client: String?
+        let correlation: String?
     }
     private let now: @Sendable () -> Date
 
@@ -89,7 +95,7 @@ public final class ActionRuntime {
             return Action(
                 name: tool.name, description: tool.description, inputSchema: tool.schema.jsonSchema,
                 outputSchema: tool.outputSchema, effect: tool.effect, approval: tool.approval,
-                duplicates: tool.duplicates)
+                duplicates: tool.duplicates, needsRunningApp: tool.needsRunningApp)
         }
     }
 
@@ -186,7 +192,8 @@ public final class ActionRuntime {
             argumentsJSON: json,
             idempotencyKey: IdempotencyKey.derive(
                 intent: "", toolName: name, argumentsJSON: json, scope: scope, secret: try await secret()))
-        staged[approval.id] = Staged(call: call, successSince: successSince)
+        staged[approval.id] = Staged(
+            call: call, successSince: successSince, client: ReceiptClient.name, correlation: ReceiptCorrelation.id)
         pendingApprovals.append(approval)
 
         let prior: Receipt?
@@ -223,7 +230,7 @@ public final class ActionRuntime {
     ///
     /// A ``ToolRefusal`` the tool threw while running is receipted as a failure and then
     /// rethrown, so the caller can report its code and sentence.
-    public func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
+    package func approveReturningOutput(_ id: UUID) async throws -> (receipt: Receipt, output: String?) {
         let result = try await run(id)
         if let refusal = result.refusal { throw refusal }
         return (result.receipt, result.output)
@@ -242,6 +249,18 @@ public final class ActionRuntime {
 
     private func run(_ id: UUID) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
         let (approval, entry) = try consume(id)
+        return try await Self.asStaged(entry) { try await self.run(approval, entry) }
+    }
+
+    /// Runs `body` with the client and turn the write was staged under, so its receipts name
+    /// that request, not the one deciding it.
+    private static func asStaged<T>(_ entry: Staged, _ body: () async throws -> T) async throws -> T {
+        try await ReceiptClient.$name.withValue(entry.client) {
+            try await ReceiptCorrelation.$id.withValue(entry.correlation) { try await body() }
+        }
+    }
+
+    private func run(_ approval: Approval, _ entry: Staged) async throws -> (receipt: Receipt, output: String?, refusal: (any ToolRefusal)?) {
         let call = entry.call
         let secret = try await secret()
         // App state can change while the user decides. Check again before anything runs.
@@ -313,11 +332,14 @@ public final class ActionRuntime {
     /// Reject a staged write. Nothing executes; the denial is receipted.
     @discardableResult
     public func deny(_ id: UUID) async throws -> Receipt {
-        let (approval, _) = try consume(id)
-        let secret = try await secret()
-        return try await store.append(
-            intent: approval.intent, toolName: approval.toolName, argumentsJSON: content.arguments(approval.argumentsJSON, secret: secret),
-            idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
+        let (approval, entry) = try consume(id)
+        return try await Self.asStaged(entry) {
+            let secret = try await self.secret()
+            return try await self.store.append(
+                intent: approval.intent, toolName: approval.toolName,
+                argumentsJSON: self.content.arguments(approval.argumentsJSON, secret: secret),
+                idempotencyKey: approval.idempotencyKey, decision: .denied, outcome: .denied, latencyMS: 0)
+        }
     }
 
     /// Give up on a staged write nobody answered in time. Nothing executes. The receipt says it

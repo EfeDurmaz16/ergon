@@ -191,6 +191,7 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 |---|---|
 | A peer with another user id is dropped. The test injects the peer's id; it does not log in a second user. | `LiveSocketTests.peersFromAnotherUserAreDropped` |
 | The socket folder must be the user's own, not a link, and closed to others; a name cannot leave it. | `SocketDirectoryTests.aSymlinkedDirectoryIsRefused`, `SocketDirectoryTests.aDirectoryOthersCanEnterIsRefused`, `SocketDirectoryTests.aNameCannotLeaveTheDirectory` |
+| A tool marked as needing the running app never runs in the `mcp` process: not while the app is closed, not under `ERGON_LOCAL=1`, and not from an entry that has no live server. | `RunningAppOnlyTests.aReadThatNeedsTheAppIsRefusedWhileTheAppIsClosedAndNeverRuns`, `LiveFixtureBuildTests.anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp` |
 | Only the tools the developer selected exist, and a read is never a write. | `MCPServerTests.onlyExplicitReadsCanBePublished`, `ActionRuntimeTests.aRunningServerRefusesActionsItDidNotExpose` |
 | The published schema is the enforced one; a rejected write is never shown for approval. | `InputPolicyTests.advertisedSchemaIsTheEnforcedSchema`, `InputPolicyTests.aRejectedWriteIsNeverOfferedAndARecheckStopsAnApprovedOne` |
 | Ten thousand damaged requests never crash the server or run a write. | `MalformedInputTests.tenThousandDamagedRequestsNeverBreakTheServerOrRunAWrite` |
@@ -206,6 +207,8 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 | A client that reconnects for a new allowance runs into the app's total. | `CallLimitTests.eachClientHasItsOwnAllowanceAndReconnectingDoesNotResetTheAppsTotal` |
 
 Not guaranteed: more than a slowdown for a program running as the user. It can connect, fill the client slots and use the app's whole call allowance, which makes other clients wait; there is no idle timeout. The limits are counted per process, so a client's own `<App> mcp` process has its own.
+
+`ERGON_SOCKET_DIR` moves the socket folder. It is for tests, so a test run cannot meet an app of the same name that is open on the machine. The folder checks above apply to it unchanged. The app and its `mcp` relay must both have it: with only one of them set, the relay finds no server, says on stderr which folder it looked in, and serves as if the app were closed.
 
 ### `ergon add`
 
@@ -250,31 +253,31 @@ Each part of Ergon that takes input from a client, an app, a config file or a mo
 
 | Finding | Severity | Status | Test |
 |---|---|---|---|
-| A paused or narrower grant for a client was skipped when a longer client name also matched. | High | Fixed | `AdversarialFindingsTests.aPausedClientGrantHoldsWhenALongerKeyAlsoMatchesTheClient` |
-| An allow list that could not be read was treated as empty and written over. | High | Fixed | `AdversarialFindingsTests.anAllowlistThatCannotBeReadIsNotWrittenOver` |
-| An app's tool description could add lines to the page the catalog writes in its own voice. | Medium | Fixed | `AdversarialFindingsTests.anAppDescriptionCannotAddLinesToTheAboutPage` |
-| Accepting an app's new command widened its grants to every read for every client. | Medium | Fixed | `AdversarialFindingsTests.acceptingANewCommandKeepsEveryGrantsShape` |
-| A printed entry was accepted without checking it runs the binary that printed it. | Medium | Fixed | `AdversarialFindingsTests.aPrintedEntryMustRunTheBinaryThatPrintedIt` |
-| The fix for a damaged entry could name another file. | Low | Fixed | `AdversarialFindingsTests.aDamagedEntrysFixRemovesThatFileAndNoOther` |
-| Client duplicate keys and the client's name did not reach the app through the catalog. | Medium | Fixed | `CatalogTests.aClientKeyReachesTheAppAndNothingElseDoes` |
+| A paused or narrower grant for a client was skipped when a longer client name also matched. | High | Fixed | `CatalogReviewFindings.aPausedClientGrantHoldsWhenALongerKeyAlsoMatchesTheClient` |
+| An allow list that could not be read was treated as empty and written over. | High | Fixed | `CatalogReviewFindings.anAllowlistThatCannotBeReadIsNotWrittenOver` |
+| An app's tool description could add lines to the page the catalog writes in its own voice. | Medium | Fixed | `CatalogReviewFindings.anAppDescriptionCannotAddLinesToTheAboutPage` |
+| Accepting an app's new command widened its grants to every read for every client. | Medium | Fixed | `CatalogReviewFindings.acceptingANewCommandKeepsEveryGrantsShape` |
+| A printed entry was accepted without checking it runs the binary that printed it. | Medium | Fixed | `CatalogReviewFindings.aPrintedEntryMustRunTheBinaryThatPrintedIt` |
+| The fix for a damaged entry could name another file. | Low | Fixed | `CatalogReviewFindings.aDamagedEntrysFixRemovesThatFileAndNoOther` |
+| Client duplicate keys and the client's name did not reach the app through the catalog. | Medium | Fixed | `ServerTests.aClientKeyReachesTheAppAndNothingElseDoes` |
 | A call is checked against the grants once, then forwarded after the app has started (up to 60 s); a pause in between is not seen. | Low | Open | none |
 
 ### Client config files (`ergon connect`, `ergon doctor`)
 
 | Finding | Severity | Status | Test |
 |---|---|---|---|
-| Removing a Codex entry left its subtables behind. | High | Fixed | `ReviewFindingsTests.removingACodexEntryTakesItsSubtablesToo` |
-| Updating a JSON entry dropped its other keys, such as `env`. | High | Fixed | `ReviewFindingsTests.updatingAJSONEntryKeepsItsOtherKeys` |
-| An entry Ergon did not write could be replaced or removed. | High | Fixed | `ReviewFindingsTests.anEntryErgonDidNotWriteIsNeverReplacedOrRemoved` |
-| The diff of a very long file used memory by the square of its length. | Low | Fixed | `ReviewFindingsTests.aDiffOfAVeryLongFileStaysSmall` |
+| Removing a Codex entry left its subtables behind. | High | Fixed | `ConnectReviewFindings.removingACodexEntryTakesItsSubtablesToo` |
+| Updating a JSON entry dropped its other keys, such as `env`. | High | Fixed | `ConnectReviewFindings.updatingAJSONEntryKeepsItsOtherKeys` |
+| An entry Ergon did not write could be replaced or removed. | High | Fixed | `ConnectReviewFindings.anEntryErgonDidNotWriteIsNeverReplacedOrRemoved` |
+| The diff of a very long file used memory by the square of its length. | Low | Fixed | `ConnectReviewFindings.aDiffOfAVeryLongFileStaysSmall` |
 | `doctor --fix --binary` with a relative path; `remove --all` not re-checking files changed while it waited for the answer. | Low | Open, not re-checked | none |
 
 ### Descriptions (`ergon scan`, `ergon describe`)
 
 | Finding | Severity | Status | Test |
 |---|---|---|---|
-| Descriptions taken from doc comments kept invisible characters and went to every client. | Medium | Fixed | `ReviewFindingsTests.aDescriptionFromADocCommentHasNoInvisibleCharacters`, `ReviewFindingsTests.inputNotesAndProposalsHaveNoInvisibleCharacters` |
-| A default argument that looks like a secret was published in the description. | Medium | Fixed | `ReviewFindingsTests.aSecretLookingDefaultIsNotPublished` |
+| Descriptions taken from doc comments kept invisible characters and went to every client. | Medium | Fixed | `ScanReviewFindings.aDescriptionFromADocCommentHasNoInvisibleCharacters`, `ScanReviewFindings.inputNotesAndProposalsHaveNoInvisibleCharacters` |
+| A default argument that looks like a secret was published in the description. | Medium | Fixed | `ScanReviewFindings.aSecretLookingDefaultIsNotPublished` |
 | `ergon describe --with` sends source text to a model the developer names. What is sent and what is held back is in [privacy.md](privacy.md). | n/a | By design, documented | see privacy.md |
 
 ### Facades (`ergon facade`)

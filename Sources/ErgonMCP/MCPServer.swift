@@ -35,7 +35,7 @@ public final class PendingWrites {
 /// Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
 /// `isError: true`. The text in `content` is for people and models and may change; the code is
 /// for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
-public enum ToolErrorCode: String, Sendable, CaseIterable {
+enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The app is closed, and this call needs it open.
     case appNotRunning = "app_not_running"
     /// The arguments do not match the schema, or the tool's own check refused them.
@@ -73,8 +73,13 @@ public enum ToolErrorCode: String, Sendable, CaseIterable {
 /// peers, each through its own ``Session``; at most one write waits for a decision at a time.
 @MainActor
 public final class MCPServer {
+    /// Why a set of tools cannot be served. Thrown when the server is made.
     public enum ConfigurationError: Error, Equatable {
+        /// The chosen names are empty, name a tool that does not exist, or list one tool as both a read and a write.
         case invalidSelection
+        /// The tool cannot be served: its effect does not match how it was listed, its name or input
+        /// schema is not one a client can use, or its result did not match its output schema. The
+        /// value is its name.
         case unsupportedTool(String)
     }
 
@@ -94,6 +99,7 @@ public final class MCPServer {
         fileprivate var readBucket: CallBucket?
         fileprivate var writeBucket: CallBucket?
 
+        /// A peer that has not said hello yet.
         public init() {}
     }
 
@@ -118,7 +124,7 @@ public final class MCPServer {
     /// True while a write from any peer waits for its decision or runs.
     package private(set) var writing = false
     /// The writes waiting behind the one being decided. See ``PendingWrites``.
-    public let pendingWrites = PendingWrites()
+    let pendingWrites = PendingWrites()
     /// How many writes may wait. One more is refused with `write_pending`.
     public var maximumWaitingWrites = 8
     private enum Turn { case go, deniedWithAll, left }
@@ -137,6 +143,10 @@ public final class MCPServer {
     /// When set, writes stay listed but every write call fails with this text before anything
     /// runs, while reads are served. The `mcp` relay uses it to serve reads while the app is closed.
     package var writesUnavailableMessage: String?
+    /// When set, this process is not the running app: a tool marked
+    /// ``DynamicTool/runningAppOnly()`` stays listed, and every call to it fails with this text
+    /// before anything of the tool runs. The `mcp` relay sets it while the app is closed.
+    package var appClosedMessage: String?
     /// The app's name, for messages a client shows its user.
     let appName: String
     /// Where the user's own choices live. See ``AccessSettings``.
@@ -238,10 +248,10 @@ public final class MCPServer {
         {
             session.clientName = name
         }
-        // Every receipt this request writes names the client, as the client named itself.
+        // Every receipt this request writes names the client, as the client named itself,
         // and, for a call that carries one, its correlation id.
         return await ReceiptClient.$name.withValue(Self.receiptName(session.clientName)) {
-            await ReceiptCorrelation.$id.withValue(Self.correlation(in: line)) {
+            await ReceiptCorrelation.$id.withValue(Self.correlation(in: value)) {
                 await respond(value, session: session)
             }
         }
@@ -249,8 +259,9 @@ public final class MCPServer {
 
     /// A valid `_meta["dev.ergon/correlationId"]` of a `tools/call`, or nil. An invalid one is
     /// refused in ``respond(_:session:)`` before anything runs.
-    static func correlation(in line: String) -> String? {
-        guard case .object(let request)? = JSONValue(jsonString: line), request["method"] == .string("tools/call"),
+    /// Takes the request already parsed by ``handle(_:session:)``, so a line is parsed once.
+    static func correlation(in value: JSONValue?) -> String? {
+        guard case .object(let request)? = value, request["method"] == .string("tools/call"),
             case .object(let params)? = request["params"], case .object(let meta)? = params["_meta"],
             let id = meta[correlationField]?.stringValue, ReceiptCorrelation.isValid(id)
         else { return nil }
@@ -383,6 +394,9 @@ public final class MCPServer {
             } else if tool.effect == .irreversible, let writesUnavailableMessage {
                 problem = Problem(.appNotRunning)
                 text = writesUnavailableMessage
+            } else if tool.needsRunningApp, let appClosedMessage {
+                problem = Problem(.appNotRunning)
+                text = appClosedMessage
             } else if let violation = InputValidation.violation(arguments, schema: tool.inputSchema) {
                 problem = Problem(.inputRejected)
                 text = "Arguments do not match the tool schema: " + violation
@@ -479,11 +493,14 @@ public final class MCPServer {
     public nonisolated static let correlationField = "dev.ergon/correlationId"
     /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
     /// remain, `nextOffset`. See ``ResultPage``.
-    public nonisolated static let pageField = "dev.ergon/page"
+    nonisolated static let pageField = "dev.ergon/page"
     /// `_meta` key of a failed call's ``ToolErrorCode``.
-    public nonisolated static let errorField = "dev.ergon/error"
+    nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
-    public nonisolated static let writeField = "dev.ergon/write"
+    nonisolated static let writeField = "dev.ergon/write"
+    /// `_meta` key on a listed tool that only the running app serves: `true`. With the app closed
+    /// a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
+    nonisolated static let needsAppField = "dev.ergon/needsApp"
 
     /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
     /// against the peer and against the app's total.
@@ -545,7 +562,11 @@ public final class MCPServer {
                         "readOnlyHint": .bool(false), "destructiveHint": .bool(true), "idempotentHint": .bool(false),
                     ]),
         ]
-        if tool.effect == .irreversible { description["_meta"] = .object([writeField: writeRules(tool)]) }
+        var meta: [String: JSONValue] = [:]
+        if tool.effect == .irreversible { meta[writeField] = writeRules(tool) }
+        // Says so in the list, so a client can tell the user to open the app before it calls.
+        if tool.needsRunningApp { meta[needsAppField] = .bool(true) }
+        if !meta.isEmpty { description["_meta"] = .object(meta) }
         if tool.effect == .read, let schema = tool.outputSchema, supportsOutput(schema) {
             description["outputSchema"] = .object([
                 "type": .string("object"), "additionalProperties": .bool(false),

@@ -5,8 +5,10 @@ import Foundation
 public let generatedMarker = ErgonScanner.generatedMarker
 
 /// Prefix the body with the marker line and a hash of the body, so hand edits are detected.
+/// The second line turns SwiftLint off for the file: the project's rules are not ergon's.
 func stamped(_ body: String) -> String {
-    "// \(generatedMarker) sha256:\(sha256(body)). Do not edit; run `ergon generate`.\n" + body
+    let body = "// swiftlint:disable all\n" + body
+    return "// \(generatedMarker) sha256:\(sha256(body)). Do not edit; run `ergon generate`.\n" + body
 }
 
 enum StampState: Equatable {
@@ -90,7 +92,8 @@ struct CodeGenerator {
 
         var imports: Set<String> = ["ErgonMCP", "Foundation"]
         for code in codes { imports.formUnion(code.imports) }
-        let live = codes.contains { $0.effect == .write }
+        // The same rule as the entry point: a write, or a tool only the running app can answer.
+        let live = codes.contains { $0.effect == .write } || actions.contains { $0.0.needsRunningApp }
         var lines: [String] = []
         lines += imports.sorted().map { "import \($0)" }
         if live { lines += ["#if canImport(AppKit)", "import AppKit", "#endif"] }

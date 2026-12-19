@@ -44,6 +44,8 @@ let view = ErgonFirstRunView(name: "Sheaf", reads: ErgonActions.reads, writes: E
 
 ## What to know
 
+- It runs on macOS 13 and later, with no availability check. Its third point sends the user to Settings; on macOS 13 that is the short note `ErgonAccessPane` shows there, see [the pane on macOS 13](access-pane.md#an-app-that-also-runs-on-macos-13).
+
 - "Seen" is one key in `UserDefaults.standard`, `dev.ergon.firstRunSeen.<name>`. Pass `defaults:` to keep it elsewhere.
 - The text is in English and Turkish and follows the same rule as the rest of Ergon's text. See [languages](localization.md).
 - The explainer does not turn anything on or off. Access is decided by the user adding the app to an AI app and by the switches in the pane.

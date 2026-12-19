@@ -10,7 +10,7 @@ usage:
              [--write <number | name | candidate-id> [--receiver current|hook|none] [--context selection|none] | --no-write]
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
-  ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon scan [path] [--target module] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
   ergon menus [path] [--filter text] [--json]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
@@ -21,7 +21,7 @@ usage:
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
             [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--call-limits reads=N/M,writes=N/M] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
-            [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
+            [--read-context | --no-read-context] [--needs-app | --no-needs-app] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
   ergon remove --all [--project path] [--dry-run] [--diff] [--yes] [--force] [--keep-catalog]
   ergon generate [--project path] [--about text] [--call-limits reads=N/M,writes=N/M] [--dry-run] [--diff] [--force]
@@ -29,22 +29,30 @@ usage:
   ergon build [--project path] [--print]
   ergon call <tool> [--arguments '<json>'] [--project path] [--binary path]
   ergon verify [--project path] [--tool name --arguments '<json>' --expected '<json>'] [--binary path]
-               [--direct] [--repeat N] [--json]
+               [--tool name --arguments '<json>' --expected-error '<code or words>']
+               [--direct] [--live] [--repeat N] [--json]
   ergon verify --catalog [--tool app__tool --arguments '<json>' --expected '<json>'] [--project path]
                [--direct] [--repeat N] [--json]
   ergon verify --writes [--live] [--project path] [--binary path] [--json]
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
-  ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
+  ergon facade [--project path] [--json]
+  ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
+            [--returns Type] [--paired-read name] [--command name] [--key key] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--dry-run] [--add]
+  ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-  ergon catalog mcp
-  ergon doctor [--project path] [--binary path] [--json | --report]
+            [--since when] [--until when] [--correlation id]
+  ergon log [app] [--dir folder] --export <file>
+  ergon log verify <file> [--key fingerprint]
+  ergon log --export-key
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
   ergon catalog register <app binary> [app arguments...]
   ergon catalog register --server <app-id> <server binary> [server arguments...]
   ergon catalog allow <app-id> [--client name] [--writes [--launch]] [--only tool]...
+  ergon catalog accept <app-id> [--client name]
   ergon catalog deny <app-id> [--client name]
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
@@ -97,7 +105,8 @@ usage:
             say --read or --write.
             --scheme picks the shared scheme that builds an Xcode app target, when several run it
             and none is named after it. --configuration builds another configuration than Debug,
-            such as Release; the app lands in .build/xcode/<configuration>. ergon.json keeps both.
+            such as Release; the app lands in the project's build cache under <configuration>
+            (see ergon build). ergon.json keeps both.
             --limit bounds one input, advertised in its schema and checked before the app's code runs:
               number=1...10, number=1..., number=...10  value range (Int, Double)
               title=1...80                               length in characters (String)
@@ -149,7 +158,16 @@ usage:
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
             Xcode project (unsigned, under a test bundle id when the target signs). --print shows
-            the command and runs nothing.
+            the command and runs nothing. An Xcode build goes to the project's own cache folder in
+            ~/Library/Caches/Ergon/Build (ERGON_BUILD_CACHE moves it), outside the source tree and
+            apart from Xcode's DerivedData, reused by the next build; its place and size are printed.
+            --clean removes that folder and builds nothing. Before an Xcode build it checks what
+            would stop it on this Mac (a tool a script phase runs, CocoaPods, Carthage, a binary
+            framework, a git submodule) and says how to fix it; --no-preflight builds anyway.
+            --stub swiftlint[,swiftformat] puts a stand-in that does nothing for those tools first
+            on PATH, for this build only. When the build fails, a copy of the project without
+            Ergon's changes is built once to say whether the failure is the project's own;
+            --no-baseline skips that.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
@@ -158,6 +176,12 @@ usage:
             has for every app, as <app>__<tool>. It uses your catalog folder, needs no login and
             runs no model turn. The app must be registered and allowed for every client.
             A built app that does not answer `mcp --check` in 20 seconds stops the run.
+            --expected-error is for a read whose right answer is a tool error: it passes when
+            the tool fails with that error code or with a sentence that contains those words.
+            --live answers the reads from the running app, for a tool that reads what is open
+            there: the check still has its own empty home, but the app's `mcp` entry relays to
+            the open app. It calls reads only, approves nothing, and says to open the app when
+            it is closed.
             --writes checks every write without running it: listed as a write, the approval and
             repeat rules ergon.json records, and refused while the app is closed. --writes --live
             walks each write with an example through Deny, Approve and a repeat in the open app;
@@ -172,10 +196,34 @@ usage:
             home, catalog and receipts folders and never reaches the open app. Reads run in it;
             writes are listed, cannot run there and are never approved. Each run stops when
             the wanted tool or any write is called.
+  facade    For what a user would ask an app that scan cannot bind: live objects, callbacks,
+            private members. With no argument it lists the objects the app keeps (shared
+            instances, file-scope objects, the app delegate) and what it already answers from
+            outside (URL handlers, command lists, AppleScript commands, App Intents).
+            `facade new` writes one static function into <App>Answers.swift, beside the object
+            it calls, with the access to that object written and the rest marked <#...#>.
+            --over names a listed id. --from starts from a member scan refused and keeps its
+            signature: an app-owned receiver becomes the app's own object, and a completion
+            handler is wrapped so the call returns its value. Over a command list it writes
+            the whole function and limits the argument to the list's names. The file is public
+            when generated code lands in another module. --draft-with asks your own codex or
+            claude login to fill the marked spots: the text is shown before it is sent and the
+            draft before it is kept. It prints the `ergon add` line; --add runs it when no
+            marked spot is left. --paired-read <name> goes with --write: it also writes the read
+            that shows what the write did and names it in the write's description. Over a URL
+            handler or a distributed notification the facade calls or posts what the app already
+            answers, without bringing the app forward. Over a command list, --read writes only
+            the list of names and --command <name> a tool for that one command. Over a store
+            the app reads by key, --key <key> copies the app's own read of that key. With --from,
+            an app record parameter becomes an id looked up on what the app keeps, and a record
+            result becomes a small Codable struct of its plain fields.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it
-            runs in an empty folder with its tools off. The draft is printed next to the
+            runs in an empty folder with its tools off. The exact text is printed first and
+            nothing is sent until you answer yes or pass --send; --dry-run prints it and sends
+            nothing. String literals that read as credentials are replaced before sending.
+            The draft is printed next to the
             description built from the declaration alone. It is stored in ergon.json only when
             you answer yes, or pass --accept; your source is never changed. For a candidate that
             is not a tool yet, it prints the `ergon add` line with the draft. It never runs on
@@ -208,6 +256,9 @@ usage:
                       --client limits the grant to one client by the name it sends (codex, claude):
                       a visibility preference, not a security boundary.
                       --launch: a write while the app is closed opens it and waits for it first.
+            accept    after an app registers again from another place, moves its grants to the new
+                      command and keeps each one as it was (client, tools, pause, launch).
+                      --client accepts only that client's grant (`*` for the every-client one).
             deny      removes the app's grants, or one client's. Its next call fails.
             mcp       one stdio MCP server for every allowed app. Tools are named <app-id>__<tool>,
                       plus ergon_apps. Each call goes to that app's own `mcp`, which checks its

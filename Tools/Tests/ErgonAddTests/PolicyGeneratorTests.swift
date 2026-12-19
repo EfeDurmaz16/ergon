@@ -36,6 +36,7 @@ extension Fixture {
 /// The generated files for a read plus a write with limits, a check and a preview. This is the
 /// shape built and run against the real ErgonMCP in the Timesheet proof.
 private let goldenWriteActions = #"""
+// swiftlint:disable all
 import ErgonMCP
 import Foundation
 #if canImport(AppKit)
@@ -214,6 +215,7 @@ protocol ErgonPreviewLogTime {
 """#
 
 private let goldenWriteEntry = #"""
+// swiftlint:disable all
 import ErgonMCP
 #if canImport(AppKit)
 import AppKit  // an AppDelegate's main() comes from AppKit

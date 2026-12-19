@@ -130,10 +130,19 @@ extension MCPServer {
         }
         var unavailable: String?
         var writesUnavailable: String?
+        var appClosed: String?
+        if liveSocket == nil {
+            // An entry with no live server: this process is all there is, and it is never the
+            // running app. A tool that needs the app is refused here too, not run on a copy.
+            appClosed =
+                "`\(name) mcp` cannot reach the running \(name) app, and this tool needs it: this build has no Ergon live server. "
+                + "Run `ergon generate` in the project and build again, or pass liveSocket: to serveIfRequested."
+        }
         #if canImport(Darwin)
         if liveSocket != nil, options.isEmpty, ProcessInfo.processInfo.environment["ERGON_LOCAL"] == "1" {
             writesUnavailable =
                 "ERGON_LOCAL=1 serves reads only. Open \(name) and call it without ERGON_LOCAL to approve this write."
+            appClosed = "ERGON_LOCAL=1 does not reach the running \(name) app, and this tool needs it. Call it without ERGON_LOCAL."
             note("ERGON_LOCAL=1: not relaying to the running \(name) app. Serving reads only from this process.")
         } else if let liveSocket, options.isEmpty {
             do {
@@ -156,10 +165,11 @@ extension MCPServer {
                 switch whenAppIsClosed {
                 case .refuse:
                     unavailable = reason
-                    note(reason + " Listing its tools; every call fails until it is reachable.")
+                    note(reason + " Looked for its live server at \(path). Listing its tools; every call fails until it is reachable.")
                 case .readsOnly:
                     writesUnavailable = "\(name) is not running. Open \(name) to approve this write."
-                    note(reason + " Serving reads only from this process. Writes fail until it is open.")
+                    appClosed = "\(name) is not running, and this tool reads what the running app holds. Open \(name) and try again."
+                    note(reason + " Looked for its live server at \(path). Serving reads only from this process. Writes fail until it is open.")
                 }
             } catch {
                 fail("Cannot reach the running \(name) app. \(error)")
@@ -197,6 +207,7 @@ extension MCPServer {
                         receiptContent: receiptContent, confirmWrite: confirmWrite)
                 }
                 server.writesUnavailableMessage = writesUnavailable
+                server.appClosedMessage = appClosed
                 server.about = about
                 server.limits = limits
             } catch {

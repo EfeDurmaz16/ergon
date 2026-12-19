@@ -105,14 +105,17 @@ extension Array: ActionInput where Element: ActionInput {
 public struct OutputField: Sendable, Equatable {
     /// The encoded key. With custom `CodingKeys`, use the coded name.
     public let name: String
+    /// The JSON Schema of the field's value.
     public let schema: JSONValue
     /// Optional fields may be missing or `null`. `JSONEncoder` omits `nil`.
     public let isOptional: Bool
 
+    /// A field that is always present.
     public static func required<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
         Self(name: name, schema: type.actionOutputSchema, isOptional: false)
     }
 
+    /// A field that may be missing or `null`.
     public static func optional<T: ActionOutput>(_ name: String, _ type: T.Type) -> Self {
         Self(name: name, schema: nullable(type.actionOutputSchema), isOptional: true)
     }
@@ -143,10 +146,12 @@ public struct OutputField: Sendable, Equatable {
 /// }
 /// ```
 public protocol ActionOutputObject: ActionOutput {
+    /// The fields of the encoded object, by their coded names.
     static var actionOutputFields: [OutputField] { get }
 }
 
 extension ActionOutputObject {
+    /// An object schema made from ``actionOutputFields``. You do not write this yourself.
     public static var actionOutputSchema: JSONValue {
         let fields = actionOutputFields
         return .object([

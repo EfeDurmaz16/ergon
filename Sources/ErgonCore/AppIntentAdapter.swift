@@ -180,7 +180,7 @@ public enum AppIntentAdapter {
 
     /// Whether this intent may be run directly: it needs no system authentication and no
     /// foreground app. Generated bindings that set several parameters check this themselves.
-    public static func runsDirectly<I: AppIntent>(_ type: I.Type) -> Bool {
+    static func runsDirectly<I: AppIntent>(_ type: I.Type) -> Bool {
         type.authenticationPolicy == .alwaysAllowed && runsInBackground(type)
     }
 

@@ -91,7 +91,7 @@ From the scan only. None of these were called.
 | AeroSpace | list windows and workspaces | `ListWindowsCommand.run` needs a receiver and uses opaque types; state lives in the running app |
 | | focus window or workspace | `FocusCommand.run`, same. The app's own CLI already does this over a socket |
 | | parse and run a command | `parseCommand` is generic |
-| NetNewsWire | add this feed | `AddFeedAppIntent` binds. It is the one App Intent. Needs the account database of the running app |
+| NetNewsWire | add this feed | `AddFeedAppIntent` binds, but it is in the iOS target. On the Mac it needs the account database of the running app |
 | | list unread articles | account and article objects are live objects with private members |
 | | mark as read | same |
 | Ghostty | open a new terminal, run a command | App Intents bind (12 found, entity parameters work). They open UI and one asks for an intent permission, and need the Zig core |
@@ -113,9 +113,11 @@ From the scan only. None of these were called.
 | | export or share a recording | Rust and TypeScript |
 | | list recordings | Rust; the iOS app has Swift for this, but that is not the Mac app |
 
-The pattern is the same in nine of ten apps: what a user wants is state or an action of the running app. Ergon
-serves from a second process started as `<App> mcp`. So the headline capabilities are out of reach until a call
-can reach the running app's objects. Pure helper reads, which is what was verified, are not what anyone would ask for.
+The pattern is the same in nine of ten apps: what a user wants is state or an action of the running app. The path
+`ergon init` sets up serves from a second process started as `<App> mcp`, and that is the path this sweep used.
+Ergon does have a way into the running app (the live socket, see `docs/live-context.md`), but nothing in scan,
+init or add led there for these apps. Pure helper reads, which is what was verified, are not what anyone would
+ask for. Round two binds these capabilities through the live path on four apps: see [recipes](recipes/README.md).
 
 ## Ranked product gaps
 
@@ -123,7 +125,7 @@ Ranked by how many of these apps each one blocks from doing something a user wou
 
 | Rank | Gap | Apps hit | Evidence |
 |---|---|---|---|
-| 1 | No way to reach the running app. Tools run in a separate `mcp` process, so live state and live objects are unreachable, and `defaultInit` or `staticFactory` receivers silently build a second copy | 9 of 10 | capability table above |
+| 1 | The default path does not lead to the running app. `init` and a reads-only `add` serve from a separate `mcp` process, so live state is out of reach there, and `defaultInit` or `staticFactory` receivers silently build a second copy. The live socket exists but needs a hand-written facade and at least one write to switch on | 9 of 10 | capability table above |
 | 2 | Deployment floor of macOS 14 | Stats, IINA, AltTab (12), Ghostty, AeroSpace (13) | build error "compiling for macOS 12, but module 'ErgonMCP' has a minimum deployment target of macOS 14.0". Raising the app's target is not a small edit: on AltTab it turned deprecations into errors. Lowering Ergon's floor to 13 still leaves the three apps on 12 |
 | 3 | Read and write labels are unsafe on real apps. `init --yes` picked Rectangle's `MultiWindowManager.restoreStackedWindowsOnScreen` as a read. Scan suggested `--read` for Ghostty's `CommandPaletteIntent`, `QuickTerminalIntent` and `requestIntentPermission()` | Rectangle, Ghostty | F2. Not executed |
 | 4 | Multi-target projects. Generated file lacks the import for a candidate in a framework target ("cannot find 'Store' in scope"); counts ignore which target a file is in; internal members of another module are offered and fail later as `crossModuleAccess` | Stats, AeroSpace, NetNewsWire | F4 |

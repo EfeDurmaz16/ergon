@@ -137,14 +137,14 @@ struct ClientConfigStore: Sendable {
         else { return .notInstalled }
         guard FileManager.default.fileExists(atPath: file.path) else { return .notAdded }
         guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-            return .unreadable(L("%@ cannot be read.", file.lastPathComponent))
+            return .unreadable(L("%@ cannot be read, so this panel cannot change it. Use Copy Setup and add the text yourself.", file.lastPathComponent))
         }
         let servers: [String: (command: String?, args: [String])]
         if client == .codex {
             servers = TOMLEdit.servers(in: text).mapValues { ($0.command, $0.args) }
         } else {
             guard let parsed = try? JSONEdit.servers(in: text) else {
-                return .unreadable(L("%@ is not valid JSON.", file.lastPathComponent))
+                return .unreadable(L("%@ is not valid JSON, so this panel will not change it. Fix the file, or use Copy Setup and add the text yourself.", file.lastPathComponent))
             }
             servers = parsed
         }
@@ -233,7 +233,7 @@ struct ClientConfigStore: Sendable {
         let original: String
         if existed {
             guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-                throw Failure.cannotWrite(L("%@ cannot be read.", file.lastPathComponent))
+                throw Failure.cannotWrite(L("%@ cannot be read, so this panel cannot change it. Use Copy Setup and add the text yourself.", file.lastPathComponent))
             }
             original = text
         } else {
@@ -246,7 +246,7 @@ struct ClientConfigStore: Sendable {
             throw failure
         } catch {
             throw Failure.cannotWrite(
-                L("%@ could not be changed safely, so it was left as it is.", file.lastPathComponent))
+                L("%@ could not be changed safely, so it was left as it is. Use Copy Setup and add the text yourself.", file.lastPathComponent))
         }
         guard updated != original else { return nil }
         var backup: URL?

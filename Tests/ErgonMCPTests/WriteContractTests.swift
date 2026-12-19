@@ -1,4 +1,4 @@
-import ErgonMCP
+@testable import ErgonMCP
 import Foundation
 import Testing
 

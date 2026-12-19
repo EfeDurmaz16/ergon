@@ -43,6 +43,8 @@ public struct AddRequest: Sendable {
     /// `--show-changes` (true), `--no-show-changes` (false), or neither.
     public var showChanges: Bool?
     public var readContext: Bool?
+    /// `--needs-app` (true), `--no-needs-app` (false), or neither.
+    public var needsApp: Bool?
     /// `--exactly-once`, `--repeatable`, `--window`, or none of them (keep what ergon.json has).
     public var repeats: RepeatRule?
     /// `--accept-effect`: add a read although the scan found signs that it changes something.
@@ -260,7 +262,9 @@ public struct Workspace {
         // a file of a framework target is in that framework, every other file in the app.
         let modules = xcodeLibraryModules(project)
         for index in report.candidates.indices {
-            report.candidates[index].moduleHint = modules[report.candidates[index].file]
+            let file = report.candidates[index].file
+            report.candidates[index].moduleHint = modules[file]
+                ?? modules.filter { $0.key.hasSuffix("/") && file.hasPrefix($0.key) }.max { $0.key.count < $1.key.count }?.value
         }
         report.candidates += menus
         return report
@@ -291,6 +295,29 @@ public struct Workspace {
         if let module = manifest.target.module { return module }
         guard manifest.target.kind == .xcode, let product = manifest.target.product else { return nil }
         return String(product.map { $0.isLetter || $0.isNumber || $0 == "_" ? $0 : "_" })
+    }
+
+    /// Whether the action is stored as needing the running app. A live receiver says it already.
+    /// Nothing else sets it without being asked: `ergon call` and `ergon verify` run a tool in
+    /// their own process, and a tool marked this way refuses there.
+    func needsApp(_ request: AddRequest, existing: ErgonManifest.Action?, candidate: Candidate,
+                  receiver: ErgonManifest.Action.LiveReceiver?) throws -> Bool? {
+        if receiver != nil {
+            if request.needsApp == false {
+                throw AddError("A tool with --receiver runs on an object of the running app, so it always needs the app. Leave --no-needs-app out.")
+            }
+            return nil
+        }
+        if let asked = request.needsApp { return asked ? true : nil }
+        return existing?.needsApp == true ? true : nil
+    }
+
+    /// The object the tool runs on, when it is one the app keeps for its whole run, such as
+    /// `Player.shared`. In the `mcp` process that expression makes a second object.
+    public static func appOwnedObject(_ candidate: Candidate) -> String? {
+        let receiver = candidate.binding.receiver
+        guard receiver.strategies.first == .sharedInstance, let type = receiver.type else { return nil }
+        return "\(type).\(receiver.instanceName ?? "shared")"
     }
 
     // MARK: Add and remove
@@ -362,7 +389,8 @@ public struct Workspace {
             throw AddError("No candidate with id \(request.candidateID). Run `ergon scan` to list ids.")
         }
         try checkVisible(candidate, manifest)
-        let name = request.name ?? defaultName(candidate)
+        // A re-add that names nothing keeps the name the tool already has.
+        let name = request.name ?? manifest.actions.first(where: { $0.id == candidate.id })?.name ?? defaultName(candidate)
         guard name.range(of: "^[A-Za-z][A-Za-z0-9_]{0,63}$", options: .regularExpression) != nil else {
             throw AddError("Tool name \(name) must start with a letter and use only letters, digits, and _ (at most 64).")
         }
@@ -443,7 +471,8 @@ public struct Workspace {
                                           repeats: effect == .write ? repeats : nil, showChanges: showChanges ? true : nil,
                                           readContext: readContext ? true : nil, acceptedEffects: accepted,
                                           prompt: Self.promptText(request.prompt) ?? existing?.prompt,
-                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil)
+                                          repeatsInferred: effect == .write && repeats == .repeatable ? repeatsInferred : nil,
+                                          needsApp: try needsApp(request, existing: existing, candidate: candidate, receiver: live.receiver))
         let generator = CodeGenerator(appName: manifest.app, targetModule: generatedModule(manifest), about: manifest.about, callLimits: manifest.callLimits)
         do { _ = try generator.code(for: candidate, action: action) }
         catch let error as NotGeneratable { throw AddError("Cannot add \(candidate.id): \(error.description)") }
@@ -519,7 +548,9 @@ public struct Workspace {
         }
 
         let active = !manifest.actions.isEmpty
-        let live = manifest.actions.contains { $0.effect == .write }
+        // The running app serves every write, for the approval, and every tool that answers from
+        // what the app holds in memory.
+        let live = manifest.actions.contains { $0.effect == .write || $0.needsRunningApp }
         var actionsText: String?
         if active {
             let report = try scan(manifest)

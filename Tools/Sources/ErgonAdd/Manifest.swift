@@ -71,6 +71,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// after the element before its own), "package-argument", "product-argument" (a whole
         /// `dependencies:`). Empty when none; nil for a project added before this was recorded.
         public var addedCommas: [String]?
+        /// For an Xcode app target: extra xcodebuild arguments for every Ergon build (ergon build,
+        /// the line doctor and CI print), such as "-skipPackagePluginValidation" or a
+        /// "SETTING=value" override. Written by hand; ergon add keeps it.
+        public var xcodebuildArguments: [String]?
 
         /// The SwiftPM module the generated code lives in. Xcode targets are not compared by module.
         var module: String? { kind == .swiftpm ? name : nil }
@@ -165,6 +169,12 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
         /// A pinned write also gets a read, `<name>Context`: what it would act on right now, as a
         /// bounded excerpt and a reference the write takes back as its `context` argument.
         public var readContext: Bool?
+        /// The tool answers from what the running app holds in memory (a global, a shared
+        /// object, the app delegate), so it is served only by the running app: with the app
+        /// closed the call fails with `app_not_running` instead of running on a second copy in
+        /// the `mcp` process. A tool with a `receiver` needs the app without saying so.
+        public var needsApp: Bool?
+        public var needsRunningApp: Bool { needsApp == true || receiver != nil }
 
         public enum LiveReceiver: String, Codable, Sendable {
             /// Ergon finds the front document, window or focused view on each call.
@@ -207,9 +217,10 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                     verify: VerifyExample? = nil, limits: [String: Limit]? = nil, check: Bool? = nil, preview: Bool? = nil,
                     receiver: LiveReceiver? = nil, context: Context? = nil,
                     strong: Bool? = nil, repeats: Repeats? = nil, showChanges: Bool? = nil, readContext: Bool? = nil,
-                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil) {
+                    acceptedEffects: [String]? = nil, prompt: String? = nil, repeatsInferred: Bool? = nil, needsApp: Bool? = nil) {
             self.prompt = prompt
             self.repeatsInferred = repeatsInferred
+            self.needsApp = needsApp
             self.showChanges = showChanges
             self.readContext = readContext
             self.acceptedEffects = acceptedEffects

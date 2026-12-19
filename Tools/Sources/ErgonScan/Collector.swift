@@ -26,6 +26,8 @@ struct InitInfo: Sendable {
     var labels: [String] = []
     var isAsync: Bool = false
     var isThrowing: Bool = false
+    /// What the body visibly does besides setting the object's own properties.
+    var effects: [EffectHint] = []
 }
 
 struct StaticInstance: Sendable {
@@ -113,6 +115,31 @@ struct MemberRaw: Sendable {
     var isOverride = false
     /// Parameters whose name appears in the body. nil when there is no body to read.
     var parametersRead: Set<String>? = nil
+    /// The calls the body makes, for following effects through the module.
+    var calls: [CallRaw] = []
+    /// `Type.shared` style accesses and names the body does not declare, for finding what it
+    /// reads from the running app.
+    var outsideReads: Set<String> = []
+    /// What the body reads that only the running app has, set after every file is parsed.
+    var liveState: [String] = []
+    /// Simple names of the error types the body throws itself.
+    var thrown: Set<String> = []
+    /// Of those, the ones whose text will not reach a client. Set after every file is parsed.
+    var silentErrors: [String] = []
+}
+
+/// One call in a body.
+struct CallRaw: Sendable {
+    enum Receiver: Sendable, Equatable { case own, type(String), local, other }
+    var name: String
+    var argumentCount: Int
+    var receiver: Receiver
+    /// The first name of the receiver expression, as in `store` for `store.items.removeAll()`.
+    var root: String?
+    var callee: String
+    var line: Int
+    /// The result is not used.
+    var discarded: Bool
 }
 
 struct FileRecords: Sendable {
@@ -121,6 +148,22 @@ struct FileRecords: Sendable {
     /// Qualified alias name to target.
     var typeAliases: [String: TypeRef] = [:]
     var skipped: [String: Int] = [:]
+    /// Stored variables at file scope: objects the app keeps for its whole run.
+    var globals: [GlobalRaw] = []
+    /// Modules the file imports, in source order.
+    var imports: [String] = []
+}
+
+/// `let modules: [Module] = [...]` at file scope.
+struct GlobalRaw: Sendable {
+    var name: String
+    var typeText: String?
+    var initializerText: String?
+    var file: String
+    var moduleHint: String?
+    var line: Int
+    var isPrivate: Bool
+    var isVar = false
 }
 
 private struct Scope {
@@ -166,6 +209,11 @@ final class Collector: SyntaxVisitor {
     }
 
     private func skip(_ reason: String) { records.skipped[reason, default: 0] += 1 }
+
+    override func visit(_ node: ImportDeclSyntax) -> SyntaxVisitorContinueKind {
+        records.imports.append(collapse(node.path.trimmedDescription))
+        return .skipChildren
+    }
 
     // MARK: Conditional compilation
 
@@ -283,7 +331,10 @@ final class Collector: SyntaxVisitor {
                      isFailable: node.optionalMark != nil,
                      labels: node.signature.parameterClause.parameters.map { stripTicks($0.firstName.text) },
                      isAsync: node.signature.effectSpecifiers?.asyncSpecifier != nil,
-                     isThrowing: node.signature.effectSpecifiers?.throwsClause != nil))
+                     isThrowing: node.signature.effectSpecifiers?.throwsClause != nil,
+                     effects: HintScanner.scan(body: node.body.map(Syntax.init),
+                                               parameterNames: node.signature.parameterClause.parameters.map { ($0.secondName ?? $0.firstName).text },
+                                               converter: converter).filter { $0.code != .assignsState }))
         return .skipChildren
     }
 
@@ -351,7 +402,10 @@ final class Collector: SyntaxVisitor {
             effectiveAccessLevel: effectiveAccess(access, scope: scope),
             isStatic: isStatic, isMutating: isMutating, hasSetter: nil)
 
-        var hints = HintScanner.scan(body: node.body.map(Syntax.init), parameterNames: parameters.map(\.model.name), converter: converter)
+        let isVoid = returnType == nil || returnType.map({ TypeRef.from($0) }) == .named(["Void"], [])
+        let facts = HintScanner.facts(body: node.body.map(Syntax.init), parameterNames: parameters.map(\.model.name), converter: converter,
+                                      returnsValue: !isVoid)
+        var hints = facts.hints
         if isMutating { hints.insert(EffectHint(code: .mutating, evidence: "mutating func", line: nil), at: 0) }
         if let verb = writeVerb(name) { hints.insert(EffectHint(code: .nameSuggestsWrite, evidence: verb, line: nil), at: 0) }
         if returnType == nil || returnType.map({ TypeRef.from($0) }) == .named(["Void"], []) {
@@ -377,7 +431,8 @@ final class Collector: SyntaxVisitor {
                     if case let .identifier(text) = token.tokenKind, names.contains(stripTicks(text)) { read.insert(stripTicks(text)) }
                 }
                 return read
-            }))
+            },
+            calls: facts.calls, outsideReads: facts.reads, thrown: facts.thrown))
         return .skipChildren
     }
 
@@ -427,7 +482,15 @@ final class Collector: SyntaxVisitor {
             }
 
             if !isComputed {
-                guard let scope else { continue }
+                guard let scope else {
+                    records.globals.append(GlobalRaw(
+                        name: name, typeText: annotation.map { collapse($0.trimmedDescription) },
+                        initializerText: binding.initializer.map { String(collapse($0.value.trimmedDescription).prefix(80)) },
+                        file: file, moduleHint: moduleHint,
+                        line: converter.location(for: pattern.identifier.positionAfterSkippingLeadingTrivia).line,
+                        isPrivate: isPrivateModifier(node.modifiers), isVar: !isLet))
+                    continue
+                }
                 if isStatic {
                     if intentStaticNames.contains(name), let value = binding.initializer?.value {
                         records.containers[scope.containerIndex].intentStatics[name] = literalText(value) ?? collapse(value.trimmedDescription)
@@ -481,7 +544,8 @@ final class Collector: SyntaxVisitor {
                 effectiveAccessLevel: effectiveAccess(access, scope: scope),
                 isStatic: isStatic, isMutating: getter?.modifiers.contains { $0.name.tokenKind == .keyword(.mutating) } ?? false,
                 hasSetter: hasSetter)
-            var hints = HintScanner.scan(body: getterBody, parameterNames: [], converter: converter)
+            let facts = HintScanner.facts(body: getterBody, parameterNames: [], converter: converter)
+            var hints = facts.hints
             if signature.isMutating { hints.insert(EffectHint(code: .mutating, evidence: "mutating get", line: nil), at: 0) }
             let location = converter.location(for: pattern.identifier.positionAfterSkippingLeadingTrivia)
             let doc = docComment(Syntax(node))
@@ -493,7 +557,7 @@ final class Collector: SyntaxVisitor {
                 enclosingHasWhereClause: scope?.hasWhereClause ?? false,
                 parameters: [], returnType: TypeRef.from(annotation), signature: signature,
                 isUnavailable: isUnavailable(attributes), hints: dedupe(hints),
-                docComment: doc.text, docTruncated: doc.truncated))
+                docComment: doc.text, docTruncated: doc.truncated, calls: facts.calls, outsideReads: facts.reads, thrown: facts.thrown))
         }
         return .skipChildren
     }

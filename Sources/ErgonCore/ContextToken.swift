@@ -19,9 +19,12 @@ import SwiftData
 public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     /// A UTF-16 range, like `NSRange`.
     public struct Selection: Sendable, Equatable, Hashable, Codable {
+        /// Where the range starts, in UTF-16 units, or the first row.
         public var location: Int
+        /// How many units or rows it covers.
         public var length: Int
 
+        /// A range from its start and length.
         public init(location: Int, length: Int) {
             self.location = location
             self.length = length
@@ -43,6 +46,7 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
     /// such as the notes selected in a list. Sorted, so the order of a set does not matter.
     public var items: [String]
 
+    /// A token from its parts. `items` are sorted, so the order you pass them in does not matter.
     public init(
         object: String, document: String, window: String? = nil, version: String, selection: [Selection] = [],
         items: [String] = []
@@ -115,6 +119,7 @@ public struct ErgonContextToken: Sendable, Equatable, Hashable, Codable {
 /// canvas or table conforms and returns the document, a version that changes on every edit, and
 /// the selection.
 public protocol ErgonContextProviding {
+    /// The context as it is now, or nil when the object has none, such as after its window closed.
     @MainActor func contextToken() -> ErgonContextToken?
 }
 
@@ -152,6 +157,7 @@ private func isStoredRecord(_ object: Any) -> Bool {
 
 /// The context a write was approved for is not the current one. Nothing was written.
 public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertible {
+    /// What differs between the context a write was approved for and the current one.
     public enum Cause: String, Sendable, Equatable {
         /// The object is gone: its document or window was closed.
         case closed
@@ -172,9 +178,12 @@ public struct ErgonContextChanged: ToolRefusal, Equatable, CustomStringConvertib
     /// The code a client can match on.
     public static let code = "context_changed"
 
+    /// What differs.
     public let cause: Cause
+    /// The code a client gets: `context_changed`.
     public var code: String { Self.code }
 
+    /// A refusal for this cause.
     public init(_ cause: Cause) {
         self.cause = cause
     }

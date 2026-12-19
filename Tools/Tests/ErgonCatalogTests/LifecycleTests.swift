@@ -175,14 +175,14 @@ struct LifecycleTests {
         #expect(app.state == .commandChanged)
         #expect(app.staleCommands == [[old, log.path, "mcp"]])
         let text = try listText()
-        #expect(text.contains("registered from another place, not allowed until you run `ergon catalog allow fake` again"))
+        #expect(text.contains("registered from another place, not allowed until you run `ergon catalog accept fake`"))
         #expect(text.contains("\tallowed before as: \(old) \(log.path) mcp"))
 
         let server = try await server()
         #expect(names(try await request(server, 2, "tools/list")) == [])
         let refused = try await echo(server, 3)
         #expect(code(refused) == CatalogServer.ErrorCode.commandChanged)
-        #expect(refused["error"]?["message"]?.stringValue?.contains("ergon catalog allow fake") == true)
+        #expect(refused["error"]?["message"]?.stringValue?.contains("ergon catalog accept fake") == true)
         #expect(received("tools/call").isEmpty)
 
         try catalog.store.allow("fake")

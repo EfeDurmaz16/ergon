@@ -13,6 +13,10 @@ The same `ergon catalog mcp`, started through [catalog-tap.sh](catalog-tap.sh) s
 `clientInfo.name` sent: Codex `codex-mcp-client` 0.172.0, Claude Code `claude-code` 2.1.340. The MCP servers recorded in `~/.claude.json` (user and per project) and `~/.codex/config.toml` hashed the same before and after. Claude Code left an empty `~/.claude/projects/<temp folder>/memory` folder for the temporary working folder, which was removed after the run. No app window or approval UI opened; every process the script started exited.
 
 
+## Claude Code on MCP 2026-07-28 ([claude-modern-transcript.jsonl](claude-modern-transcript.jsonl))
+
+Claude Code 2.1.340, `claude mcp list` with a fake `HOME` and `CLAUDE_CONFIG_DIR`, no model turn, a temporary catalog with Timesheet allowed for `claude-code` (reads only). The entry pointed at a wrapper that recorded both directions. The `server/discover` probe gets a `DiscoverResult`, so Claude Code stays on 2026-07-28: `subscriptions/listen` (acknowledged for tools and resources), `server/discover`, `tools/list` (`ergon_apps`, `timesheet__hoursLogged`, granted by the per-request client name), and the stream's completion result when the check ends. No `initialize`. The real `~/.claude.json` holds none of the fake paths.
+
 ## Lazy exposure ([lazy_codex.py](lazy_codex.py))
 
 Codex 0.172 `app-server`, no model turn, entry `ergon catalog mcp --lazy` ([lazy-config.toml](lazy-config.toml)), the three apps from tonight registered with `ergon catalog register` and allowed for reads only. Results: [lazy.json](lazy.json), frames: [lazy-transcript.jsonl](lazy-transcript.jsonl). Config hashed identical before and after each session; `~/.codex/config.toml` hashed identical too.

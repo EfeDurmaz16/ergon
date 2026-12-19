@@ -54,6 +54,11 @@ jobs:
       # tool is called, approved, and refused when the app changed while the approval was open.
       - name: Build the live receiver fixture and run its self-test
         run: ERGON_LIVE_BUILD_TESTS=1 swift test --package-path Tools --filter LiveFixtureBuildTests
+      # Four small apps, each one way a real Mac app keeps its state, each with a hand-written facade.
+      # Every app is launched with nothing on screen and its tools are called through `<App> mcp`,
+      # so the answers come from the running app.
+      - name: Build the facade shape fixtures and call them in the running app
+        run: ERGON_SHAPE_TESTS=1 swift test --package-path Tools --filter ShapeFixtureTests
       - name: Install with the documented script
         run: |
           ./scripts/install.sh --prefix "$RUNNER_TEMP/ergon"

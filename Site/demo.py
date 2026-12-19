@@ -60,7 +60,8 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
             continue
         line = re.sub(r"Build complete! \(.*\)", "Build complete!", line)
         # How long the app build took differs on every run.
-        line = re.sub(r"^Built in \d+ s\.$", "Built.", line)
+        # Warning counts belong to the toolchain, like the warnings themselves.
+        line = re.sub(r"^Built in \d+ s(, \d+ warning line\(s\) in the log)?\.$", "Built.", line)
         # Timings of the direct check differ on every run too.
         line = re.sub(r"^Startup: [\d.]+ s, tool list \d+ ms$", "Startup: 0.0 s, tool list 0 ms", line)
         # SwiftPM's two build systems put the binary in different folders.

@@ -19,6 +19,7 @@ public struct ErgonLiveContext: ActionOutputObject, Equatable {
     /// Stands for the object, its content and its selection at the time of the read.
     public let context: String
 
+    /// A result with these values. A generated read makes them; an app rarely needs to.
     public init(document: String, excerpt: String, truncated: Bool, context: String) {
         self.document = document
         self.excerpt = excerpt
@@ -53,5 +54,7 @@ extension DynamicTool {
                 document: ErgonLiveObject.name(of: object) ?? "", excerpt: String(shown.prefix(limit)),
                 truncated: shown.count > limit, context: token.digest)
         }
+        // What is selected exists only in the running app.
+        .runningAppOnly()
     }
 }

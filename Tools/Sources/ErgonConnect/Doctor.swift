@@ -95,6 +95,7 @@ public enum Doctor {
         "client_not_installed", "client_config_invalid", "client_entry_missing", "client_entry_broken",
         "client_entry_other_build", "catalog_unreadable", "catalog_entry_invalid", "catalog_not_registered",
         "catalog_not_allowed", "catalog_command_changed", "catalog_paused", "catalog_empty",
+        "deployment_below_pane",
     ] + xcodeIDs + policyIDs + markIDs + shippingIDs
 
     public static func run(_ inputs: DoctorInputs) -> [Finding] {
@@ -182,6 +183,7 @@ public enum Doctor {
             }
 
             findings += checkDependency(workspace, manifest: manifest)
+            findings += checkDeployment(workspace, manifest: manifest)
             findings += checkXcode(workspace, manifest: manifest)
 
             // Built app.
@@ -232,6 +234,16 @@ public enum Doctor {
 
     /// `<binary> mcp --check` prints one `tool<TAB>read|write` line per tool and exits 65 when
     /// a check the manifest asks for is missing from the app.
+    /// An app that deploys below macOS 14 can use ErgonMCP, but not the access pane as it is.
+    static func checkDeployment(_ workspace: Workspace, manifest: ErgonManifest) -> [Finding] {
+        let notes = workspace.deploymentNotes(manifest)
+        guard !notes.isEmpty else { return [] }
+        return [Finding("deployment_below_pane", .warning, "deployment target",
+                        "The access pane needs macOS 14; show it inside if #available(macOS 14, *). "
+                            + "macOS 13 support was built and verified on macOS 27.2 only.",
+                        fix: "Wrap the pane where you show it: if #available(macOS 14, *) { ErgonAccessView(...) }")]
+    }
+
     private static func checkBuiltApp(_ binary: String, manifest: ErgonManifest, inputs: DoctorInputs) -> [Finding] {
         guard let output = inputs.run(binary, ["mcp", "--check"], ["ERGON_LOCAL": "1"]) else {
             return [Finding("mcp_check_timeout", .failure, "mcp --check", "\(binary) mcp --check did not finish.",
@@ -341,7 +353,7 @@ public enum Doctor {
         case .commandChanged:
             findings.append(Finding("catalog_command_changed", .warning, "catalog",
                                     "\(status.entry.id) registered again from another path, so its grant no longer applies.",
-                                    fix: "ergon catalog allow \(status.entry.id)"))
+                                    fix: "ergon catalog accept \(status.entry.id)"))
         }
         return findings
     }

@@ -221,6 +221,26 @@ ergon add 'Sources/Desk/DeskDelegate.swift#DeskDelegate.openedFileCount' --read 
 
 With SwiftUI's `@NSApplicationDelegateAdaptor`, `NSApp.delegate` is SwiftUI's own object. Use `--receiver hook` there and return the adaptor's delegate.
 
+### Tools that need the running app
+
+`<App> mcp` is a second process. While the app is closed it serves reads by itself, and a read of something the app holds only in memory (a global, `Player.shared`, a manager the delegate owns) would be answered from a fresh copy that knows nothing. Mark such a tool:
+
+```bash
+ergon add 'Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()' --read --needs-app
+```
+
+| | Without the mark | With `--needs-app` |
+|---|---|---|
+| App running | `<App> mcp` relays to the app only if the project has a write | Always relays to the app, also in a project with reads only |
+| App closed | The read runs in the `mcp` process on its own copy | `app_not_running`, and none of the tool's code runs |
+| `ergon.json` | | `"needsApp": true` on the action |
+| Generated code | | `.runningAppOnly()` on the tool |
+| `tools/list` | | `"_meta": { "dev.ergon/needsApp": true }` |
+
+A tool with `--receiver current`, `hook` or `menu` needs the app without the flag. `ergon add` says so in one line. The app serves its tools from the moment it has finished launching; the generated entry point sets that up, and no code of yours changes.
+
+`ergon call` and `ergon verify` run tools in a process of their own and never reach your open app, so a tool marked this way answers `app_not_running` there.
+
 ## Change text from code
 
 An action that changes a text view from code should ask the view, change the storage, and tell the view:
@@ -260,6 +280,32 @@ Quotes behave the same way with smart quotes on.
 | A SwiftUI `Button` whose title is not a string literal, or one in the app menu | `ergon menus` does not list it. | `ergon add "menu:<titles>"` still works: the running app is what is searched. |
 | A menu title in another language than the one added | The item is not found by its titles. | Add it by its action, or add the titles of the language you ship. |
 | A hook that returns a struct | The object pin can only check that there is one, not which. | Return a class instance when identity matters. |
+
+## The types, if you write a tool by hand
+
+`ergon add` writes all of this for you. The types are public because the generated code lives in your app's module, and so that a tool written by hand can do the same. You never have to name them otherwise.
+
+| Type | What it is | You meet it when |
+|---|---|---|
+| `ErgonContextToken` | What a write was approved for: the object, its document and window, a version of the content, the selection | You pin a hand-written write with `.pinned { ... }`, or your type conforms to `ErgonContextProviding` to say what its content and selection are |
+| `ErgonContextChanged` | The refusal behind `context_changed`, with a `cause` and one sentence | A write of yours throws it, or a test of your binding expects it. `ErgonContextChanged.between(_:and:)` compares two tokens. |
+| `ErgonLiveContext` | The result of the `<name>Context` read: `document`, `excerpt`, `truncated`, and the `context` value the write takes back | You add the read by hand with `DynamicTool.liveContext(_:description:of:)` |
+| `ErgonUndoStep` | One write, watched for what it leaves on the undo stack. `finish()` names the step and says whether one was registered. | Only if you run a write outside `DynamicTool`. On a tool, `.registersUndo(as:on:)` does it. |
+
+A hand-written write on a live object, with the same guarantees as a generated one:
+
+```swift
+DynamicTool(
+    name: "sortLines", description: "Sort the lines of the front document.", arguments: [], effect: .irreversible,
+    run: { _ in
+        try await MainActor.run { try currentDocument().sortLines() }
+        return "Sorted."
+    }
+)
+.registersUndo(as: "Sort Lines") { try currentDocument() }   // Edit > Undo Sort Lines
+.pinnedToReceiver { try currentDocument() }                  // another document in front: context_changed
+.runningAppOnly()                                            // never in the `mcp` process
+```
 
 ## Testing your own bindings
 

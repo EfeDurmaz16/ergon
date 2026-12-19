@@ -7,6 +7,7 @@ import Foundation
 /// invisible format or control character can make the prompt show something other than what will
 /// run, so the prompt never renders one. Newlines and tabs stay as they are.
 public enum PreviewText {
+    /// `text` with every invisible or reordering character written as a visible `\u{...}` escape.
     public static func visible(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         for scalar in text.unicodeScalars {

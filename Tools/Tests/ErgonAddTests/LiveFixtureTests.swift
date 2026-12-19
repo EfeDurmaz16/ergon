@@ -27,6 +27,9 @@ private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned
     ("Sources/Desk/DeskDelegate.swift#DeskDelegate.clearOpenedFiles()", .write, false, false),
 ]
 
+/// A static facade over a global of the running app, added with `--needs-app`.
+private let notesID = "Sources/Desk/DeskStatus.swift#DeskStatus.sessionNotes()"
+
 /// An `@IBAction` exposed as the menu command it is, with no object looked up in generated code.
 private let reverseID = "Sources/Desk/PaperTextView.swift#PaperTextView.reverseLines(_:)"
 
@@ -63,11 +66,24 @@ private struct Desk {
         let workspace = try Workspace(root: root.path)
         let manifest = try workspace.add(AddRequest(candidateID: reverseID, effect: .write, ergonPath: ergon.path, repeats: .repeatable, receiver: "menu"))
         try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        var notes = AddRequest(candidateID: notesID, effect: .read, ergonPath: ergon.path)
+        notes.needsApp = true
+        try add(notes)
         // A command named by its place in the menu, as a storyboard or SwiftUI `Commands` gives it.
         let byTitle = try Workspace(root: root.path)
         let titled = try byTitle.add(AddRequest(candidateID: "menu:Text > Make Uppercase", effect: .write, ergonPath: ergon.path, repeats: .repeatable))
         try byTitle.apply(try byTitle.plan(titled), manifest: titled)
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
+    }
+
+    func add(_ request: AddRequest) throws {
+        let workspace = try Workspace(root: root.path)
+        let manifest = try workspace.add(request)
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+    }
+
+    func read(_ file: String) throws -> String {
+        try String(contentsOf: root.appendingPathComponent(file), encoding: .utf8)
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: base) }
@@ -200,6 +216,53 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: "menu:File > Export", effect: .write, ergonPath: desk.ergon.path, receiver: "current")).contains("Leave --receiver out"))
     }
 
+    @Test func aReadMarkedAsNeedingTheAppMakesTheAppServeItLive() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        // Reads only. Without the mark the `mcp` process answers every call by itself.
+        try desk.add(AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path))
+        var actions = try desk.read("Sources/Desk/ErgonActions.generated.swift")
+        #expect(!actions.contains(".runningAppOnly()") && !actions.contains("serveLiveAfterLaunch"))
+        #expect(!(try desk.read("Sources/Desk/main.swift")).contains("liveSocket"))
+
+        var marked = AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path)
+        marked.needsApp = true
+        try desk.add(marked)
+        var manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
+        #expect(manifest.actions.first?.needsApp == true)
+        actions = try desk.read("Sources/Desk/ErgonActions.generated.swift")
+        #expect(actions.contains(".runningAppOnly()"))
+        // The running app serves it, and `Desk mcp` relays to the running app.
+        #expect(actions.contains("static func serveLiveAfterLaunch()"))
+        let main = try desk.read("Sources/Desk/main.swift")
+        #expect(main.contains(#"liveSocket: "Desk""#) && main.contains("ErgonActions.serveLiveAfterLaunch()"))
+
+        // Adding it again without the flag keeps the mark, and --no-needs-app takes it away.
+        try desk.add(AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path))
+        manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
+        #expect(manifest.actions.first?.needsApp == true)
+        var unmarked = AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path)
+        unmarked.needsApp = false
+        try desk.add(unmarked)
+        manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
+        #expect(manifest.actions.first?.needsApp == nil)
+        #expect(!(try desk.read("Sources/Desk/main.swift")).contains("liveSocket"))
+    }
+
+    @Test func aLiveReceiverNeedsTheAppWithoutSayingSo() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let count = "Sources/Desk/PaperDocument.swift#PaperDocument.wordCount"
+        try desk.add(AddRequest(candidateID: count, effect: .read, ergonPath: desk.ergon.path, receiver: "current"))
+        let manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
+        #expect(manifest.actions.first?.needsApp == nil && manifest.actions.first?.needsRunningApp == true)
+        #expect(try desk.read("Sources/Desk/ErgonActions.generated.swift").contains(".runningAppOnly()"))
+        #expect(try desk.read("Sources/Desk/main.swift").contains(#"liveSocket: "Desk""#))
+        var off = AddRequest(candidateID: count, effect: .read, ergonPath: desk.ergon.path, receiver: "current")
+        off.needsApp = false
+        #expect { try desk.add(off) } throws: { "\($0)".contains("always needs the app") }
+    }
+
     @Test func theGeneratedReadsNameIsCheckedAgainstTheOtherTools() throws {
         let desk = try Desk()
         defer { desk.cleanUp() }
@@ -272,7 +335,62 @@ struct LiveFixtureBuildTests {
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 58, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 59, "\(test.output)")
+    }
+}
+
+extension LiveFixtureBuildTests {
+    /// The first gap the compatibility sweep found: an integration with reads only never reached
+    /// the running app, so a read of the app's memory was answered by the `mcp` process from a
+    /// copy of its own.
+    @Test func aReadsOnlyAppAnswersFromTheRunningAppOrNotAtAll() throws {
+        let desk = try Desk(realErgon: true)
+        defer { desk.cleanUp() }
+        var notes = AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path)
+        notes.needsApp = true
+        try desk.add(notes)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
+        try #require(build.status == 0, "\(build.output.suffix(4000))")
+        let binary = desk.root.appendingPathComponent(".build/debug/Desk").path
+        // Its own socket folder, catalog and receipts: nothing of this run reaches the machine's own.
+        let scratch = URL(fileURLWithPath: "/tmp/ergon-live-\(UInt32.random(in: 0..<UInt32.max))")
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let environment = [
+            "ERGON_SOCKET_DIR": scratch.path,
+            "ERGON_CATALOG_DIR": desk.base.appendingPathComponent("catalog").path,
+            "ERGON_RECEIPTS_DIR": desk.base.appendingPathComponent("receipts").path,
+        ]
+        let request = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"sessionNotes","arguments":{}}}"#,
+        ].joined(separator: "\n") + "\n"
+
+        // The app is closed: the call is refused, and the tool's code did not run in this process.
+        let closed = try runWithDeadline(binary, ["mcp"], timeout: 60, environment: environment, input: request)
+        #expect(closed.output.contains(#""code":"app_not_running""#), "\(closed.output)")
+        #expect(closed.output.contains("Open Desk and try again."))
+
+        // The app is running, with nothing on screen: the same call is answered from its memory.
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: binary)
+        app.arguments = ["--no-windows"]
+        app.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        app.standardOutput = FileHandle.nullDevice
+        app.standardError = FileHandle.nullDevice
+        try app.run()
+        defer {
+            app.terminate()
+            app.waitUntilExit()
+        }
+        let socket = scratch.appendingPathComponent("ergon-\(getuid())/Desk.sock").path
+        let deadline = Date().addingTimeInterval(30)
+        while !FileManager.default.fileExists(atPath: socket), Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+        try #require(FileManager.default.fileExists(atPath: socket), "the running app did not start its live server")
+        let open = try runWithDeadline(binary, ["mcp"], timeout: 60, environment: environment, input: request)
+        #expect(open.output.contains("noted by the running app"), "\(open.output)")
+        #expect(!open.output.contains("app_not_running"))
     }
 }
 
@@ -299,9 +417,64 @@ struct ApprovalSeamBuildTests {
     }
 }
 
+extension LiveFixtureBuildTests {
+    /// An app wired by hand, or generated before live serving existed, has an entry with no live
+    /// socket. Its `mcp` process is all there is, and it is never the running app.
+    @Test func anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent("ergon-plain-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: base) }
+        let sources = base.appendingPathComponent("Sources/Plain")
+        try fm.createDirectory(at: sources, withIntermediateDirectories: true)
+        try """
+        // swift-tools-version: 6.1
+        import PackageDescription
+        let package = Package(
+            name: "Plain", platforms: [.macOS(.v14)],
+            dependencies: [.package(path: "\(repositoryRoot.path)")],
+            targets: [.executableTarget(name: "Plain", dependencies: [.product(name: "ErgonMCP", package: "\(repositoryRoot.lastPathComponent)")])]
+        )
+        """.write(to: base.appendingPathComponent("Package.swift"), atomically: true, encoding: .utf8)
+        try """
+        import ErgonMCP
+        import Foundation
+
+        // The body leaves a file behind, so the test can tell whether it ran.
+        func tool(_ name: String) -> DynamicTool {
+            DynamicTool(name: name, description: name, arguments: [], effect: .read, run: { _ in
+                FileManager.default.createFile(atPath: ProcessInfo.processInfo.environment["PLAIN_RAN"]! + "-" + name, contents: nil)
+                return name + " ran"
+            })
+        }
+        MCPServer.serveIfRequested(name: "Plain", actions: [tool("memory").runningAppOnly(), tool("file")], reads: ["memory", "file"])
+        """.write(to: sources.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
+        let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", base.path], timeout: 1200)
+        try #require(build.status == 0, "\(build.output.suffix(4000))")
+
+        func line(_ id: Int, _ name: String) -> String {
+            #"{"jsonrpc":"2.0","id":\#(id),"method":"tools/call","params":{"name":"\#(name)","arguments":{}}}"#
+        }
+        let request = [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, line(2, "memory"), line(3, "file"),
+        ].joined(separator: "\n") + "\n"
+        let ran = base.appendingPathComponent("ran").path
+        let result = try runWithDeadline(base.appendingPathComponent(".build/debug/Plain").path, ["mcp"], timeout: 60, environment: [
+            "PLAIN_RAN": ran,
+            "ERGON_CATALOG_DIR": base.appendingPathComponent("catalog").path,
+            "ERGON_RECEIPTS_DIR": base.appendingPathComponent("receipts").path,
+        ], input: request)
+        #expect(result.output.contains(#""code":"app_not_running""#), "\(result.output)")
+        #expect(result.output.contains("has no Ergon live server"))
+        #expect(!fm.fileExists(atPath: ran + "-memory"), "the tool's body ran in the mcp process")
+        // A tool without the mark is served as before.
+        #expect(result.output.contains("file ran") && fm.fileExists(atPath: ran + "-file"), "\(result.output)")
+    }
+}
+
 /// Runs a process with a deadline; one still running at the deadline is terminated.
 func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeInterval,
-                 environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
+                 environment: [String: String] = [:], input: String? = nil) throws -> (status: Int32, output: String) {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: executable)
     process.arguments = arguments
@@ -312,8 +485,14 @@ func runWithDeadline(_ executable: String, _ arguments: [String], timeout: TimeI
     defer { try? FileManager.default.removeItem(at: log) }
     process.standardOutput = handle
     process.standardError = handle
-    process.standardInput = FileHandle.nullDevice
+    let stdin = Pipe()
+    process.standardInput = input == nil ? FileHandle.nullDevice : stdin
     try process.run()
+    if let input {
+        // Left open for a moment so the answer to the last line is written before the end of input.
+        stdin.fileHandleForWriting.write(Data(input.utf8))
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { try? stdin.fileHandleForWriting.close() }
+    }
     let deadline = Date().addingTimeInterval(timeout)
     while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
     if process.isRunning {
