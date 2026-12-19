@@ -414,6 +414,9 @@ struct ApprovalSeamBuildTests {
         let release = try symbols("release")
         #expect(release.contains("startLive") || release.contains("serveLiveAfterLaunch"), "the release build has no live server to check")
         #expect(!release.contains("ForTesting"))
+    }
+}
+
 extension LiveFixtureBuildTests {
     /// An app wired by hand, or generated before live serving existed, has an entry with no live
     /// socket. Its `mcp` process is all there is, and it is never the running app.

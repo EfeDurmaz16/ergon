@@ -182,6 +182,24 @@ struct DoctorTests {
         #expect(Doctor.render(all).hasSuffix("Everything checked is fine."))
     }
 
+    /// Below macOS 14 the access pane cannot be shown as it is. At 14 nothing is said (the test above).
+    @Test func namesADeploymentTargetBelowThePane() throws {
+        let site = try Site()
+        defer { site.remove() }
+        try site.select()
+        let package = site.project.appending(path: "Package.swift")
+        let text = try String(contentsOf: package, encoding: .utf8)
+        try text.replacingOccurrences(of: ".macOS(.v14)", with: ".macOS(.v13)").write(to: package, atomically: true, encoding: .utf8)
+        let workspace = try Workspace(root: site.project.path(percentEncoded: false))
+        let manifest = try #require(try workspace.loadManifest())
+        let found = Doctor.checkDeployment(workspace, manifest: manifest)
+        #expect(found.map(\.id) == ["deployment_below_pane"] && found.first?.status == .warning)
+        #expect(found.first?.detail == "The access pane needs macOS 14; show it inside if #available(macOS 14, *). macOS 13 support was built and verified on macOS 27.2 only.")
+        #expect(Doctor.knownIDs.contains("deployment_below_pane"))
+        try text.write(to: package, atomically: true, encoding: .utf8)
+        #expect(Doctor.checkDeployment(workspace, manifest: manifest).isEmpty)
+    }
+
     @Test func namesAReadWhoseFunctionChangesSomething() throws {
         let site = try Site()
         defer { site.remove() }

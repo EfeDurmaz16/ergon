@@ -261,4 +261,22 @@ struct FailureTextTests {
         let refused: [String: JSON] = ["isError": true, "content": [], "_meta": ["dev.ergon/error": ["code": "app_not_running"]]]
         #expect(evaluate(refused, expected: 1).failure?.kind == .appNotRunning)
     }
+
+    /// A read whose right answer is a tool error is a verified line, by code or by words.
+    @Test func anExpectedToolErrorIsVerified() throws {
+        let off: [String: JSON] = ["isError": true, "content": [["type": "text", "text": "The CPU module is off, so nothing is measured yet."]],
+                                   "_meta": ["dev.ergon/error": ["code": "module_off"]]]
+        #expect(evaluate(off, expected: .null, expectedError: "module_off").failure == nil)
+        #expect(evaluate(off, expected: .null, expectedError: "nothing is MEASURED yet").failure == nil)
+        #expect(evaluate(off, expected: .null, expectedError: "module_off").source == "error")
+        #expect(evaluate(off, expected: .null, expectedError: "no network").failure?.kind == .wrongValue)
+        #expect(evaluate(off, expected: .null, expectedError: " ").failure?.kind == .wrongValue)
+        let answered: [String: JSON] = ["structuredContent": ["value": 3]]
+        #expect(evaluate(answered, expected: .null, expectedError: "module_off").failure?.message.contains("answered with a result") == true)
+        // Without it an error stays a failure.
+        #expect(evaluate(off, expected: 3).failure?.kind == .toolError)
+        let decoded = try JSONDecoder().decode(VerifyCase.self, from: Data(#"{"tool":"cpu","expectedError":"module_off"}"#.utf8))
+        #expect(decoded.expectedError == "module_off" && decoded.expected == .null)
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(VerifyCase.self, from: Data(#"{"tool":"cpu"}"#.utf8)) }
+    }
 }

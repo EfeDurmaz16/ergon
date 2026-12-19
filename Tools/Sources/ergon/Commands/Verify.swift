@@ -6,7 +6,7 @@ import Foundation
 
 func runVerify(_ arguments: [String]) async {
     let options = parse(arguments, flags: ["--direct", "--json", "--writes", "--live", "--yes", "--catalog", "--selection", "--real", "--send"],
-                        values: ["--project", "--tool", "--arguments", "--expected", "--binary", "--repeat", "--with"])
+                        values: ["--project", "--tool", "--arguments", "--expected", "--expected-error", "--binary", "--repeat", "--with"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
         let manifest = try workspace.loadManifest()
@@ -24,12 +24,18 @@ func runVerify(_ arguments: [String]) async {
 
         var cases: [VerifyCase] = []
         if let tool = options.values["--tool"] {
-            guard let expected = options.values["--expected"] else { fail("--tool needs --expected '<json>'.", code: 64) }
+            let expectedError = options.values["--expected-error"]
+            if expectedError != nil, options.values["--expected"] != nil {
+                fail("Pass --expected for a value or --expected-error for a tool error, not both.", code: 64)
+            }
+            guard let expected = options.values["--expected"] ?? expectedError.map({ _ in "null" }) else {
+                fail("--tool needs --expected '<json>', or --expected-error '<code or words>' when the right answer is a tool error.", code: 64)
+            }
             if live, manifest?.actions.first(where: { $0.name == tool })?.effect == .write {
                 fail("\(tool) is a write. --live calls reads only; a write is checked with `ergon verify --writes --live`, where you approve it in the app.")
             }
             cases = [VerifyCase(tool: tool, arguments: try parseJSON(options.values["--arguments"] ?? "{}", "--arguments"),
-                                expected: try parseJSON(expected, "--expected"))]
+                                expected: try parseJSON(expected, "--expected"), expectedError: expectedError)]
         } else {
             guard let manifest else { fail("No ergon.json in \(workspace.root). Pass --tool, --arguments, and --expected.") }
             let plan = VerifyPlan(manifest)
@@ -133,7 +139,9 @@ func runVerify(_ arguments: [String]) async {
                 let actual = result.actual.map { (try? String(decoding: $0.encoded(), as: UTF8.self)) ?? "?" } ?? "-"
                 let expected = (try? String(decoding: result.expected.encoded(), as: UTF8.self)) ?? "?"
                 let arguments = (try? String(decoding: result.arguments.encoded(), as: UTF8.self)) ?? "?"
-                print("\(mark)\t\(result.tool) \(arguments)\texpected \(expected)\tactual \(actual)\t[\(result.client.rawValue)]")
+                let wanted = cases.first { $0.tool == result.tool && $0.arguments == result.arguments }?.expectedError
+                    .map { "expected error \"\($0)\"" } ?? "expected \(expected)"
+                print("\(mark)\t\(result.tool) \(arguments)\t\(wanted)\tactual \(actual)\t[\(result.client.rawValue)]")
                 if let failure = result.failure { print("\t\(failure.description)") }
                 if result.failure?.kind == .appNotRunning {
                     let open = LiveApp.openCommand(binary: command[0])
@@ -306,7 +314,7 @@ enum LiveApp {
     static func accepts(_ path: String) -> Bool { AppLauncher.socketAccepts(path) }
 }
 
-/// Reads that answer only from the running app: `"needsApp": true` on the action in ergon.json.
+/// Reads that answer only from the running app: `"needsApp": true` or a receiver on the action in ergon.json.
 enum LiveNeed {
     /// The tool names so marked. Read from the file itself, so it works before and after the
     /// manifest type knows the field.
@@ -314,7 +322,12 @@ enum LiveNeed {
         guard let data = FileManager.default.contents(atPath: root + "/ergon.json"),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let actions = object["actions"] as? [[String: Any]] else { return [] }
-        return Set(actions.compactMap { $0["needsApp"] as? Bool == true ? $0["name"] as? String : nil })
+        // The same rule as ErgonManifest.Action.needsRunningApp: marked so, or bound to a receiver
+        // (a window, a document), which only the running app has.
+        return Set(actions.compactMap { action in
+            let receiver = action["receiver"].map { !($0 is NSNull) } ?? false
+            return action["needsApp"] as? Bool == true || receiver ? action["name"] as? String : nil
+        })
     }
 
     /// `closed` run in a second process with an empty home; `live` run against the open app;

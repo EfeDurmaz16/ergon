@@ -14,14 +14,18 @@ public struct VerifyCase: Codable, Sendable, Equatable {
     public var arguments: JSON
     /// Compared against `structuredContent.value` with exact JSON types.
     public var expected: JSON
+    /// Set when the right answer is a tool error (a module that is off, nothing measured yet):
+    /// the error's `dev.ergon/error` code, or words its sentence contains. `expected` is then unused.
+    public var expectedError: String?
 
-    public init(tool: String, arguments: JSON = .object([:]), expected: JSON) {
+    public init(tool: String, arguments: JSON = .object([:]), expected: JSON, expectedError: String? = nil) {
         self.tool = tool
         self.arguments = arguments
         self.expected = expected
+        self.expectedError = expectedError
     }
 
-    private enum CodingKeys: String, CodingKey { case tool, arguments, input, expected }
+    private enum CodingKeys: String, CodingKey { case tool, arguments, input, expected, expectedError }
 
     /// Also accepts Connect's `case.json`, which names the arguments `input`.
     public init(from decoder: Decoder) throws {
@@ -30,7 +34,11 @@ public struct VerifyCase: Codable, Sendable, Equatable {
         arguments =
             try c.decodeIfPresent(JSON.self, forKey: .arguments)
             ?? c.decodeIfPresent(JSON.self, forKey: .input) ?? .object([:])
-        expected = try c.decode(JSON.self, forKey: .expected)
+        expectedError = try c.decodeIfPresent(String.self, forKey: .expectedError)
+        expected = try c.decodeIfPresent(JSON.self, forKey: .expected) ?? .null
+        if expectedError == nil, !c.contains(.expected) {
+            throw DecodingError.keyNotFound(CodingKeys.expected, .init(codingPath: c.codingPath, debugDescription: "A case needs expected or expectedError."))
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -38,6 +46,7 @@ public struct VerifyCase: Codable, Sendable, Equatable {
         try c.encode(tool, forKey: .tool)
         try c.encode(arguments, forKey: .arguments)
         try c.encode(expected, forKey: .expected)
+        try c.encodeIfPresent(expectedError, forKey: .expectedError)
     }
 }
 
@@ -363,8 +372,35 @@ struct Outcome {
     var warning: String?
 }
 
+/// The sentences of a tool result's text content, joined.
+func saidText(_ result: [String: JSON]) -> String {
+    (result["content"]?.arrayValue ?? []).compactMap { item -> String? in
+        guard case .string(let text)? = item.objectValue?["text"] else { return nil }
+        return text
+    }.joined(separator: " ")
+}
+
+/// A case whose right answer is a tool error: the result must be an error whose code is
+/// `expected`, or whose sentence contains it (case and surrounding space ignored).
+func evaluateError(_ result: [String: JSON], expected: String) -> Outcome {
+    let said = saidText(result)
+    let isError = result["isError"].map { $0 != .null && $0 != .bool(false) } ?? false
+    guard isError else {
+        return Outcome(failure: VerifyFailure(.wrongValue, "Expected the tool error \"\(expected)\", and the tool answered with a result instead."))
+    }
+    let code = errorCode(result)
+    let actual = JSON.string(code.map { "\($0): \(said)" } ?? said)
+    let wanted = expected.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !wanted.isEmpty, code == wanted || said.range(of: wanted, options: .caseInsensitive) != nil {
+        return Outcome(actual: actual, source: "error")
+    }
+    return Outcome(actual: actual, source: "error", failure: VerifyFailure(
+        .wrongValue, "Expected the tool error \"\(expected)\". The tool's error was: \(code.map { "[\($0)] " } ?? "")\(String(said.prefix(300)))"))
+}
+
 /// Reads a `tools/call`-shaped result and compares it with the expectation.
-func evaluate(_ result: [String: JSON], expected: JSON) -> Outcome {
+func evaluate(_ result: [String: JSON], expected: JSON, expectedError: String? = nil) -> Outcome {
+    if let expectedError { return evaluateError(result, expected: expectedError) }
     if let flag = result["isError"], flag != .null, flag != .bool(false) {
         if errorCode(result) == "app_not_running" {
             return Outcome(failure: VerifyFailure(.appNotRunning, "The app is not running, and this tool answers only from the running app."))
@@ -486,7 +522,7 @@ struct CaseRunner {
                 break
             }
             times.append((clock.now - before).milliseconds)
-            let outcome = evaluate(result, expected: c.expected)
+            let outcome = evaluate(result, expected: c.expected, expectedError: c.expectedError)
             r.actual = outcome.actual
             r.actualSource = outcome.source
             if let warning = outcome.warning, !r.warnings.contains(warning) { r.warnings.append(warning) }
