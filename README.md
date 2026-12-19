@@ -26,19 +26,52 @@ It scans the source, shows the functions most likely to work as a first read and
 
 ```console
 $ ergon init --yes --ergon-path ~/src/ergon
-== Scan
+== Scan /Users/you/Timesheet
 6 candidates, 5 can become tools, 0 already are.
 Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+
 == Add
+
+# 'Sources/Timesheet/Timesheet.swift#Timesheet.projects()'
+  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0
+  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0
+  changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
+  changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+  new      ergon.json  +31 -0
 Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Build
-Build complete! (17,37 sec)
+swift build --package-path '/Users/you/Timesheet'
+Building. The full log is in /Users/you/Timesheet/.build/ergon-build.log
+Built in 22 s.
+
 == First call
 projects {} returned ["Acme","Northwind"]
+  changed  ergon.json  +10 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Verify
+Starting Codex and the app's server...
+Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 23 ms
 verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
 1/1 verified.
+
+== A write (optional)
+The scan found no function that looks like a write. Add one later: ergon add <id> --write
+
 == Catalog
+Registered timesheet in /Users/you/Library/Application Support/Ergon/Catalog/
+projects	read
+Not allowed yet. Review the tools above, then run `ergon catalog allow timesheet`.
+Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+	timesheet__projects	read
+Path: direct MCP over stdio, not a Codex verification
+Server: /Users/you/.local/bin/ergon catalog mcp
+Startup: 0.3 s, tool list 29 ms
 verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
 1/1 verified.
 
@@ -62,6 +95,7 @@ There are two ways in:
 
 - **Reads** run without asking. `ergon verify` and `ergon call` check them against your recorded example.
 - **Writes** run only in the open app, after the user approves them. `<App> mcp` relays the client to the running app over a local socket that only your user id can use. The app shows a sheet with the tool name and arguments. Deny is the default button. A denied write does not run. An approved write runs once, and the same call again is refused as a duplicate. When the app is closed, `<App> mcp` still serves reads, and each write fails with a message to open the app.
+- **What only the open app knows.** A tool that reads live state (a shared store, a singleton, the front document) is marked `--needs-app`. It answers from the running app, and fails with `app_not_running` while the app is closed instead of answering from an empty second process. `ergon verify --live` checks it against the open app. See [the quickstart](docs/quickstart.md#when-a-tool-reads-what-the-open-app-holds) and, for an app you already ship, [this guide](docs/guides/existing-app.md).
 - **Undo** is your app's own. If the function you expose registers its change with the app's undo manager, Edit > Undo reverses it like any other edit. Ergon does not generate undo. The [CotEditor example](Examples/CotEditor/README.md) shows a live write with approval and native Undo.
 - **Limits** such as `--limit hourlyRate=1...1000` are put in the tool's input schema and checked before your code runs. A typed check hook covers bounds that depend on app data.
 - **Receipts** record each call in a local log as keyed digests (HMAC-SHA256), not as argument or result text. The key sits next to the log in a file only you can read. [What Ergon protects, and what it does not](docs/security.md).

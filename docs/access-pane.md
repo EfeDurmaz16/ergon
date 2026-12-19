@@ -62,7 +62,7 @@ If you pass `receiptsDirectory` to the server, pass the same folder to the view.
 | AI Apps | Codex, Claude Desktop, Claude Code and Cursor, each as Added, Not added, or Not found on this Mac | Add or remove this app's own entry |
 | What They Can Do | Every action you exposed, as "Reads only. Does not ask." or "Changes data. Asks you every time." | Turn one action off |
 | Shared Catalog | Only when the app is in the [local catalog](local-catalog.md): what `ergon catalog mcp` serves of it, for every client and for each client with its own grant | Nothing. `ergon catalog allow` and `deny` change it |
-| Recent Activity | The last calls: action, time, and Read, Approved, Denied, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
+| Recent Activity | The last calls: action, time, and Read, Approved, Denied, Expired, Not run, Failed or Interrupted | Nothing. Arguments and results are never shown |
 | By AI App | One group for each name an AI app gave for itself: how many reads, changes and denials, when it was last active, and its last 20 calls | Open a group to see its calls |
 
 ![The pane with one group under By AI App open, showing that AI app's calls](images/access-history.png)

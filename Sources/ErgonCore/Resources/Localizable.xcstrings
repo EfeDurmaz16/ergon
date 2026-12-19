@@ -341,6 +341,16 @@
         }
       }
     },
+    "A request expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir isteğin süresi doldu"
+          }
+        }
+      }
+    },
     "AI Apps": {
       "localizations": {
         "tr": {
@@ -591,6 +601,26 @@
         }
       }
     },
+    "Copied. Paste it into %1$@, then restart %2$@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyalandı. %1$@ dosyasına yapıştırın, sonra %2$@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
+    "Copied. Run it in Terminal, then restart %@.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyalandı. Terminal'de çalıştırın, sonra %@ uygulamasını yeniden başlatın."
+          }
+        }
+      }
+    },
     "Copies what to add to %1$@ for %2$@.": {
       "localizations": {
         "tr": {
@@ -681,6 +711,16 @@
         }
       }
     },
+    "Expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Süresi doldu"
+          }
+        }
+      }
+    },
     "Failed": {
       "localizations": {
         "tr": {
@@ -747,6 +787,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Henüz hiçbir yapay zeka uygulaması %@ uygulamasına ulaşamıyor. Yukarıdan birine ekleyin, sonra o uygulamayı yeniden başlatın."
+          }
+        }
+      }
+    },
+    "Nobody answered in time. Nothing ran.": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamanında yanıt verilmedi. Hiçbir şey çalışmadı."
           }
         }
       }
@@ -1187,6 +1237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "siz reddettiniz"
+          }
+        }
+      }
+    },
+    "expired": {
+      "localizations": {
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "süresi doldu"
           }
         }
       }

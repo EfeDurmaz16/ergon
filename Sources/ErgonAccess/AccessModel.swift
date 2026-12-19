@@ -111,6 +111,15 @@ final class AccessModel {
     func setupText(_ client: AIClient) -> String { store.setupText(client) }
 
     /// Where a client keeps the file the panel would change, for the confirmation text.
+    /// Says that the setup text is on the clipboard and where it goes. Copying shows nothing by
+    /// itself, so without this a click on Copy Setup looks like it did nothing.
+    func copiedSetup(_ client: AIClient) {
+        problem = nil
+        note = client == .claudeCode
+            ? L("Copied. Run it in Terminal, then restart %@.", client.displayName)
+            : L("Copied. Paste it into %1$@, then restart %2$@.", configPath(client), client.displayName)
+    }
+
     func configPath(_ client: AIClient) -> String {
         store.location(client).file.path.replacingOccurrences(of: store.home.path, with: "~")
     }
@@ -152,6 +161,7 @@ final class AccessModel {
         case .read, .approved, .denied: nil
         case .notRun: L("It was asked for and did not run: it repeated an earlier change, or %@ refused what was sent. Nothing changed.", app)
         case .failed: L("It started and reported an error, so it should have changed nothing. If you are unsure, check in %@.", app)
+        case .expired: L("Nobody answered in time. Nothing ran.")
         case .interrupted: L("You approved it, and %1$@ quit before it finished. Check in %1$@ whether the change was made. It will not run again on its own.", app)
         }
     }
@@ -163,6 +173,7 @@ final class AccessModel {
         case .read: ending = L("read")
         case .approved: ending = L("approved by you")
         case .denied: ending = L("denied by you")
+        case .expired: ending = L("expired")
         case .notRun: ending = L("not run")
         case .failed: ending = L("failed")
         case .interrupted: ending = L("interrupted")

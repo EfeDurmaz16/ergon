@@ -43,6 +43,10 @@ import Testing
                 try PaneSnapshot.png(ErgonFirstRunView(name: "Timesheet", reads: ["a", "b"], writes: ["c"], openSettings: {}) {})?
                     .write(to: URL(filePath: folder).appending(path: "first-run-tr.png"))
             }
+            try ErgonLocalization.$scoped.withValue("tr") {
+                try PaneSnapshot.png(ErgonAccessUnavailableView(name: "Timesheet", writes: true), appearance: .accessibilityHighContrastAqua)?
+                    .write(to: URL(filePath: folder).appending(path: "access-macos13-tr.png"))
+            }
         }
     }
 

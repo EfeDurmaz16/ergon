@@ -73,10 +73,11 @@ public struct ErgonFirstRunView: View {
         VStack(alignment: .leading, spacing: 20) {
             Text(L("AI apps can work with %@", name))
                 .font(.title2.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             ForEach(points.indices, id: \.self) { index in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(points[index].title).font(.headline)
+                    Text(points[index].title).font(.headline).fixedSize(horizontal: false, vertical: true)
                     Text(points[index].detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
@@ -94,6 +95,8 @@ public struct ErgonFirstRunView: View {
         }
         .padding(24)
         .frame(width: 440)
+        // Escape closes it too. Nothing is lost by closing: the explainer only informs.
+        .onExitCommand(perform: done)
     }
 }
 
