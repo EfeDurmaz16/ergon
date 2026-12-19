@@ -397,9 +397,10 @@ public struct CatalogStore: Sendable {
         return grant
     }
 
-    /// Accepts the command an app registers now for its grants that name another command: every
-    /// grant, or the one for `client` (`*` for the every-client one). Only the command changes,
-    /// and a grant that opens the app for a write gets the entry's current launch target. Tools,
+    /// Accepts the command an app registers now for its grants that name another command, or
+    /// another bundle, path or socket to open: every grant, or the one for `client` (`*` for the
+    /// every-client one). Only the command changes, and a grant that opens the app for a write
+    /// gets the entry's current launch target; one the entry has none for is refused. Tools,
     /// `--only`, writes, client and pause stay as they were. Returns how many grants changed.
     @discardableResult
     public func acceptCommand(_ id: String, client: String? = nil) throws -> Int {
@@ -409,7 +410,9 @@ public struct CatalogStore: Sendable {
         return try withAllowListLock {
             var list = try allowList()
             func accept(_ grant: inout Grant) throws -> Bool {
-                guard grant.command != entry.command else { return false }
+                // A launch grant also follows a new bundle, path or socket of the same command.
+                let launchMoved = grant.launch != nil && grant.launch != entry.launchTarget
+                guard grant.command != entry.command || launchMoved else { return false }
                 if grant.launch != nil {
                     guard let target = entry.launchTarget else {
                         throw CatalogError(
