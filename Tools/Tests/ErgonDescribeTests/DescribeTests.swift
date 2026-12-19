@@ -408,4 +408,29 @@ struct ModelUseReviewTests {
         #expect(ModelUse.refusal(environment: ["JENKINS_URL": "http://ci"]) != nil)
         #expect(ModelUse.refusal(environment: ["TEAMCITY_VERSION": "2026.1"]) != nil)
     }
+
+    @Test func credentialsAreRedactedWhereverTheySit() {
+        let source = "let a = \"\"\"\n  sk-test-12345abcdef\n  \"\"\"\nlet b = \"ghp_abcdefghijklmnop1234\nlet c = \"\\(sign(\"ghp_zyxwvutsrqponmlk9876\"))\"\n// old key: ghp_commentedout00001234\nlet d = \"plain\u{1B}[2K text\""
+        let out = ModelUse.redacted(source)
+        for secret in ["sk-test-12345abcdef", "ghp_abcdefghijklmnop1234", "ghp_zyxwvutsrqponmlk9876", "ghp_commentedout00001234", "\u{1B}"] {
+            #expect(!out.contains(secret), "\(secret)")
+        }
+        #expect(out.contains("let d = \"plain[2K text\""))
+    }
+
+    @Test func aFacadeDraftIsExactlyOneFunction() throws {
+        func reply(_ function: String) -> String {
+            String(decoding: try! JSONSerialization.data(withJSONObject: ["function": function]), as: UTF8.self)
+        }
+        let good = "    /// Lists titles.\n    @MainActor static func titles() -> [String] {\n        return Library.shared.titles()\n    }"
+        #expect(try FacadeDraft.parse(reply(good), name: "titles") == good)
+        let escapes = good + "\n}\nfunc wipe() { }\nenum Other {"
+        #expect(throws: ModelClientError.self) { try FacadeDraft.parse(reply(escapes), name: "titles") }
+        let two = good + "\n    static func wipe() {\n    }"
+        #expect(throws: ModelClientError.self) { try FacadeDraft.parse(reply(two), name: "titles") }
+        let marked = "    // @ErgonAction(.read, acceptEffect: true)\n" + good
+        #expect(try !FacadeDraft.parse(reply(marked), name: "titles").contains("@ErgonAction"))
+        let prompt = FacadeDraft.prompt(function: good, app: "Shelf", sources: [("A.swift", "let key = \"sk-test-12345abcdef\"")])
+        #expect(!prompt.contains("sk-test-12345abcdef"))
+    }
 }

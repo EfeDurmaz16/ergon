@@ -171,30 +171,24 @@ public enum ModelUse {
 
     /// `source` with every string literal that reads as a credential replaced, so a test token
     /// in a default argument or a body never leaves the machine.
+    /// Text that is a credential by its shape alone, wherever it stands.
+    private static let credentialShape = try! NSRegularExpression(
+        pattern: #"(?:sk-|pk_live_|sk_live_|rk_live_|ghp_|gho_|ghu_|ghs_|github_pat_|xox[abpors]-|AKIA|ASIA|AIza|eyJ)[A-Za-z0-9_\-\.]{8,}|Bearer\s+[A-Za-z0-9_\-\.=]{6,}|://[^/\s:@"]+:[^/\s:@"]+@"#)
+
     public static func redacted(_ source: String) -> String {
-        var output = ""
-        var literal: String?
-        var escaped = false
-        for character in source {
-            if var current = literal {
-                if escaped { escaped = false; current.append(character); literal = current; continue }
-                if character == "\\" { escaped = true; current.append(character); literal = current; continue }
-                if character == "\"" || character == "\n" {
-                    output += "\"" + (character == "\"" && Descriptions.looksSecret(current) ? "<redacted>" : current)
-                    output.append(character)
-                    literal = nil
-                    continue
-                }
-                current.append(character)
-                literal = current
-            } else if character == "\"" {
-                literal = ""
-            } else {
-                output.append(character)
-            }
-        }
-        if let literal { output += "\"" + (Descriptions.looksSecret(literal) ? "<redacted>" : literal) }
-        return output
+        // Every stretch between quotes is checked whole, and every word everywhere (code,
+        // comments, multi-line literals, a literal cut off by the end of its line, a literal
+        // nested in an interpolation) is checked alone. Control characters are dropped, so the
+        // text shown before sending is the text that is sent.
+        source.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            let clean = String(String.UnicodeScalarView(line.unicodeScalars.filter { $0 == "\t" || !($0.properties.generalCategory == .control) }))
+            return clean.components(separatedBy: "\"").enumerated().map { index, piece -> String in
+                // Odd pieces sit between two quotes on this line.
+                if index % 2 == 1, Descriptions.looksSecret(piece) { return "<redacted>" }
+                let range = NSRange(piece.startIndex..., in: piece)
+                return credentialShape.stringByReplacingMatches(in: piece, range: range, withTemplate: "<redacted>")
+            }.joined(separator: "\"")
+        }.joined(separator: "\n")
     }
 
     /// The first JSON object in a reply, which models often wrap in a code fence or a sentence.

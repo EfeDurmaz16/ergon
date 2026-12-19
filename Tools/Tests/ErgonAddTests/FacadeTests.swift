@@ -328,3 +328,106 @@ struct FacadeRecordTests {
         #expect(plan.text.contains("struct UnknownName: LocalizedError {"))
     }
 }
+
+/// The write-safety review of `ergon facade`, one test per finding.
+@Suite("Facade review findings")
+struct FacadeReviewTests {
+    static let app = ##"""
+    import Foundation
+
+    final class Library {
+        static let shared = Library()
+        var folder = URL(fileURLWithPath: "/tmp/downloads")
+        var visits = 0
+        /// Deletes finished downloads and says how many are left.
+        func pruneFinished() -> Int { try? FileManager.default.removeItem(at: folder); return 0 }
+        func titles() -> [String] { [] }
+        var nextTitle: String { visits += 1; return "" }
+    }
+    final class AppDelegate: NSObject, NSApplicationDelegate {
+        func applicationDidFinishLaunching(_ note: Notification) {
+            DistributedNotificationCenter.default().addObserver(self, selector: #selector(reload), name: .libraryReload, object: nil)
+        }
+        @objc func reload() {}
+        func application(_ application: NSApplication, open urls: [URL]) {}
+    }
+    """##
+
+    /// What a facade looks like once written, by hand or by the command.
+    static let answers = ##"""
+    enum ShelfAnswers {
+        @MainActor static func remainingDownloads() -> Int {
+            let source = Library.shared
+            return source.pruneFinished()
+        }
+        @MainActor static func titles() -> [String] {
+            let source = Library.shared
+            return source.titles()
+        }
+        @MainActor static func upNext() -> String {
+            let source = Library.shared
+            return source.nextTitle
+        }
+        @MainActor static func resetVisits() -> Int {
+            guard let source = Optional(Library.shared) else { return 0 }
+            let library = Library.shared
+            library.visits = 0
+            return source.visits
+        }
+        @MainActor static func reloadLibrary() {
+            DistributedNotificationCenter.default().postNotificationName(.libraryReload, object: nil, userInfo: nil, deliverImmediately: true)
+        }
+    }
+    """##
+
+    static let files = [SourceFile(path: "Sources/Shelf/Library.swift", text: app)]
+    static var surfaces: AppSurfaces { ErgonScanner.surfaces(sources: files) }
+    static var report: ScanReport { ErgonScanner.scan(sources: files, root: "/tmp/shelf") }
+    static let prune = "Sources/Shelf/Library.swift#Library.pruneFinished()"
+
+    func plan(_ request: FacadeRequest, app: String = "Shelf", existing: (path: String, text: String)? = nil) throws -> FacadePlan {
+        try Facade.plan(request, app: app, surfaces: Self.surfaces, report: Self.report, existing: existing)
+    }
+
+    @Test func aFacadeOverAMemberThatChangesSomethingIsNotAReadByDefault() throws {
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "remainingDownloads", from: Self.prune)) }
+        #expect(try plan(FacadeRequest(name: "remainingDownloads", from: Self.prune, isWrite: true)).function.contains("source.pruneFinished()"))
+        let accepted = try plan(FacadeRequest(name: "remainingDownloads", from: Self.prune, acceptEffect: true))
+        #expect(accepted.notes.contains { $0.contains("--accept-effect") && $0.contains("fileSystemWrite") })
+        #expect(try plan(FacadeRequest(name: "titles", from: "Sources/Shelf/Library.swift#Library.titles()")).function.contains("source.titles()"))
+    }
+
+    /// Scan follows a call through `let source = Holder.shared`, so the written facade carries
+    /// the evidence too and `ergon add --read`, verify and doctor all see it.
+    @Test func scanSeesEffectsThroughTheHolderAlias() throws {
+        let report = ErgonScanner.scan(sources: Self.files + [SourceFile(path: "Sources/Shelf/ShelfAnswers.swift", text: Self.answers)])
+        func hints(_ name: String) -> [EffectHint.Code] { report.candidates.first { $0.qualifiedName == "ShelfAnswers." + name }?.effectHints.map(\.code) ?? [] }
+        #expect(hints("remainingDownloads").contains(.fileSystemWrite))
+        #expect(hints("titles").isEmpty)
+        #expect(hints("upNext").contains(.assignsState))
+        #expect(hints("resetVisits").contains(.assignsState))
+        #expect(!hints("reloadLibrary").isEmpty)
+    }
+
+    @Test func aFacadeThatPostsOrOpensALinkIsAWrite() throws {
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "reloadLibrary", over: "notification:libraryReload")) }
+        #expect(throws: AddError.self) { try self.plan(FacadeRequest(name: "openLink", over: "url:AppDelegate.application")) }
+        #expect(try plan(FacadeRequest(name: "reloadLibrary", over: "notification:libraryReload", isWrite: true)).needsApp)
+    }
+
+    @Test func theFunctionGoesInsideTheEnumOrNowhere() throws {
+        let first = try plan(FacadeRequest(name: "titles", from: "Sources/Shelf/Library.swift#Library.titles()"))
+        let trailing = first.text + "\nextension Library { func extra() {} }\n"
+        #expect(throws: AddError.self) {
+            try self.plan(FacadeRequest(name: "other", over: "shared:Library"), existing: (first.path, trailing))
+        }
+        let second = try plan(FacadeRequest(name: "other", over: "shared:Library"), existing: (first.path, first.text))
+        #expect(second.text.hasSuffix("    }\n}\n"))
+    }
+
+    @Test func theAppNameCannotBreakOutOfAStringLiteral() throws {
+        let plan = try plan(FacadeRequest(name: "titles", from: "Sources/Shelf/Library.swift#Library.titles()"), app: "Shelf\"); print(\"x")
+        #expect(!plan.text.contains("print("))
+        #expect(plan.text.contains("Shelf x is not ready yet") || plan.text.contains("Shelf printx is not ready yet"))
+    }
+}

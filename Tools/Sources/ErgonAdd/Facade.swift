@@ -26,11 +26,13 @@ public struct FacadeRequest: Sendable {
     /// With `from`: `parameter=expression` pairs. The parameter leaves the tool's arguments and
     /// the call passes the expression, for a protocol or key-enum parameter a client cannot send.
     public var fixed: [String] = []
+    /// `--accept-effect`: write a read over a member although scan saw signs that it changes something.
+    public var acceptEffect = false
 
     public init(name: String, over: String? = nil, from: String? = nil, parameters: String? = nil, returns: String? = nil,
                 isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil,
-                command: String? = nil, key: String? = nil, fixed: [String] = []) {
-        self.command = command; self.key = key; self.fixed = fixed
+                command: String? = nil, key: String? = nil, fixed: [String] = [], acceptEffect: Bool = false) {
+        self.command = command; self.key = key; self.fixed = fixed; self.acceptEffect = acceptEffect
         self.name = name; self.over = over; self.from = from; self.parameters = parameters; self.returns = returns
         self.isWrite = isWrite; self.file = file; self.targetModule = targetModule; self.pairedRead = pairedRead
     }
@@ -76,6 +78,8 @@ public enum Facade {
             throw AddError("A facade function name starts with a lowercase letter and uses only letters and digits: \(request.name).")
         }
         let enumName = enumName(app: app)
+        // The name goes into string literals and doc lines of the file.
+        let app = String(app.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || " -_.".unicodeScalars.contains($0) }.prefix(60))
         var notes: [String] = []
         var holder = try request.over.flatMap { id -> Holder? in
             if let found = surfaces.holders.first(where: { $0.id == id }) { return found }
@@ -149,6 +153,8 @@ public enum Facade {
                 extra = ["    /// The names \(request.name) accepts.", "    static func \(request.name)Names() -> [String] {", "        " + listBody, "    }", ""]
             }
             notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.")
+        } else if let surface, surface.kind == .notification || surface.kind == .urlHandler, !request.isWrite {
+            throw AddError("A facade over \(surface.id) makes the app do something, so it is a write: pass --write. A write asks the user before it runs.")
         } else if let surface, surface.kind == .notification, let posted = surface.lookup {
             // The app already acts on this name when another program posts it.
             effects = ""
@@ -172,6 +178,20 @@ public enum Facade {
             needsApp = true
             notes.append("The handler is called directly, so macOS does not bring the app forward. Limit `link` to the commands you want a client to have: a URL handler often accepts more than that.")
         } else if let source {
+            // The facade is another door to the same member, so what scan saw there counts here.
+            // A completion handler function returns nothing by itself; the facade returns its value.
+            let takesCallback = source.signature.parameters.last.map { $0.type.contains("->") } ?? false
+            let signs = source.effectHints.filter { !(takesCallback && $0.code == .returnsNothing) }
+            if !request.isWrite, !request.acceptEffect, let hint = signs.first {
+                throw AddError("""
+                    Scan saw signs that \(source.qualifiedName) changes something: \(hint.code.rawValue) (\(hint.evidence)). \
+                    A facade over it is refused as a read for the same reason `ergon add --read` is. Pass --write, or --accept-effect if you have \
+                    read the code and it only reads.
+                    """)
+            }
+            if !request.isWrite, !signs.isEmpty {
+                notes.append("Added as a read although scan saw \(signs.map(\.code.rawValue).joined(separator: ", ")) in \(source.qualifiedName) (--accept-effect).")
+            }
             doc = source.docComment?.text.split(separator: "\n").first.map(String.init) ?? doc
             let signature = source.signature
             var kept = signature.parameters
@@ -388,7 +408,19 @@ public enum Facade {
             guard !existing.text.contains("func \(request.name)(") else {
                 throw AddError("\(enumName) already has a function named \(request.name). Pick another name or edit it in \(existing.path).")
             }
-            guard let close = existing.text.lastIndex(of: "}") else { throw AddError("\(existing.path) has no closing brace to add before.") }
+            // Before the enum's own closing brace, which need not be the file's last one.
+            guard let opening = existing.text.range(of: "enum \(enumName)"), let open = existing.text[opening.upperBound...].firstIndex(of: "{") else {
+                throw AddError("\(existing.path) has no body for `enum \(enumName)` to add to.")
+            }
+            var depth = 0
+            var close: String.Index?
+            for index in existing.text[open...].indices {
+                if existing.text[index] == "{" { depth += 1 }
+                if existing.text[index] == "}" { depth -= 1; if depth == 0 { close = index; break } }
+            }
+            guard let close, existing.text[existing.text.index(after: close)...].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw AddError("`enum \(enumName)` is not the last thing in \(existing.path), so the function was not added. Move what follows it above the enum, or pass --file.")
+            }
             text = String(existing.text[..<close]).trimmingCharacters(in: .newlines) + "\n\n" + functionText + "\n}\n"
         } else {
             var imports = ["Foundation"]

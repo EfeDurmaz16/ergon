@@ -11,6 +11,10 @@ final class HintScanner: SyntaxVisitor {
     private var system: (evidence: String, line: Int)?
     private var reads: Set<String> = []
     private var thrown: Set<String> = []
+    /// Locals that are another name for something the body did not make: `let source = Store.shared`,
+    /// `guard let delegate = NSApp.delegate as? AppDelegate`. A call or assignment through one
+    /// reaches the app's object, so it is not treated as work on a local value.
+    private var aliases: Set<String> = []
     private var bodyID: SyntaxIdentifier?
     private var returnsValue = false
 
@@ -33,7 +37,7 @@ final class HintScanner: SyntaxVisitor {
         scanner.returnsValue = returnsValue
         scanner.walk(body)
         for assignment in scanner.assignments {
-            if assignment.root == "self" || !scanner.locals.contains(assignment.root) {
+            if assignment.root == "self" || !scanner.locals.contains(assignment.root) || scanner.aliases.contains(assignment.root) {
                 if assignment.text.contains("Pasteboard") {
                     scanner.add(.pasteboardWrite, assignment.text, line: assignment.line)
                 } else if assignment.text.contains("UserDefaults") {
@@ -45,12 +49,12 @@ final class HintScanner: SyntaxVisitor {
         }
         // One line for a body that touches the app, the window server or a system service at all.
         if let system = scanner.system { scanner.add(.systemService, system.evidence, line: system.line) }
-        let locals = scanner.locals
+        let locals = scanner.locals.subtracting(scanner.aliases)
         return (scanner.hints, scanner.calls.map { call in
             var call = call
             if let root = call.root, locals.contains(root) { call.receiver = .local }
             return call
-        }, scanner.reads.filter { !locals.contains($0) }, scanner.thrown)
+        }, scanner.reads.filter { !scanner.locals.contains($0) }, scanner.thrown)
     }
 
     /// Names that reach outside the process's own data: the running app, other apps, windows,
@@ -101,6 +105,14 @@ final class HintScanner: SyntaxVisitor {
         if let base = node.base?.as(DeclReferenceExprSyntax.self), base.baseName.text.first?.isUppercase == true {
             reads.insert(base.baseName.text + "." + node.declName.baseName.text)
         }
+        // A property read on a type or on an alias may run a getter that does more than read.
+        if node.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id != node.id, let base = node.base, let root = rootName(base),
+           root.first?.isUppercase == true || aliases.contains(root) {
+            let text = collapse(base.trimmedDescription)
+            calls.append(CallRaw(name: node.declName.baseName.text, argumentCount: 0,
+                                 receiver: base.is(DeclReferenceExprSyntax.self) && text.first?.isUppercase == true ? .type(text) : .other,
+                                 root: root, callee: collapse(node.trimmedDescription), line: line(node), discarded: false))
+        }
         return .visitChildren
     }
 
@@ -148,7 +160,58 @@ final class HintScanner: SyntaxVisitor {
         return .visitChildren
     }
 
+    override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self), let value = node.initializer?.value, isAlias(value) {
+            aliases.insert(stripTicks(pattern.identifier.text))
+        }
+        return .visitChildren
+    }
+
+    /// Whether a value is reached, not made: a chain that starts at a type (`Store.shared`,
+    /// `NSApp.delegate`), at a name the body does not declare (a file-scope object, a property),
+    /// or at another alias. `Thing()` and `helper()` make or compute a value and are not.
+    private func isAlias(_ value: ExprSyntax) -> Bool {
+        var current = value
+        var sawMember = false
+        while true {
+            if let tried = current.as(TryExprSyntax.self) { current = tried.expression; continue }
+            if let awaited = current.as(AwaitExprSyntax.self) { current = awaited.expression; continue }
+            if let sequence = current.as(SequenceExprSyntax.self), let first = sequence.elements.first {
+                // `NSApp.delegate as? AppDelegate`: the cast keeps the object.
+                guard sequence.elements.dropFirst().contains(where: { $0.is(UnresolvedAsExprSyntax.self) }) else { return false }
+                current = first
+                continue
+            }
+            if let cast = current.as(AsExprSyntax.self) { current = cast.expression; continue }
+            if let tuple = current.as(TupleExprSyntax.self), tuple.elements.count == 1, let only = tuple.elements.first { current = only.expression; continue }
+            if let call = current.as(FunctionCallExprSyntax.self) {
+                guard call.calledExpression.is(MemberAccessExprSyntax.self) else { return false }
+                current = call.calledExpression
+                continue
+            }
+            if let access = current.as(MemberAccessExprSyntax.self) {
+                guard let base = access.base else { return false }
+                sawMember = true
+                current = base
+                continue
+            }
+            if let forced = current.as(ForceUnwrapExprSyntax.self) { current = forced.expression; continue }
+            if let optional = current.as(OptionalChainingExprSyntax.self) { current = optional.expression; continue }
+            if let subscripted = current.as(SubscriptCallExprSyntax.self) { current = subscripted.calledExpression; sawMember = true; continue }
+            guard let reference = current.as(DeclReferenceExprSyntax.self) else { return false }
+            let name = stripTicks(reference.baseName.text)
+            if name == "self" || name == "Self" { return false }
+            if aliases.contains(name) { return true }
+            if locals.contains(name) { return false }
+            // A type needs a member after it (`Store.shared`); a bare lowercase name is an object kept elsewhere.
+            return name.first?.isUppercase == true ? sawMember : true
+        }
+    }
+
     override func visit(_ node: OptionalBindingConditionSyntax) -> SyntaxVisitorContinueKind {
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self), let value = node.initializer?.value, isAlias(value) {
+            aliases.insert(pattern.identifier.text)
+        }
         if let pattern = node.pattern.as(IdentifierPatternSyntax.self) { locals.insert(pattern.identifier.text) }
         return .visitChildren
     }
@@ -265,7 +328,7 @@ final class HintScanner: SyntaxVisitor {
         if ["registerUndo", "registerUndoWithTarget", "beginUndoGrouping", "setActionName"].contains(member) || lower.contains("undomanager") && member == "prepare" {
             add(.registersUndo, callee, line: at)
         }
-        if member == "post", lower.contains("notificationcenter") || lower.contains("center") {
+        if member == "post" || member == "postNotificationName", lower.contains("notificationcenter") || lower.contains("center") {
             add(.postsNotification, callee, line: at)
         }
         if ["SecItemAdd", "SecItemDelete", "SecItemUpdate"].contains(callee) {

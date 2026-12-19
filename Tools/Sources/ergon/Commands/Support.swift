@@ -38,7 +38,7 @@ usage:
   ergon facade [--project path] [--json]
   ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
             [--returns Type] [--paired-read name] [--command name] [--key key] [--fix param=expr]... [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
-            [--dry-run] [--add]
+            [--accept-effect] [--dry-run] [--add]
   ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
