@@ -40,7 +40,11 @@ public func tomlArray(_ values: [String]) -> String {
 public func renderCodexConfig(command: [String], passing extra: [String] = [], liveTemporary: String? = nil) -> String {
     let own = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
     let variables = own.filter { liveTemporary == nil || ($0 != "TMPDIR" && $0 != "ERGON_LOCAL") } + extra.sorted()
-    let live = liveTemporary.map { "env = { TMPDIR = \(tomlString($0)) }\n" } ?? ""
+    // ERGON_SOCKET_DIR is what an app built with it reads; TMPDIR places an older build.
+    let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
+    let live = liveTemporary.map {
+        "env = { TMPDIR = \(tomlString($0))" + (moved.map { ", ERGON_SOCKET_DIR = \(tomlString($0))" } ?? "") + " }\n"
+    } ?? ""
     precondition(!command.isEmpty, "command needs an executable")
     return """
         check_for_update_on_startup = false
@@ -169,6 +173,9 @@ struct IsolatedHome {
         var variables = ["HOME": home, "CFFIXED_USER_HOME": home, "TMPDIR": liveTemporary ?? home, "PATH": path,
                          "ERGON_RECEIPTS_DIR": plain(receipts)]
         if liveTemporary == nil { variables["ERGON_LOCAL"] = "1" }
+        if liveTemporary != nil, let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"], !moved.isEmpty {
+            variables["ERGON_SOCKET_DIR"] = moved
+        }
         return extra.merging(variables) { $1 }
     }
 

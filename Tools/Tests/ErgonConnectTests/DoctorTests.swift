@@ -117,10 +117,12 @@ final class Site: @unchecked Sendable {
     /// Whether this Mac can ask for Touch ID or a password, as a test sets it. nil: not asked.
     var deviceOwner: Bool?
 
+    var socketListens = true
+    var socketOwner: String?
     var inputs: DoctorInputs {
         var owner: (@Sendable () -> Bool)?
         if let value = deviceOwner { owner = { value } }
-        return DoctorInputs(
+        var inputs = DoctorInputs(
             project: project.path(percentEncoded: false), environment: ClientEnvironment(home: home),
             ergon: ergon.path(percentEncoded: false), ergonVersion: "ergon 0.1.0", binary: nil, catalog: catalog,
             temporaryDirectory: tmp.path(percentEncoded: false), userID: getuid(),
@@ -132,6 +134,11 @@ final class Site: @unchecked Sendable {
                 if arguments == ["mcp", "--check"], executable == binary.path(percentEncoded: false) { return check }
                 return nil
             }, deviceOwnerAvailable: owner)
+        // Tests put a plain file where the socket is; whether anything listens is the test's to say.
+        let (listens, behind) = (socketListens, socketOwner)
+        inputs.socketAccepts = { _ in listens }
+        inputs.socketOwner = { _ in behind }
+        return inputs
     }
 
     func findings() -> [String: Finding] {
@@ -322,6 +329,29 @@ struct DoctorTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
         #expect(site.findings()["app_not_running"]?.detail.contains("not open") == true)
         try Data().write(to: folder.appending(path: "Timesheet.sock"))
+        #expect(site.findings()["live_app"]?.status == .ok)
+    }
+
+    /// A socket file is not an open app, and an open app of the same name may be another build.
+    @Test func aStaleSocketOrAnotherBuildIsNotThisAppRunning() throws {
+        var site = try Site()
+        defer { site.remove() }
+        try site.select()
+        let folder = site.tmp.appending(path: "ergon-\(getuid())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let socket = folder.appending(path: "Timesheet.sock")
+        try Data().write(to: socket)
+        site.socketListens = false
+        let stale = try #require(site.findings()["socket_stale"])
+        #expect(stale.status == .warning && stale.detail.contains("nothing listens") && site.findings()["live_app"] == nil)
+        // The real probe says the same of a plain file, and names nobody behind it.
+        #expect(!AppLauncher.socketAccepts(socket.path(percentEncoded: false)))
+        #expect(SocketOwner.executable(socket.path(percentEncoded: false)) == nil)
+        site.socketListens = true
+        site.socketOwner = "/Other/Timesheet"
+        let other = try #require(site.findings()["live_app_other_build"])
+        #expect(other.status == .warning && other.detail.contains("/Other/Timesheet") && site.findings()["live_app"] == nil)
+        site.socketOwner = site.binary.path(percentEncoded: false)
         #expect(site.findings()["live_app"]?.status == .ok)
     }
 

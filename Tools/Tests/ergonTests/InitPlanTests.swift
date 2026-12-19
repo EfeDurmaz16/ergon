@@ -229,4 +229,11 @@ struct InitPlanTests {
         #expect(LiveNeed.initNote(["a", "b"], app: "Feeds", open: "open X.app")?.hasPrefix("2 tools were not checked (a, b): they answer") == true)
         #expect(liveSocketBase(["ERGON_SOCKET_DIR": "/tmp/x"]) == "/tmp/x" && liveSocketBase(["ERGON_SOCKET_DIR": ""]) == NSTemporaryDirectory())
     }
+
+    /// Init asks to allow the app itself, so register's "Not allowed yet, run catalog allow" is not shown beside "Allowed".
+    @Test func initLeavesOutRegistersClosingHint() {
+        let register = "Registered pantry in /c/\nitems\tread\nNot allowed yet. Review the tools above, then run `ergon catalog allow pantry`.\n"
+        #expect(InitText.without(register, InitText.registerHint) == "Registered pantry in /c/\nitems\tread\n")
+        #expect(InitText.without("a\nb\n", InitText.registerHint) == "a\nb\n")
+    }
 }
