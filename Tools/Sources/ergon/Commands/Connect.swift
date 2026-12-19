@@ -38,6 +38,7 @@ func runConnect(_ arguments: [String]) {
     let json = options.flags.contains("--json")
 
     var clients: [Client] = []
+    var manual: [ManualClient] = []
     for word in options.positional {
         if word == "all" {
             let installed = Client.allCases.filter(environment.isInstalled)
@@ -45,8 +46,11 @@ func runConnect(_ arguments: [String]) {
             clients += installed
         } else if let client = Client(rawValue: word) {
             clients.append(client)
+        } else if let client = ManualClient(rawValue: word) {
+            manual.append(client)
         } else {
-            fail("Unknown client \"\(word)\". Use one of: \(Client.allCases.map(\.rawValue).joined(separator: ", ")), all.", code: 64)
+            fail("Unknown client \"\(word)\". Use one of: \(Client.allCases.map(\.rawValue).joined(separator: ", ")), all. "
+                + "For \(ManualClient.allCases.map(\.rawValue).joined(separator: ", ")) it prints the entry to paste.", code: 64)
         }
     }
     clients = clients.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
@@ -76,6 +80,12 @@ func runConnect(_ arguments: [String]) {
         }
         entry = .catalog(ergon: ergonExecutablePath())
     }
+
+    // A client whose file ergon does not write: the entry to paste, and where. Nothing is changed.
+    for client in manual where !json {
+        print(client.answer(entry, removing: options.flags.contains("--remove")))
+    }
+    if !manual.isEmpty, clients.isEmpty { return }
 
     // With no client named: show where each one stands and change nothing.
     guard !clients.isEmpty else {

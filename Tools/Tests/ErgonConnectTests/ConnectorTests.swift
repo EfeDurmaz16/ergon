@@ -246,4 +246,21 @@ struct ConnectorTests {
         #expect(servers["ergon-catalog"]?.command == "/opt/homebrew/bin/ergon")
         #expect(try Connector.plan(.codex, entry: catalog, environment: home.environment).action == .unchanged)
     }
+
+    /// For a client ergon does not write a file for, the developer gets the exact entry and where it goes.
+    @Test func aClientWeDoNotWriteGetsTheEntryToPaste() throws {
+        let entry = ServerEntry.catalog(ergon: "/usr/local/bin/ergon")
+        for client in ManualClient.allCases {
+            #expect(Client(rawValue: client.rawValue) == nil)
+            let object = try #require(try JSONSerialization.jsonObject(with: Data(client.snippet(entry).utf8)) as? [String: [String: [String: Any]]])
+            let server = try #require(object[client == .zed ? "context_servers" : "mcpServers"]?["ergon"])
+            #expect(server["command"] as? String == "/usr/local/bin/ergon" && server["args"] as? [String] == entry.args)
+            #expect((server["type"] as? String) == (client == .vscode ? "stdio" : nil))
+            let answer = client.answer(entry)
+            #expect(answer.contains("Nothing was changed") && answer.contains("Not confirmed in a running") && answer.contains("https://"))
+            #expect(!answer.contains("\u{2014}"))
+        }
+        #expect(ManualClient.zed.answer(entry).contains("zed: open settings file"))
+        #expect(ManualClient.vscode.answer(entry, removing: true).contains("take the \"ergon\" entry out by hand"))
+    }
 }

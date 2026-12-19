@@ -40,7 +40,8 @@ public func tomlArray(_ values: [String]) -> String {
 public func renderCodexConfig(command: [String], passing extra: [String] = [], liveTemporary: String? = nil) -> String {
     let own = ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "ERGON_RECEIPTS_DIR", "ERGON_LOCAL"]
     let variables = own.filter { liveTemporary == nil || ($0 != "TMPDIR" && $0 != "ERGON_LOCAL") } + extra.sorted()
-    // ERGON_SOCKET_DIR is what an app built with it reads; TMPDIR places an older build.
+    // ERGON_SOCKET_DIR is what moves the socket folder. TMPDIR is passed as well, but on macOS 27.2
+    // NSTemporaryDirectory() did not follow it, so nothing may rely on TMPDIR to place or isolate the socket.
     let moved = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
     let live = liveTemporary.map {
         "env = { TMPDIR = \(tomlString($0))" + (moved.map { ", ERGON_SOCKET_DIR = \(tomlString($0))" } ?? "") + " }\n"
@@ -101,8 +102,11 @@ struct IsolatedHome {
         try FileManager.default.createDirectory(
             at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         var home = IsolatedHome(root: root)
+        VerifyTemp.add(root.path(percentEncoded: false))
         if let executable = command.first, let temporary = sandboxTemporary(for: executable) {
-            home.sandboxReceipts = temporary.appending(path: "ergon-verify-\(id)", directoryHint: .isDirectory)
+            let receipts = temporary.appending(path: "ergon-verify-\(id)", directoryHint: .isDirectory)
+            home.sandboxReceipts = receipts
+            VerifyTemp.add(receipts.path(percentEncoded: false))
         }
         return home
     }
@@ -191,5 +195,53 @@ struct IsolatedHome {
             try FileManager.default.removeItem(at: sandboxReceipts)
         }
         try FileManager.default.removeItem(at: root)
+        VerifyTemp.forget([root.path(percentEncoded: false), sandboxReceipts?.path(percentEncoded: false)].compactMap { $0 })
+    }
+}
+
+/// The temporary folders of the checks in flight, so an interrupted run can remove them.
+public enum VerifyTemp {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var folders: Set<String> = []
+    nonisolated(unsafe) private static var sources: [DispatchSourceSignal] = []
+
+    static func add(_ path: String) { lock.withLock { _ = folders.insert(path) } }
+    static func forget(_ paths: [String]) { lock.withLock { folders.subtract(paths) } }
+    static var pending: Set<String> { lock.withLock { folders } }
+
+    /// Removes every folder still registered, or only the ones named.
+    public static func removeAll(only: Set<String>? = nil) {
+        let paths = lock.withLock { () -> Set<String> in
+            let chosen = only.map { folders.intersection($0) } ?? folders
+            folders.subtract(chosen)
+            return chosen
+        }
+        for path in paths { try? FileManager.default.removeItem(atPath: path) }
+    }
+
+    /// Every process started by `parent`, directly or through another, at most four levels down.
+    static func descendants(of parent: pid_t, depth: Int = 4) -> [pid_t] {
+        guard depth > 0 else { return [] }
+        var children = [pid_t](repeating: 0, count: 64)
+        let bytes = proc_listchildpids(parent, &children, Int32(MemoryLayout<pid_t>.size * children.count))
+        let found = children.prefix(max(0, Int(bytes) / MemoryLayout<pid_t>.size)).filter { $0 > 0 }
+        return found + found.flatMap { descendants(of: $0, depth: depth - 1) }
+    }
+
+    /// On Ctrl-C or a terminate signal: remove the folders, then exit with the usual status.
+    public static func removeOnInterrupt() {
+        for number in [SIGINT, SIGTERM] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global())
+            source.setEventHandler {
+                // A signal sent to this process alone does not reach the server and Codex it started.
+                // Codex starts the app's server itself, so the whole tree is collected before any of it is stopped.
+                for process in descendants(of: getpid()) { kill(process, SIGTERM) }
+                removeAll()
+                exit(128 + number)
+            }
+            source.resume()
+            lock.withLock { sources.append(source) }
+        }
     }
 }

@@ -124,6 +124,14 @@ The app's socket file is there but nothing listens on it: the app quit without r
 
 An app listens at this app's socket path, but its executable is not this project's build (another copy of the app is open).
 
+### build_cache_in_project
+
+An older Ergon build of an Xcode app is still in `.build/xcode` inside the project; builds now go to the cache folder doctor names.
+
+### build_blocked
+
+Something on this Mac would stop `ergon build` before it starts: Pods not installed, a script tool not on PATH, a missing Carthage or binary framework, a submodule not checked out.
+
 ### app_not_running
 
 The app has writes and is not open, so writes are refused.

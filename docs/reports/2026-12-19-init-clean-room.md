@@ -6,7 +6,11 @@ The Mac was busy the whole time: load average 30 to 47. An idle Mac will be fast
 
 Everything ran under a new home folder in a scratch directory, with `ERGON_CATALOG_DIR`,
 `ERGON_RECEIPTS_DIR` and `TMPDIR` in it and `ERGON_CATALOG_REGISTER=0`. No real client config, catalog
-or receipt folder was read or written. The `ergon` binary was already built; installing it is
+or receipt folder was read or written. One thing was not isolated, found afterwards: `TMPDIR` does
+not move the live socket on this macOS (`NSTemporaryDirectory()` ignored it), so the stand-in app
+listened at `ergon-501/Pantry.sock` in the real per-user temporary folder for the seconds it ran.
+The socket file it left was removed. Only `ERGON_SOCKET_DIR` moves that folder; a later run with
+it set put the socket in the scratch directory and verified the same way. The `ergon` binary was already built; installing it is
 measured in [2026-12-19-install-time.md](2026-12-19-install-time.md) (99 s).
 
 ## What was run
