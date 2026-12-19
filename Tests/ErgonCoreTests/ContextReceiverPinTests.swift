@@ -71,16 +71,24 @@ struct ContextReceiverPinTests {
         // same write on the new one within ten minutes must not be refused as a duplicate.
         let front = Front()
         let server = try server(front)
+        // How many rounds it takes until an address comes back depends on what else is
+        // allocating. The write limit would refuse the sixth, and has its own tests.
+        server.limits.writes = nil
         var addresses: Set<ObjectIdentifier> = []
         var reused = false
+        var kept: [Sheet] = []
         for round in 0..<200 where !reused {
             let sheet = Sheet()
+            // The first rounds keep their objects, so the run always goes past the write limit
+            // before an address can come back, however quiet the machine is.
+            if round < 12 { kept.append(sheet) }
             reused = !addresses.insert(ObjectIdentifier(sheet)).inserted
             front.sheet = sheet
             let line = try await call(server, id: round + 2)
             #expect(sheet.lines == ["added"], "round \(round): \(line)")
             front.sheet = nil
         }
+        withExtendedLifetime(kept) {}
         #expect(reused, "no address was reused in 200 rounds, so this run proved nothing")
     }
 
