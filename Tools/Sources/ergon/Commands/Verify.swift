@@ -105,13 +105,14 @@ func runVerify(_ arguments: [String]) async {
             if !refusedLive.isEmpty { liveCases = [] }
         }
 
+        VerifyTemp.removeOnInterrupt()
         var path: VerifyClient = options.flags.contains("--direct") ? .direct : .codex
         let quiet = options.flags.contains("--json")
         // Asked again right before each live call: the app may quit while Codex starts.
         func liveCheck(_ live: Bool) -> (@Sendable () -> Bool)? {
             guard live, let app = manifest?.app else { return nil }
             let binary = command[0]
-            return { LiveApp.isListening(app: app, binary: binary) }
+            return { LiveApp.isListening(app: app, binary: binary) && LiveApp.otherBuild(app: app, binary: binary) == nil }
         }
         func run(_ cases: [VerifyCase], live: Bool) async throws -> [VerifyResult] {
             guard !cases.isEmpty else { return [] }
@@ -175,7 +176,7 @@ func runVerify(_ arguments: [String]) async {
             }
             for line in skipped { print(line) }
             let passed = results.filter(\.verified).count
-            if let answering { print("Answered by: \(answering)") }
+            if live || !liveCases.isEmpty { print("Answered by: \(answering ?? LiveApp.unknownOwner)") }
             print("\(passed)/\(results.count) verified."
                 + (notChecked.isEmpty ? "" : " \(notChecked.count) not checked: the app is closed.")
                 + (refusedLive.isEmpty ? "" : " \(refusedLive.count) refused."))
@@ -343,6 +344,10 @@ enum LiveApp {
     static func owner(app: String, binary: String, temporary: String = liveSocketBase()) -> String? {
         socketPaths(app: app, binary: binary, temporary: temporary).lazy.compactMap(SocketOwner.executable).first
     }
+
+    /// Said when the system does not report who is behind the socket (a sandboxed app's long
+    /// container path): the build could not be confirmed.
+    static let unknownOwner = "unknown process (the system did not say which executable is behind the socket, so it was not confirmed to be this build)"
 
     /// That executable when it is not `binary`: another copy of the app answers at this path.
     static func otherBuild(app: String, binary: String, temporary: String = liveSocketBase()) -> String? {

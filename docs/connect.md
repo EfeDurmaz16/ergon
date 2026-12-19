@@ -287,6 +287,15 @@ Not touched: your own code, including hooks that import Ergon (it names them, si
 build), `// @ErgonAction` comments, `Package.resolved` (`swift package resolve` rewrites it), the
 build folder, and client config (`ergon connect <client> --remove`).
 
+## Clients `ergon connect` does not write for
+
+`ergon connect vscode`, `ergon connect zed` and `ergon connect windsurf` change nothing. Each
+prints the entry to paste, the key it goes under, and where that client's documentation says it
+goes, with the link. The reason is the same for all three: their documentation, read on
+2026-12-19, does not give one stable file and format to write (VS Code names two; Zed's entry
+lives inside a settings file that may hold comments; Windsurf's page moved and names a new file
+with no example). None was confirmed in the running client.
+
 ## `ergon verify --live`: reads from the running app
 
 `ergon verify` starts the app's binary as a second process with an empty home, so the open app
@@ -315,6 +324,11 @@ What a live read does to your Mac, plainly:
   is not made.
 - When the process behind the socket is not this project's build, nothing is called, and the
   message names the executable that is open. `Answered by:` names the process that answered.
+
+The gate reads the source: it trusts the scan of the project as it is now, and the built app may
+be older or newer than that source. Rebuild before a live check when the code changed. When the
+system does not say which executable is behind the socket (a sandboxed app), `Answered by:` says
+`unknown process` and the build is not confirmed.
 
 The check itself keeps its empty home and its own receipt folder. The one change is that the app's
 `mcp` entry is allowed to reach the open app: it gets no `ERGON_LOCAL`, and the temporary folder
