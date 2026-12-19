@@ -1,46 +1,53 @@
 import Foundation
 
-/// What an AI client may ask Feeds, bound with `ergon add`. Each call goes through `Library.shared`,
-/// the object the windows of the running app read from.
-@MainActor enum FeedsAnswers {
+/// What an AI client may ask Feeds. Each function is bound with `ergon add` and reaches an
+/// object the app already keeps, so it answers from the running app.
+enum FeedsAnswers {
+    /// The app has not finished starting.
+    // Hand edit: LocalizedError instead of CustomStringConvertible, so the sentence reaches the client, and the
+    // sentence itself: the guard below fails on an account id Feeds does not have.
+    struct NotReady: LocalizedError {
+        var errorDescription: String? { "Feeds has no such account. Read the unread articles again." }
+    }
+
+    /// A name the app does not have.
+    struct UnknownName: Error, CustomStringConvertible {
+        var name: String
+        var description: String { "Feeds has nothing named \(name)." }
+    }
+
+    // Hand edit: the result. `ergon facade` returned the bare ids, as fetchUnread does.
     struct EntryLine: Codable {
         var entryID: String
-        var accountID: String
         var title: String
         var feed: String
     }
 
-    struct NotFound: LocalizedError {
-        var errorDescription: String?
-    }
-
-    /// The newest unread articles across all accounts, newest first.
-    static func unreadEntries(limit: Int) async -> [EntryLine] {
-        var lines: [(Date, EntryLine)] = []
-        for account in Library.shared.accounts {
-            for id in await account.fetchUnread(limit: max(1, min(limit, 200))) {
-                guard let entry = account.entry(withID: id) else { continue }
-                let feed = account.subscription(withID: entry.feedID)?.name ?? ""
-                lines.append((entry.published, EntryLine(entryID: entry.entryID, accountID: entry.accountID, title: entry.title, feed: feed)))
-            }
+    /// The newest unread articles of one account, newest first. The account on this Mac is "onMyMac".
+    @MainActor static func unreadEntries(accountID: String, limit: Int) async throws -> [EntryLine] {
+        guard let source = Library.shared.existingAccount(accountID: accountID) else { throw NotReady() }
+        let found = await source.fetchUnread(limit: limit)
+        // Hand edit: from here to the end of the function.
+        return found.compactMap { source.entry(withID: $0) }.sorted { $0.published > $1.published }.map {
+            EntryLine(entryID: $0.entryID, title: $0.title, feed: source.subscription(withID: $0.feedID)?.name ?? "")
         }
-        return lines.sorted { $0.0 > $1.0 }.prefix(max(1, limit)).map(\.1)
     }
 
-    /// Marks one article as read. Pass the entryID and accountID that unreadEntries returned.
-    static func markAsRead(entryID: String, accountID: String) async throws -> String {
-        guard let account = Library.shared.existingAccount(accountID: accountID), account.entry(withID: entryID) != nil else {
-            throw NotFound(errorDescription: "Feeds has no such article. Read the unread articles again.")
-        }
-        try await account.mark(entryIDs: [entryID], read: true)
-        return "Marked as read."
+    /// Marks articles as read or unread. Pass entryIDs that unreadEntries returned. Call unreadEntries afterwards to check.
+    // Hand edit: `entryIDs` is an array. `ergon facade` copied Set<String> from mark, `ergon add` accepted it,
+    // and the generated call did not compile.
+    @MainActor static func markAsRead(accountID: String, entryIDs: [String], read: Bool) async throws -> String {
+        guard let source = Library.shared.existingAccount(accountID: accountID) else { throw NotReady() }
+        try await source.mark(entryIDs: Set(entryIDs), read: read)
+        return read ? "Marked as read." : "Marked as unread."  // Hand edit: this line and the String result.
     }
 
-    /// Subscribes to a feed in the default account. Feeds looks the address up first and refuses one that is not a feed.
-    static func addFeed(address: String) async throws -> String {
-        let account = Library.shared.defaultAccount
+    /// Subscribes to a feed. Feeds looks the address up first and refuses one that is not a feed.
+    @MainActor static func addFeed(accountID: String, address: String) async throws -> String {
+        guard let source = Library.shared.existingAccount(accountID: accountID) else { throw NotReady() }
+        // Hand edit: the result. Subscription is not Encodable, so the function returns a sentence.
         let subscription: Subscription = try await withCheckedThrowingContinuation { continuation in
-            account.subscribe(address: address) { continuation.resume(with: $0) }
+            source.subscribe(address: address, completion: { continuation.resume(with: $0) })
         }
         return "Added \(subscription.name)."
     }
