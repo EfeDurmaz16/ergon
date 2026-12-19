@@ -120,8 +120,8 @@ public struct BarView: View {
                     Text([item.app, item.tool].compactMap { $0 }.joined(separator: " "))
                         .font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text([item.result.label, item.client].compactMap { $0 }.joined(separator: ", "))
-                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text([item.outcome.label, item.client].compactMap { $0 }.joined(separator: ", "))
+                        .font(.system(size: 12)).foregroundStyle(Self.color(item.outcome.tone)).lineLimit(1)
                 }
             }
         }
@@ -129,6 +129,14 @@ public struct BarView: View {
 
     private func action(_ title: String, _ run: @escaping () -> Void) -> some View {
         Button(title, action: run).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Color.accentColor)
+    }
+
+    static func color(_ tone: BarActivity.Outcome.Tone) -> Color {
+        switch tone {
+        case .quiet: .secondary
+        case .attention: .orange
+        case .failure: .red
+        }
     }
 
     static func timeStyle(_ zone: TimeZone) -> Date.FormatStyle {
