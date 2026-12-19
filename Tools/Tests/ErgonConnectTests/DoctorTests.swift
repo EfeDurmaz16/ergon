@@ -339,7 +339,7 @@ struct DoctorTests {
         try site.select()
         let folder = site.tmp.appending(path: "ergon-\(getuid())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-        let socket = folder.appending(path: "Timesheet.sock")
+        let socket = folder.appending(path: "Timesheet-0a1b2c3d.sock")
         try Data().write(to: socket)
         site.socketListens = false
         let stale = try #require(site.findings()["socket_stale"])

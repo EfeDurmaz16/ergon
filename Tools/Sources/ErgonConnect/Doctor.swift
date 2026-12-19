@@ -310,7 +310,7 @@ public enum Doctor {
         // The socket is named for the app's executable. With the built app known, only that
         // copy counts; without it, any copy of the app does.
         var socket: String?
-        if let binary {
+        if let binary = inputs.binary {
             let own = folder + "/" + LiveSocketName.file(app: manifest.app, binary: binary)
             if lstat(own, &info) == 0 { socket = own }
         } else {
