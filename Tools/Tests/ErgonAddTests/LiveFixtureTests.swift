@@ -222,15 +222,19 @@ struct LiveFixtureTests {
     @Test func aReadMarkedAsNeedingTheAppMakesTheAppServeItLive() throws {
         let desk = try Desk()
         defer { desk.cleanUp() }
-        // Reads only. Without the mark the `mcp` process answers every call by itself.
-        try desk.add(AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path))
+        // A read whose answer is the same in any process. The `mcp` process answers it by itself.
+        try desk.add(AddRequest(candidateID: "Sources/Desk/DeskStatus.swift#DeskStatus.fileTypes()", effect: .read, ergonPath: desk.ergon.path))
         var actions = try desk.read("Sources/Desk/ErgonActions.generated.swift")
         #expect(!actions.contains(".runningAppOnly()") && !actions.contains("serveLiveAfterLaunch"))
         #expect(!(try desk.read("Sources/Desk/main.swift")).contains("liveSocket"))
+        #expect(try #require(try Workspace(root: desk.root.path).loadManifest()).actions.first?.needsApp == nil)
+        try Workspace(root: desk.root.path).apply(
+            try Workspace(root: desk.root.path).plan(try Workspace(root: desk.root.path).remove(name: "fileTypes")),
+            manifest: try Workspace(root: desk.root.path).remove(name: "fileTypes"))
 
-        var marked = AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path)
-        marked.needsApp = true
-        try desk.add(marked)
+        // A read of a global the running app fills. A plain add marks it: answered by the `mcp`
+        // process it would come from a second, empty copy of that global, and look right.
+        try desk.add(AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path))
         var manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
         #expect(manifest.actions.first?.needsApp == true)
         actions = try desk.read("Sources/Desk/ErgonActions.generated.swift")
@@ -250,6 +254,13 @@ struct LiveFixtureTests {
         manifest = try #require(try Workspace(root: desk.root.path).loadManifest())
         #expect(manifest.actions.first?.needsApp == nil)
         #expect(!(try desk.read("Sources/Desk/main.swift")).contains("liveSocket"))
+        // The developer said no. Another plain add does not mark it again.
+        try desk.add(AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path))
+        #expect(try #require(try Workspace(root: desk.root.path).loadManifest()).actions.first?.needsApp == nil)
+        var marked = AddRequest(candidateID: notesID, effect: .read, ergonPath: desk.ergon.path)
+        marked.needsApp = true
+        try desk.add(marked)
+        #expect(try #require(try Workspace(root: desk.root.path).loadManifest()).actions.first?.needsApp == true)
     }
 
     @Test func aLiveReceiverNeedsTheAppWithoutSayingSo() throws {
@@ -387,13 +398,36 @@ extension LiveFixtureBuildTests {
             app.terminate()
             app.waitUntilExit()
         }
-        let socket = scratch.appendingPathComponent("ergon-\(getuid())/Desk.sock").path
+        // The socket is named for the app and its executable: Desk-<eight hex digits>.sock.
+        let folder = scratch.appendingPathComponent("ergon-\(getuid())").path
+        func sockets() -> [String] {
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).filter { $0.hasPrefix("Desk-") && $0.hasSuffix(".sock") }
+        }
         let deadline = Date().addingTimeInterval(30)
-        while !FileManager.default.fileExists(atPath: socket), Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
-        try #require(FileManager.default.fileExists(atPath: socket), "the running app did not start its live server")
+        while sockets().isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+        try #require(sockets().count == 1 && sockets()[0].count == "Desk-01234567.sock".count, "the running app did not start its live server: \(sockets())")
         let open = try runWithDeadline(binary, ["mcp"], timeout: 60, environment: environment, input: request)
         #expect(open.output.contains("noted by the running app"), "\(open.output)")
         #expect(!open.output.contains("app_not_running"))
+
+        // A second copy of the same app, as a release build beside a debug build would be. Its
+        // relay does not answer from the first copy's memory, and says which copy is running.
+        let copy = scratch.appendingPathComponent("copy/Desk").path
+        try FileManager.default.createDirectory(atPath: scratch.appendingPathComponent("copy").path, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: binary, toPath: copy)
+        let other = try runWithDeadline(copy, ["mcp"], timeout: 60, environment: environment, input: request)
+        #expect(other.output.contains(#""code":"app_not_running""#), "\(other.output)")
+        #expect(!other.output.contains("noted by the running app"))
+        #expect(other.output.contains("A different copy of Desk is running at ") && other.output.contains("/ergon-desk-"), "\(other.output)")
+        #expect(other.output.contains("/copy/Desk, which is not open"), "\(other.output)")
+
+        // SIGTERM ends the app without running its code. The socket file still goes, and the
+        // app still ends by the signal, as it would without Ergon.
+        app.terminate()
+        app.waitUntilExit()
+        #expect(app.terminationReason == .uncaughtSignal && app.terminationStatus == SIGTERM)
+        #expect(sockets().isEmpty, "\(sockets())")
+        #expect(((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).isEmpty)
     }
 }
 

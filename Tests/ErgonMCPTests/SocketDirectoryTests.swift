@@ -30,7 +30,7 @@ struct SocketDirectoryTests {
         defer { try? FileManager.default.removeItem(at: base) }
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         let path = try LiveSocket.path(for: "../../etc/x", in: base)
-        #expect(path == directory + "/....etcx.sock")
+        #expect(path == directory + "/....etcx-\(LiveSocket.key(forExecutable: LiveSocket.ownExecutable)).sock")
     }
 }
 #endif

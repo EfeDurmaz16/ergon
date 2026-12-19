@@ -1,6 +1,7 @@
 import ErgonAdd
 import ErgonCatalog
 import ErgonScan
+import ErgonVerify
 import Foundation
 
 /// One line of `ergon doctor`. `id` is a stable name for the state, so a script, an issue
@@ -301,9 +302,17 @@ public enum Doctor {
                             "\(folder) must be a folder only you can open (mode 700). The app refuses to listen there.",
                             fix: "chmod 700 \(folder)")]
         }
-        let safe = manifest.app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
-        let socket = folder + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
-        if lstat(socket, &info) == 0 {
+        // The socket is named for the app's executable. With the built app known, only that
+        // copy counts; without it, any copy of the app does.
+        var socket: String?
+        if let binary = inputs.binary {
+            let own = folder + "/" + LiveSocketName.file(app: manifest.app, binary: binary)
+            if lstat(own, &info) == 0 { socket = own }
+        } else {
+            socket = (try? FileManager.default.contentsOfDirectory(atPath: folder))?.sorted()
+                .first { LiveSocketName.isSocket($0, of: manifest.app) }.map { folder + "/" + $0 }
+        }
+        if let socket {
             return [Finding("live_app", .ok, "live app", "\(manifest.app) listens at \(socket). Writes ask in the app.")]
         }
         return [Finding("app_not_running", .warning, "live app", "\(manifest.app) is not open, so writes are refused.",

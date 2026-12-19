@@ -289,11 +289,10 @@ enum LiveApp {
         return "open " + ReportRenderer.shellQuoted(String(binary[..<range.lowerBound]) + ".app")
     }
 
-    /// Where the app listens: `<temporary folder>/ergon-<uid>/<name>.sock`, the rule in
-    /// ErgonMCP's LiveSocket. A sandboxed app's temporary folder is in its container.
+    /// Where the app listens: `<temporary folder>/ergon-<uid>/<name>-<key>.sock`, the rule in
+    /// ErgonMCP's LiveSocket. The key stands for `binary`, so another copy of the app does not count. A sandboxed app's temporary folder is in its container.
     static func socketPaths(app: String, binary: String, temporary: String = liveSocketBase(), home: String = NSHomeDirectory()) -> [String] {
-        let safe = app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
-        let file = "ergon-\(getuid())/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        let file = "ergon-\(getuid())/" + LiveSocketName.file(app: app, binary: binary)
         var bases = [temporary]
         if let range = binary.range(of: ".app/Contents/MacOS/", options: .backwards),
            let info = NSDictionary(contentsOfFile: String(binary[..<range.lowerBound]) + ".app/Contents/Info.plist"),

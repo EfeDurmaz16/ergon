@@ -194,7 +194,7 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
       "running": false,
       "bundleID": "com.example.Timesheet",
       "appPath": "/Applications/Timesheet.app",
-      "socket": "/var/folders/.../T/ergon-501/Timesheet.sock",
+      "socket": "/var/folders/.../T/ergon-501/Timesheet-1a2b3c4d.sock",
       "launchFor": [],
       "pausedFor": [],
       "tools": [

@@ -1,8 +1,70 @@
+import CryptoKit
 import Dispatch
 import Foundation
 
 #if canImport(Darwin)
 import Darwin
+
+/// The socket files this process listens on, removed when it ends: on `exit`, which is how an
+/// app quits, and on SIGTERM and SIGINT, which end a process without running any of its code.
+/// A crash or SIGKILL still leaves the file; the next launch finds nobody answering and replaces it.
+enum SocketFiles {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var paths: Set<String> = []
+    nonisolated(unsafe) private static var sources: [any DispatchSourceSignal] = []
+    nonisolated(unsafe) private static var installed = false
+
+    static func add(_ path: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        paths.insert(path)
+        guard !installed else { return }
+        installed = true
+        atexit { SocketFiles.removeAll() }
+        for number in [SIGTERM, SIGINT] {
+            // An app that handles the signal itself, or ignores it, keeps doing so.
+            var current = sigaction()
+            guard sigaction(number, nil, &current) == 0, isHandler(current, SIG_DFL) else { continue }
+            signal(number, SIG_IGN)
+            // Not the main queue: a busy main thread must not make the app deaf to SIGTERM.
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInitiated))
+            source.setEventHandler {
+                // The app took the signal over after this was set up: it decides, not Ergon.
+                var now = sigaction()
+                guard sigaction(number, nil, &now) == 0, isHandler(now, SIG_IGN) else { return }
+                SocketFiles.removeAll()
+                // End the way the signal would have ended the process, with the same status.
+                signal(number, SIG_DFL)
+                raise(number)
+            }
+            source.resume()
+            sources.append(source)
+        }
+    }
+
+    private static func isHandler(_ action: sigaction, _ handler: sig_t?) -> Bool {
+        unsafeBitCast(action.__sigaction_u.__sa_handler, to: Int.self) == unsafeBitCast(handler, to: Int.self)
+    }
+
+    static func remove(_ path: String) {
+        lock.lock()
+        paths.remove(path)
+        lock.unlock()
+        unlink(path)
+        unlink(LiveSocket.Copy.file(for: path))
+    }
+
+    static func removeAll() {
+        lock.lock()
+        let all = paths
+        paths = []
+        lock.unlock()
+        for path in all {
+            unlink(path)
+            unlink(LiveSocket.Copy.file(for: path))
+        }
+    }
+}
 
 /// The local channel between a running app and its own `<binary> mcp` relay.
 ///
@@ -37,26 +99,100 @@ public enum LiveSocket {
         }
     }
 
-    /// `<base>/ergon-<uid>/<name>.sock`, where `base` defaults to the process temporary directory.
+    /// The executable of this process, with links resolved. The app and its `mcp` relay are the
+    /// same file, so both get the same answer without being told anything.
+    public static var ownExecutable: String {
+        let path = Bundle.main.executablePath ?? CommandLine.arguments.first ?? ""
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    /// Eight hex digits that stand for one executable file: the start of the SHA-256 of its path.
+    /// It keeps two copies of an app with the same name apart, such as a debug build and the
+    /// installed one. It is a label, not a secret: the folder and the peer check do the guarding.
+    public static func key(forExecutable path: String) -> String {
+        // Links are resolved the way Foundation does it, which the tools package does too.
+        // `realpath` answers differently under /private/tmp.
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return SHA256.hash(data: Data(resolved.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The name part of the socket file: letters, digits, `-`, `_` and `.`, at most 40.
+    static func safeName(_ name: String) -> String {
+        let safe = name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
+        return safe.isEmpty ? "app" : String(safe.prefix(40))
+    }
+
+    /// `<base>/ergon-<uid>/<name>-<key>.sock`, where `base` defaults to the process temporary
+    /// directory and `key` is ``key(forExecutable:)`` of `executable`, by default this process's
+    /// own. So a copy of the app answers only its own `mcp` relay.
     ///
     /// A sandboxed app and its own binary launched as `mcp` share one container, so both ends
     /// compute the same path. The directory is created with mode 0700 and checked on every call.
     /// In a container the path is often longer than the 104 bytes of `sun_path`; ``connect(to:)``
     /// and the server reach such a path from inside its directory (see ``withAddress(_:_:)``).
-    public static func path(for name: String, in base: URL? = nil) throws -> String {
+    public static func path(for name: String, in base: URL? = nil, executable: String? = nil) throws -> String {
         // ERGON_SOCKET_DIR moves it for a test run, so the run cannot meet an app of the same name
         // that is open on the machine. The app and its `mcp` relay must both have it.
         let override = ProcessInfo.processInfo.environment["ERGON_SOCKET_DIR"].flatMap { $0.isEmpty ? nil : $0 }
         let root = base ?? URL(filePath: override ?? NSTemporaryDirectory(), directoryHint: .isDirectory)
         let directory = root.appending(path: "ergon-\(getuid())", directoryHint: .isDirectory).path
-        let safe = name.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
-        let path = directory + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
+        let path = directory + "/" + safeName(name) + "-" + key(forExecutable: executable ?? ownExecutable) + ".sock"
         if mkdir(directory, 0o700) != 0, errno != EEXIST { throw Failure.system("mkdir", errno) }
         var info = stat()
         guard lstat(directory, &info) == 0, info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid(),
             info.st_mode & 0o077 == 0
         else { throw Failure.unsafeDirectory(directory) }
         return path
+    }
+
+    /// Which executable serves a socket: a small file beside it, written by the app that listens.
+    ///
+    /// The file is `<name>-<key>.copy`, mode 0600, and holds JSON with exactly these two members:
+    /// `{"executable":"/Applications/Desk.app/Contents/MacOS/Desk","size":183920}`. Other tools
+    /// read it (the catalog does), so the names and meanings stay as they are.
+    ///
+    /// The socket's name holds only a hash, and a relay that finds another copy of its app
+    /// running has to be able to say where that copy is.
+    public struct Copy: Codable, Equatable, Sendable {
+        /// The resolved path of the app's executable.
+        public var executable: String
+        /// Its size in bytes, which a relay compares with its own when Gatekeeper moved the app.
+        public var size: Int64
+
+        /// The file that describes the copy listening at `socket`.
+        static func file(for socket: String) -> String { String(socket.dropLast(".sock".count)) + ".copy" }
+
+        static func of(executable: String) -> Copy {
+            var info = stat()
+            return Copy(executable: executable, size: stat(executable, &info) == 0 ? Int64(info.st_size) : -1)
+        }
+
+        /// True when `other` is this same app as Gatekeeper runs it from a download: under a
+        /// random read-only path that ends the way this one does, with the same executable.
+        func isTranslocated(_ other: Copy) -> Bool {
+            guard other.executable.contains("/AppTranslocation/"), size >= 0, size == other.size else { return false }
+            let mine = executable.split(separator: "/").suffix(4)
+            return mine.count == 4 && mine.elementsEqual(other.executable.split(separator: "/").suffix(4))
+        }
+    }
+
+    /// Another copy of the app `name` that is listening now, when the one at `path` is not:
+    /// its socket and what it says about itself. A socket nobody answers is not a copy.
+    public static func otherCopy(of name: String, besides path: String) -> (socket: String, copy: Copy?)? {
+        let directory = (path as NSString).deletingLastPathComponent
+        let prefix = safeName(name) + "-"
+        guard let files = try? FileManager.default.contentsOfDirectory(atPath: directory) else { return nil }
+        for file in files.sorted() where file.hasPrefix(prefix) && file.hasSuffix(".sock") {
+            // Exactly the eight digits of a key between the name and the suffix: `Desk-` must
+            // not match `Desk-Pro-1a2b3c4d.sock`.
+            let key = file.dropFirst(prefix.count).dropLast(".sock".count)
+            let socket = directory + "/" + file
+            guard key.count == 8, key.allSatisfy(\.isHexDigit), socket != path, let fd = try? connect(to: socket) else { continue }
+            close(fd)
+            let copy = FileManager.default.contents(atPath: Copy.file(for: socket)).flatMap { try? JSONDecoder().decode(Copy.self, from: $0) }
+            return (socket, copy)
+        }
+        return nil
     }
 
     /// Connect to a listening app. Throws if nothing listens there.
@@ -271,6 +407,11 @@ public final class LiveSocketServer {
             throw LiveSocket.Failure.system(bound != 0 ? "bind" : "listen", code)
         }
         listener = fd
+        SocketFiles.add(path)
+        // Which copy of the app this is, for a relay of another copy that finds it running.
+        if let data = try? JSONEncoder().encode(LiveSocket.Copy.of(executable: LiveSocket.ownExecutable)) {
+            FileManager.default.createFile(atPath: LiveSocket.Copy.file(for: path), contents: data, attributes: [.posixPermissions: 0o600])
+        }
         source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.acceptPending() } }
         source.setCancelHandler { close(fd) }
@@ -283,13 +424,13 @@ public final class LiveSocketServer {
         guard !isStopped else { return }
         isStopped = true
         source.cancel()
-        unlink(path)
+        SocketFiles.remove(path)
         for connection in Array(connections.values) { connection.drop() }
     }
 
     deinit {
         source.cancel()
-        unlink(path)
+        SocketFiles.remove(path)
     }
 
     /// True while at least one client is connected.
