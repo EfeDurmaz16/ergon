@@ -225,6 +225,13 @@ class ApiTests(unittest.TestCase):
         # Another type's nested type keeps its full name.
         self.assertEqual(symbol("var undo: Receipt.Undo").declaration, "var undo: Receipt.Undo")
 
+    def test_a_conformance_shows_its_protocols_comment_only_on_the_protocol(self):
+        def symbol(path):
+            return api.Symbol({"kind": {"identifier": "swift.type.property"}, "pathComponents": path,
+                               "docComment": {"lines": [{"text": "The fields of the encoded object."}]}}, None)
+        self.assertEqual(symbol(["Array", "actionOutputFields"]).doc, "")
+        self.assertEqual(symbol(["ActionOutputObject", "actionOutputFields"]).doc, "The fields of the encoded object.")
+
     def test_a_property_wrappers_projected_value_is_left_out(self):
         # Swift 6.3 lists `ReceiptUndo.$recorder` as public; 6.4 does not.
         self.assertTrue(api.projected({"pathComponents": ["ReceiptUndo", "$recorder"]}))

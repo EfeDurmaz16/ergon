@@ -69,6 +69,10 @@ class Symbol:
             declaration = re.sub(rf"(?<![\w.]){re.escape(outer)}\.(?=[A-Z])", "", declaration)
         self.declaration = declaration
         self.doc = "\n".join(line["text"] for line in raw.get("docComment", {}).get("lines", [])).strip()
+        # A conformance's member is documented on its protocol. Swift 6.3 copies that comment onto
+        # every conforming type, 6.4 does not; the page shows it once, on the protocol.
+        if self.path[-1] in CONFORMANCES and self.path[0] not in PROTOCOLS:
+            self.doc = ""
         self.extends = extends  # the module of the type this extends, when it is not ours
 
     @property
