@@ -95,10 +95,9 @@ public struct BarActivity: Equatable, Sendable, Identifiable {
 }
 
 extension BarActivity {
-    /// How the menu bar shows a call's result. It is built from the result's raw value, so a
-    /// result that ErgonLog adds later is shown as itself with no change here: a request nobody
-    /// answered in time (`expired`, from PR 49's `Receipt.isExpired`) is shown apart from one
-    /// the user denied as soon as ErgonLog reports it. Until then such a call reads `denied`.
+    /// How the menu bar shows a call's result. A request nobody answered in time (`expired`,
+    /// the store's `Receipt.isExpired`) is shown apart from one the user denied. It is built from
+    /// the result's raw value, so a result ErgonLog adds later is shown as itself.
     public enum Outcome: Equatable, Sendable {
         case ran, approved, denied, expired, notRun, failed, interrupted, undone
         /// A result this build does not know, shown by its raw value.

@@ -1,6 +1,6 @@
 import ErgonBarKit
 import ErgonCatalog
-import ErgonLog
+@testable import ErgonLog
 import Foundation
 import Testing
 
@@ -51,6 +51,23 @@ struct BarFixture {
     }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
+}
+
+/// A chained log of denied writes to `save`, one second apart: "denied" is a denial, "expired"
+/// carries the store's marker for a request nobody answered (`Receipt.expiredReason`).
+func writeReceipts(_ outcomes: [String], to url: URL) throws {
+    var previous = MirrorReceipt.genesisHash
+    var data = Data()
+    for (index, name) in outcomes.enumerated() {
+        let outcome: MirrorReceipt.Outcome = name == "expired" ? .failure(MirrorReceipt.expiredReason) : .denied
+        let receipt = MirrorReceipt(body: .init(
+            id: UUID(), timestamp: Date(timeIntervalSince1970: 1_767_323_045 + Double(index)), intent: "", toolName: "save",
+            argumentsJSON: "{}", idempotencyKey: "k\(index)", decision: .denied, outcome: outcome, latencyMS: 0, prevHash: previous))
+        data.append(try MirrorReceipt.canonicalEncoder.encode(receipt))
+        data.append(0x0A)
+        previous = receipt.hash
+    }
+    try data.write(to: url)
 }
 
 @Suite("Menu bar model", .realFoldersUntouched)
@@ -155,21 +172,24 @@ struct BarTests {
         #expect(snapshot.problem?.hasPrefix("allowed.json cannot be read") == true)
     }
 
-    /// A request nobody answered is shown apart from one the user denied. The Bar maps results
-    /// by name, so every result ErgonLog reports today is known, and `expired` lights up as soon
-    /// as ErgonLog has it (PR 49).
-    @Test func anExpiredRequestIsShownApartFromADenial() {
+    /// A request nobody answered is shown apart from one the user denied: the store's marker
+    /// (`Receipt.isExpired`) reaches the Bar as `expired`, in orange, and a denial stays grey.
+    @Test func anExpiredRequestIsShownApartFromADenial() throws {
+        defer { fixture.remove() }
         for result in LogEntry.Result.allCases {
             if case .other = BarActivity.Outcome(result) { Issue.record("\(result) is not shown as itself") }
         }
-        let expired = BarActivity.Outcome(rawValue: "expired")
-        #expect(expired == .expired && expired.tone == .attention && expired.label == "expired, not answered")
-        #expect(BarActivity.Outcome.denied.tone == .quiet && BarActivity.Outcome.denied.label == "denied")
+        try fixture.register("notes", writes: ["save"])
+        let folder = fixture.receipts("notes")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try writeReceipts(["denied", "expired"], to: folder.appending(path: "receipts.jsonl"))
+
+        let activity = fixture.bar().snapshot().activity
+        #expect(activity.map(\.outcome) == [.expired, .denied])
+        #expect(activity.map(\.outcome.label) == ["expired, not answered", "denied"])
+        #expect(activity.map(\.outcome.tone) == [.attention, .quiet])
         #expect(BarActivity.Outcome(rawValue: "notRun").label == "not run")
         #expect(BarActivity.Outcome(rawValue: "someday").label == "someday")
-        withKnownIssue("ErgonLog reports expired requests once PR 49 is in this branch; then remove this wrapper") {
-            #expect(LogEntry.Result(rawValue: "expired") != nil)
-        }
     }
 
     @Test func recentActivityIsNewestFirstAndNamesTheApp() throws {

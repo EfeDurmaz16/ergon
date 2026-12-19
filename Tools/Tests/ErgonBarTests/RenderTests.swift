@@ -2,6 +2,7 @@ import AppKit
 import ErgonBarKit
 import ErgonBarUI
 import ErgonCatalog
+@testable import ErgonLog
 import Foundation
 import SwiftUI
 import Testing
@@ -66,5 +67,32 @@ struct RenderTests {
 
         let empty = try render(BarModel(bar: nil, snapshot: .empty), "empty")
         #expect(empty.pixelsHigh < full.pixelsHigh)
+    }
+
+    /// Orange pixels: red well above blue, clearly saturated.
+    func orange(_ bitmap: NSBitmapImageRep) -> Int {
+        var count = 0
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.5 else { continue }
+                if color.redComponent > 0.8, color.greenComponent > 0.35, color.greenComponent < 0.75, color.blueComponent < 0.3 { count += 1 }
+            }
+        }
+        return count
+    }
+
+    /// An expired request is drawn in orange; the same log with only a denial has none.
+    @Test func anExpiredRequestIsDrawnInOrange() throws {
+        func drawn(_ outcomes: [String]) throws -> Int {
+            let fixture = BarFixture()
+            defer { fixture.remove() }
+            try fixture.register("notes", writes: ["save"])
+            let folder = fixture.receipts("notes")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try writeReceipts(outcomes, to: folder.appending(path: "receipts.jsonl"))
+            return orange(try render(BarModel(bar: fixture.bar()), "expired-\(outcomes.count)"))
+        }
+        #expect(try drawn(["denied"]) == 0)
+        #expect(try drawn(["denied", "expired"]) > 20)
     }
 }
