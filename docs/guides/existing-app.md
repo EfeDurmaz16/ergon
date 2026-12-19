@@ -206,8 +206,18 @@ public enum PaneldAnswers {
 ```
 
 By hand, once: the body of `runCommand` (parse the words with your parser, run the command, return what
-it printed, throw its error text). And any word list your command takes another way: the fixture adds
-`--json` to `list-panes` and passes the workspace name bare.
+it printed, throw its error text).
+
+A parameter is passed as `--name value` unless you say how the command takes it. Write the words after
+the command, with `<name>` for a parameter:
+
+```bash
+ergon facade new focusWorkspace --over 'commands:Command/workspace <name>' --write --params 'name: String' --target Paneld
+```
+
+```bash
+ergon facade new listPanes --over 'commands:Command/list-panes --json' --read --target Paneld
+```
 
 - One tool per command, with typed arguments. Do not expose one tool that takes a raw command line:
   the user cannot judge an approval for free text.

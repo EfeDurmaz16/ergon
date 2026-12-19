@@ -34,7 +34,7 @@ public enum PaneldAnswers {
 
     /// Every pane Paneld manages, as the JSON that `panelctl list-panes --json` prints.
     @MainActor public static func listPanes() async throws -> String {
-        try await runCommand(["list-panes", "--json"])  // Hand edit: --json added.
+        try await runCommand(["list-panes", "--json"])
     }
 
     /// The workspace and pane that have focus, as `panelctl focused` prints them.
@@ -44,7 +44,7 @@ public enum PaneldAnswers {
 
     /// Switches to a workspace by name, like `panelctl workspace <name>`. Returns before the result can be seen: call focused afterwards to check.
     @MainActor public static func focusWorkspace(name: String) async throws -> String {
-        try await runCommand(["workspace", name])  // Hand edit: this command takes the name bare, not as --name.
+        try await runCommand(["workspace", String(describing: name)])
     }
 
     /// Focuses one pane by the id that listPanes returned, like `panelctl focus --pane-id <id>`. Returns before the result can be seen: call focused afterwards to check.
