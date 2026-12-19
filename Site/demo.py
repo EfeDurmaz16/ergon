@@ -28,10 +28,10 @@ PICTURE = REPO_ROOT / "docs" / "images" / "init-demo.svg"
 
 # What the reader sees typed, and what is run for it. {home} and {repo} are filled in.
 STEPS = [
-    ("cp -R Examples/Timesheet ~/Timesheet && cd ~/Timesheet", None),
+    ("mkdir ~/try && cd ~/try", None),
     (
-        "ergon init --yes --direct --no-catalog --ergon-path ~/src/ergon",
-        ["init", "--yes", "--direct", "--no-catalog", "--ergon-path", "{repo}"],
+        "ergon init --example --yes --direct --no-catalog --ergon-path ~/src/ergon",
+        ["init", "--example", "--yes", "--direct", "--no-catalog", "--ergon-path", "{repo}"],
     ),
 ]
 WIDTH = 100  # columns; a longer line is cut and marked
@@ -40,7 +40,10 @@ WIDTH = 100  # columns; a longer line is cut and marked
 def normalize(text: str, home: Path, repo: Path) -> list[str]:
     """Output with everything that differs between two runs or two machines taken out."""
     for path, shown in ((home, "~"), (repo, "~/src/ergon")):
-        for spelling in {str(path), str(path.resolve()), "/private" + str(path)}:
+        resolved = str(path.resolve())
+        # macOS reports the temp folder as /var/... or /private/var/...; take out both.
+        spellings = {str(path), resolved, "/private" + str(path), resolved.removeprefix("/private")}
+        for spelling in sorted(spellings, key=len, reverse=True):
             text = text.replace(spelling, shown)
     lines = []
     for line in text.replace("\t", "  ").splitlines():
@@ -56,6 +59,10 @@ def normalize(text: str, home: Path, repo: Path) -> list[str]:
         if re.match(r"^\S+:\d+:\d+: (warning|note): ", line) or re.match(r"^\s*\d*\s*\|", line) or re.match(r"^\[#\w+\]: <", line):
             continue
         line = re.sub(r"Build complete! \(.*\)", "Build complete!", line)
+        # How long the app build took differs on every run.
+        line = re.sub(r"^Built in \d+ s\.$", "Built.", line)
+        # Timings of the direct check differ on every run too.
+        line = re.sub(r"^Startup: [\d.]+ s, tool list \d+ ms$", "Startup: 0.0 s, tool list 0 ms", line)
         # SwiftPM's two build systems put the binary in different folders.
         line = re.sub(r"\.build/\S*?/?(\w+) mcp$", r".build/debug/\1 mcp", line)
         if len(line) > WIDTH:
@@ -75,8 +82,8 @@ def record() -> str:
     with tempfile.TemporaryDirectory(prefix="ergon-demo.") as scratch:
         scratch_path = Path(scratch).resolve()
         home = scratch_path / "home"
-        app = home / "Timesheet"
-        shutil.copytree(REPO_ROOT / "Examples" / "Timesheet", app, ignore=shutil.ignore_patterns(".build"))
+        app = home / "try"  # empty: --example writes the app it then works on
+        app.mkdir(parents=True)
         # The app this builds registers itself and writes receipts when it runs. Keep both, and
         # everything else it could write under HOME, inside the scratch folder.
         env = dict(
@@ -126,7 +133,7 @@ def draw(transcript: str) -> str:
         body = html.escape(line[2:] if kind == "cmd" else line)
         prompt = '<tspan class="p">$ </tspan>' if kind == "cmd" else ""
         text.append(f'<text class="{kind}" x="{PAD}" y="{y}" style="animation-delay:{when:.1f}s" xml:space="preserve">{prompt}{body}</text>')
-    title = "A terminal: copy the Timesheet example and run ergon init. It scans, adds one read, builds, calls it and ends with 1/1 verified."
+    title = "A terminal: in an empty folder, ergon init --example writes a small app named Pantry, scans it, adds one read, builds, calls it and ends with 1/1 verified."
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" aria-label="{html.escape(title)}">
 <title>{html.escape(title)}</title>
 <style>

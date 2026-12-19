@@ -291,11 +291,12 @@ package actor ReceiptStore {
     package func append(intent: String, toolName: String, argumentsJSON: String,
                 idempotencyKey: String?, decision: Receipt.Decision,
                 outcome: Receipt.Outcome, latencyMS: Int) throws -> Receipt {
+        let sealed = ReceiptCorrelation.id.map { Receipt.Correlation.make(id: $0) }
         let receipt = Receipt(body: .init(
-            id: UUID(), timestamp: Date(), intent: intent, toolName: toolName,
+            id: sealed?.receiptID ?? UUID(), timestamp: Date(), intent: intent, toolName: toolName,
             argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
             decision: decision, outcome: outcome, latencyMS: latencyMS,
-            client: ReceiptClient.name, prevHash: lastHash))
+            client: ReceiptClient.name, prevHash: lastHash), correlation: sealed?.0)
         var line = try Receipt.canonicalEncoder.encode(receipt)
         line.append(0x0A)
         try handle.write(contentsOf: line)
@@ -439,7 +440,8 @@ package actor ReceiptStore {
             let lineData = data[offset..<newline]
             guard let receipt = try? Receipt.decoder.decode(Receipt.self, from: lineData),
                   receipt.prevHash == expectedPrev,
-                  receipt.hash == Receipt.computeHash(of: receipt.body) else {
+                  receipt.hash == Receipt.computeHash(of: receipt.body),
+                  receipt.correlationIntact else {
                 throw ErgonError.corruptReceiptLog("hash chain broken at line \(line)")
             }
             expectedPrev = receipt.hash

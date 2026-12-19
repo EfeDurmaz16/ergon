@@ -109,6 +109,10 @@ struct MemberRaw: Sendable {
     var hints: [EffectHint]
     var docComment: String?
     var docTruncated: Bool
+    /// `override func`: the superclass, often a framework class, declares it.
+    var isOverride = false
+    /// Parameters whose name appears in the body. nil when there is no body to read.
+    var parametersRead: Set<String>? = nil
 }
 
 struct FileRecords: Sendable {
@@ -364,7 +368,16 @@ final class Collector: SyntaxVisitor {
             enclosingHasWhereClause: scope?.hasWhereClause ?? false,
             parameters: parameters, returnType: returnType.map { TypeRef.from($0) },
             signature: signature, isUnavailable: isUnavailable(attributes),
-            hints: dedupe(hints), docComment: doc.text, docTruncated: doc.truncated))
+            hints: dedupe(hints), docComment: doc.text, docTruncated: doc.truncated,
+            isOverride: modifiers.contains("override"),
+            parametersRead: node.body.map { body in
+                let names = Set(parameters.map(\.model.name))
+                var read: Set<String> = []
+                for token in body.tokens(viewMode: .sourceAccurate) {
+                    if case let .identifier(text) = token.tokenKind, names.contains(stripTicks(text)) { read.insert(stripTicks(text)) }
+                }
+                return read
+            }))
         return .skipChildren
     }
 

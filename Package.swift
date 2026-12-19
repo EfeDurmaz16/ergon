@@ -5,9 +5,10 @@ let package = Package(
     name: "Ergon",
     // The text Ergon shows a person is in Sources/ErgonCore/Resources/Localizable.xcstrings.
     defaultLocalization: "en",
-    // The model-free core and the MCP server run on macOS 14. Everything that
-    // drives FoundationModels is marked available from macOS 26 and iOS 26.1.
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    // The model-free core and the MCP server run on macOS 13. The settings pane
+    // (ErgonAccess) is marked available from macOS 14, for Observation. Everything
+    // that drives FoundationModels is marked available from macOS 26 and iOS 26.1.
+    platforms: [.iOS(.v17), .macOS(.v13)],
     products: [
         .library(name: "ErgonCore", targets: ["ErgonCore"]),
         .library(name: "Ergon", targets: ["Ergon"]),
@@ -32,7 +33,7 @@ let package = Package(
             resources: [.process("Services")]),
         .target(name: "ErgonUI", dependencies: ["Ergon"]),
         .target(name: "ErgonMCP", dependencies: ["ErgonCore"]),
-        // The settings pane for the person using the app. SwiftUI, macOS 14, no model.
+        // The settings pane for the person using the app. SwiftUI, macOS 14 (marked), no model.
         .target(name: "ErgonAccess", dependencies: ["ErgonCore", "ErgonMCP"]),
         // For AI client developers: the catalog entry as typed Swift. Foundation only;
         // ErgonClientTests fails if it imports anything else.

@@ -13,14 +13,20 @@ import Foundation
 /// says where to resume. Tools stay listed. It is the user's quick stop, not a security
 /// boundary: a program running as the user can remove the file.
 public enum AIPause {
+    /// The name of the empty file that is the switch. It sits in the folder of the receipt log.
     public static let fileName = "paused"
 
+    /// Whether the switch is set in `directory`, the folder of the receipt log. Anything at that
+    /// name counts, a link too.
     public static func isPaused(in directory: URL) -> Bool {
         var info = stat()
         // Anything at that name counts, a link too: when in doubt, stay paused.
         return lstat(directory.appending(path: fileName).path, &info) == 0
     }
 
+    /// Sets or clears the switch in `directory`, making the folder when it is missing. Setting it
+    /// twice, or clearing it when it is not set, is not an error. Throws when the file cannot be
+    /// made or removed.
     public static func set(_ paused: Bool, in directory: URL) throws {
         let url = directory.appending(path: fileName)
         if paused {
@@ -41,6 +47,8 @@ public enum AIPause {
         isPaused(in: AccessSettings.directory(for: name, override: receiptsDirectory))
     }
 
+    /// Sets or clears the switch for the app of that name. Pass `receiptsDirectory` only when the
+    /// app serves with its own receipts folder.
     public static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws {
         try set(paused, in: AccessSettings.directory(for: name, override: receiptsDirectory))
     }

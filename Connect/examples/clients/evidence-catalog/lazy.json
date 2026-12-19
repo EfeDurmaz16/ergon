@@ -1,0 +1,206 @@
+{
+  "A1_tools_at_start": [
+    "ergon_activate",
+    "ergon_apps",
+    "ergon_search"
+  ],
+  "A2_search_count_words": {
+    "isError": false,
+    "text": [
+      "[{\"active\":false,\"app\":\"coteditor\",\"appName\":\"coteditor\",\"description\":\"Count words using CotEditor’s localized word boundaries. Accepts up to 64 KiB of UTF-8.\",\"effect\":\"read\",\"tool\":\"coteditor__countWords\"},{\"active\":false,\"app\":\"coteditor\",\"appName\":\"coteditor\",\"description\":\"Count each kind of line ending, including LF and CRLF. Accepts up to 64 KiB of UTF-8.\",\"effect\":\"read\",\"tool\":\"coteditor__inspectLineEndings\"}]"
+    ],
+    "value": [
+      {
+        "active": false,
+        "app": "coteditor",
+        "appName": "coteditor",
+        "description": "Count words using CotEditor’s localized word boundaries. Accepts up to 64 KiB of UTF-8.",
+        "effect": "read",
+        "tool": "coteditor__countWords"
+      },
+      {
+        "active": false,
+        "app": "coteditor",
+        "appName": "coteditor",
+        "description": "Count each kind of line ending, including LF and CRLF. Accepts up to 64 KiB of UTF-8.",
+        "effect": "read",
+        "tool": "coteditor__inspectLineEndings"
+      }
+    ]
+  },
+  "A3_search_clipboard": {
+    "isError": false,
+    "text": [
+      "[{\"active\":false,\"app\":\"maccy-testing\",\"appName\":\"MaccyTesting\",\"description\":\"Return item `number` of Maccy clipboard history, 1 being the newest. Text items only.\",\"effect\":\"read\",\"tool\":\"maccy-testing__getClipboardItem\"}]"
+    ],
+    "value": [
+      {
+        "active": false,
+        "app": "maccy-testing",
+        "appName": "MaccyTesting",
+        "description": "Return item `number` of Maccy clipboard history, 1 being the newest. Text items only.",
+        "effect": "read",
+        "tool": "maccy-testing__getClipboardItem"
+      }
+    ]
+  },
+  "A4_activate_coteditor": {
+    "isError": false,
+    "text": [
+      "{\"active\":[\"coteditor\"],\"tools\":[\"coteditor__countWords\",\"coteditor__inspectLineEndings\"]}"
+    ],
+    "value": {
+      "active": [
+        "coteditor"
+      ],
+      "tools": [
+        "coteditor__countWords",
+        "coteditor__inspectLineEndings"
+      ]
+    }
+  },
+  "A4_tools_after_activate": [
+    "coteditor__countWords",
+    "coteditor__inspectLineEndings",
+    "ergon_activate",
+    "ergon_apps",
+    "ergon_search"
+  ],
+  "A5_countWords": {
+    "isError": false,
+    "text": [
+      "Words: 4"
+    ],
+    "value": "Words: 4"
+  },
+  "A6_hoursLogged_by_name": {
+    "isError": false,
+    "text": [
+      "5"
+    ],
+    "value": 5
+  },
+  "A6_tools_after_call_by_name": [
+    "coteditor__countWords",
+    "coteditor__inspectLineEndings",
+    "ergon_activate",
+    "ergon_apps",
+    "ergon_search",
+    "timesheet__hoursLogged"
+  ],
+  "A7_activate_unknown": {
+    "isError": true,
+    "text": [
+      "Not an app this client may use: nobody. `ergon_apps` lists them."
+    ],
+    "value": null
+  },
+  "A8_ergon_apps": {
+    "isError": false,
+    "text": [
+      "[{\"active\":true,\"id\":\"coteditor\",\"installed\":true,\"name\":\"coteditor\",\"running\":false,\"tools\":2,\"writes\":[],\"writesWhenClosed\":\"none\"},{\"active\":false,\"id\":\"maccy-testing\",\"installed\":true,\"name\":\"MaccyTesting\",\"running\":false,\"tools\":1,\"writes\":[],\"writesWhenClosed\":\"none\"},{\"active\":true,\"id\":\"timesheet\",\"installed\":true,\"name\":\"Timesheet\",\"running\":false,\"tools\":1,\"writes\":[],\"writesWhenClosed\":\"none\"}]"
+    ],
+    "value": [
+      {
+        "active": true,
+        "id": "coteditor",
+        "installed": true,
+        "name": "coteditor",
+        "running": false,
+        "tools": 2,
+        "writes": [],
+        "writesWhenClosed": "none"
+      },
+      {
+        "active": false,
+        "id": "maccy-testing",
+        "installed": true,
+        "name": "MaccyTesting",
+        "running": false,
+        "tools": 1,
+        "writes": [],
+        "writesWhenClosed": "none"
+      },
+      {
+        "active": true,
+        "id": "timesheet",
+        "installed": true,
+        "name": "Timesheet",
+        "running": false,
+        "tools": 1,
+        "writes": [],
+        "writesWhenClosed": "none"
+      }
+    ]
+  },
+  "A_configSha256Before": "d3d401e526bbc684f1c9d9abe1ab95c7d7167cba2f80da4a4665320664653f69",
+  "A_configUnchanged": true,
+  "B1_tools_at_start": [
+    "ergon_activate",
+    "ergon_apps",
+    "ergon_search"
+  ],
+  "B2_activate_maccy": {
+    "isError": false,
+    "text": [
+      "{\"active\":[\"maccy-testing\"],\"tools\":[\"maccy-testing__getClipboardItem\"]}"
+    ],
+    "value": {
+      "active": [
+        "maccy-testing"
+      ],
+      "tools": [
+        "maccy-testing__getClipboardItem"
+      ]
+    }
+  },
+  "B2_tools_after_activate": [
+    "ergon_activate",
+    "ergon_apps",
+    "ergon_search"
+  ],
+  "B3_getClipboardItem_by_name": {
+    "isError": false,
+    "text": [
+      "{\"text\":\"İkinci uygulama: Maccy\"}"
+    ],
+    "value": {
+      "text": "İkinci uygulama: Maccy"
+    }
+  },
+  "B_configSha256Before": "91621836c7900532dcd3ee9a8406efdce316948ed2be3faff0ff128528f79360",
+  "B_configUnchanged": true,
+  "cli": [
+    {
+      "cli": "ergon catalog register $APPS/Timesheet/.build/out/Products/Debug/Timesheet",
+      "status": 0,
+      "step": 1
+    },
+    {
+      "cli": "ergon catalog register $APPS/Maccy/.build/out/Products/Debug/Maccy enable-testing",
+      "status": 0,
+      "step": 2
+    },
+    {
+      "cli": "ergon catalog register --server coteditor $APPS/CotEditor/.build/out/Products/Debug/CotEditorTools",
+      "status": 0,
+      "step": 3
+    },
+    {
+      "cli": "ergon catalog allow timesheet",
+      "status": 0,
+      "step": 4
+    },
+    {
+      "cli": "ergon catalog allow maccy-testing",
+      "status": 0,
+      "step": 5
+    },
+    {
+      "cli": "ergon catalog allow coteditor",
+      "status": 0,
+      "step": 6
+    }
+  ],
+  "codex": "codex-cli 0.172.0"
+}

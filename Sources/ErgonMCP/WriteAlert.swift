@@ -261,7 +261,8 @@ public enum WriteAlert {
                 let front = NSWorkspace.shared.frontmostApplication
                 previousApp = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
                 watchEscape()
-                NSApp.activate()
+                // macOS 13 has only the older call; it brings the panel forward the same way here.
+                if #available(macOS 14, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
                 panel.makeKeyAndOrderFront(nil)
                 panel.orderFrontRegardless()
                 panel.makeFirstResponder(alert.buttons.first)

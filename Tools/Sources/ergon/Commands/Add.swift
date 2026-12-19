@@ -65,6 +65,11 @@ func nextSteps(_ workspace: Workspace, _ manifest: ErgonManifest) {
     print("  ergon verify")
     print("")
     print("Receipts go to \(manifest.receiptsFolder)/receipts.jsonl, or $ERGON_RECEIPTS_DIR when set. They hold keyed digests, not argument or result text; the key is receipts.jsonl.key in the same folder.")
+    let deploymentNotes = workspace.deploymentNotes(manifest)
+    if !deploymentNotes.isEmpty {
+        print("")
+        for line in deploymentNotes { print(line) }
+    }
     let sandbox = workspace.xcodeSandboxNotes(manifest)
     if !sandbox.isEmpty {
         print("")

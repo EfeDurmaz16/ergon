@@ -281,6 +281,11 @@ public struct BindingIssue: Codable, Sendable, Equatable {
         case crossModuleAccess
         /// The type writes its own `init(from:)`, so its JSON shape cannot be read from source.
         case customDecoding
+        /// The system calls it: a lifecycle override, a delegate or data source method, or a
+        /// notification, timer, event or AppleScript handler. Not something a person asks for.
+        case systemCallback
+        /// An action method whose parameter is the control that sent it.
+        case actionSender
     }
 
     public var code: Code
@@ -338,6 +343,8 @@ public struct LimitNote: Codable, Sendable, Equatable {
         case packageManifestSkipped
         case declarationsSkipped
         case docCommentTruncated
+        /// Objective-C source files, which are not read: Ergon binds Swift declarations.
+        case objectiveCSource
     }
 
     public var code: Code

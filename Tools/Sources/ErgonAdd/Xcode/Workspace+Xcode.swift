@@ -324,6 +324,28 @@ extension Workspace {
         ]
     }
 
+    /// What an app that deploys below macOS 14 should know: the access pane needs macOS 14, and
+    /// macOS 13 support was built and verified on a newer macOS only. Empty at macOS 14 or later,
+    /// or when the deployment target cannot be read.
+    public func deploymentNotes(_ manifest: ErgonManifest) -> [String] {
+        let deployment: String?
+        if let project = manifest.target.project, let name = manifest.target.name {
+            guard let targets = try? xcodeTargets(project) else { return [] }
+            deployment = targets.first { $0.name == name }?.deploymentTarget
+        } else {
+            guard let package = read("Package.swift"),
+                  let match = package.range(of: #"\.macOS\(\s*(?:\.v([0-9_]+)|"([0-9.]+)")\s*\)"#, options: .regularExpression)
+            else { return [] }
+            deployment = String(package[match]).replacingOccurrences(of: #"[^0-9._]"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: "_", with: ".").trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        }
+        guard let deployment, versionLess(deployment, "14.0") else { return [] }
+        return [
+            "The app deploys to macOS \(deployment). ErgonMCP runs there, but the access pane (ErgonAccess) needs macOS 14: show it inside `if #available(macOS 14, *)`.",
+            "macOS 13 support was built and verified on macOS 27.2 only. It has not been run on a real macOS 13 machine.",
+        ]
+    }
+
     /// Where the App Sandbox is turned on for the target, or nil when it is off.
     private func xcodeSandbox(_ info: XcodeProjectEditor.Signing, project: String) -> String? {
         if info.sandboxSetting == "YES" { return "ENABLE_APP_SANDBOX" }
@@ -367,7 +389,7 @@ extension Workspace {
     }
 
     /// The lowest macOS ErgonMCP supports. Keep in step with the package's platforms.
-    static let minimumMacOS = "14.0"
+    static let minimumMacOS = "13.0"
 
     func newXcodeManifest(_ request: AddRequest, project: String, dependency: ErgonManifest.Dependency) throws -> ErgonManifest {
         let targets = try xcodeTargets(project)

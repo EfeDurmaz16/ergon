@@ -43,8 +43,10 @@ protocol ActionInput : ActionOutput
 
 One required field. Decoding must be pure and reject values outside the advertised schema.
 
-- `static var actionInputSchema: ErgonSchema { get }`
-- `static func decodeActionInput(_ value: JSONValue) -> Self?`
+- `static var actionInputSchema: ErgonSchema { get }`  
+  What kind of argument this type is, published in the tool's input schema.
+- `static func decodeActionInput(_ value: JSONValue) -> Self?`  
+  The value for an argument a client sent, or nil when it is not one this type accepts.
 
 ## ActionInputs
 
@@ -74,7 +76,8 @@ protocol ActionOutput : Encodable, Sendable
 
 A result whose JSON representation can be described before running the action.
 
-- `static var actionOutputSchema: JSONValue { get }`
+- `static var actionOutputSchema: JSONValue { get }`  
+  The JSON Schema of the encoded value, published as the tool's output schema.
 
 ## ActionOutputObject
 
@@ -110,9 +113,12 @@ struct ActionPoint
 
 `{"x": 1, "y": 2}` for a `CGPoint` parameter.
 
-- `var value: CGPoint { get }`
-- `let x: Double`
-- `let y: Double`
+- `var value: CGPoint { get }`  
+  The same point as a `CGPoint`.
+- `let x: Double`  
+  The horizontal position.
+- `let y: Double`  
+  The vertical position.
 
 ## ActionPreview
 
@@ -142,9 +148,12 @@ struct ActionRange
 
 `{"location": 3, "length": 5}` for an `NSRange` parameter.
 
-- `let length: Int`
-- `let location: Int`
-- `var value: NSRange { get }`
+- `let length: Int`  
+  How many units it covers.
+- `let location: Int`  
+  Where the range starts.
+- `var value: NSRange { get }`  
+  The same range as an `NSRange`.
 
 ## ActionRect
 
@@ -154,9 +163,12 @@ struct ActionRect
 
 `{"origin": {"x": 1, "y": 2}, "size": {"width": 30, "height": 40}}` for a `CGRect` parameter.
 
-- `let origin: ActionPoint`
-- `let size: ActionSize`
-- `var value: CGRect { get }`
+- `let origin: ActionPoint`  
+  The corner the rectangle starts from.
+- `let size: ActionSize`  
+  Its width and height.
+- `var value: CGRect { get }`  
+  The same rectangle as a `CGRect`.
 
 ## ActionRuntime
 
@@ -193,7 +205,8 @@ when an undo affordance exists, and this runtime has no user interface.
   Staged writes waiting for a decision.
 - `@MainActor func receipts() async -> [Receipt]`  
   The verified receipt trail, oldest first.
-- `@MainActor let receiptsURL: URL`
+- `@MainActor let receiptsURL: URL`  
+  The receipt log this runtime writes to.
 - `@MainActor func stage(named name: String, argumentsJSON: String) async throws -> Approval`  
   Stage a write. Nothing runs until ``approve(_:)``.
 - `@MainActor func stage(named name: String, argumentsJSON: String, clientKey: String?) async throws -> Approval`  
@@ -207,12 +220,16 @@ struct Action
 
 A serializable description of one action. No callbacks.
 
-- `let approval: DynamicTool.ApprovalPolicy`
-- `let duplicates: DynamicTool.DuplicatePolicy`
-- `let effect: DynamicTool.Effect`
+- `let approval: DynamicTool.ApprovalPolicy`  
+  How a write is approved.
+- `let duplicates: DynamicTool.DuplicatePolicy`  
+  When a write with the same arguments counts as a repeat.
+- `let effect: DynamicTool.Effect`  
+  Whether it only reads, or changes something.
 - `let inputSchema: JSONValue`  
   JSON Schema for the arguments object.
-- `let name: String`
+- `let name: String`  
+  The tool name a client calls.
 - `let outputSchema: JSONValue?`  
   Schema of a typed action's result. Legacy registrations omit it.
 
@@ -222,9 +239,14 @@ A serializable description of one action. No callbacks.
 enum ConfigurationError
 ```
 
-- `case duplicateAction(String)`
-- `case invalidName(String)`
-- `case invalidSchema(String)`
+Why a set of actions cannot be served. Thrown when the runtime is made, before any call.
+
+- `case duplicateAction(String)`  
+  Two actions have this name.
+- `case invalidName(String)`  
+  The tool name is not one a client can call. The value is the name.
+- `case invalidSchema(String)`  
+  The action's argument schema is not valid. The value says what is wrong.
 - `case unsupportedEffect(String)`  
   Reversible actions need an undo surface this runtime does not have.
 
@@ -234,14 +256,18 @@ enum ConfigurationError
 enum InvocationError
 ```
 
+Why one call did not run.
+
 - `case alreadyCompleted(String)`  
   The same write already succeeded. It was not run or offered again.
-- `case invalidArguments(String)`
+- `case invalidArguments(String)`  
+  The arguments do not match the schema. The value says which and why.
 - `case notARead(String)`  
   ``ActionRuntime/invoke(named:argumentsJSON:)`` only runs reads.
 - `case notAWrite(String)`  
   ``ActionRuntime/stage(named:argumentsJSON:)`` only stages writes.
-- `case unknownAction(String)`
+- `case unknownAction(String)`  
+  No action has this name.
 - `case unresolved(String)`  
   A previous run of the same write never recorded an outcome.
 
@@ -253,9 +279,12 @@ struct ActionSize
 
 `{"width": 30, "height": 40}` for a `CGSize` parameter.
 
-- `let height: Double`
-- `var value: CGSize { get }`
-- `let width: Double`
+- `let height: Double`  
+  The height.
+- `var value: CGSize { get }`  
+  The same size as a `CGSize`.
+- `let width: Double`  
+  The width.
 
 ## ActionValue
 
@@ -293,12 +322,16 @@ the app quits. While it is set, each call fails with the code `paused` and a sen
 says where to resume. Tools stay listed. It is the user's quick stop, not a security
 boundary: a program running as the user can remove the file.
 
-- `static let fileName: String`
+- `static let fileName: String`  
+  The name of the empty file that is the switch. It sits in the folder of the receipt log.
 - `static func isPaused(app name: String, receiptsDirectory: URL? = nil) -> Bool`  
   The same switch, found by the app's name as `MCPServer.serveIfRequested(name:)` got it.
-- `static func isPaused(in directory: URL) -> Bool`
-- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`
-- `static func set(_ paused: Bool, in directory: URL) throws`
+- `static func isPaused(in directory: URL) -> Bool`  
+  Whether the switch is set in `directory`, the folder of the receipt log. Anything at that name counts, a link too.
+- `static func set(_ paused: Bool, app name: String, receiptsDirectory: URL? = nil) throws`  
+  Sets or clears the switch for the app of that name. Pass `receiptsDirectory` only when the app serves with its own receipts folder.
+- `static func set(_ paused: Bool, in directory: URL) throws`  
+  Sets or clears the switch in `directory`, making the folder when it is missing. Setting it twice, or clearing it when it is not set, is not an error. Throws when the file cannot be made or removed.
 
 ## AppHook
 
@@ -374,9 +407,12 @@ unless `Ergon.approve(_:)` is called with its id.
   Derived from (intent, tool, arguments). Re-running a confirmed intent produces the same key, and a key that already succeeded is never executed again.
 - `let intent: String`  
   The natural-language intent this call was resolved from, frozen at staging time. Receipts use this, not whatever the user typed later.
-- `let isReversible: Bool`
-- `let preview: ActionPreview`
-- `let toolName: String`
+- `let isReversible: Bool`  
+  Whether the change can be undone after it ran.
+- `let preview: ActionPreview`  
+  What to show the user before they decide.
+- `let toolName: String`  
+  The tool that would run.
 
 ## DynamicTool
 
@@ -395,20 +431,28 @@ release. Those arrive here.
 Effect is declared, not inferred, and it decides everything downstream:
 whether the call runs during generation, stops to ask, or offers an undo.
 
-- `var approval: ApprovalPolicy { get }`
-- `static func approvalRequired<Input, Output>(_ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`
-- `static func approvalRequired<A, B, Output>(_ name: String, description: String, arguments: (String, String), preview: @escaping @Sendable (A, B) -> ActionPreview, run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`
+- `var approval: ApprovalPolicy { get }`  
+  How a write is approved. The host's prompt unless set.
+- `static func approvalRequired<Input, Output>(_ name: String, description: String, argument: String, preview: @escaping @Sendable (Input) -> ActionPreview, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`  
+  A write with one argument. The preview is pure; the handler runs only after approval and must throw only if nothing was changed.
+- `static func approvalRequired<A, B, Output>(_ name: String, description: String, arguments: (String, String), preview: @escaping @Sendable (A, B) -> ActionPreview, run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`  
+  A write with two arguments. The preview is pure; the handler runs only after approval and must throw only if nothing was changed.
 - `static func approvalRequired<Output>(_ name: String, description: String, inputs: [SchemaProperty], preview: @escaping @Sendable (ActionInputs) -> ActionPreview, run: @escaping @Sendable (ActionInputs) async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   A write with any number of fields. The preview is pure; the handler runs only after approval.
 - `static func approvalRequired<Output>(_ name: String, description: String, preview: @escaping @Sendable () -> ActionPreview, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   The preview is pure. Only approval can run the handler, which must throw only if no effect occurred.
-- `let arguments: [SchemaProperty]`
+- `let arguments: [SchemaProperty]`  
+  The fields of the arguments object, in order.
 - `func checked(_ check: @escaping @Sendable (ActionInputs) async throws -> Void) -> DynamicTool`  
   The same tool with a check that depends on app state, such as an index that must be within the current item count. Throw ``InputRejected`` with a sentence for the client; any other error is reported without its details. Nothing else of the tool runs then. A second `checked` runs after the first.
-- `var duplicates: DuplicatePolicy { get }`
+- `var duplicates: DuplicatePolicy { get }`  
+  When a write with the same arguments counts as a repeat. Ten minutes unless set.
 - `func duplicates(within seconds: TimeInterval) -> DynamicTool`  
   The same write with another duplicate window, in seconds.
-- `let effect: Effect`
+- `let effect: Effect`  
+  Whether it only reads, or changes something.
+- `func enabledLikeItsMenuItem(_ selector: String, title: String, of receiver: @escaping @MainActor @Sendable () throws -> AnyObject?) -> DynamicTool`  
+  The same tool, refused before anyone is asked when the app would show the action's menu item disabled. For an action bound with `--receiver` that is also a menu command, such as an `@IBAction`: `receiver` is the object the action runs on, and it is asked the way the menu asks it, with `validateMenuItem(_:)` or `validateUserInterfaceItem(_:)`.
 - `func exactlyOnce() -> DynamicTool`  
   The same write, run at most once per distinct call for the life of the receipt log. Use it where repeating the same call is never right, such as sending one payment.
 - `func hook(_ kind: AppHook.Kind, _ name: String, found: Bool) -> DynamicTool`  
@@ -420,15 +464,22 @@ whether the call runs during generation, stops to ask, or offers an undo.
   The same tool with static limits on named arguments, advertised in its schema and checked before anything else of the tool runs. Throws if a name is not one of its arguments.
 - `static func liveContext(_ name: String, description: String, limit: Int = 2000, of receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
   A read of what a pinned write would act on. `ergon add --read-context` generates one next to the write.
-- `let name: String`
+- `static func menuCommand(_ name: String, description: String, action: String, title: String) -> DynamicTool`  
+  The same for a command known by the action it sends, such as `sortLines:`. This is what `ergon add --receiver menu` generates for an `@IBAction`: it keeps working when the menu is in another language. `title` is the English name for the prompt and for Undo.
+- `static func menuCommand(_ name: String, description: String, path: [String]) -> DynamicTool`  
+  A write that runs one command of the app's main menu, after approval.
+- `let name: String`  
+  The tool name a client calls.
 - `let outputSchema: JSONValue?`  
   The schema of a typed Swift action's result, if known.
 - `func pinned(to current: @escaping @MainActor @Sendable () throws -> ErgonContextToken?) -> DynamicTool`  
   The same write, pinned to the app context it is staged in.
 - `func pinnedToReceiver(_ receiver: @escaping @MainActor @Sendable () throws -> Any?) -> DynamicTool`  
   The same write, pinned to the object it is staged for and to nothing else.
-- `static func read<Input, Output>(_ name: String, description: String, argument: String, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`
-- `static func read<A, B, Output>(_ name: String, description: String, arguments: (String, String), run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`
+- `static func read<Input, Output>(_ name: String, description: String, argument: String, run: @escaping @Sendable (Input) async throws -> Output) -> DynamicTool where Input : ActionInput, Output : ActionOutput`  
+  A read with one argument, named `argument` in the schema.
+- `static func read<A, B, Output>(_ name: String, description: String, arguments: (String, String), run: @escaping @Sendable (A, B) async throws -> Output) -> DynamicTool where A : ActionInput, B : ActionInput, Output : ActionOutput`  
+  A read with two arguments, named by `arguments` in that order.
 - `static func read<Output>(_ name: String, description: String, inputs: [SchemaProperty], run: @escaping @Sendable (ActionInputs) async throws -> Output) -> DynamicTool where Output : ActionOutput`  
   A read with any number of fields. `ergon add` generates these.
 - `static func read<Output>(_ name: String, description: String, run: @escaping @Sendable () async throws -> Output) -> DynamicTool where Output : ActionOutput`  
@@ -478,6 +529,8 @@ Used by ``ActionRuntime``, the model-free path the MCP server drives.
 ```swift
 enum Effect
 ```
+
+What a tool does to the world. It is declared, never guessed.
 
 - `case irreversible`  
   Changes the world and cannot be put back. Stages an approval.
@@ -714,6 +767,78 @@ English. Text your app passes in, such as a preview from your own hook, is shown
 - `static var scoped: String? { get }`  
   The language for the current task, above `language`. For tests and snapshots that render more than one language in one process.
 
+## ErgonMenuCommand
+
+```swift
+@MainActor struct ErgonMenuCommand
+```
+
+One command of the app's main menu, found by its titles: `["Text", "Sort Lines"]`.
+
+A mature app already has its features in the menu bar, each with a title, an action and a
+rule for when it is enabled. A tool made from a menu command runs exactly what the menu item
+runs, on what the menu item would run it on, and refuses when the menu item is disabled.
+
+The target is found the way AppKit finds it, with one difference: the search starts at the
+app's front window even when the app is not the active one. An AI client asks while the user
+is in another app, where `NSApp.keyWindow` is nil and AppKit itself would disable every
+command that acts on a document.
+
+- `@MainActor static func find(_ path: [String], in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`  
+  Finds the command and asks the app whether it is enabled, as opening the menu would.
+- `@MainActor static func find(action: String, title: String, in mainMenu: NSMenu? = nil, windows: [NSWindow]? = nil) throws -> ErgonMenuCommand`  
+  Finds the command by the action its menu item sends, such as `sortLines:`. Titles change with the user's language; the action does not.
+- `@MainActor let isEnabled: Bool`  
+  Whether the app enables the item now, as its menu would.
+- `@MainActor let item: NSMenuItem`  
+  The menu item found at the path.
+- `@MainActor var name: String { get }`  
+  The item's titles from the menu bar down, as the user reads them.
+- `nonisolated static func name(_ path: [String]) -> String`  
+  The titles joined the way the user reads them.
+- `@MainActor func perform() throws`  
+  Sends the item's action to its target, as a click on the item would.
+- `@MainActor let target: AnyObject?`  
+  What the action is sent to. Nil when nothing handles it.
+- `@MainActor let window: NSWindow?`  
+  The window the command acts in, when it goes through a window's responder chain.
+
+## ErgonMenuUnavailable
+
+```swift
+struct ErgonMenuUnavailable
+```
+
+The app's menu command cannot run right now. Nothing was done and nobody was asked.
+
+- `let cause: Cause`  
+  Why the command cannot run.
+- `var code: String { get }`  
+  The refusal code a client sees: `command_unavailable`.
+- `let command: String`  
+  The path as the user reads it, such as `Text > Sort Lines`.
+- `var reason: String { get }`  
+  One sentence for the client that says why, and what to do.
+
+## ErgonMenuUnavailable.Cause
+
+```swift
+enum Cause
+```
+
+Why the command cannot run.
+
+- `case ambiguous`  
+  Several menu items send the same action, and they differ only in what the action reads from the item, such as its tag.
+- `case disabled`  
+  The app says the item is disabled: its target's validation returned false, or nothing in the front window handles it.
+- `case missing`  
+  The main menu has no item at that path.
+- `case needsFocus`  
+  A SwiftUI command that follows the focused window, asked for while the app is not the one in front. SwiftUI turns such a command off until the app is active again.
+- `case notACommand`  
+  The item is a submenu or a separator, or it has no action.
+
 ## ErgonPinnedContext
 
 ```swift
@@ -741,13 +866,18 @@ build, and only on a platform that has Swift macros. Expressed as a value,
 the same tool can arrive from a descriptor at runtime and be rendered for
 whatever the model backend happens to be.
 
-- `case array(of: ErgonSchema)`
-- `case boolean`
+- `case array(of: ErgonSchema)`  
+  A list whose elements all have this schema.
+- `case boolean`  
+  `true` or `false`.
 - `case formatted(StringFormat)`  
   A string in one fixed format, such as an ISO 8601 date. Published as the JSON Schema `format` keyword and checked with the same parser that decodes the value.
-- `case integer(minimum: Int?, maximum: Int?)`
-- `case number(minimum: Double?, maximum: Double?)`
-- `case object(name: String, properties: [SchemaProperty])`
+- `case integer(minimum: Int?, maximum: Int?)`  
+  A whole number, within the bounds that are set.
+- `case number(minimum: Double?, maximum: Double?)`  
+  A number, within the bounds that are set.
+- `case object(name: String, properties: [SchemaProperty])`  
+  An object with these named fields.
 - `case string(oneOf: [String])`  
   Free text, or a closed set of allowed strings when `oneOf` is non-empty.
 
@@ -809,15 +939,24 @@ A limit on the wrong kind of field, or an empty or inverted range, makes the sch
 so the action is refused at registration instead of publishing a bound nobody enforces.
 String lengths count Unicode scalars, as JSON Schema does.
 
-- `var allowed: [String]?`
-- `init(minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil, maxItems: Int? = nil, allowed: [String]? = nil)`
-- `var isEmpty: Bool { get }`
-- `var maximum: Double?`
-- `var maxItems: Int?`
-- `var maxLength: Int?`
-- `var minimum: Double?`
-- `var minLength: Int?`
-- `static let none: InputLimits`
+- `var allowed: [String]?`  
+  The only strings allowed.
+- `init(minimum: Double? = nil, maximum: Double? = nil, minLength: Int? = nil, maxLength: Int? = nil, maxItems: Int? = nil, allowed: [String]? = nil)`  
+  Limits with the bounds you name. Anything left out is not limited.
+- `var isEmpty: Bool { get }`  
+  Whether nothing is limited.
+- `var maximum: Double?`  
+  The largest number allowed.
+- `var maxItems: Int?`  
+  The most elements a list may have.
+- `var maxLength: Int?`  
+  The longest string allowed.
+- `var minimum: Double?`  
+  The smallest number allowed.
+- `var minLength: Int?`  
+  The shortest string allowed.
+- `static let none: InputLimits`  
+  No limit at all.
 
 ## InputRejected
 
@@ -846,19 +985,30 @@ One numeric case, not two: JSON has one number type, and carrying the
 integer/float distinction here only creates two ways to be wrong about the
 same value.
 
-- `case array([JSONValue])`
-- `case bool(Bool)`
-- `var boolValue: Bool? { get }`
-- `var doubleValue: Double? { get }`
+- `case array([JSONValue])`  
+  An array.
+- `case bool(Bool)`  
+  `true` or `false`.
+- `var boolValue: Bool? { get }`  
+  The boolean, or nil when this is not a boolean.
+- `var doubleValue: Double? { get }`  
+  The number, or nil when this is not a number.
 - `init?(jsonString: String)`  
   Decodes JSON text. Returns nil rather than throwing: every caller here is handling untrusted model output and has a sensible fallback.
-- `var intValue: Int? { get }`
-- `var jsonString: String { get }`
-- `case null`
-- `case number(Double)`
-- `case object([String : JSONValue])`
-- `case string(String)`
-- `var stringValue: String? { get }`
+- `var intValue: Int? { get }`  
+  The number with its fraction dropped, or nil when this is not a number or does not fit.
+- `var jsonString: String { get }`  
+  The value as JSON text with sorted keys, so equal values give equal text.
+- `case null`  
+  JSON `null`.
+- `case number(Double)`  
+  A number. Whole numbers are kept as doubles too.
+- `case object([String : JSONValue])`  
+  An object. The order of its keys is not kept.
+- `case string(String)`  
+  A string.
+- `var stringValue: String? { get }`  
+  The string, or nil when this is not a string.
 
 ## OutputField
 
@@ -891,18 +1041,46 @@ head anchor exposes trailing truncation. A writer who rewrites the whole
 file AND its anchor with recomputed hashes can still forge: resisting
 that needs a key or anchor outside the file system (planned, not in v0.1).
 
-- `let argumentsJSON: String`
+- `let argumentsJSON: String`  
+  The arguments as canonical JSON, or what the receipt content setting leaves of them.
 - `let client: String?`  
   The name the calling client gave for itself (`clientInfo.name` over MCP), cleaned and capped. It is the client's own claim, not proof. Absent when the client gave none, for a call made by the in-app model, and in every receipt written before this field existed; an absent value is left out of the line, so those receipts keep their hash.
-- `let decision: Decision`
-- `let hash: String`
-- `let idempotencyKey: String?`
-- `let intent: String`
-- `let latencyMS: Int`
-- `let outcome: Outcome`
-- `let prevHash: String`
-- `let timestamp: Date`
-- `let toolName: String`
+- `let correlation: Correlation?`  
+  The id a client gave to every call of one turn (`_meta["dev.ergon/correlationId"]`), so receipts in several apps' logs can be matched. Not part of `hash`, so a reader that does not know this field still verifies the chain. It is bound to the line through `id` instead: see ``Correlation``. Absent when the client sent none.
+- `var correlationIntact: Bool { get }`  
+  False when the line's correlation does not determine its `id`, or when an `id` made from a correlation has lost it. Ids without a correlation are random version 4 UUIDs.
+- `let decision: Decision`  
+  Who decided that the call may run, or that it may not.
+- `let hash: String`  
+  The hash of this receipt, which covers its fields and `prevHash`. A changed or removed line breaks the chain from there on.
+- `let idempotencyKey: String?`  
+  The key that marks two calls as the same write. nil for a read.
+- `let intent: String`  
+  What the call is for, as the host recorded it.
+- `let latencyMS: Int`  
+  How long the call took, in milliseconds.
+- `let outcome: Outcome`  
+  How the call ended.
+- `let prevHash: String`  
+  The hash of the receipt before this one in the log.
+- `let timestamp: Date`  
+  When the receipt was written.
+- `let toolName: String`  
+  The tool that was called.
+
+## Receipt.Correlation
+
+```swift
+struct Correlation
+```
+
+A correlation id and the random seal that, with it, determines the receipt's `id`.
+`id` is in the hash chain, so changing, adding or removing a correlation breaks the
+line for a reader that checks ``Receipt/correlationIntact``, while a reader that does not
+know the field ignores it and sees a valid chain.
+
+- `let seal: String`  
+  Random hex chosen when the receipt was written; with `id` it determines the receipt's `id`.
 
 ## Receipt.Decision
 
@@ -910,11 +1088,16 @@ that needs a key or anchor outside the file system (planned, not in v0.1).
 enum Decision
 ```
 
-- `case approved`
-- `case autoRead`
+Who decided that the call may run, or that it may not.
+
+- `case approved`  
+  The user approved a write.
+- `case autoRead`  
+  A read ran without asking, because it changes nothing.
 - `case autoRun`  
   A reversible tool ran without asking, because it can be undone.
-- `case denied`
+- `case denied`  
+  The user said no, or the approval ended without a yes.
 - `case refused`  
   The user approved, but the runtime refused to execute: a prior execution of the same idempotency key is unresolved or in flight.
 - `case undone`  
@@ -925,6 +1108,8 @@ enum Decision
 ```swift
 enum Outcome
 ```
+
+How the call ended.
 
 - `case denied`  
   The user rejected the staged call. Nothing executed.
@@ -982,9 +1167,12 @@ What one call returned out of the whole collection.
   Where the next page starts, nil when this page reached the end.
 - `var note: String? { get }`  
   A sentence for the client when items were left out, nil when the result is complete.
-- `let offset: Int`
-- `let returned: Int`
-- `let total: Int`
+- `let offset: Int`  
+  The position of the first item returned.
+- `let returned: Int`  
+  How many items this call returned.
+- `let total: Int`  
+  How many items the whole collection has.
 
 ## ResultPage.Recorder
 
@@ -1003,22 +1191,28 @@ Collects the ``Info`` of the call running in this task.
 struct SchemaProperty
 ```
 
+One named field of a tool's arguments or of an object result.
+
 - `static func choice(_ name: String, _ values: [String], description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty`  
   A string field limited to a closed set, for enums with String raw values.
-- `init(name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none)`
+- `init(name: String, description: String, schema: ErgonSchema, isOptional: Bool = false, limits: InputLimits = .none)`  
+  A field. It is required and has no limits unless you say otherwise.
 - `static func input<T>(_ name: String, _ type: T.Type, description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty where T : ActionInput`  
   One input field for a generated binding.
-- `let isOptional: Bool`
+- `let isOptional: Bool`  
+  Whether the client may leave the field out.
 - `func limited(_ limits: InputLimits) -> SchemaProperty`  
   The same field with other limits.
 - `let limits: InputLimits`  
   Bounds a client must stay within. Advertised in the JSON Schema and enforced before the action runs, from that same document.
-- `let name: String`
+- `let name: String`  
+  The field name, as the client sends it.
 - `static func object(_ name: String, type: String, _ properties: [SchemaProperty], description: String? = nil, optional: Bool = false) -> SchemaProperty`  
   An object field, such as a Codable struct, described by its properties. Read it with ``ActionInputs/decoded(_:as:)``.
 - `static func objects(_ name: String, type: String, _ properties: [SchemaProperty], description: String? = nil, optional: Bool = false, limits: InputLimits = .none) -> SchemaProperty`  
   A list of objects of one type.
-- `let schema: ErgonSchema`
+- `let schema: ErgonSchema`  
+  What kind of value the field holds.
 
 ## StringFormat
 
@@ -1035,7 +1229,8 @@ parser, used both to check an argument and to decode it, so the two cannot drift
   An ISO 8601 date and time with a time zone, such as `2026-12-18T09:30:00Z`.
 - `case uriReference`  
   A URL with a scheme, such as `https://example.com/a`, or an absolute file path such as `/Users/me/a.txt`, which is read as a file URL.
-- `case uuid`
+- `case uuid`  
+  A UUID, such as `8E2B1C4A-0D7F-4B6E-9A3C-5F1D2E7B8C90`.
 
 ## TestFolders
 
@@ -1068,15 +1263,24 @@ The arguments a tool was called with, already decoded. Accessors return
 optionals because the values came from a model: a missing or mistyped
 field is an ordinary Tuesday, not an exceptional condition.
 
-- `func bool(_ key: String) -> Bool?`
-- `let fields: [String : JSONValue]`
-- `init(_ fields: [String : JSONValue])`
-- `init(jsonString: String)`
-- `func integer(_ key: String) -> Int?`
-- `var jsonString: String { get }`
-- `func number(_ key: String) -> Double?`
-- `func string(_ key: String) -> String?`
-- `subscript(key: String) -> JSONValue? { get }`
+- `func bool(_ key: String) -> Bool?`  
+  The argument as a boolean, or nil when it is missing or not a boolean.
+- `let fields: [String : JSONValue]`  
+  The arguments by name.
+- `init(_ fields: [String : JSONValue])`  
+  Arguments from values you already have.
+- `init(jsonString: String)`  
+  Arguments from JSON text. Text that is not a JSON object gives no arguments.
+- `func integer(_ key: String) -> Int?`  
+  The argument as a whole number, or nil when it is missing or not a number.
+- `var jsonString: String { get }`  
+  All arguments as JSON text with sorted keys.
+- `func number(_ key: String) -> Double?`  
+  The argument as a number, or nil when it is missing or not a number.
+- `func string(_ key: String) -> String?`  
+  The argument as a string, or nil when it is missing or not a string.
+- `subscript(key: String) -> JSONValue? { get }`  
+  The argument of that name, or nil when it was not sent.
 
 ## ToolFailure
 
@@ -1091,11 +1295,14 @@ Errors written for people keep their sentence, and well-known system errors get 
 Everything else stays as it was and reaches the client as "Tool call failed." with the code
 `tool_failed`, so an app's internal error text is not sent by accident.
 
-- `let code: String`
+- `let code: String`  
+  A short stable word for programs, in lower case with underscores, such as `project_not_found`.
 - `static let fallbackCode: String`  
   The code of an error nothing more is known about, the same one the server uses.
-- `init(code: String, reason: String)`
-- `let reason: String`
+- `init(code: String, reason: String)`  
+  A failure with your own code and sentence. Throw it from an action to tell the client exactly this.
+- `let reason: String`  
+  One sentence for the client to show. It must not name paths or other private details.
 - `static func report(_ error: any Error) -> any Error`  
   The error to throw in place of `error`. Returns `error` itself when it already says what to tell the client, or when nothing safe is known about it.
 - `static var sendsErrorDescriptions: Bool { get set }`  

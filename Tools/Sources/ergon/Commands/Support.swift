@@ -11,6 +11,7 @@ usage:
              [--example] [--project path] [--target name-or-folder] [--dry-run]
              [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
   ergon scan [path] [--filter text] [--bindable] [--max N | --all] [--json] [--include-tests]
+  ergon menus [path] [--filter text] [--json]
   ergon add [--project path] [--target name-or-folder] [--scheme name] [--configuration name] [--dry-run] [--diff]
   ergon add --marked [--project path] [--target name-or-folder] [--dry-run] [--diff]
   ergon add <candidate-id> (--read | --write) [--name tool] [--describe text] [--target name-or-folder]
@@ -18,7 +19,7 @@ usage:
             [--project path] [--ergon-path path | --ergon-url url (--ergon-branch name | --ergon-from version)]
             [--example '<arguments json>' --expect '<expected json>'] [--limit input=range]...
             [--check | --no-check] [--preview | --no-preview] [--strong | --no-strong]
-            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--call-limits reads=N/M,writes=N/M] [--receiver current|hook|none]
+            [--exactly-once | --repeatable | --window] [--accept-effect] [--about text] [--prompt text] [--call-limits reads=N/M,writes=N/M] [--receiver current|hook|menu|none]
             [--context selection|none] [--show-changes | --no-show-changes]
             [--read-context | --no-read-context] [--dry-run] [--diff] [--force]
   ergon remove <tool-name> [--project path] [--dry-run] [--diff] [--force]
@@ -36,10 +37,8 @@ usage:
   ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-run] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
-            [--since when] [--until when]
-  ergon log [app] [--dir folder] --export <file>
-  ergon log verify <file> [--key fingerprint]
-  ergon log --export-key
+  ergon catalog mcp
+  ergon doctor [--project path] [--binary path] [--json | --report]
   ergon catalog list [--json]
   ergon catalog status [--json]
   ergon catalog doctor [--json]
@@ -49,15 +48,17 @@ usage:
   ergon catalog deny <app-id> [--client name]
   ergon catalog pause <app-id> [--client name]
   ergon catalog resume <app-id> [--client name]
-  ergon catalog mcp
+  ergon catalog expose lazy|eager|default [--client name]
+  ergon catalog mcp [--lazy | --eager]
   ergon doctor [--project path] [--binary path] [--json | --report]
   ergon doctor --fix [--clients] [--yes] [--dry-run] [--project path] [--binary path]
   ergon connect [codex | claude-desktop | claude-code | cursor | all]... [--per-app] [--project path]
                 [--binary path] [--live-list] [--dry-run] [--yes] [--json]
-  ergon connect <client>... --remove [--per-app] [--project path] [--dry-run] [--yes] [--json]
+  ergon connect <client>... --remove [--per-app [--project path] | --name entry] [--dry-run] [--yes] [--json]
   ergon bundle [--catalog | --app <App.app> | --embed <binary>] [--project path] [--output file.mcpb]
                [--version x.y.z] [--author name] [--description text] [--dry-run] [--json]
   ergon ci init [--project path] [--branch name] [--runner label] [--ergon-ref ref] [--dry-run] [--force] [--json]
+  ergon version [--check [--project path] [--json]]
   ergon completions [zsh | bash | fish]
   ergon upgrade [--project path] [--ergon-url url [--ergon-from version | --ergon-branch name] | --ergon-path path]
                 [--dry-run] [--force]
@@ -140,6 +141,11 @@ usage:
             it says so. Your own code, hooks and marker comments are not touched, and client
             config is not either: `ergon connect <client> --remove` does that.
   generate  Rebuild generated files from ergon.json and the current sources.
+  menus     List the commands of the app's main menu that a storyboard, a xib or SwiftUI Commands
+            declare (files only). `ergon add "menu:File > Export" --write` exposes one: the app
+            asks Approve or Deny and runs it as if it was chosen from the menu, and refuses
+            while the menu item is disabled. A menu built in code sends @objc actions, which
+            `ergon scan` lists: add one with `--write --receiver menu`.
   list      Show the selected tools.
   build     Build the app the way ergon.json says: `swift build` for a package, xcodebuild for an
             Xcode project (unsigned, under a test bundle id when the target signs). --print shows
@@ -220,6 +226,10 @@ usage:
             only lists them). It never grants a write and never changes the Ergon dependency. A
             fix that edits an AI client's config file runs only with --clients as well. It checks
             again afterwards and prints what is left.
+  version   Print this CLI's version. --check compares it with the Ergon package the project's
+            app builds with (its local checkout, or the copy fetched into the build folder) and
+            prints the command that brings them together when major or minor differ. Exits 1
+            when they differ or the package is not fetched yet. Reads files only.
   completions  Print the completion script for a shell, made from this usage text. For zsh, save
             it as _ergon in a folder on $fpath; for bash, source it; for fish, save it as
             ~/.config/fish/completions/ergon.fish.
@@ -353,7 +363,8 @@ func shell(_ executable: String, _ arguments: [String]) -> String? {
 func appBinary(_ options: Options, _ workspace: Workspace, _ manifest: ErgonManifest?) -> String {
     let binary: String
     if let explicit = options.values["--binary"] {
-        binary = explicit
+        // A client starts the entry from its own folder, so a relative path would point nowhere.
+        binary = URL(filePath: explicit, relativeTo: URL.currentDirectory()).standardizedFileURL.path(percentEncoded: false)
     } else if let manifest, manifest.target.kind == .swiftpm, let name = manifest.target.name {
         guard let bin = shell("/usr/bin/env", ["swift", "build", "--show-bin-path", "--package-path", workspace.root]) else {
             fail("`swift build --show-bin-path` failed in \(workspace.root).")

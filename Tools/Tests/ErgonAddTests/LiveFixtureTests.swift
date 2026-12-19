@@ -23,7 +23,12 @@ private let deskTools: [(id: String, effect: ErgonManifest.Action.Effect, pinned
     ("Sources/Desk/Draft.swift#Draft.quoteSelection()", .write, true, true),
     ("Sources/Desk/MemoFile.swift#MemoFile.lineCount", .read, false, false),
     ("Sources/Desk/MemoFile.swift#MemoFile.removeEmptyLines()", .write, true, true),
+    ("Sources/Desk/DeskDelegate.swift#DeskDelegate.openedFileCount", .read, false, false),
+    ("Sources/Desk/DeskDelegate.swift#DeskDelegate.clearOpenedFiles()", .write, false, false),
 ]
+
+/// An `@IBAction` exposed as the menu command it is, with no object looked up in generated code.
+private let reverseID = "Sources/Desk/PaperTextView.swift#PaperTextView.reverseLines(_:)"
 
 /// A copy of the Desk fixture in a temporary folder, next to a stub ergon checkout or the real one.
 private struct Desk {
@@ -55,6 +60,13 @@ private struct Desk {
                 readContext: tool.id.contains("uppercaseSelection") || tool.id.contains("completeSelectedTasks") ? true : nil))
             try workspace.apply(try workspace.plan(manifest), manifest: manifest)
         }
+        let workspace = try Workspace(root: root.path)
+        let manifest = try workspace.add(AddRequest(candidateID: reverseID, effect: .write, ergonPath: ergon.path, repeats: .repeatable, receiver: "menu"))
+        try workspace.apply(try workspace.plan(manifest), manifest: manifest)
+        // A command named by its place in the menu, as a storyboard or SwiftUI `Commands` gives it.
+        let byTitle = try Workspace(root: root.path)
+        let titled = try byTitle.add(AddRequest(candidateID: "menu:Text > Make Uppercase", effect: .write, ergonPath: ergon.path, repeats: .repeatable))
+        try byTitle.apply(try byTitle.plan(titled), manifest: titled)
         return try String(contentsOf: root.appendingPathComponent("Sources/Desk/ErgonActions.generated.swift"), encoding: .utf8)
     }
 
@@ -73,6 +85,9 @@ struct LiveFixtureTests {
         #expect(try receiver("PaperDocument.wordCount").liveBase == "NSDocument")
         #expect(try receiver("PaperTextView.uppercaseSelection").liveBase == "NSTextView")
         #expect(try receiver("TasksViewController.completeSelectedTasks").liveBase == "NSViewController")
+        // The app delegate is the one the app has: a new one would be a second copy of its state.
+        #expect(try receiver("DeskDelegate.clearOpenedFiles").strategies == [.liveObject])
+        #expect(try receiver("DeskDelegate.clearOpenedFiles").liveBase == "NSApplicationDelegate")
         // A SwiftUI model can still be created, so that stays the default and the note says what to pass.
         let library = try receiver("Library.deleteSelectedNotes")
         #expect(library.strategies == [.defaultInit, .liveObject])
@@ -100,10 +115,10 @@ struct LiveFixtureTests {
         #expect(code.contains("\"completeSelectedTasksContext\", \"lineCount\""))
         // Every live write is a named undo step, measured inside the pin.
         #expect(code.contains(".registersUndo(as: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }\n            .pinned {"))
-        #expect(code.components(separatedBy: ".registersUndo(as: ").count - 1 == 6)
+        #expect(code.components(separatedBy: ".registersUndo(as: ").count - 1 == 7)
         // The one write without a selection pin is pinned to its document, and reads to nothing.
         #expect(code.components(separatedBy: ".pinnedToReceiver { try ErgonActions.currentPaperDocument() }").count - 1 == 1)
-        #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 6)
+        #expect(code.components(separatedBy: "try ErgonPinnedContext.verify()").count - 1 == 7)
         // The entry is main.swift here: the marked lines go above the app's own.
         let main = try String(contentsOf: desk.root.appendingPathComponent("Sources/Desk/main.swift"), encoding: .utf8)
         #expect(main.contains("MCPServer.serveIfRequested(name: \"Desk\""))
@@ -126,7 +141,7 @@ struct LiveFixtureTests {
         #expect(code.contains("var receiver = box.value\n                    try ErgonPinnedContext.verify()\n                    receiver.removeEmptyLines()\n                    box.value = receiver"))
         // The prompt tries a value on a copy, and a text view on itself with every edit refused.
         #expect(code.contains("ActionPreview.changes(\"removeEmptyLines\", from: receiver, to: after, name: ErgonLiveObject.name(of: box))"))
-        #expect(code.contains("return ActionPreview.changes(\"uppercaseSelection\", in: receiver) {\n                            _ = receiver.uppercaseSelection(nil)"))
+        #expect(code.contains("return ActionPreview.changes(\"uppercaseSelection\", in: receiver) {\n                            receiver.uppercaseSelection(nil)"))
     }
 
     @Test func showChangesAndValueHooksAreRefusedWhereTheyCannotWork() throws {
@@ -143,6 +158,46 @@ struct LiveFixtureTests {
         #expect(refusal(AddRequest(candidateID: "Sources/Desk/Draft.swift#Draft.quoteSelection()", effect: .write, ergonPath: desk.ergon.path, showChanges: true)).contains("--show-changes needs --receiver"))
         // A read of what a write is pinned to needs the pin.
         #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "current", readContext: true)).contains("--read-context is for writes with --context selection"))
+    }
+
+    @Test func anActionAMenuItemSendsBindsAsThatMenuCommand() throws {
+        let desk = try Desk()
+        defer { desk.cleanUp() }
+        let code = try desk.addAll()
+        // No object is looked up: the app's responder chain has it.
+        #expect(code.contains("DynamicTool.menuCommand(\n                \"reverseLines\", description:"))
+        #expect(code.contains("action: \"reverseLines:\", title: \"Reverse Lines\""))
+        // Reversing twice is the point, so the fixture adds it with --repeatable.
+        #expect(code.contains(")\n            .repeatable()"))
+        // A command named by its titles gets a tool name from the last one and says what it is.
+        #expect(code.contains("\"makeUppercase\", description: \"Ask the user to run the menu command Text > Make Uppercase in Desk."))
+        #expect(code.contains("path: [\"Text\", \"Make Uppercase\"]"))
+        // An action bound to its object that is also a menu command follows the menu item's state.
+        #expect(code.contains(".enabledLikeItsMenuItem(\"uppercaseSelection:\", title: \"Uppercase Selection\") { try ErgonActions.currentPaperTextView() }"))
+        // A method no menu item can send gets no such rule.
+        #expect(!code.contains(".enabledLikeItsMenuItem(\"appendSignature"))
+
+        func refusal(_ request: AddRequest) -> String {
+            do {
+                let workspace = try Workspace(root: desk.root.path)
+                _ = try workspace.add(request)
+                return ""
+            } catch { return "\(error)" }
+        }
+        #expect(refusal(AddRequest(candidateID: deskTools[1].id, effect: .write, ergonPath: desk.ergon.path, receiver: "menu", context: "none"))
+            .contains("--receiver menu is for an action a menu item can send"))
+        // As a read it is stopped twice: the effect gate sees it change text, and past the gate
+        // a menu command has nothing to return.
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .read, ergonPath: desk.ergon.path, receiver: "menu")).contains("add it with --write"))
+        var accepted = AddRequest(candidateID: reverseID, effect: .read, ergonPath: desk.ergon.path, receiver: "menu")
+        accepted.acceptEffect = true
+        #expect(refusal(accepted).contains("Pass --write"))
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .write, ergonPath: desk.ergon.path, receiver: "menu", context: "selection"))
+            .contains("--receiver menu takes no --context"))
+        #expect(refusal(AddRequest(candidateID: reverseID, effect: .write, ergonPath: desk.ergon.path, receiver: "front")).contains("takes current, hook, menu or none"))
+        #expect(refusal(AddRequest(candidateID: "menu:Export", effect: .write, ergonPath: desk.ergon.path)).contains("named by its titles from the menu bar down"))
+        #expect(refusal(AddRequest(candidateID: "menu:File > Export", effect: .read, ergonPath: desk.ergon.path)).contains("so it is a write"))
+        #expect(refusal(AddRequest(candidateID: "menu:File > Export", effect: .write, ergonPath: desk.ergon.path, receiver: "current")).contains("Leave --receiver out"))
     }
 
     @Test func theGeneratedReadsNameIsCheckedAgainstTheOtherTools() throws {
@@ -188,22 +243,36 @@ struct LiveFixtureTests {
 /// ERGON_LIVE_BUILD_TESTS=1 (CI sets it).
 @Suite("Desk fixture builds and passes its self-test", .enabled(if: ProcessInfo.processInfo.environment["ERGON_LIVE_BUILD_TESTS"] == "1"))
 struct LiveFixtureBuildTests {
-    @Test func generatedToolsRunOnTheLiveObjects() throws {
+    /// Desk is in Swift 6 language mode; the same tools in Swift 5 mode build too. Either way no
+    /// generated file warns: the app's own code is the developer's, ours must be clean.
+    @Test(arguments: [6, 5])
+    func generatedToolsRunOnTheLiveObjects(languageMode: Int) throws {
         let desk = try Desk(realErgon: true)
         defer { desk.cleanUp() }
+        if languageMode == 5 {
+            let package = desk.root.appendingPathComponent("Package.swift")
+            let text = try String(contentsOf: package, encoding: .utf8)
+            try text.replacingOccurrences(of: "    ]\n)", with: "    ],\n    swiftLanguageModes: [.v5]\n)").write(to: package, atomically: true, encoding: .utf8)
+            #expect(try String(contentsOf: package, encoding: .utf8).contains("swiftLanguageModes: [.v5]"))
+        }
         _ = try desk.addAll()
         let build = try runWithDeadline("/usr/bin/swift", ["build", "--package-path", desk.root.path], timeout: 1200)
-        #expect(build.status == 0, "\(build.output.suffix(4000))")
+        let errors = build.output.split(separator: "\n").filter { $0.contains("error:") }.prefix(20)
+        #expect(build.status == 0, "\(errors.joined(separator: "\n"))")
+        let generated = build.output.split(separator: "\n").filter { $0.contains(".generated.swift:") && $0.contains("warning:") }
+        #expect(generated.isEmpty, "\(generated.joined(separator: "\n"))")
         // A plain launch registers the app in the user's Ergon catalog and writes receipts. Both
         // go to this run's own folder, so the test leaves nothing on the machine it runs on.
         let test = try runWithDeadline(desk.root.appendingPathComponent(".build/debug/Desk").path, ["--self-test"], timeout: 120, environment: [
             "ERGON_CATALOG_DIR": desk.base.appendingPathComponent("catalog").path,
             "ERGON_RECEIPTS_DIR": desk.base.appendingPathComponent("receipts").path,
+            // The job turns registration off for every run; this one checks it, in its own folder.
+            "ERGON_CATALOG_REGISTER": "1",
         ])
         #expect(FileManager.default.fileExists(atPath: desk.base.appendingPathComponent("catalog/apps/desk.json").path), "the launch should register in the isolated catalog")
         #expect(test.status == 0 && test.output.contains("self-test passed"), "\(test.output.suffix(4000))")
         #expect(!test.output.contains("FAIL"))
-        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 42, "\(test.output)")
+        #expect(test.output.split(separator: "\n").filter { $0.hasPrefix("ok ") }.count == 58, "\(test.output)")
     }
 }
 

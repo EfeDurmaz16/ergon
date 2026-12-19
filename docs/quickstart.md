@@ -7,7 +7,7 @@ You need:
 - Xcode 26 or later. Tested with Xcode 27.3 and Swift 6.4.4.
 - [Codex CLI](https://github.com/openai/codex) on `PATH`, tested with 0.172.0. It does not need an API key for `ergon verify`: Ergon starts an isolated `codex app-server` and calls the tool directly, without a model turn. Your `~/.codex/config.toml` is not read or changed.
 
-Machine time is about 5 minutes: on our Mac the CLI build took 256 s, then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
+Machine time is about 2 minutes: on our Mac the CLI install took 99 s from nothing ([measurements](reports/2026-12-19-install-time.md)), then `ergon init` took 31 s for the app build, the first call, Codex verification and the catalog. Reading along takes 10 minutes the first time.
 
 This walk-through starts from zero on the small Timesheet example. To see a finished app with reads, writes, live context, the access pane and the catalog together, open [Notebook](../Examples/Notebook/README.md), a SwiftUI app with a model class, or [Sheaf](../Examples/Sheaf/README.md), an AppKit document app whose menu commands are the actions.
 
@@ -21,7 +21,7 @@ export PATH="$HOME/.local/bin:$PATH"   # with --prefix DIR: export PATH="DIR/bin
 ergon --version
 ```
 
-The script builds `Tools/` in release mode and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
+The script builds `Tools/` with optimization (`-c debug -Xswiftc -O`) and installs `ergon` to `~/.local/bin`. Pass `--prefix DIR` to install to `DIR/bin`. It never uses `sudo`.
 
 Keep this checkout. Your app's `Package.swift` will point at it until a release is tagged.
 
@@ -483,7 +483,7 @@ Project shapes checked by the tests, each with `add`, a build with ErgonMCP, `mc
 
 `ergon remove` takes the package, the link and the generated files out again; removing the last tool restores the project file byte for byte. It also finds the ergon package reference after the project or the checkout moved.
 
-ergon refuses a target that deploys below macOS 14, builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
+ergon refuses a target that deploys below macOS 13 (or a package whose `platforms` say so), builds for another platform, or uses Swift below 5, before it writes anything. An Xcode folder without a `.xcodeproj` gets the manual step: in Xcode, File > Add Package Dependencies, then add `ErgonMCP` to the app target, and pass `--binary <path to App.app>/Contents/MacOS/<App>` to `ergon call` and `ergon verify`.
 
 ## After a release is tagged
 

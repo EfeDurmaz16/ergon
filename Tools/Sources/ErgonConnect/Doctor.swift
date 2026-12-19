@@ -358,10 +358,13 @@ public enum Doctor {
                 return Finding("client_config_invalid", .failure, subject, describe(error),
                                fix: "Fix the file by hand. ergon connect will not edit a file it cannot read.")
             }
-            let mine = servers.values.filter { $0.isCatalog || $0.name == appName || (binary != nil && $0.command == binary) }
+            // Only entries of the form ergon connect writes. A server of the user's own that
+            // happens to carry the app's name (run through npx, say) is not judged or repaired.
+            let mine = servers.values.filter { $0.isErgons && ($0.isCatalog || $0.name == appName || (binary != nil && $0.command == binary)) }
                 .sorted { $0.name < $1.name }
             guard !mine.isEmpty else {
-                return Finding("client_entry_missing", .warning, subject, "No Ergon entry.", fix: "ergon connect \(client.rawValue)")
+                let taken = appName.flatMap { servers[$0] }.map { " A server named \"\($0.name)\" is there, but Ergon did not write it, so it is left alone." } ?? ""
+                return Finding("client_entry_missing", .warning, subject, "No Ergon entry.\(taken)", fix: "ergon connect \(client.rawValue)")
             }
             if let broken = mine.first(where: { !FileManager.default.isExecutableFile(atPath: $0.command) }) {
                 return Finding("client_entry_broken", .failure, subject,

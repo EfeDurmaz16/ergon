@@ -19,7 +19,7 @@ func logLimitText(_ options: Options) -> String? {
 func runLog(_ arguments: [String]) {
     let options = parse(
         arguments, flags: ["--json", "--reads", "--writes", "--export-key"],
-        values: ["--dir", "--project", "--limit", "--client", "--since", "--until", "--tool", "--result", "--export", "--key"])
+        values: ["--dir", "--project", "--limit", "--client", "--correlation", "--since", "--until", "--tool", "--result", "--export", "--key"])
     let environment = ProcessInfo.processInfo.environment
     let keyURL = LogExport.keyURL(environment: environment, home: FileManager.default.homeDirectoryForCurrentUser)
     // `ergon log verify <file>`: with a file after it, "verify" is the command, not an app name.
@@ -44,7 +44,7 @@ func runLog(_ arguments: [String]) {
     }
     if options.values["--export"] != nil {
         // An export is the whole log. A part of a chain cannot be verified.
-        let narrowing = ["--limit", "--client", "--since", "--until", "--tool", "--result"].filter { options.values[$0] != nil || options.lists[$0] != nil }
+        let narrowing = ["--limit", "--client", "--correlation", "--since", "--until", "--tool", "--result"].filter { options.values[$0] != nil || options.lists[$0] != nil }
             + ["--reads", "--writes", "--json"].filter { options.flags.contains($0) }
         guard narrowing.isEmpty else {
             fail("--export writes the whole log, so it cannot be combined with \(narrowing.joined(separator: ", ")).", code: 64)
@@ -61,7 +61,8 @@ func runLog(_ arguments: [String]) {
         guard let number = Int(text), number > 0 else { fail("--limit needs a whole number above 0.", code: 64) }
         limit = number
     }
-    var filter = LogFilter(client: options.values["--client"], tools: Set(list("--tool")))
+    var filter = LogFilter(
+        client: options.values["--client"], tools: Set(list("--tool")), correlation: options.values["--correlation"])
     for text in list("--result") {
         guard let result = LogFilter.result(text) else {
             fail("--result is one of: " + LogEntry.Result.allCases.map { $0.label.replacingOccurrences(of: " ", with: "-") }.joined(separator: ", ") + ".", code: 64)
