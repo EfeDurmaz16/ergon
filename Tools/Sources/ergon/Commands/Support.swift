@@ -37,8 +37,8 @@ usage:
   ergon verify --selection [--real] --with codex|claude [--repeat N] [--project path] [--binary path]
   ergon facade [--project path] [--json]
   ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
-            [--returns Type] [--paired-read name] [--command name] [--key key] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
-            [--dry-run] [--add]
+            [--returns Type] [--paired-read name] [--command name] [--key key] [--fix param=expr]... [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--accept-effect] [--through name] [--dry-run] [--add]
   ergon describe <tool-name | candidate-id> --with codex|claude [--dry-run] [--send] [--accept] [--project path]
   ergon log [app] [--dir folder] [--project path] [--limit N] [--json]
             [--client name] [--tool name[,name]] [--result word[,word]] [--reads | --writes]
@@ -216,7 +216,10 @@ usage:
             the list of names and --command <name> a tool for that one command. Over a store
             the app reads by key, --key <key> copies the app's own read of that key. With --from,
             an app record parameter becomes an id looked up on what the app keeps, and a record
-            result becomes a small Codable struct of its plain fields.
+            result becomes a small Codable struct of its plain fields. --fix param=expression
+            gives a parameter no client can send (a protocol, a key enum) one value. A key built
+            from names, such as module@name in an interpolated string, is listed as {module}@{name} and its names
+            become arguments.
   describe  Ask a model to draft one tool's description, through your own `codex` or `claude`
             command line login. Ergon holds no key. The model is sent the declaration, doc
             comment, body and up to five callers from your source files, and nothing else: it
@@ -327,7 +330,7 @@ struct Options {
 }
 
 /// Options that may be given more than once.
-let repeatable: Set<String> = ["--limit", "--only", "--pick"]
+let repeatable: Set<String> = ["--limit", "--only", "--pick", "--fix"]
 
 func parse(_ arguments: [String], flags: Set<String>, values: Set<String>) -> Options {
     var options = Options()

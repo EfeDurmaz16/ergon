@@ -25,6 +25,9 @@ public struct StoreKey: Codable, Sendable, Equatable {
     public var call: String
     /// The value type, when the accessor declares one.
     public var type: String?
+    /// Names the key is built from, for a key written as `"\(module)@\(name)"`. Each becomes
+    /// an argument of the read.
+    public var parts: [String]? = nil
 }
 
 /// A plain field of an app record.
@@ -146,13 +149,31 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
         for index in holders.indices where holders[index].kind == .shared {
             let expression = holders[index].expression
             let escaped = NSRegularExpression.escapedPattern(for: expression)
-            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?"([^"\\]{1,80})""#) else { continue }
+            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?(?:"((?:[^"\\\n]|\\\([\w.]+\)){1,80})"|((?:\w+)?(?:\.\w+)+))\s*[,)]"#) else { continue }
             var keys: [StoreKey] = []
             for source in sources where source.text.contains(expression) {
                 let text = source.text as NSString
                 for match in pattern.matches(in: source.text, range: NSRange(location: 0, length: text.length)) {
                     let method = text.substring(with: match.range(at: 1))
-                    let key = text.substring(with: match.range(at: 2))
+                    let literal = match.range(at: 2).location != NSNotFound
+                    let written = text.substring(with: match.range(at: literal ? 2 : 3))
+                    // `"\(module)@\(name)"` is filed as `{module}@{name}`; a constant by its last name.
+                    var parts: [String] = []
+                    var key = written
+                    if literal, written.contains("\\(") {
+                        let pieces = written.components(separatedBy: "\\(")
+                        key = pieces[0]
+                        for piece in pieces.dropFirst() {
+                            guard let close = piece.firstIndex(of: ")") else { continue }
+                            let name = String(piece[..<close])
+                            guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else { parts = ["\u{0}"]; break }
+                            parts.append(name)
+                            key += "{\(name)}" + piece[piece.index(after: close)...]
+                        }
+                        if parts == ["\u{0}"] { continue }
+                    } else if !literal {
+                        key = written.split(separator: ".").last.map(String.init) ?? written
+                    }
                     guard !writes.contains(where: { method.lowercased().hasPrefix($0) }), !keys.contains(where: { $0.key == key }) else { continue }
                     // The whole call, to its closing parenthesis.
                     var depth = 0
@@ -170,7 +191,7 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     let type = holders[index].type
                     let returns = files.flatMap(\.members).first { $0.enclosingPath.joined(separator: ".") == type && $0.name == method }?.signature
                     let generic = returns.map { !$0.genericParameters.isEmpty } ?? true
-                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType))
+                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType, parts: parts.isEmpty ? nil : parts))
                 }
             }
             // Two literal reads is a habit, one may be chance.
@@ -215,6 +236,13 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     holders.append(Holder(id: "shared:\(container.qualifiedName)" + (instance.name == "shared" ? "" : ".\(instance.name)"), kind: .shared,
                                           expression: expression, type: container.qualifiedName, file: container.file, line: container.line,
                                           module: container.moduleHint, readers: readers("\(simple).\(instance.name)")))
+                }
+                // An object of one of the app's own classes that a type keeps for the whole run.
+                for object in container.staticObjects {
+                    guard let type = object.typeText, files.contains(where: { $0.containers.contains { $0.qualifiedName == type && $0.kind == .class } }) else { continue }
+                    holders.append(Holder(id: "global:\(simple).\(object.name)", kind: .global, expression: "\(container.qualifiedName).\(object.name)",
+                                          type: type, file: container.file, line: container.line, module: container.moduleHint,
+                                          readers: readers("\(simple).\(object.name)")))
                 }
                 if container.inherited.contains("NSApplicationDelegate") || container.inherited.contains("UIApplicationDelegate") {
                     holders.append(Holder(id: "delegate:\(simple)", kind: .delegate, expression: "NSApp.delegate as? \(container.qualifiedName)",
@@ -285,7 +313,10 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
         var records: [String: [RecordField]] = [:]
         for container in declared where container.kind == .struct || container.kind == .class || container.kind == .actor {
             let fields = container.storedProperties.compactMap { property -> RecordField? in
-                guard let type = property.typeText, plainTypes.contains(core(type)), !type.hasPrefix("[") else { return nil }
+                // A type written out, or one a literal gives away (`var frame = "0,0"`).
+                var inferred: String?
+                if case let .named(path, arguments)? = property.type, arguments.isEmpty, path.count == 1 { inferred = path[0] }
+                guard let type = property.typeText ?? inferred, plainTypes.contains(core(type)), !type.hasPrefix("[") else { return nil }
                 return RecordField(name: property.name, type: type)
             }
             if let name = container.path.last, !fields.isEmpty { records[name] = Array(fields.prefix(8)) }
@@ -301,6 +332,7 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     // `var defaultAccount = Account()` has no annotation: the initializer names the type.
                     var written = property.typeText
                     if written == nil, case let .named(path, arguments)? = property.type, arguments.isEmpty { written = path.joined(separator: ".") }
+                    written = written ?? property.madeType
                     guard let text = written, !text.hasPrefix("["), declaredNames.contains(core(text)) else { continue }
                     paths[core(text), default: []].append(HolderPath(expression: "\(base).\(property.name)", parameters: nil,
                                                                     isOptional: text.hasSuffix("?") || text.hasSuffix("!"), isThrowing: false))

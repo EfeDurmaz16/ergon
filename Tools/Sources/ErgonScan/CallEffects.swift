@@ -22,7 +22,8 @@ enum CallEffects {
         struct Place: Hashable { var file: Int; var member: Int }
         var byName: [String: [Place]] = [:]
         for (fileIndex, file) in files.enumerated() {
-            for (memberIndex, member) in file.members.enumerated() where member.kind == .function {
+            // Computed properties too: a getter can do more than read.
+            for (memberIndex, member) in file.members.enumerated() {
                 byName[member.name, default: []].append(Place(file: fileIndex, member: memberIndex))
             }
         }
@@ -48,7 +49,7 @@ enum CallEffects {
             for memberIndex in files[fileIndex].members.indices {
                 let caller = files[fileIndex].members[memberIndex]
                 var added: [EffectHint] = []
-                for call in caller.calls where call.discarded && call.receiver != .local {
+                for call in caller.calls where call.discarded && call.receiver != .local && !call.viaLocal {
                     guard targets(of: call, from: caller).isEmpty else { continue }
                     // Already named by a more exact hint on the same line.
                     if caller.hints.contains(where: { $0.line == call.line }) { continue }

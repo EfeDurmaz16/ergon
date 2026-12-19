@@ -23,11 +23,18 @@ public struct FacadeRequest: Sendable {
     public var command: String? = nil
     /// Over a keyed store: the key to read.
     public var key: String? = nil
+    /// With `from`: `parameter=expression` pairs. The parameter leaves the tool's arguments and
+    /// the call passes the expression, for a protocol or key-enum parameter a client cannot send.
+    public var fixed: [String] = []
+    /// `--through`: which of the app's ways to the member's owner to use, as in `existingAccount`.
+    public var through: String? = nil
+    /// `--accept-effect`: write a read over a member although scan saw signs that it changes something.
+    public var acceptEffect = false
 
     public init(name: String, over: String? = nil, from: String? = nil, parameters: String? = nil, returns: String? = nil,
                 isWrite: Bool = false, file: String? = nil, targetModule: String? = nil, pairedRead: String? = nil,
-                command: String? = nil, key: String? = nil) {
-        self.command = command; self.key = key
+                command: String? = nil, key: String? = nil, fixed: [String] = [], acceptEffect: Bool = false) {
+        self.command = command; self.key = key; self.fixed = fixed; self.acceptEffect = acceptEffect
         self.name = name; self.over = over; self.from = from; self.parameters = parameters; self.returns = returns
         self.isWrite = isWrite; self.file = file; self.targetModule = targetModule; self.pairedRead = pairedRead
     }
@@ -73,6 +80,8 @@ public enum Facade {
             throw AddError("A facade function name starts with a lowercase letter and uses only letters and digits: \(request.name).")
         }
         let enumName = enumName(app: app)
+        // The name goes into string literals and doc lines of the file.
+        let app = String(app.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || " -_.".unicodeScalars.contains($0) }.prefix(60))
         var notes: [String] = []
         // `commands:Command/list-panes`: one command of a command server (MoreFacades.swift).
         var request = request
@@ -114,7 +123,7 @@ public enum Facade {
             let listBody = surface.runtimeList.map { "\($0).map { \(nameOf) }" } ?? "[" + names.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
             if let list = surface.runtimeList { notes.append("Names come from \(list), the app's own list of the commands that apply now.") }
             let run = surface.runner.map { "command.\($0)()" } ?? "<#run `command` the way the app does#>"
-            needsApp = true
+            needsApp = request.isWrite || surface.runtimeList != nil
             if !request.isWrite {
                 // A read over a command list is the list itself.
                 parameters = ""
@@ -149,7 +158,9 @@ public enum Facade {
                 body += [run, "return \"Asked \(app) to run \\(name).\""]
                 extra = ["    /// The names \(request.name) accepts.", "    static func \(request.name)Names() -> [String] {", "        " + listBody, "    }", ""]
             }
-            notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.")
+            if request.isWrite, request.pairedRead == nil { notes.append("A command that is posted and handled later returns before anything happened. Say how a caller can check: pair it with a read and name that read in the doc comment.") }
+        } else if let surface, surface.kind == .notification || surface.kind == .urlHandler, !request.isWrite {
+            throw AddError("A facade over \(surface.id) makes the app do something, so it is a write: pass --write. A write asks the user before it runs.")
         } else if let surface, surface.kind == .notification, let posted = surface.lookup {
             // The app already acts on this name when another program posts it.
             effects = ""
@@ -179,6 +190,20 @@ public enum Facade {
             notes += pieces.notes
             needsApp = true
         } else if let source {
+            // The facade is another door to the same member, so what scan saw there counts here.
+            // A completion handler function returns nothing by itself; the facade returns its value.
+            let takesCallback = source.signature.parameters.last.map { $0.type.contains("->") } ?? false
+            let signs = source.effectHints.filter { !(takesCallback && $0.code == .returnsNothing) }
+            if !request.isWrite, !request.acceptEffect, let hint = signs.first {
+                throw AddError("""
+                    Scan saw signs that \(source.qualifiedName) changes something: \(hint.code.rawValue) (\(hint.evidence)). \
+                    A facade over it is refused as a read for the same reason `ergon add --read` is. Pass --write, or --accept-effect if you have \
+                    read the code and it only reads.
+                    """)
+            }
+            if !request.isWrite, !signs.isEmpty {
+                notes.append("Added as a read although scan saw \(signs.map(\.code.rawValue).joined(separator: ", ")) in \(source.qualifiedName) (--accept-effect).")
+            }
             doc = source.docComment?.text.split(separator: "\n").first.map(String.init) ?? doc
             let signature = source.signature
             var kept = signature.parameters
@@ -202,7 +227,19 @@ public enum Facade {
                 let label = path.parameters?.first?.label.map { "\($0): " } ?? ""
                 return (path.isThrowing ? "try " : "") + "\(path.expression)(\(label)\(argument))"
             }
+            var fixedValues: [String: String] = [:]
+            for pair in request.fixed {
+                guard let equals = pair.firstIndex(of: "="), kept.contains(where: { $0.name == pair[..<equals] || $0.label.map { $0 == pair[..<equals] } == true }) else {
+                    throw AddError("--fix takes parameter=expression for a parameter of the function: \(pair). It has: \(kept.map(\.name).joined(separator: ", ")).")
+                }
+                let named = kept.first { $0.name == pair[..<equals] || $0.label.map { $0 == pair[..<equals] } == true }!
+                fixedValues[named.name] = String(pair[pair.index(after: equals)...])
+            }
             for parameter in kept {
+                if let value = fixedValues[parameter.name] {
+                    lookups.append("let \(parameter.name): \(parameter.type.replacingOccurrences(of: "@escaping ", with: "")) = \(value)")
+                    continue
+                }
                 let label = parameter.label.map { $0 == parameter.name ? $0 : "\($0) \(parameter.name)" } ?? "_ \(parameter.name)"
                 guard isRecord(parameter.type) else {
                     clauses.append("\(label): \(parameter.type)" + (parameter.defaultValue.map { " = \($0)" } ?? ""))
@@ -230,7 +267,15 @@ public enum Facade {
             let owner = source.qualifiedName.split(separator: ".").dropLast().joined(separator: ".")
             // No kept object of the owner's type: reach one through an object the app does keep.
             if holder == nil, !signature.isStatic, let reach = surfaces.paths[AppSurfaces.core(owner)], !reach.isEmpty {
-                let path = reach.first { $0.parameters == nil } ?? reach[0]
+                // One rule, the same on every run: the way asked for with --through, else the first
+                // property in source order, else the first lookup. The others are listed in a note.
+                var path = reach.first { $0.parameters == nil } ?? reach[0]
+                if let through = request.through {
+                    guard let asked = reach.first(where: { $0.expression == through || $0.expression.hasSuffix("." + through) }) else {
+                        throw AddError("The app has no way to a \(owner) named \(through). It has: \(reach.map(\.expression).joined(separator: ", ")).")
+                    }
+                    path = asked
+                }
                 var expression = path.expression
                 if let needs = path.parameters {
                     for parameter in needs { clauses.insert("\(parameter.name): \(parameter.type)", at: 0) }
@@ -255,6 +300,19 @@ public enum Facade {
                 let call = "\(target)(" + (arguments + ["\(label){ \(shape.resume) }"]).joined(separator: ", ") + ")"
                 body = ["\(shape.throwing ? "try " : "")await \(shape.throwing ? "withCheckedThrowingContinuation" : "withCheckedContinuation") { continuation in", "    \(call)", "}"]
                 if returns != nil { body[0] = "return " + body[0] }
+                // A record delivered by the callback becomes its plain fields too.
+                if request.returns == nil, let written = shape.value, case let core = AppSurfaces.core(written), written == core,
+                   !AppSurfaces.plainTypes.contains(core), let fields = surfaces.records[core] {
+                    let summary = core.split(separator: ".").last.map(String.init)! + "Summary"
+                    returns = summary
+                    body[0] = "let found: \(core) = " + body[0].dropFirst("return ".count)
+                    body.append("return \(summary)(" + fields.map { "\($0.name): found.\($0.name)" }.joined(separator: ", ") + ")")
+                    if existing?.text.contains("struct \(summary)") != true {
+                        extra = ["    /// The plain fields of a \(core), as a client sees one.", "    struct \(summary): Codable, Sendable {"]
+                            + fields.map { "        var \($0.name): \($0.type)" } + ["    }", ""]
+                    }
+                    notes.append("\(core) is an app record, so the tool returns \(summary) with its plain fields (\(fields.map(\.name).joined(separator: ", "))). Remove what a client should not see.")
+                }
                 notes.append("The callback is wrapped in a continuation, so the tool call returns the value the callback delivers.")
             } else {
                 returns = request.returns ?? signature.returnType.flatMap { $0 == "Void" || $0 == "()" ? nil : $0 }
@@ -281,6 +339,13 @@ public enum Facade {
                 body = lookups + body
                 if lookups.contains(where: { $0.contains("throw ") || $0.contains("try ") }), !effects.contains("throws") { effects += " throws" }
             }
+            // A parameter no client can send and nothing was fixed for: say how to fix it.
+            for parameter in kept where fixedValues[parameter.name] == nil && !isRecord(parameter.type) {
+                let core = AppSurfaces.core(parameter.type)
+                if !AppSurfaces.plainTypes.contains(core), source.binding.issues.contains(where: { $0.subject.contains(parameter.name) }) {
+                    notes.append("\(parameter.name) is a \(parameter.type), which a client cannot send. Give it one value with --fix '\(parameter.name)=<expression>', or change it to a plain type in --params.")
+                }
+            }
             let flattened = !lookups.isEmpty || !extra.isEmpty || body.joined().contains("Summary(")
             for issue in source.binding.issues where issue.code != .needsReceiver && issue.code != .closureParameter
                 && !(flattened && (issue.code == .notCodable || issue.code == .unsupportedType)) {
@@ -295,10 +360,30 @@ public enum Facade {
             returns = request.returns ?? found.type ?? "<#the type stored under \(key)#>"
             doc = "Returns \(app)'s \(key) value. <#Say what the value means and when to ask for it.#>"
             body = ["return " + found.call]
+            if let parts = found.parts {
+                // The key is built from names: each is an argument, text unless you change it.
+                parameters = request.parameters ?? parts.map { "\($0): String" }.joined(separator: ", ")
+                notes.append("The key is built from \(parts.joined(separator: ", ")), so each is an argument. They are text here: change a type that is not, and limit them to the values the app uses (--limit).")
+            }
             notes.append("The read is copied from the app's own call for this key. Check that the key holds what the description says.")
         } else {
             body = ["<#Read what you need from `source` and return it.#>"]
             if returns == nil, !request.isWrite { returns = "<#Result#>" }
+            // A kept object, or a list of them, whose type has plain fields: the read is those fields.
+            if !request.isWrite, request.returns == nil, let holder, let written = holder.type, case let core = AppSurfaces.core(written),
+               let fields = surfaces.records[core] {
+                let summary = core.split(separator: ".").last.map(String.init)! + "Summary"
+                let many = written.hasPrefix("[") || written.hasPrefix("Set<") || written.hasPrefix("Array<")
+                returns = many ? "[\(summary)]" : summary
+                let make = "\(summary)(" + fields.map { "\($0.name): $0.\($0.name)" }.joined(separator: ", ") + ")"
+                body = [many ? "return source.map { \(make) }" : "return \(make.replacingOccurrences(of: "$0.", with: "source."))"]
+                doc = "Lists \(app)'s \(holder.expression)\(many ? "" : " values"). <#Say what each one is and when to ask.#>"
+                if existing?.text.contains("struct \(summary)") != true {
+                    extra = ["    /// The plain fields of a \(core), as a client sees one.", "    struct \(summary): Codable, Sendable {"]
+                        + fields.map { "        var \($0.name): \($0.type)" } + ["    }", ""]
+                }
+                notes.append("\(core) is an app type, so the tool returns \(summary) with its plain fields (\(fields.map(\.name).joined(separator: ", "))). Remove what a client should not see.")
+            }
             if let keys = holder?.keys, !keys.isEmpty {
                 notes.append("\(holder?.expression ?? "It") is read by key. Pass --key <key> to write the read: \(keys.prefix(12).map(\.key).joined(separator: ", "))\(keys.count > 12 ? ", ..." : "").")
             }
@@ -326,6 +411,8 @@ public enum Facade {
                 paired.append(holder.kind == .delegate ? "        guard let source = \(holder.expression) else { throw NotReady() }" : "        let source = \(holder.expression)")
             }
             paired += ["        <#Return the state \(request.name) changes.#>", "    }", ""]
+            // The read is already in the file: name it, do not write it twice.
+            if existing?.text.contains("func \(read)(") == true { paired = [] }
         } else if request.isWrite, returns == nil {
             notes.append("This write returns nothing, so a client cannot tell whether it worked. Add --paired-read <name> to write the read that shows the result, or return a sentence that says what changed.")
         }
@@ -349,32 +436,53 @@ public enum Facade {
             + paired.map { $0.replacingOccurrences(of: "PLACEHOLDER_ACCESS", with: access) } + function).joined(separator: "\n")
 
         var text: String
-        if let existing {
-            guard existing.text.contains("enum \(enumName)") else {
-                throw AddError("\(existing.path) exists and does not declare `enum \(enumName)`. Pass --file to write somewhere else.")
-            }
+        if let existing, existing.text.contains("enum \(enumName)") {
             guard !existing.text.contains("func \(request.name)(") else {
                 throw AddError("\(enumName) already has a function named \(request.name). Pick another name or edit it in \(existing.path).")
             }
-            guard let close = existing.text.lastIndex(of: "}") else { throw AddError("\(existing.path) has no closing brace to add before.") }
+            // Before the enum's own closing brace, which need not be the file's last one.
+            guard let opening = existing.text.range(of: "enum \(enumName)"), let open = existing.text[opening.upperBound...].firstIndex(of: "{") else {
+                throw AddError("\(existing.path) has no body for `enum \(enumName)` to add to.")
+            }
+            var depth = 0
+            var close: String.Index?
+            for index in existing.text[open...].indices {
+                if existing.text[index] == "{" { depth += 1 }
+                if existing.text[index] == "}" { depth -= 1; if depth == 0 { close = index; break } }
+            }
+            guard let close, existing.text[existing.text.index(after: close)...].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw AddError("`enum \(enumName)` is not the last thing in \(existing.path), so the function was not added. Move what follows it above the enum, or pass --file.")
+            }
             text = String(existing.text[..<close]).trimmingCharacters(in: .newlines) + "\n\n" + functionText + "\n}\n"
         } else {
+            // A file named with --file that has no facade yet: the enum goes at its end. This is
+            // how a classic Xcode project gets a facade without a new file to add to the target.
+            if let existing, request.file == nil {
+                throw AddError("\(existing.path) exists and does not declare `enum \(enumName)`. Pass --file to write somewhere else.")
+            }
             var imports = ["Foundation"]
             for name in (anchor.flatMap { surfaces.imports[$0.0] } ?? []) where !imports.contains(name) && name != "SwiftUI" { imports.append(name) }
             if holder?.kind == .delegate, !imports.contains("AppKit") { imports.append("AppKit") }
             var lines = imports.sorted().map { "import \($0)" } + [""]
+            if let existing {
+                lines = [existing.text.trimmingCharacters(in: .newlines), ""]
+                if !existing.text.contains("import Foundation") && !existing.text.contains("import AppKit") && !existing.text.contains("import SwiftUI") {
+                    lines.insert("import Foundation", at: 0)
+                }
+                notes.append("\(enumName) is added at the end of \(existing.path), which the project already compiles.")
+            }
             lines.append("/// What an AI client may ask \(app). Each function is bound with `ergon add` and reaches an")
             lines.append("/// object the app already keeps, so it answers from the running app.")
             lines.append("\(access)enum \(enumName) {")
             lines.append("    /// The app has not finished starting.")
-            lines.append("    struct NotReady: Error, CustomStringConvertible {")
-            lines.append("        var description: String { \"\(app) is not ready yet. Try again in a moment.\" }")
+            lines.append("    struct NotReady: LocalizedError {")
+            lines.append("        var errorDescription: String? { \"\(app) is not ready yet. Try again in a moment.\" }")
             lines.append("    }")
             lines.append("")
             lines.append("    /// A name the app does not have.")
-            lines.append("    struct UnknownName: Error, CustomStringConvertible {")
+            lines.append("    struct UnknownName: LocalizedError {")
             lines.append("        var name: String")
-            lines.append("        var description: String { \"\(app) has nothing named \\(name).\" }")
+            lines.append("        var errorDescription: String? { \"\(app) has nothing named \\(name).\" }")
             lines.append("    }")
             lines.append("")
             text = lines.joined(separator: "\n") + "\n" + functionText + "\n}\n"

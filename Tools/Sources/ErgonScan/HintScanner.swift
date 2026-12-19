@@ -11,6 +11,15 @@ final class HintScanner: SyntaxVisitor {
     private var system: (evidence: String, line: Int)?
     private var reads: Set<String> = []
     private var thrown: Set<String> = []
+    /// Locals that are another name for something the body did not make: `let source = Store.shared`,
+    /// `guard let delegate = NSApp.delegate as? AppDelegate`. A call or assignment through one
+    /// reaches the app's object, so it is not treated as work on a local value.
+    private var aliases: Set<String> = []
+    /// Locals whose origin the body does not show: a helper's result, a tuple part, a choice
+    /// between two values, a name assigned later. A call on one is followed by member name.
+    private var unresolved: Set<String> = []
+    /// Locals declared with a type: `let source: Library = .shared`. A call on one is that type's member.
+    private var typed: [String: String] = [:]
     private var bodyID: SyntaxIdentifier?
     private var returnsValue = false
 
@@ -33,7 +42,7 @@ final class HintScanner: SyntaxVisitor {
         scanner.returnsValue = returnsValue
         scanner.walk(body)
         for assignment in scanner.assignments {
-            if assignment.root == "self" || !scanner.locals.contains(assignment.root) {
+            if assignment.root == "self" || !scanner.locals.contains(assignment.root) || scanner.aliases.contains(assignment.root) {
                 if assignment.text.contains("Pasteboard") {
                     scanner.add(.pasteboardWrite, assignment.text, line: assignment.line)
                 } else if assignment.text.contains("UserDefaults") {
@@ -45,12 +54,22 @@ final class HintScanner: SyntaxVisitor {
         }
         // One line for a body that touches the app, the window server or a system service at all.
         if let system = scanner.system { scanner.add(.systemService, system.evidence, line: system.line) }
-        let locals = scanner.locals
+        let locals = scanner.locals.subtracting(scanner.aliases)
         return (scanner.hints, scanner.calls.map { call in
             var call = call
-            if let root = call.root, locals.contains(root) { call.receiver = .local }
+            if let root = call.root, locals.contains(root) {
+                if let type = scanner.typed[root] {
+                    call.receiver = call.callee == root + "." + call.name ? .type(type) : .other
+                    call.viaLocal = true
+                } else if scanner.unresolved.contains(root) {
+                    call.receiver = .other
+                    call.viaLocal = true
+                } else {
+                    call.receiver = .local
+                }
+            }
             return call
-        }, scanner.reads.filter { !locals.contains($0) }, scanner.thrown)
+        }, scanner.reads.filter { !scanner.locals.contains($0) }, scanner.thrown)
     }
 
     /// Names that reach outside the process's own data: the running app, other apps, windows,
@@ -101,6 +120,14 @@ final class HintScanner: SyntaxVisitor {
         if let base = node.base?.as(DeclReferenceExprSyntax.self), base.baseName.text.first?.isUppercase == true {
             reads.insert(base.baseName.text + "." + node.declName.baseName.text)
         }
+        // A property read on a type or on an alias may run a getter that does more than read.
+        if node.parent?.as(FunctionCallExprSyntax.self)?.calledExpression.id != node.id, let base = node.base, let root = rootName(base),
+           root.first?.isUppercase == true || aliases.contains(root) {
+            let text = collapse(base.trimmedDescription)
+            calls.append(CallRaw(name: node.declName.baseName.text, argumentCount: 0,
+                                 receiver: base.is(DeclReferenceExprSyntax.self) && text.first?.isUppercase == true ? .type(text) : .other,
+                                 root: root, callee: collapse(node.trimmedDescription), line: line(node), discarded: false))
+        }
         return .visitChildren
     }
 
@@ -148,7 +175,116 @@ final class HintScanner: SyntaxVisitor {
         return .visitChildren
     }
 
+    override func visit(_ node: PatternBindingSyntax) -> SyntaxVisitorContinueKind {
+        var names: [String] = []
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self) { names = [stripTicks(pattern.identifier.text)] }
+        else if let tuple = node.pattern.as(TuplePatternSyntax.self) {
+            names = tuple.elements.compactMap { $0.pattern.as(IdentifierPatternSyntax.self).map { stripTicks($0.identifier.text) } }
+        }
+        classify(names, annotation: node.typeAnnotation?.type, value: node.initializer?.value, isTuple: node.pattern.is(TuplePatternSyntax.self))
+        return .visitChildren
+    }
+
+    private static let valueTypes: Set<String> = ["String", "Int", "Double", "Bool", "Float", "CGFloat", "Date", "URL", "Data", "UUID", "Character",
+                                                  "Substring", "CGRect", "CGPoint", "CGSize", "TimeInterval", "Decimal", "Any", "Never", "Void",
+                                                  "Int64", "Int32", "UInt", "UInt64", "UInt32", "UInt8", "IndexPath", "IndexSet", "Range", "NSRange"]
+
+    private func classify(_ names: [String], annotation: TypeSyntax?, value: ExprSyntax?, isTuple: Bool) {
+        guard !names.isEmpty else { return }
+        if !isTuple, let value, isAlias(value) { aliases.formUnion(names); return }
+        if !isTuple, let value, isMade(value) { return }
+        if !isTuple, let type = annotation?.as(IdentifierTypeSyntax.self), type.genericArgumentClause == nil, !Self.valueTypes.contains(type.name.text) {
+            typed[names[0]] = type.name.text
+            return
+        }
+        if annotation != nil, value == nil || !isTuple { return }  // `var count: Int`, `let names: [String] = helper()`
+        unresolved.formUnion(names)
+    }
+
+    /// Whether a value is made in the body, so work on it stays in the body: a literal, `Thing(...)`,
+    /// a closure, or something computed from a plain local or a parameter.
+    private func isMade(_ value: ExprSyntax) -> Bool {
+        var current = value
+        while true {
+            if let tried = current.as(TryExprSyntax.self) { current = tried.expression; continue }
+            if let awaited = current.as(AwaitExprSyntax.self) { current = awaited.expression; continue }
+            break
+        }
+        if current.is(StringLiteralExprSyntax.self) || current.is(IntegerLiteralExprSyntax.self) || current.is(FloatLiteralExprSyntax.self)
+            || current.is(BooleanLiteralExprSyntax.self) || current.is(NilLiteralExprSyntax.self) || current.is(ArrayExprSyntax.self)
+            || current.is(DictionaryExprSyntax.self) || current.is(ClosureExprSyntax.self) || current.is(PrefixOperatorExprSyntax.self)
+            || current.is(RegexLiteralExprSyntax.self) || current.is(KeyPathExprSyntax.self) { return true }
+        // `var copy = self`: the pasteable wrapper for a mutating member works on a copy.
+        if let reference = current.as(DeclReferenceExprSyntax.self), reference.baseName.text == "self" { return true }
+        if let call = current.as(FunctionCallExprSyntax.self) {
+            let callee = call.calledExpression
+            if callee.is(ArrayExprSyntax.self) || callee.is(DictionaryExprSyntax.self) || callee.is(GenericSpecializationExprSyntax.self) { return true }
+            // `Optional(Store.shared)` wraps the app's object; `Thing(name: "a")` makes a new one.
+            if let reference = callee.as(DeclReferenceExprSyntax.self) {
+                return reference.baseName.text.first?.isUppercase == true && !call.arguments.contains { isAlias($0.expression) }
+            }
+            if let access = callee.as(MemberAccessExprSyntax.self), access.declName.baseName.text == "init" { return true }
+        }
+        // Computed from a parameter or from a local that was itself made here.
+        if let root = rootName(current) ?? rootName(current.as(FunctionCallExprSyntax.self)?.calledExpression ?? current),
+           locals.contains(root), !aliases.contains(root), !unresolved.contains(root), typed[root] == nil { return true }
+        // An operator expression that is not a choice between two values: `a + b`, `x == y`.
+        if let sequence = current.as(SequenceExprSyntax.self) {
+            return !sequence.elements.contains { $0.is(UnresolvedTernaryExprSyntax.self) || $0.is(UnresolvedAsExprSyntax.self) }
+        }
+        return false
+    }
+
+    /// Whether a value is reached, not made: a chain that starts at a type (`Store.shared`,
+    /// `NSApp.delegate`), at a name the body does not declare (a file-scope object, a property),
+    /// or at another alias. `Thing()` and `helper()` make or compute a value and are not.
+    private func isAlias(_ value: ExprSyntax) -> Bool {
+        var current = value
+        var sawMember = false
+        while true {
+            if let tried = current.as(TryExprSyntax.self) { current = tried.expression; continue }
+            if let awaited = current.as(AwaitExprSyntax.self) { current = awaited.expression; continue }
+            if let sequence = current.as(SequenceExprSyntax.self), let first = sequence.elements.first {
+                // `NSApp.delegate as? AppDelegate`: the cast keeps the object.
+                guard sequence.elements.dropFirst().contains(where: { $0.is(UnresolvedAsExprSyntax.self) }) else { return false }
+                current = first
+                continue
+            }
+            if let cast = current.as(AsExprSyntax.self) { current = cast.expression; continue }
+            if let tuple = current.as(TupleExprSyntax.self), tuple.elements.count == 1, let only = tuple.elements.first { current = only.expression; continue }
+            if let call = current.as(FunctionCallExprSyntax.self) {
+                guard call.calledExpression.is(MemberAccessExprSyntax.self) else { return false }
+                current = call.calledExpression
+                continue
+            }
+            if let access = current.as(MemberAccessExprSyntax.self) {
+                guard let base = access.base else { return false }
+                sawMember = true
+                current = base
+                continue
+            }
+            if let forced = current.as(ForceUnwrapExprSyntax.self) { current = forced.expression; continue }
+            if let optional = current.as(OptionalChainingExprSyntax.self) { current = optional.expression; continue }
+            if let subscripted = current.as(SubscriptCallExprSyntax.self) { current = subscripted.calledExpression; sawMember = true; continue }
+            guard let reference = current.as(DeclReferenceExprSyntax.self) else { return false }
+            let name = stripTicks(reference.baseName.text)
+            if name == "self" || name == "Self" { return false }
+            if aliases.contains(name) { return true }
+            if locals.contains(name) { return false }
+            // A type needs a member after it (`Store.shared`); a bare lowercase name is an object kept elsewhere.
+            return name.first?.isUppercase == true ? sawMember : true
+        }
+    }
+
     override func visit(_ node: OptionalBindingConditionSyntax) -> SyntaxVisitorContinueKind {
+        if let pattern = node.pattern.as(IdentifierPatternSyntax.self) {
+            // `if let source` alone rebinds a name the body already knows.
+            if let value = node.initializer?.value {
+                classify([pattern.identifier.text], annotation: node.typeAnnotation?.type, value: value, isTuple: false)
+            } else if !locals.contains(pattern.identifier.text) {
+                aliases.insert(pattern.identifier.text)
+            }
+        }
         if let pattern = node.pattern.as(IdentifierPatternSyntax.self) { locals.insert(pattern.identifier.text) }
         return .visitChildren
     }
@@ -265,7 +401,7 @@ final class HintScanner: SyntaxVisitor {
         if ["registerUndo", "registerUndoWithTarget", "beginUndoGrouping", "setActionName"].contains(member) || lower.contains("undomanager") && member == "prepare" {
             add(.registersUndo, callee, line: at)
         }
-        if member == "post", lower.contains("notificationcenter") || lower.contains("center") {
+        if member == "post" || member == "postNotificationName", lower.contains("notificationcenter") || lower.contains("center") {
             add(.postsNotification, callee, line: at)
         }
         if ["SecItemAdd", "SecItemDelete", "SecItemUpdate"].contains(callee) {

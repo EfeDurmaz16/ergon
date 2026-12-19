@@ -254,7 +254,9 @@ struct CodeGenerator {
                 literalDefaults.insert(variable)
                 slots.append((nil, label + "\(variable) ?? \(fallback)"))
             } else {
-                slots.append((mode == .defaulted ? variable : nil, label + variable))
+                // JSON has no sets: the input is decoded as an array.
+                let isSet = parameter.type.hasPrefix("Set<") && !parameter.type.hasSuffix("?")
+                slots.append((mode == .defaulted ? variable : nil, label + (isSet ? "Set(\(variable))" : variable)))
             }
         }
         // Any other default can only be kept by leaving the argument out, which takes one call
@@ -266,6 +268,12 @@ struct CodeGenerator {
 
         var wrappers: [String: String] = [:]
         var output = try outputPlan(binding.output ?? .void, wrappers: &wrappers)
+        if candidate.signature.returnType?.hasPrefix("Set<") == true, !(candidate.signature.returnType ?? "").hasSuffix("?") {
+            // A set has no order, and a page of one needs the same order on every call.
+            let convert = output.convert
+            let sortable = ["Set<String>", "Set<Int>", "Set<Double>"].contains(candidate.signature.returnType ?? "")
+            output.convert = { expression in let list = sortable ? "(\(expression)).sorted()" : "Array(\(expression))"; return convert?(list) ?? list }
+        }
         // A read that returns a collection hands out one page per call.
         let paged = pages(action, output: binding.output, taken: plans.map(\.json) + (receiverValue == nil ? [] : ["self"]))
         if paged {
