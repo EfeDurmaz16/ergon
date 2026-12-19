@@ -496,6 +496,57 @@ struct TypeMapper {
     // MARK: Receivers
 
     /// A new instance of a live app object would not be the one the user sees.
+    /// Why a class is one the running app owns, nil when nothing says so.
+    static func appOwned(_ entry: TypeEntry) -> String? {
+        let simple = entry.container.path.last ?? ""
+        let delegates = ["NSApplicationDelegate", "UIApplicationDelegate", "NSWindowDelegate", "UNUserNotificationCenterDelegate"]
+        if entry.container.inherited.contains(where: delegates.contains) || simple.hasSuffix("AppDelegate") {
+            return "it is the app's delegate"
+        }
+        if entry.container.attributes.contains(where: { ["main", "NSApplicationMain", "UIApplicationMain"].contains($0) }) {
+            return "it is the app's entry point"
+        }
+        if let effect = entry.container.inits.filter({ $0.requiredParameterCount == 0 }).flatMap(\.effects).first {
+            return "its init() does work (\(effect.code.rawValue): \(effect.evidence))"
+        }
+        let roles = ["Controller", "Manager", "Coordinator", "Service", "Monitor", "Engine", "Core", "Player", "Server", "Daemon",
+                     "Center", "Scheduler", "Watcher", "Observer", "Listener", "Delegate", "Session", "Runtime", "Registry"]
+        if let role = roles.first(where: { simple.hasSuffix($0) && simple != $0 }) {
+            return "a \(role.lowercased()) is normally one object the app keeps"
+        }
+        return nil
+    }
+
+    /// A static function to paste that reaches the app's own object. The one spot scan cannot
+    /// know, where the app keeps it, is marked.
+    static func ownedAccessor(_ entry: TypeEntry, member: MemberRaw) -> String? {
+        guard member.kind == .function || member.kind == .computedProperty else { return nil }
+        let type = entry.qualifiedName
+        let isDelegate = appOwned(entry) == "it is the app's delegate"
+        let instance = isDelegate ? "NSApp.delegate as? \(type)" : "<#the \(type) the app keeps#>"
+        let parameters = member.signature.parameters.map { parameter -> String in
+            let label = parameter.label.map { $0 == parameter.name ? $0 : "\($0) \(parameter.name)" } ?? "_ \(parameter.name)"
+            return "\(label): \(parameter.type)"
+        }.joined(separator: ", ")
+        let arguments = member.signature.parameters.map { ($0.label.map { "\($0): " } ?? "") + $0.name }.joined(separator: ", ")
+        let effects = (member.signature.isAsync ? " async" : "") + (member.signature.throwsKind != .none ? " throws" : "")
+        let prefix = (member.signature.throwsKind != .none ? "try " : "") + (member.signature.isAsync ? "await " : "")
+        let call = member.kind == .computedProperty ? member.name : "\(member.name)(\(arguments))"
+        let returns = member.signature.returnType.flatMap { $0 == "Void" ? nil : $0 }
+        let name = member.kind == .computedProperty ? member.name : member.name
+        var lines = ["extension \(type) {"]
+        if isDelegate {
+            lines.append("    @MainActor static func \(name)ForTools(\(parameters))\(effects)\(returns.map { " -> \($0)?" } ?? "") {")
+            lines.append("        \(returns == nil ? "" : "return ")\(prefix)(\(instance))?.\(call)")
+        } else {
+            lines.append("    @MainActor static func \(name)ForTools(\(parameters))\(effects)\(returns.map { " -> \($0)" } ?? "") {")
+            lines.append("        let instance: \(type) = \(instance)")
+            lines.append("        \(returns == nil ? "" : "return ")\(prefix)instance.\(call)")
+        }
+        lines += ["    }", "}"]
+        return lines.joined(separator: "\n")
+    }
+
     static func liveCaveat(_ type: String) -> String {
         "runs on the \(type) the user is working in, so `ergon add` needs `--receiver current` (Ergon finds it) or `--receiver hook` (your code finds it)"
     }
@@ -578,7 +629,12 @@ struct TypeMapper {
             receiver.instanceName = shared.name
         }
 
-        if let factory = index.factories[entry.qualifiedName]?.first {
+        // An object the running app owns one of. Making another builds a second copy of whatever
+        // it manages, and often does that work in `init`.
+        let owned = entry.kind == .class || entry.kind == .actor ? Self.appOwned(entry) : nil
+        let makes = ["make", "create", "new", "build", "start", "launch", "spawn"]
+        if let factory = index.factories[entry.qualifiedName]?.first,
+           owned == nil || !makes.contains(where: { factory.name.lowercased().hasPrefix($0) }) {
             receiver.strategies.append(.staticFactory)
             receiver.factory = factory
         }
@@ -616,7 +672,7 @@ struct TypeMapper {
                                                    isThrowing: usable.isThrowing, isMainActor: false)
             }
             let synthesized = explicit.isEmpty && entry.container.storedProperties.allSatisfy { $0.hasInitializer || ($0.type?.isOptional == true && !$0.isLet) }
-            if hasNoArgInit || synthesized {
+            if (hasNoArgInit || synthesized), owned == nil {
                 receiver.strategies.append(.defaultInit)
                 if receiver.strategies == [.defaultInit], entry.kind == .class || entry.kind == .actor {
                     receiver.caveat = "every call creates a new \(simple); it does not share state with the instance the app is using"
@@ -646,7 +702,13 @@ struct TypeMapper {
             if receiver.strategies == [.liveObject] { receiver.caveat = Self.liveCaveat(simple) }
         }
 
-        if receiver.strategies.isEmpty {
+        if receiver.strategies.isEmpty, let owned {
+            issues.append(BindingIssue(
+                code: .needsReceiver, subject: "receiver",
+                message: "instance member needs the app's own \(simple): \(owned), so a tool call must not create another one",
+                fix: "add a static function in the app that calls this on the instance the app already has, and add that function instead",
+                suggestion: Self.ownedAccessor(entry, member: member)))
+        } else if receiver.strategies.isEmpty {
             let detail = "`\(typeName)` has no `static let shared`, no usable `init()`, and is not a JSON value"
             issues.append(BindingIssue(code: .needsReceiver, subject: "receiver", message: "instance member needs a receiver: " + detail,
                                 fix: "make it static, add `static let shared`, or add a static function with no required arguments that returns the right \(simple)"))

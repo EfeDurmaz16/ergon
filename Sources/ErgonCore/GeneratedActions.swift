@@ -5,6 +5,7 @@ import Foundation
 /// Generated bindings read their parameters through this type, so a missing required field, an
 /// unknown field or a value outside the advertised schema never reaches the original function.
 public struct ActionInputs: Sendable {
+    /// The arguments as the client sent them, after they passed the schema.
     public let arguments: ToolArguments
     /// The published schema of each field, for values decoded as whole objects.
     let schemas: [String: JSONValue]
@@ -26,6 +27,7 @@ public struct ActionInputs: Sendable {
         self.definitions = definitions
     }
 
+    /// The value of a required field. Throws when the field is missing or is not a `T`.
     public func required<T: ActionInput>(_ name: String) throws -> T {
         guard let field = arguments[name], let value = T.decodeActionInput(field) else {
             throw ErgonError.generation("Invalid or missing argument: \(name).")

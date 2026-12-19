@@ -185,7 +185,7 @@ struct DoctorTests {
         let all = Doctor.run(site.inputs)
         #expect(all.allSatisfy { $0.status == .ok }, "\(all.filter { $0.status != .ok })")
         #expect(all.map(\.id) == ["swift", "ergon", "project", "manifest", "generated", "dependency", "app", "mcp_check", "live_app",
-                                  "access", "write_rules", "catalog", "client", "client", "client", "client", "client"])
+                                  "access", "call_limits", "write_rules", "catalog", "client", "client", "client", "client", "client"])
         #expect(Doctor.render(all).hasSuffix("Everything checked is fine."))
     }
 
@@ -372,6 +372,7 @@ struct DoctorTests {
         try store.setPaused(false, app: "timesheet")
         try site.register(command: ["/Applications/Other/Timesheet", "mcp"])
         #expect(site.findings()["catalog_command_changed"]?.status == .warning)
+        #expect(site.findings()["catalog_command_changed"]?.fix == "ergon catalog accept timesheet")
         try "nope".write(to: site.catalog.appending(path: "apps/broken.json"), atomically: true, encoding: .utf8)
         #expect(site.findings()["catalog_entry_invalid"]?.status == .warning)
         try "{ nope".write(to: site.catalog.appending(path: "allowed.json"), atomically: true, encoding: .utf8)

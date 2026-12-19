@@ -47,7 +47,7 @@ An app built with Ergon registers itself on every normal launch. A test that lau
 
 ## Per-client grants
 
-`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. For that client, a client grant replaces the every-client grant.
+`--client codex` limits a grant to clients whose `clientInfo.name`, folded to lowercase letters, digits and hyphens, is `codex` or starts with `codex-`. For that client, a client grant replaces the every-client grant. When several keys match one client (`codex` and `codex-mcp-client` both match `codex-mcp-client`), each is tried for the app, longest first, and the first that has a grant for that app wins, a paused grant included. A matching key with grants for other apps only does not hide a shorter key's grant for this app.
 
 Use the names `ergon connect` takes. Each also matches the name that client sends:
 
@@ -98,6 +98,7 @@ The catalog declares `capabilities.resources` with `listChanged: true` and serve
 
 - **Who sees them.** An app's about page is listed and readable exactly when its tools are: this client has a grant for the app with at least one tool, and the app is installed. A client with no grant for an app sees no resource for it. There is no separate grant for resources.
 - **What the page says.** The app's own page is free text that names every action the app exposes, the ones this client was not granted included. Free text cannot be filtered safely, so the catalog does not pass it on. It reads the app's page only for its summary (the line under the `# <name>` heading) and writes its own page: that summary, then each granted action under its catalog name (`<app-id>__<tool>`) with the description and write rules from the app's own `tools/list`, filtered by this client's grant. A summary or description that names an action this client was not granted is left out whole, not edited. A tool whose effect changed since the grant is not listed. An action this client was not granted is never named. (`CatalogAbout` in `Tools/Sources/ErgonCatalog`.)
+- **App text stays on its line.** The page is the catalog's voice, so the app's name, summary and each action description are folded to one line (every line break and control character becomes a space) and `#`, `\` and a leading `>`, `-`, `*`, `+` or `1.` are escaped. App text can therefore not add a heading or an action line of its own. Test: `anAppDescriptionCannotAddLinesToTheAboutPage`.
 - **Only the about page.** An app's other resources are not forwarded, for the same reason: their text cannot be filtered. An app that lists no `ergon://<slug>/about` has no resource through the catalog.
 - **Going back.** The rule is reversible in one place: `CatalogServer.readResource` builds the page with `CatalogAbout.text`; returning the app's `contents` there, and listing every resource in `listResources`, restores plain forwarding. The address and routing rules below do not change.
 - **Addresses.** The catalog renames each address into its own namespace, `ergon://<app-id>/<path>`, from the app's `ergon://<its own slug>/<path>`. Two apps whose own addresses look alike therefore never collide. Only `ergon://` resources are forwarded.
@@ -115,7 +116,7 @@ Tests: `ResourceTests` in `Tools` (`anUngrantedActionIsNeverNamedInTheAbout` che
 1. runs `open <app path>` while that bundle is there, else `open -b <bundle id>`. The path opens the exact copy that registered: LaunchServices resolves no bundle id for an app under /tmp, and every `ergon build` copy shares one `.ergon-test` id;
 2. waits, 30 s at most, until the app's live socket accepts a connection. The probe connects and closes at once; the app serves several clients, so it takes no slot. A socket file left by a crash refuses, so it does not count;
 3. restarts the app's `mcp` process, which decided at start that the app was closed, so it now relays;
-4. forwards the call. The app asks the user as usual.
+4. reads the grant again, and forwards the call only when it still allows this tool for this client with the same command. A pause, a revoke or a narrower grant made while the app was opening stops the call with the same error it would have got at the start, and nothing reaches the app (`aPauseWhileTheAppOpensStopsTheWrite`). The app asks the user as usual.
 
 The app opens in front, not with `open -g`: the approval prompt is a sheet on the app's window, and the sheet does not bring the app forward by itself (only the standalone panel of an app without a visible window does). Opened in the background, the prompt would wait behind other windows.
 
@@ -171,9 +172,9 @@ The catalog passes an app's result through unchanged, `_meta["dev.ergon/error"]`
 | `effect_changed` | JSON-RPC error `-32602`, in `error.data` | The tool was allowed as a read and is now a write, or the reverse | No |
 | `unknown_app` | `_meta`, with `isError` | Lazy mode: `ergon_activate` named an app this client may not use | No |
 | `app_paused` | JSON-RPC error `-32602`, in `error.data` | This client's grant is paused. The app is not started | No |
-| `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged or has another format, so nothing is served | No |
+| `allowlist_unreadable` | JSON-RPC error `-32602` on an app tool; `_meta`, with `isError`, on `ergon_apps` | `allowed.json` is damaged, cannot be read (permissions, a folder in its place, an I/O error) or has another format, so nothing is served | No |
 | `app_missing` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The registered executable is gone: moved or deleted | No |
-| `unknown_resource` | JSON-RPC error `-32002`, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
+| `unknown_resource` | JSON-RPC error `-32002` on 2025-11-25, `-32602` on 2026-07-28, in `error.data` | `resources/read` of an address this client cannot reach: an app it may not use, a path the app does not list, or not `ergon://` | No |
 | `launch_failed` | `_meta`, with `isError` | `--launch`: `open` failed | No |
 | `launch_timeout` | `_meta`, with `isError` | `--launch`: the app was not ready in time | No |
 | `app_unreachable` | `_meta`, with `isError` (JSON-RPC `-32603` on `resources/read`) | The app's `mcp` did not answer or exited | Unknown for a write: check the app |
@@ -237,8 +238,8 @@ The test `listJSONFollowsTheDocumentedShape` checks these keys.
 | Kind | Severity | Clients get | Fix `doctor` prints |
 | --- | --- | --- | --- |
 | `allowlist_unreadable` | problem | `allowlist_unreadable` | `mv <allowed.json> <allowed.json>.damaged && ergon catalog allow <app-id>` |
-| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm <entry file>` |
-| `command_changed` | problem | `command_changed` | `ergon catalog allow <id> [--client c] [--writes]` (`--writes` when the old grant had one) |
+| `entry_unreadable` | problem | (the app is skipped) | open the app again, or `rm -- <entry file>`, with the path of the file itself, quoted for the shell |
+| `command_changed` | problem | `command_changed` | `ergon catalog accept <id> [--client c]` |
 | `effect_changed` | problem | `effect_changed` | `ergon catalog allow <id> [--client c] --only <tool>` |
 | `app_missing` | problem | `app_missing` | open the app from its new place, or `ergon catalog deny <id>` |
 | `unregistered_grant` | problem | `unknown_tool` | `ergon catalog deny <id>` |
@@ -288,7 +289,24 @@ With many apps, listing every tool floods a client's context. In lazy mode `tool
 | Claude Code 2.1.340 | Works | Documented to re-list tools on `list_changed`, in interactive and `-p` sessions; not observed here |
 | Cursor | Works | Assumed not to re-list; use eager |
 
-Tests: `LazyTests` and `ExposureFileTests` in `Tools`.
+On 2026-07-28 a lazy list does not grow: that revision says `tools/list` must not change as a side effect of other requests, and keeps no state between requests. There `tools/list` is always the three catalog tools (for the client named in the request), `ergon_activate` returns `active: []` plus `descriptors`, the app's tools with their schemas, and sends no `list_changed`, and `ergon_apps` and `ergon_search` leave `active` out. Each returned tool is called by name as usual. On 2025-11-25 the active set works as above, per connection.
+
+Tests: `LazyTests` and `ExposureFileTests` in `Tools`, and the lazy case in `ModernTests`.
+
+## MCP revisions
+
+`ergon catalog mcp` speaks MCP 2026-07-28 and 2025-11-25 to the client, chosen per request, and 2025-11-25 to every app.
+
+- **2026-07-28.** A request whose `_meta` has `io.modelcontextprotocol/protocolVersion` `2026-07-28` is served on its own, with no `initialize`. It must also carry `io.modelcontextprotocol/clientCapabilities`, or it gets `-32602`. Any other version there gets `-32022` with `data: {supported: ["2026-07-28", "2025-11-25"], requested}`; a client must not fall back after it. Capabilities or `clientInfo` without the version is `-32602` too.
+- **Results.** Every result carries `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`. `server/discover`, `tools/list`, `resources/list`, `resources/templates/list` and `resources/read` also carry `ttlMs: 0` and `cacheScope: "private"`: grants, the exposure mode and open apps change at any time and differ by client. `server/discover` returns `supportedVersions`, `capabilities` (`tools` and `resources`, both `listChanged`) and `instructions`.
+- **Client name.** Each request names its client in `_meta["io.modelcontextprotocol/clientInfo"].name`; per-client grants, the label the app is told, and the exposure mode follow that name, and nothing carries over from an earlier request. A request without it is served as a client with no name. The revision says such names are for display and should not change behavior; the catalog uses them the same way it uses `initialize`'s name on 2025-11-25, as a label the user grants to, not as proof.
+- **`list_changed`.** Only to a `subscriptions/listen` stream that asked for `toolsListChanged` or `resourcesListChanged`, after its `notifications/subscriptions/acknowledged`, with `io.modelcontextprotocol/subscriptionId` in `_meta`. Prompts and per-resource updates are not offered, so the acknowledgment leaves them out. `notifications/cancelled` for the stream's request id ends it with no reply; when the catalog stops, each open stream gets its completion result.
+- **Removed there.** `ping` and `initialize` sent with 2026-07-28 `_meta` get `-32601`. An unknown resource is `-32602`, with `unknown_resource` in `data` as before.
+- **2025-11-25.** Unchanged: `initialize`, `ping`, plain `list_changed` after `notifications/initialized`, `-32002` for an unknown resource. `server/discover` without a version is `-32601`.
+- **One connection, both.** A client may probe with `server/discover` and stay on 2026-07-28, or run `initialize` after the probe; a 2026-07-28 request on a connection that ran `initialize` is still served the 2026-07-28 way.
+- **Toward apps.** The catalog starts each app's `mcp` with `initialize` on 2025-11-25 and forwards only `dev.ergon/idempotencyKey` and `dev.ergon/correlationId` from `_meta`.
+
+Tests: `ModernTests` in `Tools`.
 
 ## Clients
 
@@ -296,7 +314,7 @@ Tests: `LazyTests` and `ExposureFileTests` in `Tools`.
 
 | Client | File | Entry `ergon connect` writes | Verified with the real CLI | `list_changed` |
 | --- | --- | --- | --- | --- |
-| Claude Code 2.1.340 | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR`) | `"mcpServers": {"ergon": {"type": "stdio", "command": "<ergon>", "args": ["catalog", "mcp"]}}` | `claude mcp add --scope user ergon -- <ergon> catalog mcp` writes the same entry plus `"env": {}`; `ergon connect` reads it as already configured. `claude mcp list` and `mcp get` show it Connected. Each health check first sends `server/discover` (protocol `2026-07-28`), gets `-32601`, then runs `initialize` (`clientInfo.name` `claude-code`, capabilities `roots.listChanged`, `elicitation`) and `tools/list`. | Not observed here: a session needs a model turn. Claude Code documents that an interactive session re-fetches tools, prompts and resources on `list_changed`, and `-p` re-fetches tools only ([docs](https://code.claude.com/docs/en/mcp)). |
+| Claude Code 2.1.340 | `~/.claude.json` (or `$CLAUDE_CONFIG_DIR`) | `"mcpServers": {"ergon": {"type": "stdio", "command": "<ergon>", "args": ["catalog", "mcp"]}}` | `claude mcp add --scope user ergon -- <ergon> catalog mcp` writes the same entry plus `"env": {}`; `ergon connect` reads it as already configured. `claude mcp list` and `mcp get` show it Connected. Each health check first sends `server/discover` (protocol `2026-07-28`). The catalog now answers it, and Claude Code stays on 2026-07-28: `subscriptions/listen` (tools and resources), `server/discover` again, then `tools/list`, each naming `claude-code` in `_meta`; no `initialize` ([transcript](../Connect/examples/clients/evidence-catalog/claude-modern-transcript.jsonl)). Before, the catalog answered `-32601` and Claude Code fell back to `initialize`. | Not observed here: a session needs a model turn. Claude Code documents that an interactive session re-fetches tools, prompts and resources on `list_changed`, and `-p` re-fetches tools only ([docs](https://code.claude.com/docs/en/mcp)). |
 | Cursor CLI (cursor-agent 2026.11.22) | `~/.cursor/mcp.json` | `"mcpServers": {"ergon": {"command": "<ergon>", "args": ["catalog", "mcp"]}}` (no `type`) | `cursor-agent mcp list` reads it (`not loaded (needs approval)` until `mcp enable ergon`, which writes `~/.cursor/cli-config.json`), then `ready`. `mcp list-tools ergon` lists `ergon_apps`, `fake__echo`, `fake__extra`. It sends `initialize` (`clientInfo.name` `Cursor` 1.0.0, protocol `2025-11-25`), `tools/list` and `resources/list`. It also fetched feature flags over the network (`statsig-cache.json`). | Not observed: each CLI command is one short session. Cursor's forum reports that the editor and CLI do not reliably re-list on `tools/list_changed`; restarting or editing the entry does ([thread](https://forum.cursor.com/t/mcp-notifications-tools-list-changed-not-acted-on-mid-session/161459)). Assume a new session is needed. |
 | Codex 0.172 | `~/.codex/config.toml` (or `$CODEX_HOME`) | `[mcp_servers.ergon]` with `command`, `args = ["catalog", "mcp"]`, `startup_timeout_sec = 30` | `codex mcp list` and `mcp get ergon` read it (`enabled`, stdio); these do not start the server. Live sessions were recorded earlier ([evidence](../Connect/examples/clients/evidence-catalog/README.md)). | Verified earlier: only with `features.mcp_tool_list_changed = true` ([below](#codex-and-toolslist_changed)). |
 | Gemini CLI (not installed here) | `~/.gemini/settings.json` | `"mcpServers": {"ergon": {"command": "<ergon>", "args": ["catalog", "mcp"]}}` (no `type`), beside the file's other settings | No. The shape and the file are from the Gemini CLI docs (`docs/tools/mcp-server.md`, read 2026-12-19); `gemini mcp add -s user` is documented to write the same object | Not checked |
@@ -317,15 +335,15 @@ Each case has a test in `LifecycleTests` (`Tools/Tests/ErgonCatalogTests/Lifecyc
 
 **The app is updated in place.** Nothing changes for the user. The grant still applies. The catalog sees that the executable file changed and starts a new `mcp` process on the next call. If the update changed a tool's effect, see the last case.
 
-**The app is moved.** When the app launches from its new place, it registers again with the new path. `ergon catalog list` shows `registered from another place, not allowed until you run ergon catalog allow <app-id> again` and a line `allowed before as: <old command>`. The app's tools leave `tools/list` and `ergon_apps`. A call gets `command_changed`. Until the moved app launches, the entry still names the old path; see "the app is deleted".
+**The app is moved.** When the app launches from its new place, it registers again with the new path. `ergon catalog list` shows `registered from another place, not allowed until you run ergon catalog accept <app-id>` and a line `allowed before as: <old command>`. The app's tools leave `tools/list` and `ergon_apps`. A call gets `command_changed`. Until the moved app launches, the entry still names the old path; see "the app is deleted".
 
-**Two copies of one app are installed.** They share one app id and one entry file, so the copy that launched last is the one the catalog sees. A grant pins one copy. While the other copy is the registered one, `list` shows `registered from another place` with the allowed copy's path, and calls get `command_changed`. When the allowed copy launches again, its grant applies again. `ergon catalog allow` moves the grant to the copy registered now; one client never has both.
+**Two copies of one app are installed.** They share one app id and one entry file, so the copy that launched last is the one the catalog sees. A grant pins one copy. While the other copy is the registered one, `list` shows `registered from another place` with the allowed copy's path, and calls get `command_changed`. When the allowed copy launches again, its grant applies again. `ergon catalog accept <id>` moves every grant to the copy registered now and keeps each one as it was: per client, `--only`, writes, pause and launch. The Ergon Bar's "Allow this copy" and `ergon doctor --fix` do the same for one client or every grant. `ergon catalog allow` instead writes a fresh grant from its flags. One client never has both copies.
 
 **The app is deleted while it has grants.** While its entry is still there: `list` shows `allowed, missing (moved or deleted; ...)`, `ergon_apps` shows `"installed": false`, its tools leave `tools/list`, and a call gets `app_missing` with nothing started. If the entry is removed too: `list` ends with `Allowed but not registered: <app-id>`, `list --json` has it in `unregisteredGrants`, and a call gets `unknown_tool`. The grant stays until `ergon catalog deny <app-id>`; an app that registers again with the same command and tools gets it back.
 
 **A registration file is stale or damaged.** A file that is not JSON, is truncated or empty, has another format number, has an id that does not match its name, or has a bad effect is skipped on its own: `list` prints `warning: <file>: ...` and `list --json` puts it in `problems`. Every other app keeps working. A stale binary is the deleted case above. A stale socket, a socket file nobody listens on, counts as closed: without `--launch` the app's own `app_not_running` comes back, with `--launch` the catalog opens the app and waits (`launch_timeout` if it never listens).
 
-**`allowed.json` is damaged or has another format.** This is the one file everything depends on, so the catalog fails closed and serves nothing. `list`, `allow` and `deny` stop with `... is not a valid allowlist. Fix or remove it.` (or `allowed.json has format N.`). `tools/list` lists only `ergon_apps`, `ergon_apps` fails with `allowlist_unreadable`, and an app call gets `allowlist_unreadable`. Once the file is fixed or removed, the next call works.
+**`allowed.json` is damaged, cannot be read, or has another format.** This is the one file everything depends on, so the catalog fails closed and serves nothing. Only a missing file means no grants. `list`, `allow`, `deny`, `pause`, `resume` and the Ergon Bar stop with `... is not a valid allowlist. Fix or remove it.`, `... cannot be read (...). Nothing was changed.` or `allowed.json has format N.`, and write nothing, so the other grants are never saved over. `tools/list` lists only `ergon_apps`, `ergon_apps` fails with `allowlist_unreadable`, and an app call gets `allowlist_unreadable`. Once the file is fixed or removed, the next call works.
 
 **Two `allow` or `deny` runs happen at once.** They take turns on `allowed.json.lock`. Both changes are kept and no reader sees a half-written file.
 

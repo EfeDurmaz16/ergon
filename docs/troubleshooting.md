@@ -274,6 +274,10 @@ The client was not found on this Mac.
 
 ## Hints
 
+### call_limits
+
+How many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits`.
+
 ### write_not_pinned
 
 A write on a live object has no `--context selection`. Right for a write that does not act on a selection, such as "create a new note"; pin one that does.

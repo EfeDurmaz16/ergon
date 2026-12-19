@@ -124,6 +124,7 @@ Every state has a name. `FAIL` means a tool call would fail. `warn` means it wor
 | `catalog_client_narrower` | warn | a client's own grant replaces the every-client grant for it and leaves tools out |
 | `catalog_no_launch` | warn | writes are allowed, but no grant lets the catalog open the closed app. Fix: `--launch` |
 | `example_missing` | warn | a read has no recorded example, so `ergon verify` and CI do not check it |
+| `call_limits` | ok | how many calls a client may make, at once and then per minute: the standard, or the app's own from `--call-limits` |
 | `write_repeatable` | warn | a write is `--repeatable`: a client retry runs it again after a second approval |
 | `write_not_pinned` | ok, a hint | a write on a live object has no `--context selection`. Right for a write that does not act on a selection, such as "create a new note"; pin one that does |
 | `strong_unavailable` | FAIL | a `--strong` write needs Touch ID or a password, and this Mac has neither |
@@ -174,7 +175,8 @@ Run `ergon generate --project /Users/you/Timesheet`? [Y/n]
 | `ergon build` | `app_not_built`, `tools_mismatch`, `mcp_check_failed` |
 | `chmod 700 <folder>` | `socket_folder_unsafe` |
 | `ergon catalog register <binary>` | `catalog_not_registered` |
-| `ergon catalog allow <app>` (reads) | `catalog_not_allowed`, `catalog_command_changed` |
+| `ergon catalog allow <app>` (reads) | `catalog_not_allowed` |
+| `ergon catalog accept <app>` (keeps every grant as it was) | `catalog_command_changed` |
 | `ergon connect <client>`, only with `--clients` | `client_entry_missing`, `client_entry_broken`, `client_entry_other_build` |
 
 `--yes` skips the questions and `--dry-run` only lists the commands. It never grants a write,
@@ -246,7 +248,7 @@ flag set by `--live-list` stays.
 your app's tools through it, without a Codex login or a model turn:
 
 ```sh
-ergon catalog register .build/debug/Timesheet   # an Xcode app: .build/xcode/Debug/<App>.app/Contents/MacOS/<App>
+ergon catalog register .build/debug/Timesheet   # an Xcode app: the path ergon build prints, in ~/Library/Caches/Ergon/Build
 ergon catalog allow timesheet
 ergon verify --catalog
 ```

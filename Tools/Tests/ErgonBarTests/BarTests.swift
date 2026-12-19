@@ -96,6 +96,16 @@ struct BarTests {
         #expect(notes.access.first?.current == false)
         #expect(notes.access.first?.summary == "Allowed for an older copy")
         #expect(notes.access.first?.reads == [])
+
+        // "Allow this copy" accepts the new command for Codex's grant and keeps it as it was:
+        // paused stays paused, and no every-client grant appears.
+        try fixture.store.setPaused(true, app: "notes", client: "codex")
+        #expect(try open.bar().acceptCommand("notes", for: try #require(notes.access.first?.client)) == 1)
+        let list = try fixture.store.allowList()
+        #expect(list.apps.isEmpty)
+        #expect(list.clients["codex"]?["notes"]?.command == moved.command)
+        #expect(list.clients["codex"]?["notes"]?.isPaused == true)
+        #expect(try #require(open.bar().snapshot().apps.first).access.first?.summary == "Paused")
     }
 
     @Test func allowRevokeAndPauseChangeOnlyAllowedJSONThroughTheStore() throws {

@@ -27,6 +27,30 @@ struct ActionRuntimeTests {
         ]
     }
 
+    /// A write's receipts name the client and turn of the request that staged it, even when
+    /// another request decides it, as when a failure denies every pending write at once.
+    @Test func aWriteIsReceiptedWithTheTurnThatStagedIt() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let runtime = try ActionRuntime(actions: actions(Shelf()), receiptsURL: log)
+        let first = try await ReceiptClient.$name.withValue("codex") {
+            try await ReceiptCorrelation.$id.withValue("turn-a") { try await runtime.stage(named: "save", argumentsJSON: #"{"text":"a"}"#) }
+        }
+        let second = try await ReceiptClient.$name.withValue("claude-code") {
+            try await ReceiptCorrelation.$id.withValue("turn-b") { try await runtime.stage(named: "save", argumentsJSON: #"{"text":"b"}"#) }
+        }
+        // Decided from a third request: its own client and turn must not be written.
+        try await ReceiptClient.$name.withValue("other") {
+            try await ReceiptCorrelation.$id.withValue("turn-c") {
+                try await runtime.deny(first.id)
+                try await runtime.approve(second.id)
+            }
+        }
+        let written = await runtime.receipts().map { "\($0.client ?? "-") \($0.correlation?.id ?? "-") \($0.decision.rawValue)" }
+        #expect(written.contains("codex turn-a denied"))
+        #expect(written.contains("claude-code turn-b approved"))
+        #expect(!written.contains { $0.hasPrefix("other") || $0.contains("turn-c") }, "\(written)")
+    }
+
     @Test func coreAndMCPSourcesDoNotImportFoundationModels() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appending(path: "Sources")

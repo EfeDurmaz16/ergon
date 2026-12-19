@@ -1,0 +1,22 @@
+name: Signed
+options:
+  bundleIdPrefix: dev.ergon.fixture
+  deploymentTarget:
+    macOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Signed:
+    type: application
+    platform: macOS
+    sources: [Signed]
+    settings:
+      base:
+        DEVELOPMENT_TEAM: ABCDE12345
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application"
+        PROVISIONING_PROFILE_SPECIFIER: "Signed Developer ID"
+        CODE_SIGN_ENTITLEMENTS: Signed/Signed.entitlements
+        ENABLE_HARDENED_RUNTIME: YES

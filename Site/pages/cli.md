@@ -36,6 +36,14 @@ ergon scan [path] [--json] [--include-tests]
 
 Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions, methods, computed properties, and App Intents that could become MCP tools.
 
+### `ergon menus`
+
+```usage
+ergon menus [path] [--filter text] [--json]
+```
+
+List the commands of the app's main menu that a storyboard, a xib or SwiftUI `Commands` declare (files only). `ergon add "menu:File > Export" --write` exposes one as a tool: the app asks Approve or Deny, runs it as if it was chosen from the menu, and refuses while the menu item is disabled. See [menu commands](../../docs/live-context.md#menu-commands).
+
 ### `ergon add`
 
 ```usage
@@ -103,13 +111,16 @@ ergon describe <tool-name | candidate-id> --with codex|claude [--accept] [--dry-
 
 Ask a model to draft one tool's description, through your own `codex` or `claude` command line login. Ergon holds no key. The model sees the declaration, its doc comment and body, and up to five callers, and runs in an empty folder with its tools off. The draft is printed next to the description built from the declaration; it is stored in `ergon.json` only when you answer yes or pass `--accept`. Your source is never changed, and it never runs on its own or in CI.
 
-### `ergon menus`
+### `ergon facade`
 
 ```usage
-ergon menus [path] [--filter text] [--json]
+ergon facade [--project path] [--json]
+ergon facade new <name> (--over <id> | --from <candidate-id>) (--read | --write) [--params 'a: String, b: Int']
+            [--returns Type] [--file path] [--target module] [--draft-with codex|claude [--send] [--accept]]
+            [--dry-run] [--add]
 ```
 
-List the commands of the app's main menu that the project declares, with the line that adds each one as a tool, such as `ergon add "menu:File > Export"`.
+`ergon facade` lists what the app keeps and answers to. `ergon facade new <name>` writes one Swift function over one of them, so `ergon add` can expose it.
 
 ### `ergon list`
 

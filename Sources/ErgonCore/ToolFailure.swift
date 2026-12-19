@@ -63,7 +63,7 @@ public struct ToolFailure: ToolRefusal, Equatable {
     private static let descriptionsSwitch = OSAllocatedUnfairLock(initialState: true)
 
     /// The code of an error nothing more is known about, the same one the server uses.
-    public static let fallbackCode = "tool_failed"
+    static let fallbackCode = "tool_failed"
 
     /// Codes the runtime gives its own meaning to. An app's case with the same name gets `app_` in front.
     static let reserved: Set<String> = [

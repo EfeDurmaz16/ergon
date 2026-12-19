@@ -370,7 +370,7 @@ public enum Doctor {
         case .commandChanged:
             findings.append(Finding("catalog_command_changed", .warning, "catalog",
                                     "\(status.entry.id) registered again from another path, so its grant no longer applies.",
-                                    fix: "ergon catalog allow \(status.entry.id)"))
+                                    fix: "ergon catalog accept \(status.entry.id)"))
         }
         return findings
     }

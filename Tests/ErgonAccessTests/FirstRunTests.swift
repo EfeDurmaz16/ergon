@@ -45,4 +45,17 @@ import Testing
             }
         }
     }
+
+    /// What an app that also runs on macOS 13 shows there in place of the pane.
+    @Test func belowMacOS14ThePaneSaysWhatIsMissingAndWhatStillHolds() throws {
+        let withWrites = ErgonAccessUnavailableView.lines(name: "Timesheet", writes: true)
+        #expect(withWrites[0] == "The switches and the history for AI apps need macOS 14 or later.")
+        #expect(withWrites[1].hasSuffix("Anything that changes your data still asks you first, here in Timesheet."))
+        #expect(ErgonAccessUnavailableView.lines(name: "Timesheet", writes: false)[1].hasSuffix("It can only read."))
+        let png = try #require(PaneSnapshot.png(ErgonAccessUnavailableView(name: "Timesheet", writes: true)))
+        #expect(png.count > 5_000)
+        if let folder = ProcessInfo.processInfo.environment["ERGON_DOC_IMAGES"] {
+            try png.write(to: URL(filePath: folder).appending(path: "access-macos13.png"))
+        }
+    }
 }

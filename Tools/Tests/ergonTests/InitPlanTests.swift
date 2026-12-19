@@ -146,11 +146,20 @@ struct InitPlanTests {
         func named(_ name: String) throws -> Candidate { try #require(report.candidates.first { $0.signature.name == name }) }
 
         #expect(InitPlan.unattended(ranked, source: read).map(\.signature.name) == ["titles"])
-        #expect(try InitPlan.unattendedBlock(named("frontWindowTitle"), source: read("Layout.swift")) == "its file uses AXUIElement")
+        // The scan's own hints name it now; with a scan that had none, the file's words did. Either way it is blocked.
+        #expect(try InitPlan.unattendedBlock(named("frontWindowTitle"), source: read("Layout.swift")) != nil)
+        var unhinted = try named("frontWindowTitle")
+        unhinted.effectHints = []
+        #expect(InitPlan.unattendedBlock(unhinted, source: read("Layout.swift")) == "its file uses AXUIElement")
         #expect(try InitPlan.unattendedBlock(named("count"), source: read("Plain.swift"))?.contains("WindowManager") == true)
         #expect(try InitPlan.unattendedBlock(named("titles"), source: nil) == "its source file could not be read")
         // Whoever picked it, init does not make a new manager to call a function on.
-        #expect(try InitPlan.firstCallBlock(named("count")) == "it would make a new WindowManager to call it on")
+        // The scan no longer offers to create a manager at all; where it does, init refuses the call.
+        let count = try named("count")
+        #expect(count.binding.status != .bindable || InitPlan.firstCallBlock(count) == "it would make a new WindowManager to call it on")
+        var created = count
+        created.binding.receiver.strategies = [.defaultInit]
+        #expect(InitPlan.firstCallBlock(created) == "it would make a new WindowManager to call it on")
         #expect(try InitPlan.firstCallBlock(named("titles")) == nil)
         // With only such candidates there is nothing for --yes to pick.
         let risky = ranked.filter { $0.signature.name != "titles" }

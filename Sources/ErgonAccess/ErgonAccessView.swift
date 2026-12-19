@@ -20,7 +20,8 @@ import SwiftUI
 /// next to the receipt log and every Ergon server for the app checks them on each request, so
 /// turning something off also stops a client that is already connected.
 ///
-/// It needs macOS 14 and no model. A sandboxed app cannot read or edit the client configs; the
+/// It needs macOS 14 and no model. In an app that also runs on macOS 13, use `ErgonAccessPane`,
+/// which shows this view on macOS 14 and a short note below it. A sandboxed app cannot read or edit the client configs; the
 /// pane then offers the setup text to copy instead.
 @available(macOS 14, *)
 public struct ErgonAccessView: View {
@@ -128,7 +129,7 @@ public struct ErgonAccessView: View {
                     case .commandChanged:
                         Text(L("Allowed for another copy of %@. Nothing is shared this way until it is allowed again.", model.appName))
                     case .unreadable:
-                        Text(L("The catalog's files cannot be read, so nothing is shared this way."))
+                        Text(L("The catalog's files cannot be read, so nothing is shared this way. To see why, run “ergon catalog doctor” in Terminal."))
                     case .notRegistered:
                         EmptyView()
                     }
@@ -239,6 +240,8 @@ public struct ErgonAccessView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(AccessModel.spoken(item))
         .accessibilityValue(Text(item.time, format: timeFormat(item.time)))
+        .help(AccessModel.explained(item.result, app: model.appName) ?? "")
+        .accessibilityHint(AccessModel.explained(item.result, app: model.appName) ?? "")
     }
 
     // Four rows have a button with the same title, so each says which AI app it is for.

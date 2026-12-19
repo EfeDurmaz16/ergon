@@ -225,6 +225,12 @@ public struct Bar: Sendable {
         try store.allow(app, writes: writes, client: client.catalogClient)
     }
 
+    /// Accepts the command the app registers now for this client's grant, keeping what it allows.
+    @discardableResult
+    public func acceptCommand(_ app: String, for client: BarClient) throws -> Int {
+        try store.acceptCommand(app, client: client.key)
+    }
+
     /// Removes one client's grant. The app stays registered.
     @discardableResult
     public func revoke(_ app: String, for client: BarClient) throws -> Bool {

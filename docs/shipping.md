@@ -94,7 +94,8 @@ In short, for an app that deploys to macOS 13:
 - **`ergon catalog register` for a sandboxed app.** The app may not write the shared catalog, even
   when the caller sets `ERGON_CATALOG_DIR`: it reads the variable and is denied
   (`NSCocoaErrorDomain Code=513`). `register` now sets `ERGON_CATALOG_PRINT=1`; the app prints its
-  entry and `ergon` writes it, byte for byte. An app built with an older Ergon still writes its own.
+  entry and `ergon` writes it, byte for byte, once the entry's command starts that same binary
+  (symlinks resolved); an entry for another program is refused and nothing is written. An app built with an older Ergon still writes its own.
 - **Where a sandboxed app registers on its own.** On a normal launch it writes its entry inside its
   container, `~/Library/Containers/<id>/Data/Library/Application Support/Ergon/Catalog/apps`, which
   no client reads. Register it with `ergon catalog register` after each install.

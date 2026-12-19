@@ -60,6 +60,22 @@ import Testing
         #expect(!approve.isEnabled && approve.refusesFirstResponder)
     }
 
+    /// Requests that ran out of time are told to the person in one small panel: what was asked,
+    /// by whom, and that nothing ran. Nothing is shown here: the panel's `show` is replaced.
+    @Test func expiredRequestsAreToldToThePersonInOnePlace() {
+        let notice = WriteAlert.ExpiredNotice()
+        var shown = 0
+        notice.show = { _ in shown += 1 }
+        notice.add(title: "Move Window Left", requester: WriteAlert.requester(named: "Codex"))
+        #expect(notice.messageText == "A request expired")
+        #expect(notice.informativeText.contains(#"calls itself "Codex" asked"#) && notice.informativeText.contains(#"for "Move Window Left". Nobody answered in time, so it was not run. Nothing changed."#))
+        notice.add(title: "Restore", requester: WriteAlert.requester(named: "Claude"))
+        #expect(notice.messageText == "2 requests expired" && shown == 2)
+        #expect(notice.informativeText.contains(#""Move Window Left", "Restore""#) && notice.informativeText.contains("none of them ran"))
+        notice.dismiss()
+        #expect(notice.titles.isEmpty)
+    }
+
     /// The name a person knows the app by, not the name of its executable file.
     @Test func theAppIsNamedAsThePersonKnowsIt() {
         #expect(WriteAlert.appName(info: ["CFBundleDisplayName": "Stats", "CFBundleName": "stats-bin"], process: "x") == "Stats")
