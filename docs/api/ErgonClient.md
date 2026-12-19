@@ -93,7 +93,7 @@ The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalo
 "Error codes"). Any other code is `.unknown`, so a new code never breaks a client.
 
 - `case accessOff`  
-  The user turned AI access to this app off in its settings.
+  The user turned this tool off in the app's settings.
 - `case allowlistUnreadable`  
   The catalog's allowlist is damaged or has another format, so nothing is served.
 - `case appMissing`  
@@ -127,9 +127,9 @@ The documented codes (docs/mcp.md "What a client can rely on", docs/local-catalo
 - `case launchTimeout`  
   The catalog opened the app and it was not ready in time.
 - `case paused`  
-  The user paused AI access to the app. Tools stay listed; calls fail until resumed.
+  The user paused all AI access in the app.
 - `case rateLimited`  
-  Too many calls in a short time. `details` has `retryAfterSeconds`.
+  Too many calls from this client. `details` has `retryAfterSeconds`.
 - `case strongAuthFailed`  
   Approved in the app, but Touch ID or the password did not succeed.
 - `case toolFailed`  

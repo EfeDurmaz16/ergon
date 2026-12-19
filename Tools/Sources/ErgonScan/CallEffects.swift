@@ -22,7 +22,8 @@ enum CallEffects {
         struct Place: Hashable { var file: Int; var member: Int }
         var byName: [String: [Place]] = [:]
         for (fileIndex, file) in files.enumerated() {
-            for (memberIndex, member) in file.members.enumerated() where member.kind == .function {
+            // Computed properties too: a getter can do more than read.
+            for (memberIndex, member) in file.members.enumerated() {
                 byName[member.name, default: []].append(Place(file: fileIndex, member: memberIndex))
             }
         }

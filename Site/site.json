@@ -15,6 +15,7 @@
     {"source": "docs/quickstart.md", "output": "quickstart.html", "nav": "Quickstart", "group": "For Mac app developers"},
     {"source": "Examples/Notebook/README.md", "output": "notebook.html", "nav": "Walkthrough: Notebook", "group": "For Mac app developers"},
     {"source": "Examples/Sheaf/README.md", "output": "sheaf.html", "nav": "Walkthrough: Sheaf", "group": "For Mac app developers"},
+    {"source": "docs/guides/existing-app.md", "output": "existing-app.html", "nav": "An app you already ship", "group": "For Mac app developers"},
     {"source": "docs/live-writes.md", "output": "live-writes.html", "nav": "Live writes", "group": "For Mac app developers"},
     {"source": "docs/action-marker.md", "output": "action-marker.html", "nav": "Marking actions in code", "group": "For Mac app developers"},
     {"source": "docs/access-pane.md", "output": "access-pane.html", "nav": "The AI access pane", "group": "For Mac app developers"},

@@ -25,6 +25,9 @@ public struct StoreKey: Codable, Sendable, Equatable {
     public var call: String
     /// The value type, when the accessor declares one.
     public var type: String?
+    /// Names the key is built from, for a key written as `"\(module)@\(name)"`. Each becomes
+    /// an argument of the read.
+    public var parts: [String]? = nil
 }
 
 /// A plain field of an app record.
@@ -45,7 +48,7 @@ public struct HolderPath: Codable, Sendable, Equatable {
 
 /// Something outside the app can already ask the app to do: the smallest facade copies it.
 public struct Surface: Codable, Sendable, Equatable {
-    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents, notification }
+    public enum Kind: String, Codable, Sendable { case urlHandler, commandList, scriptCommand, appIntents, notification, commandServer, postedNotification }
     /// `url:AppDelegate.application(_:open:)`, `commands:WindowAction`.
     public var id: String
     public var kind: Kind
@@ -65,6 +68,9 @@ public struct Surface: Codable, Sendable, Equatable {
     public var runtimeList: String? = nil
     /// For a command list: whether a case's name is its String raw value.
     public var rawString: Bool? = nil
+    /// For a command server: the commands whose own code only reads (MoreSurfaces.swift). Only these
+    /// may be bound as reads.
+    public var readOnlyNames: [String]? = nil
 }
 
 public struct AppSurfaces: Codable, Sendable, Equatable {
@@ -143,13 +149,31 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
         for index in holders.indices where holders[index].kind == .shared {
             let expression = holders[index].expression
             let escaped = NSRegularExpression.escapedPattern(for: expression)
-            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?"([^"\\]{1,80})""#) else { continue }
+            guard let pattern = try? NSRegularExpression(pattern: escaped + #"\s*\.\s*(\w+)\(\s*(?:\w+\s*:\s*)?(?:"((?:[^"\\\n]|\\\([\w.]+\)){1,80})"|((?:\w+)?(?:\.\w+)+))\s*[,)]"#) else { continue }
             var keys: [StoreKey] = []
             for source in sources where source.text.contains(expression) {
                 let text = source.text as NSString
                 for match in pattern.matches(in: source.text, range: NSRange(location: 0, length: text.length)) {
                     let method = text.substring(with: match.range(at: 1))
-                    let key = text.substring(with: match.range(at: 2))
+                    let literal = match.range(at: 2).location != NSNotFound
+                    let written = text.substring(with: match.range(at: literal ? 2 : 3))
+                    // `"\(module)@\(name)"` is filed as `{module}@{name}`; a constant by its last name.
+                    var parts: [String] = []
+                    var key = written
+                    if literal, written.contains("\\(") {
+                        let pieces = written.components(separatedBy: "\\(")
+                        key = pieces[0]
+                        for piece in pieces.dropFirst() {
+                            guard let close = piece.firstIndex(of: ")") else { continue }
+                            let name = String(piece[..<close])
+                            guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else { parts = ["\u{0}"]; break }
+                            parts.append(name)
+                            key += "{\(name)}" + piece[piece.index(after: close)...]
+                        }
+                        if parts == ["\u{0}"] { continue }
+                    } else if !literal {
+                        key = written.split(separator: ".").last.map(String.init) ?? written
+                    }
                     guard !writes.contains(where: { method.lowercased().hasPrefix($0) }), !keys.contains(where: { $0.key == key }) else { continue }
                     // The whole call, to its closing parenthesis.
                     var depth = 0
@@ -167,7 +191,7 @@ public struct AppSurfaces: Codable, Sendable, Equatable {
                     let type = holders[index].type
                     let returns = files.flatMap(\.members).first { $0.enclosingPath.joined(separator: ".") == type && $0.name == method }?.signature
                     let generic = returns.map { !$0.genericParameters.isEmpty } ?? true
-                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType))
+                    keys.append(StoreKey(key: key, call: call, type: generic ? nil : returns?.returnType, parts: parts.isEmpty ? nil : parts))
                 }
             }
             // Two literal reads is a habit, one may be chance.
@@ -361,6 +385,8 @@ extension ErgonScanner {
                                               file: source.path, line: posted.line, module: nil, names: nil, lookup: posted.name))
             }
         }
+        // Command servers and self-posted notifications: MoreSurfaces.swift.
+        found.surfaces += MoreSurfaces.detect(kept, module: moduleHint).filter { more in !found.surfaces.contains { $0.id == more.id } }
         return found
     }
 }

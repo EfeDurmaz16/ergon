@@ -50,11 +50,11 @@ public enum ErgonErrorCode: Sendable, Equatable, Hashable {
     case toolFailed
     /// The outcome could not be recorded or read back. Check the app before trying again.
     case unverified
-    /// The user turned AI access to this app off in its settings.
+    /// The user turned this tool off in the app's settings.
     case accessOff
-    /// The user paused AI access to the app. Tools stay listed; calls fail until resumed.
+    /// The user paused all AI access in the app.
     case paused
-    /// Too many calls in a short time. `details` has `retryAfterSeconds`.
+    /// Too many calls from this client. `details` has `retryAfterSeconds`.
     case rateLimited
     /// The tool is not registered, or not allowed for this client.
     case unknownTool

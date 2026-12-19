@@ -369,9 +369,15 @@ public enum Doctor {
             findings.append(Finding("catalog_not_allowed", .warning, "catalog", "\(status.entry.id) is registered but not allowed.",
                                     fix: "ergon catalog allow \(status.entry.id)"))
         case .commandChanged:
+            // `accept` refuses a grant that opens the app for a write when this copy cannot be
+            // opened, so then the fix is advice, never a command `--fix` would run and fail.
+            let grants = [list.apps[status.entry.id]].compactMap { $0 } + list.clients.values.compactMap { $0[status.entry.id] }
+            let launchLost = status.entry.launchTarget == nil && grants.contains { $0.launch != nil }
             findings.append(Finding("catalog_command_changed", .warning, "catalog",
                                     "\(status.entry.id) registered again from another path, so its grant no longer applies.",
-                                    fix: "ergon catalog accept \(status.entry.id)"))
+                                    fix: launchLost
+                                        ? "Run ergon catalog doctor: a grant that opens \(status.entry.id) for a write cannot follow this copy, which registers no live socket."
+                                        : "ergon catalog accept \(status.entry.id)"))
         }
         return findings
     }

@@ -155,6 +155,20 @@ struct BarTests {
         #expect(snapshot.problem?.hasPrefix("allowed.json cannot be read") == true)
     }
 
+    /// A request nobody answered is shown apart from one the user denied. The Bar maps results
+    /// by name, so every result ErgonLog reports is known, `expired` included.
+    @Test func anExpiredRequestIsShownApartFromADenial() {
+        for result in LogEntry.Result.allCases {
+            if case .other = BarActivity.Outcome(result) { Issue.record("\(result) is not shown as itself") }
+        }
+        let expired = BarActivity.Outcome(rawValue: "expired")
+        #expect(expired == .expired && expired.tone == .attention && expired.label == "expired, not answered")
+        #expect(BarActivity.Outcome.denied.tone == .quiet && BarActivity.Outcome.denied.label == "denied")
+        #expect(BarActivity.Outcome(rawValue: "notRun").label == "not run")
+        #expect(BarActivity.Outcome(rawValue: "someday").label == "someday")
+        #expect(LogEntry.Result(rawValue: "expired") != nil)
+    }
+
     @Test func recentActivityIsNewestFirstAndNamesTheApp() throws {
         defer { fixture.remove() }
         try fixture.register("notes")

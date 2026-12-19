@@ -215,6 +215,17 @@ public final class MCPServer {
             sharedLogs: ReceiptStore.isAppLog(receiptsURL.lastPathComponent))
     }
 
+    /// Record that the person took back the write with receipt `id` themselves, from the app's
+    /// history or its Edit menu, after the app has done (or tried) the undo. Nobody is asked: it
+    /// is the person's own action. Writes one `undone` receipt whose `undoOf` is `id`. `failure`
+    /// says why the undo did not happen, or is nil when it did. Throws when `id` is not the
+    /// receipt of a write that ran in this log.
+    @discardableResult
+    public func recordUndo(of id: UUID, failure: String? = nil) async throws -> Receipt {
+        guard let receipt = await runtime.receipts().last(where: { $0.id == id }) else { throw ErgonError.unknownApproval }
+        return try await runtime.recordUndo(of: receipt, failure: failure)
+    }
+
     /// Forget the legacy handshake, for a new peer on stdio.
     func resetSession() {
         stdio = Session()

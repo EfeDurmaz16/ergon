@@ -32,10 +32,35 @@ public enum FacadeDraft {
         }
         let lines = raw.split(separator: "\n", omittingEmptySubsequences: false).map { Descriptions.visible(String($0)).isEmpty ? "" : visibleKeepingIndent(String($0)) }
         let text = lines.joined(separator: "\n").trimmingCharacters(in: .newlines)
-        guard text.contains("func \(name)("), text.filter({ $0 == "{" }).count == text.filter({ $0 == "}" }).count, !text.contains("```") else {
-            throw ModelClientError("The reply is not the function \(name), or its braces do not match.")
+        // Exactly one function: its body's closing brace is the last character, nothing closes
+        // the enclosing type early, and no second declaration rides along.
+        var depth = 0
+        var closedAt: String.Index?
+        var inString = false
+        var previous: Character = " "
+        for index in text.indices {
+            let character = text[index]
+            if character == "\"", previous != "\\" { inString.toggle() }
+            if !inString {
+                if character == "{" { depth += 1 }
+                if character == "}" {
+                    depth -= 1
+                    if depth < 0 { throw ModelClientError("The reply closes a brace it did not open, so it is not one function.") }
+                    if depth == 0, closedAt == nil { closedAt = index }
+                }
+            }
+            previous = character
         }
-        return text
+        let code = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+        let declarations = code.components(separatedBy: "func ").count - 1
+        guard depth == 0, let closedAt, text.index(after: closedAt) == text.endIndex, text.contains("func \(name)("), !text.contains("```"),
+              declarations == 1 || code.components(separatedBy: "\n").filter({ $0.hasPrefix("    @MainActor") || $0.hasPrefix("    static func") || $0.hasPrefix("    func") }).count <= 1,
+              !code.contains("@ErgonAction"), !code.contains("#if"), !code.contains("extension "), !code.contains("import ") else {
+            throw ModelClientError("The reply is not exactly the one function \(name), so it was not kept.")
+        }
+        // A mark comment in a draft would be honoured by a later `ergon add --marked`.
+        return text.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.contains("@ErgonAction") && !$0.contains("ergon:") }.joined(separator: "\n")
     }
 
     private static func visibleKeepingIndent(_ line: String) -> String {

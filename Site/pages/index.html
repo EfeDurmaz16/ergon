@@ -1,7 +1,7 @@
 <section class="hero">
 <h1>Ergon lets a Mac app give AI clients such as Codex a small set of its own Swift functions and App Intents as MCP tools, with every write approved by the user inside the app.</h1>
 <p class="cta"><a class="button" href="quickstart.html">Start the quickstart</a></p>
-<p class="note">Install the CLI, then run <code>ergon init</code> in your project folder. Expect about 5 minutes, most of it the first build of the CLI. Ergon is an early alpha: no release is tagged yet, and APIs, generated code and the <code>ergon.json</code> format can change.</p>
+<p class="note">Install the CLI, then run <code>ergon init</code> in your project folder. Expect about 3 minutes, most of it the first build of the CLI. Ergon is an early alpha: no release is tagged yet, and APIs, generated code and the <code>ergon.json</code> format can change.</p>
 <div class="demo" tabindex="0" role="group" aria-label="Terminal demo, scrolls sideways on a small screen">
 <img src="images/init-demo.svg" width="825" height="739" alt="A terminal: in an empty folder, ergon init --example writes a small app named Pantry, scans it, adds one read, builds, calls it and ends with 1/1 verified.">
 </div>
@@ -46,6 +46,11 @@
 <summary>My app already has App Intents</summary>
 <p><code>ergon scan</code> lists your <code>AppIntent</code> types next to your functions, and <code>ergon add</code> turns one into a tool with the same flow. The intent keeps working in Shortcuts and Siri as before.</p>
 <p class="more">To bind an intent in Swift yourself: <a href="intent-adapter.html">use an App Intent</a>.</p>
+</details>
+<details name="path">
+<summary>What the AI should read lives in my running app</summary>
+<p>A shared store, a singleton, the app delegate, the front document: a second process has none of it. Mark the tool <code>--needs-app</code> so it answers from the open app and fails with <code>app_not_running</code> while the app is closed, then check it with <code>ergon verify --live</code>.</p>
+<p class="more">Read <a href="quickstart.html#when-a-tool-reads-what-the-open-app-holds">when a tool reads what the open app holds</a>, then <a href="existing-app.html">an app you already ship</a>.</p>
 </details>
 <details name="path">
 <summary>I have plain Swift functions and no App Intents</summary>

@@ -388,6 +388,26 @@ struct XcodeProjectTests {
         }
     }
 
+    @Test func aBrokenOrMissingEntitlementsFileIsNamed() throws {
+        // A malformed entitlements file: Xcode signs with none of its keys and says nothing.
+        // This is why a locally signed variant once showed only get-task-allow.
+        let fixture = try XcodeFixture("Signed")
+        defer { fixture.cleanUp() }
+        try fixture.add("Signed/Totals.swift#total(of:)")
+        let workspace = try fixture.workspace
+        let file = "Signed/Signed.entitlements"
+        let text = try #require(fixture.read(file))
+        try fixture.write(file, text.replacingOccurrences(of: "<key>keychain-access-groups</key>", with: ""))
+        var notes = try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes
+        #expect(notes.contains("Signed.entitlements is not a valid property list (plutil -lint Signed/Signed.entitlements shows where). Xcode signs the app with none of its entitlements and does not say so."), "\(notes)")
+        try FileManager.default.removeItem(at: fixture.root.appendingPathComponent(file))
+        notes = try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes
+        #expect(notes.contains("CODE_SIGN_ENTITLEMENTS names Signed/Signed.entitlements, which is not in the project folder, so xcodebuild stops."), "\(notes)")
+        try fixture.write(file, text)
+        notes = try #require(workspace.xcodeBuild(try workspace.loadManifest()!)).notes
+        #expect(!notes.contains { $0.contains("not a valid property list") || $0.contains("which is not in the project folder") })
+    }
+
     @Test func noTeamButAnIdentityOrPaidEntitlementsStillBuildsUnsigned() throws {
         let fixture = try XcodeFixture("Signed")
         defer { fixture.cleanUp() }

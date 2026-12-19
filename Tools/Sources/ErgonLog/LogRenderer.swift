@@ -25,12 +25,16 @@ public enum LogRenderer {
             let named = shown.contains { $0.client != nil }
             // Likewise the turn column appears only when a shown call carries a correlation id.
             let correlated = shown.contains { $0.correlation != nil }
+            // And the undo column only when a shown write says whether it can be undone.
+            let undoable = shown.contains { $0.undo != nil }
             let rows = shown.map { entry in
                 [formatter.string(from: entry.time), printable(entry.tool)] + (named ? [entry.client.map(printable) ?? "-"] : [])
                     + (correlated ? [entry.correlation.map(printable) ?? "-"] : [])
-                    + [entry.kind.rawValue, entry.result.label, latency(entry)]
+                    + [entry.kind.rawValue, entry.result.label]
+                    + (undoable ? [entry.undo == "registered" ? printable(entry.undoName ?? "yes") : entry.undo == "nothing" ? "no" : "-"] : [])
+                    + [latency(entry)]
             }
-            let header = ["TIME", "TOOL"] + (named ? ["CLIENT"] : []) + (correlated ? ["TURN"] : []) + ["KIND", "RESULT", "LATENCY"]
+            let header = ["TIME", "TOOL"] + (named ? ["CLIENT"] : []) + (correlated ? ["TURN"] : []) + ["KIND", "RESULT"] + (undoable ? ["UNDO"] : []) + ["LATENCY"]
             let widths = header.indices.map { column in
                 ([header] + rows).map { $0[column].count }.max() ?? 0
             }

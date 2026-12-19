@@ -7,7 +7,7 @@ The findings they come from are in `docs/reports/recipes/README.md`. No code is 
 |---|---|---|---|
 | Gauges | Long-lived objects in a file-scope global, values mirrored in a shared store under `<Module>@<Reader>`, private readers, a switch that is a notification | Classic Xcode project, no synchronized groups | `GaugesAnswers`, at the end of `GaugesApp.swift` because a new file would need a project edit |
 | Tiler | A notification bus behind a URL handler. Writes are posted and nothing comes back | SwiftPM | `TilerAnswers`, with a read that shows what the last write did |
-| Paneld | Its own command server and command line client, logic in a library module with internal members | SwiftPM: `PanelCore`, `Paneld`, `panelctl` | `PanelAnswers`, public, in `PanelCore`; one tool per command |
+| Paneld | Its own command server and command line client, logic in a library module with internal members | SwiftPM: `PanelCore`, `Paneld`, `panelctl` | `PaneldAnswers`, public, in `PanelCore`; one tool per command |
 | Feeds | A main-actor singleton, a callback API, records found by id | SwiftPM | `FeedsAnswers`, with the callback wrapped in a continuation |
 
 Every facade is an `enum <App>Answers` of static functions that reach objects the app already keeps.

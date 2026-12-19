@@ -6,7 +6,7 @@ import Foundation
 /// `ergon facade` lists what the app keeps and answers to. `ergon facade new <name>` writes one
 /// function over one of them, for `ergon add`.
 func runFacade(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept"],
+    let options = parse(arguments, flags: ["--json", "--dry-run", "--add", "--read", "--write", "--send", "--accept", "--accept-effect"],
                         values: ["--project", "--over", "--from", "--params", "--returns", "--file", "--target", "--draft-with", "--paired-read", "--command", "--key"])
     do {
         let workspace = try Workspace(root: options.values["--project"] ?? FileManager.default.currentDirectoryPath)
@@ -37,11 +37,20 @@ func runFacade(_ arguments: [String]) {
         let request = FacadeRequest(name: options.positional[1], over: options.values["--over"], from: options.values["--from"],
                                     parameters: options.values["--params"], returns: options.values["--returns"],
                                     isWrite: options.flags.contains("--write"), file: options.values["--file"], targetModule: target,
-                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"])
+                                    pairedRead: options.values["--paired-read"], command: options.values["--command"], key: options.values["--key"], fixed: options.lists["--fix"] ?? [],
+                                    acceptEffect: options.flags.contains("--accept-effect"))
+        // A model's code is never written and bound in one run: a person reads it in between.
+        if options.values["--draft-with"] != nil, options.flags.contains("--add") {
+            fail("--draft-with does not combine with --add. Keep the draft, read it in the file, then run the `ergon add` line this command prints.", code: 64)
+        }
         // An existing facade file is extended, wherever it is.
         let enumName = Facade.enumName(app: app)
         let existing = try existingFacade(workspace, named: enumName, at: options.values["--file"])
         var plan = try Facade.plan(request, app: app, surfaces: surfaces, report: report, existing: existing)
+        // A file at that path that scan could not read (not UTF-8, too large, skipped) is not replaced.
+        if plan.isNewFile, FileManager.default.fileExists(atPath: workspace.root + "/" + plan.path) {
+            fail("\(plan.path) exists, but it could not be read as a Swift source file, so it was not replaced. Pass --file to write somewhere else.")
+        }
 
         if let named = options.values["--draft-with"], plan.hasPlaceholder {
             var drafting = options
@@ -84,15 +93,28 @@ func runFacade(_ arguments: [String]) {
         for note in plan.notes { print("note: " + note) }
         var addLine = "ergon add \(ReportRenderer.shellQuoted(plan.candidateID)) --\(request.isWrite ? "write" : "read")"
         for limit in plan.limits { addLine += " --limit \(ReportRenderer.shellQuoted(limit))" }
-        if plan.needsApp, usage.contains("--needs-app") { addLine += " --needs-app" }
+        if plan.needsApp { addLine += " --needs-app" }
+        if !request.isWrite, request.acceptEffect, request.from != nil { addLine += " --accept-effect" }
+        // A classic Xcode project compiles only the files its project lists.
+        let xcodeProject = manifest?.target.project ?? project
+        let xcodeTarget = options.values["--target"] ?? manifest?.target.name ?? project.map { ($0 as NSString).deletingPathExtension }
         if let target = options.values["--target"] { addLine += " --target \(target)" }
         if options.flags.contains("--dry-run") {
+            if plan.isNewFile, let xcodeProject, let xcodeTarget {
+                print("Would also add \(plan.path) to target \(xcodeTarget) in \(xcodeProject), unless a synchronized folder already covers it.")
+            }
             print("Nothing written (--dry-run).")
             return
         }
         try writeFacade(workspace, plan)
-        if plan.isNewFile, manifest?.target.project != nil || hasXcodeProject(workspace.root) {
-            print("note: in an Xcode project without synchronized folders, add \(plan.path) to the app's target so it is compiled.")
+        if plan.isNewFile, let xcodeProject, let xcodeTarget {
+            do {
+                if try workspace.xcodeAddSource(plan.path, target: xcodeTarget, project: xcodeProject) {
+                    print("Added \(plan.path) to target \(xcodeTarget) in \(xcodeProject).")
+                }
+            } catch {
+                print("note: \(plan.path) was written but not added to \(xcodeProject): \(error). Add it to the app's target in Xcode so it is compiled.")
+            }
         }
         if plan.needsApp {
             print("note: this function reads an object only the running app has. Bound as a tool it must answer from the running app, not from a second copy.")
@@ -110,6 +132,8 @@ func runFacade(_ arguments: [String]) {
         }
         var add = AddRequest(candidateID: plan.candidateID, effect: request.isWrite ? .write : .read)
         add.limits = plan.limits
+        if plan.needsApp { add.needsApp = true }
+        add.acceptEffect = !request.isWrite && request.acceptEffect
         add.target = options.values["--target"]
         let (updated, _) = try workspace.addReporting(add)
         _ = try applyPlan(workspace, updated, options: options)

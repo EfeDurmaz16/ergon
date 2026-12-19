@@ -10,6 +10,8 @@ struct ActivityItem: Identifiable, Equatable, Sendable {
         case approved
         /// The user said no.
         case denied
+        /// Nobody answered before the approval timed out. It did not run.
+        case expired
         /// It was asked for and did not run: a repeat, or the app refused the input.
         case notRun
         /// It ran and reported an error.
@@ -127,7 +129,7 @@ enum ActivityLog {
             case .read: groups[key]?.reads += 1
             case .approved: groups[key]?.changes += 1
             case .denied: groups[key]?.denied += 1
-            case .notRun, .failed, .interrupted: groups[key]?.other += 1
+            case .notRun, .failed, .interrupted, .expired: groups[key]?.other += 1
             }
             if (groups[key]?.items.count ?? 0) < ClientHistory.itemLimit { groups[key]?.items.append(item) }
         }
@@ -144,6 +146,8 @@ enum ActivityLog {
         return receipts.compactMap { receipt in
             let result: ActivityItem.Result
             switch (receipt.decision, receipt.outcome) {
+            // Before the failure case: an expired request is a denial with a failure outcome.
+            case _ where receipt.isExpired: result = .expired
             case (.approved, .pending), (.autoRun, .pending):
                 if let key = receipt.idempotencyKey, finished.contains(key) { return nil }
                 result = .interrupted

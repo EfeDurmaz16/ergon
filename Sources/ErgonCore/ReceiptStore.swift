@@ -290,13 +290,15 @@ package actor ReceiptStore {
     @discardableResult
     package func append(intent: String, toolName: String, argumentsJSON: String,
                 idempotencyKey: String?, decision: Receipt.Decision,
-                outcome: Receipt.Outcome, latencyMS: Int) throws -> Receipt {
+                outcome: Receipt.Outcome, latencyMS: Int,
+                undo: Receipt.Undo? = nil, undoName: String? = nil, undoOf: UUID? = nil) throws -> Receipt {
         let sealed = ReceiptCorrelation.id.map { Receipt.Correlation.make(id: $0) }
         let receipt = Receipt(body: .init(
             id: sealed?.receiptID ?? UUID(), timestamp: Date(), intent: intent, toolName: toolName,
             argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
             decision: decision, outcome: outcome, latencyMS: latencyMS,
-            client: ReceiptClient.name, prevHash: lastHash), correlation: sealed?.0)
+            client: ReceiptClient.name, undo: undo, undoName: undo == .registered ? Receipt.undoName(undoName) : nil,
+            undoOf: undoOf, prevHash: lastHash), correlation: sealed?.0)
         var line = try Receipt.canonicalEncoder.encode(receipt)
         line.append(0x0A)
         try handle.write(contentsOf: line)

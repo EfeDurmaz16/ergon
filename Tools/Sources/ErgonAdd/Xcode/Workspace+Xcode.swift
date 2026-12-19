@@ -86,6 +86,7 @@ extension Workspace {
         if FileManager.default.fileExists(atPath: root + "/" + Self.legacyXcodeBuildFolder) {
             notes.append("An older Ergon build is in \(Self.legacyXcodeBuildFolder), inside the project, where SwiftLint and other tools see it. Builds now go to \(xcodeBuildFolder); remove the old one with: rm -rf \(quote(root + "/" + Self.legacyXcodeBuildFolder))")
         }
+        if let problem = xcodeEntitlementsProblem(project: project, target: name) { notes.append(problem) }
         parts += ["COMPILER_INDEX_STORE_ENABLE=NO", "SYMROOT=" + quote(xcodeBuildFolder), "build"]
         return XcodeBuildPlan(command: parts.joined(separator: " "), notes: notes)
     }
@@ -332,6 +333,23 @@ extension Workspace {
         guard let text = read(folder.isEmpty ? file : folder + "/" + file),
               let plist = try? PropertyListSerialization.propertyList(from: Data(text.utf8), format: nil) as? [String: Any] else { return [] }
         return plist.keys.sorted()
+    }
+
+    /// An entitlements file that is missing (xcodebuild stops) or does not parse (Xcode then signs
+    /// with none of its keys, without a word, so a locally signed build lacks them all).
+    func xcodeEntitlementsProblem(project: String, target: String) -> String? {
+        guard let text = read(project + "/project.pbxproj"),
+              let info = try? XcodeProjectEditor.signing(text, target: target),
+              let file = info.entitlements, !file.contains("$") else { return nil }
+        let folder = (project as NSString).deletingLastPathComponent
+        let path = folder.isEmpty ? file : folder + "/" + file
+        guard let data = FileManager.default.contents(atPath: root + "/" + path) else {
+            return "CODE_SIGN_ENTITLEMENTS names \(file), which is not in the project folder, so xcodebuild stops."
+        }
+        guard (try? PropertyListSerialization.propertyList(from: data, format: nil)) is [String: Any] else {
+            return "\((file as NSString).lastPathComponent) is not a valid property list (plutil -lint \(path) shows where). Xcode signs the app with none of its entitlements and does not say so."
+        }
+        return nil
     }
 
     /// What an unsigned test build of the target leaves out of its entitlements file, and why.

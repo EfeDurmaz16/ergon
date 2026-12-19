@@ -39,6 +39,11 @@ struct MirrorReceipt: Codable {
     let latencyMS: Int
     /// The calling client's own name for itself. Left out of the line when absent.
     let client: String?
+    /// Whether an approved write left an undo step ("registered" or "nothing"), its Edit menu
+    /// name, and on an `undone` line the id of the write taken back. Left out when absent.
+    let undo: String?
+    let undoName: String?
+    let undoOf: UUID?
     /// The client's id for one turn, with the seal that ties it to `id`. Not part of `hash`.
     let correlation: Correlation?
     let prevHash: String
@@ -76,6 +81,9 @@ struct MirrorReceipt: Codable {
         let outcome: Outcome
         let latencyMS: Int
         var client: String? = nil
+        var undo: String? = nil
+        var undoName: String? = nil
+        var undoOf: UUID? = nil
         let prevHash: String
     }
 
@@ -83,7 +91,7 @@ struct MirrorReceipt: Codable {
         Body(id: id, timestamp: timestamp, intent: intent, toolName: toolName,
              argumentsJSON: argumentsJSON, idempotencyKey: idempotencyKey,
              decision: decision, outcome: outcome, latencyMS: latencyMS,
-             client: client, prevHash: prevHash)
+             client: client, undo: undo, undoName: undoName, undoOf: undoOf, prevHash: prevHash)
     }
 
     init(body: Body, correlation: Correlation? = nil) {
@@ -98,6 +106,9 @@ struct MirrorReceipt: Codable {
         outcome = body.outcome
         latencyMS = body.latencyMS
         client = body.client
+        undo = body.undo
+        undoName = body.undoName
+        undoOf = body.undoOf
         prevHash = body.prevHash
         hash = Self.computeHash(of: body)
     }

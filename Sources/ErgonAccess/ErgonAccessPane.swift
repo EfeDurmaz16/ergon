@@ -54,7 +54,7 @@ struct ErgonAccessUnavailableView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L("AI access to %@", name)).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L("AI access to %@", name)).font(.headline).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             ForEach(Self.lines(name: name, writes: writes), id: \.self) { line in
                 Text(line).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

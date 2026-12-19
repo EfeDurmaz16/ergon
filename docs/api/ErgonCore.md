@@ -216,6 +216,8 @@ when an undo affordance exists, and this runtime has no user interface.
   The verified receipt trail, oldest first.
 - `@MainActor let receiptsURL: URL`  
   The receipt log this runtime writes to.
+- `@discardableResult @MainActor func recordUndo(of receipt: Receipt, failure: String? = nil) async throws -> Receipt`  
+  Record that the person took back the write of `receipt` themselves, from the app's history or its Edit menu. It is their own action, so nobody is asked; the caller has already done (or tried) the undo. One `undone` line links to the write through ``Receipt/undoOf``. `failure` is why it could not be undone, or nil when it was.
 - `@MainActor func stage(named name: String, argumentsJSON: String) async throws -> Approval`  
   Stage a write. Nothing runs until ``approve(_:)``.
 - `@MainActor func stage(named name: String, argumentsJSON: String, clientKey: String?) async throws -> Approval`  
@@ -1108,6 +1110,12 @@ that needs a key or anchor outside the file system (planned, not in v0.1).
   When the receipt was written.
 - `let toolName: String`  
   The tool that was called.
+- `let undo: Undo?`  
+  On the receipt of an approved write that ran: whether the write left a step the person can undo from the Edit menu. Absent when it is not known (the tool does not report it, or an undo group was already open), on every other kind of receipt, and in receipts written before this field existed; an absent value is left out of the line, so those keep their hash.
+- `let undoName: String?`  
+  The Edit menu name of the step when ``undo`` is `registered`, cleaned and capped.
+- `let undoOf: UUID?`  
+  On an `undone` receipt: the `id` of the receipt of the write that was taken back.
 
 ## Receipt.Correlation
 
@@ -1163,6 +1171,19 @@ How the call ended.
 - `case success(String)`  
   The tool ran; the payload is the tool's own summary of what happened.
 
+## Receipt.Undo
+
+```swift
+enum Undo
+```
+
+Whether a write left an undo step. See ``Receipt/undo``.
+
+- `case nothing`  
+  The write registered nothing, so it cannot be undone from the Edit menu.
+- `case registered`  
+  The write registered an undo step.
+
 ## ReceiptContent
 
 ```swift
@@ -1175,6 +1196,34 @@ What a receipt keeps of an action's arguments and result.
   Keyed digests only: HMAC-SHA256 under a random key kept in a 0600 file next to the log (`<log>.key`). The chain, decisions, timing and duplicate detection still work, and the log holds no argument or result text. A reader of the log alone cannot test a guess of a short value. A reader who also has the key file can, so keep both private.
 - `case full`  
   Arguments and results in plain text. Useful while developing.
+
+## ReceiptUndo
+
+```swift
+enum ReceiptUndo
+```
+
+How a write tells its receipt whether it left an undo step. The runtime sets ``recorder``
+around an approved write; whatever runs the write (``ErgonUndoStep`` for a live write) calls
+``Recorder/record(_:name:)`` once it knows. A write that says nothing leaves the fields out.
+
+- `static var recorder: Recorder? { get }`  
+  Set by the runtime around one approved write.
+
+## ReceiptUndo.Recorder
+
+```swift
+final class Recorder
+```
+
+Collects what the write running in this task left behind.
+
+- `init()`  
+  An empty recorder: nothing recorded yet.
+- `func record(_ undo: Receipt.Undo, name: String? = nil)`  
+  `name` is the Edit menu name of the step, kept only with `registered`.
+- `var value: (undo: Receipt.Undo, name: String?)? { get }`  
+  What was recorded, or nil when nothing was.
 
 ## ResultPage
 

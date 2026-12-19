@@ -48,24 +48,52 @@ ergon init --ergon-path "$ERGON"
 `init` scans the source, lists the candidates most likely to work as a first read and asks which to add. Then it adds them, builds the app, calls each read once, shows what it returned and keeps that as its example, verifies through Codex, and registers and allows the app in the local catalog. Pass `--yes` to take the first candidate that shows no sign of changing anything, or `--pick <number | name>` to choose without the question. On Timesheet with `--yes`, output shortened:
 
 ```text
-== Scan
+== Scan /Users/you/Timesheet
 6 candidates, 5 can become tools, 0 already are.
 Picked for you (--yes): Sources/Timesheet/Timesheet.swift#Timesheet.projects()
+
 == Add
+
+# 'Sources/Timesheet/Timesheet.swift#Timesheet.projects()'
+  new      Sources/Timesheet/ErgonActions.generated.swift  +44 -0
+  new      Sources/Timesheet/ErgonEntry.generated.swift  +16 -0
   changed  Sources/Timesheet/App.swift  +0 -1  @main moves from TimesheetApp to the generated ErgonEntry, which starts the MCP server for `Timesheet mcp` and otherwise calls TimesheetApp.main().
   changed  Package.swift  +4 -1  Adds the ergon package and the ErgonMCP product to Timesheet.
+  new      ergon.json  +31 -0
 Wrote 5 file(s): Sources/Timesheet/ErgonActions.generated.swift, Sources/Timesheet/ErgonEntry.generated.swift, Sources/Timesheet/App.swift, Package.swift, ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Build
-Build complete! (17,37 sec)
+swift build --package-path '/Users/you/Timesheet'
+Building. The full log is in /Users/you/Timesheet/.build/ergon-build.log
+Built in 22 s.
+
 == First call
 projects {} returned ["Acme","Northwind"]
+  changed  ergon.json  +10 -1
+Wrote 1 file(s): ergon.json
+For every changed line, run it with --diff, or look with git diff.
+
 == Verify
+Starting Codex and the app's server...
 Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 23 ms
 verified	projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[codex]
 1/1 verified.
+
+== A write (optional)
+The scan found no function that looks like a write. Add one later: ergon add <id> --write
+
 == Catalog
+Registered timesheet in /Users/you/Library/Application Support/Ergon/Catalog/
+projects	read
+Not allowed yet. Review the tools above, then run `ergon catalog allow timesheet`.
 Allowed timesheet for any client: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
 	timesheet__projects	read
+Path: direct MCP over stdio, not a Codex verification
+Server: /Users/you/.local/bin/ergon catalog mcp
+Startup: 0.3 s, tool list 29 ms
 verified	timesheet__projects {}	expected ["Acme","Northwind"]	actual ["Acme","Northwind"]	[direct]
 1/1 verified.
 
@@ -83,10 +111,10 @@ Each step of `init` is a command of its own. Run them one by one to choose the a
 ### Find candidates
 
 ```sh
-ergon scan .
+ergon scan . --all
 ```
 
-`scan` reads source files only. Nothing is compiled, run or uploaded. It lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on. Candidates it cannot bind say why and how to fix it:
+`scan` reads source files only. Nothing is compiled, run or uploaded. Without `--all` it prints a short list: the candidates most likely to work as a first read, each with the `ergon add` line to paste. With `--all` it lists functions, methods, computed properties and App Intents with their JSON types and the receiver Ergon will call them on. Candidates it cannot bind say why and how to fix it:
 
 ```text
   15:17    staticMethod     Timesheet.load(from:)
@@ -153,8 +181,10 @@ ergon verify
 ```
 
 ```text
+Starting Codex and the app's server...
 Path: Codex app-server (codex-cli 0.172.0)
 Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Startup: 5.9 s, tool list 25 ms
 verified	invoiceTotal {"hourlyRate":120,"project":"Acme"}	expected 600	actual 600	[codex]
 1/1 verified.
 ```
@@ -180,7 +210,60 @@ Check the value is right, then record it (only ergon.json changes):
 
 Check that the value is correct before you run the printed line. Only `ergon.json` changes, so no rebuild is needed. Run `ergon verify` again and both tools are checked. `call` refuses writes.
 
-## Descriptions a model can choose by
+## When a tool reads what the open app holds
+
+The reads above load their data from a file, so any process gets the same answer. Most real apps are different: what a user would ask about lives in the running app, in a shared store, a singleton, the app delegate. `<App> mcp` is a second process. Asked while it serves reads by itself, such a tool answers from a fresh, empty copy and looks like it works.
+
+Say the app keeps this in memory:
+
+```swift
+@MainActor final class Session {
+    static let shared = Session()
+    var notes: [String] = []
+}
+
+enum SessionAnswers {
+    /// The notes typed since Timesheet was opened, oldest first. Empty right after launch.
+    @MainActor static func sessionNotes() -> [String] { Session.shared.notes }
+}
+```
+
+Mark the tool as one that needs the running app:
+
+```sh
+ergon add 'Sources/Timesheet/Session.swift#SessionAnswers.sessionNotes()' --read --needs-app
+ergon build
+```
+
+```text
+sessionNotes is served by the running Timesheet app only. While Timesheet is closed the call fails with app_not_running and nothing runs.
+```
+
+Now the tool has two states, and both are honest:
+
+| Timesheet is | A client that calls `sessionNotes` gets |
+| --- | --- |
+| open | the answer from the open app, with its real data |
+| closed | the error `app_not_running`, and none of your code runs |
+
+`ergon call` and plain `ergon verify` run the tool in a process of their own, so for this tool they report that the app is not running. Check it against the open app instead. Open Timesheet, give it state you can recognise, then:
+
+```sh
+ergon verify --live --tool sessionNotes --expected '["standup at 10"]'
+```
+
+```text
+Path: Codex app-server (codex-cli 0.172.0)
+Server: /Users/you/Timesheet/.build/out/Products/Debug/Timesheet mcp
+Live: the answers come from the running Timesheet, with its real data. Only reads are called; no write is run or approved.
+Startup: 2.1 s, tool list 51 ms
+verified	sessionNotes {}	expected ["standup at 10"]	actual ["standup at 10"]	[codex]
+1/1 verified.
+```
+
+A pass means the answer came from the open app, because only the open app has that note. With the app closed, `verify --live` stops before any call and says how to open it. `--live` calls reads only and approves nothing. When the right answer is an error, such as a module that is off, pass `--expected-error '<code or words>'` in place of `--expected`.
+
+A tool added with `--receiver current`, `hook` or `menu` needs the running app without the flag. [Tools that need the running app](live-context.md#tools-that-need-the-running-app) has the full table.
 
 When what a user would ask lives in the running app (a shared store, the app delegate, a callback API), scan cannot bind it directly. `ergon facade` lists the objects the app keeps and the commands it already answers from outside, and writes the small function in between:
 
@@ -191,6 +274,10 @@ ergon facade new savedLayouts --from 'Sources/Tiler/Layout.swift#Layout.savedLay
 ```
 
 The function goes into `<App>Answers.swift` beside the object it calls. Access to that object is written; anything Ergon cannot know is marked `<#like this#>` for you to finish. The command prints the `ergon add` line, with a limit on any argument that has a closed set of values.
+
+For an app you already ship, with its state behind long-lived objects, a notification or a callback, read [Give an AI client access to an app you already ship](guides/existing-app.md). It has the facade for four common app shapes.
+
+## Descriptions a model can choose by
 
 A model picks a tool by its description. `ergon add` uses the doc comment, or builds a sentence from the declaration when there is none. That sentence says what the tool takes and returns. It cannot say when to call it.
 
@@ -250,6 +337,16 @@ The input's type says what a range means:
 
 `number=none` removes a limit. Limits are stored in `ergon.json`, shown to the client in the tool's `inputSchema`, and checked before your code runs. The server checks with the same schema the client sees, so the two cannot disagree. A call outside a limit gets a tool error that names it, such as `hourlyRate must be at least 1.`
 
+### How many calls a client may make
+
+Every app has call limits: by default a client may make 60 reads at once and then 600 a minute, and 5 writes at once and then 30 a minute. A client over the limit gets the error `rate_limited` with the seconds to wait. To set your own:
+
+```sh
+ergon generate --call-limits reads=120/1200,writes=5/30
+```
+
+The numbers go into `ergon.json` as `callLimits`, and `ergon doctor` prints the ones in force. `--call-limits standard` goes back to the default.
+
 ### Checks that depend on app data
 
 A bound such as "the project must exist" needs code. Add `--check`:
@@ -283,7 +380,7 @@ extension ErgonActions: ErgonCheckInvoiceTotal {
 
 Rebuild with `swift build`. The check runs before the action. For a write it runs before the approval sheet and again after approval. The `InputRejected` text becomes the tool error and nothing else of the tool runs. Any other error is reported without its text. Without the conformance, no check runs. An optional input arrives as an optional parameter, such as `number: Int?`.
 
-`ergon call` with a rejected input exits 1 but prints only `The tool returned an error result. Check the input schema and provider availability.` The client sees the full message, such as `project must be one of: Acme, Northwind.`
+`ergon call` with a rejected input exits 1 and prints the same message the client sees: `The tool returned an error: project must be one of: Acme, Northwind.`
 
 ## Writes
 
@@ -305,7 +402,7 @@ enum TimeLog {
 }
 ```
 
-`ergon scan .` lists it with `hints fileSystemWrite(...)`. Hints are evidence only; you decide the effect. Select it as a write:
+`ergon scan .` now ends its `add` line for this function with `--write`, and `ergon scan . --all` shows why: `hints fileSystemWrite(...)`. Hints are evidence only; you decide the effect. Select it as a write:
 
 ```sh
 ergon add 'Sources/Timesheet/Log.swift#TimeLog.logWork(project:minutes:)' --write --limit minutes=1...600
@@ -324,6 +421,7 @@ This is how a write runs:
 - `Timesheet mcp` relays the client to the running app over a local socket, `ergon-<uid>/Timesheet.sock` in the app's temporary folder. Only processes with your user id can connect.
 - The app shows a sheet on its front window with the tool name and arguments. Deny is the default button and Escape denies.
 - A denied write does not run and leaves a `denied` receipt. An approved write runs once. The same call with the same arguments within 10 minutes is refused as a duplicate, so a client's retry never runs twice; after that it can run again, after a new approval. For a write that must never repeat, such as a payment, call `.exactlyOnce()` on the tool. For a write whose repeat is the point, such as adding one more line, call `.repeatable()`. A prompt nobody answers for five minutes is denied.
+- A sheet nobody answers closes after 5 minutes. Nothing runs, the client gets `approval_timeout`, the app shows one small notice that a request expired, and the history says Expired, not Denied.
 - When the app is closed, `Timesheet mcp` serves your reads itself. Writes stay listed, and each call fails without running with `Timesheet is not running. Open Timesheet to approve this write.`
 - Several AI clients can stay connected to the running app at once, such as Codex and Claude Desktop. Reads from all of them are answered. You are asked about one write at a time; a write from any client while the sheet is open waits in line, the sheet says how many are waiting and has a Deny All button, and it says which client asked, by the name that client gave.
 - Every failed call carries a stable code in `_meta["dev.ergon/error"].code`, such as `denied`, `duplicate` or `app_not_running`. [docs/mcp.md](mcp.md#what-a-client-can-rely-on) lists them.
@@ -347,7 +445,7 @@ In your app's own tests you can answer a write without the sheet. The generated 
 ```swift
 ErgonActions.confirmWriteForTesting = { approval in approval.toolName == "addNote" }  // approve this one, deny the rest
 ErgonActions.startLiveForTesting()  // serve now, without waiting for the app to finish launching
-```
+``` The seam is compiled where the `DEBUG` condition is set, which Xcode's templates and `swift build` do for a debug build. An Xcode project whose Debug configuration does not set `SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG` has no seam in any build.
 
 A release build has neither, and no environment variable, launch argument or file can set them in any build, so this is not a way around the prompt in the app you ship. Set `confirmWriteForTesting` back to `nil` to get the sheet again.
 
@@ -428,7 +526,7 @@ ergon verify --catalog                           # calls each example as timeshe
 
 `ergon verify --catalog` speaks to the same `ergon catalog mcp` entry a client starts, so it is the check that a client using that entry will reach the app. It uses your catalog folder, needs no login and runs no model turn. The app must be registered and allowed.
 
-For an Xcode app the binary is `~/Library/Caches/Ergon/Build/<project>-<hash>/Debug/<App>.app/Contents/MacOS/<App>`; `ergon add` and `ergon build` print the exact path. `ergon catalog deny timesheet` takes the grant back. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
+For an Xcode app the binary is `~/Library/Caches/Ergon/Build/<project>-<hash>/Debug/<App>.app/Contents/MacOS/<App>`; `ergon add` and `ergon build` print the exact path. `ergon catalog deny timesheet` takes the grant back. When the app moves or is rebuilt somewhere else, its grant stops working until you run `ergon catalog accept timesheet`, which keeps every grant as it was for the new path. The catalog lives in `~/Library/Application Support/Ergon/Catalog`; set `$ERGON_CATALOG_DIR` to keep a test catalog elsewhere.
 
 A newly registered app is not allowed. `ergon catalog mcp` lists each allowed tool as `<app>__<tool>`, such as `timesheet__invoiceTotal`, starts the app's own `mcp` on first use and passes each call through unchanged. Limits, checks and the in-app approval for writes still run in the app. Moving or replacing the app binary, or adding a tool, needs another `allow`. An open Codex 0.172 session picks up a newly allowed app in a new session. The optional `features.mcp_tool_list_changed = true` makes an open session re-list too; Codex marks it under development. `--client codex` or `--client claude-code` limits a grant to one client, and `--writes --launch` opens a closed app for a write. Per-client grants, `ergon_apps`, error codes, the naming rules and `list --json` are in [the local catalog](local-catalog.md).
 

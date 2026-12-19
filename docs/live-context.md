@@ -44,6 +44,24 @@ NotesView(library: library).ergonLive(library)
 TextEditor(text: $document.text).ergonLive($document)
 ```
 
+## SwiftUI windows
+
+In a SwiftUI app the model of a window lives in a view: `@State private var board = Board()` for an `@Observable` class, `@StateObject` for an `ObservableObject`, or the document of a `DocumentGroup`. Every window of a `WindowGroup` has its own, and nothing outside the view can ask SwiftUI for it. `.ergonLive(model)` on the view is how the window says which one it shows. The model is held weakly and nothing the user sees changes.
+
+You rarely write it yourself:
+
+| Your view | What `ergon add --receiver current` does |
+|---|---|
+| Publishes the model for menu commands: `.focusedSceneValue(\.board, board)`, `.focusedValue`, `.focusedSceneObject(log)`, `.focusedObject` | Puts `.ergonLive(board) /* ergon:live */` right after it, on the same line, and `import ErgonMCP // ergon:live` in the file. `ergon remove` takes both out again when no tool needs the model. |
+| Already has `.ergonLive(board)` | Nothing |
+| Holds the model and publishes nothing | Nothing, and says where to add the line: "Add `.ergonLive(board)` to the body of BoardView, which holds it at Sources/Panes/PanesApp.swift:13" |
+
+Why not read the focused value itself: SwiftUI gives `@FocusedValue` to the active app only. A call from an AI client arrives while that client is in front, and your app's focused values are all empty then. The line where a view publishes one is still the line where each window names its model, so that is where Ergon attaches.
+
+With several windows open, a call gets the model of the front window, and a write is approved for that window: another window in front by the time the user clicks Approve means `context_changed` and nothing is written.
+
+The Panes fixture (`Tools/Tests/ErgonAddTests/Fixtures/Live/Panes`) is a SwiftUI app that never mentions Ergon. Its test adds five tools, builds it, and runs it with its real app lifecycle, two windows and nothing on screen.
+
 ## What "current" means
 
 The search starts at the front window. Front means the main window, then the key window, then the order on screen.
@@ -279,6 +297,8 @@ Quotes behave the same way with smart quotes on.
 | A menu built in code | `ergon menus` does not list it. | `ergon scan` lists its `@objc` actions. Add one with `--receiver menu`. |
 | A SwiftUI `Button` whose title is not a string literal, or one in the app menu | `ergon menus` does not list it. | `ergon add "menu:<titles>"` still works: the running app is what is searched. |
 | A menu title in another language than the one added | The item is not found by its titles. | Add it by its action, or add the titles of the language you ship. |
+| A `DocumentGroup` window under the real app lifecycle | Covered by the Desk fixture with windows built in code, not by a launched document app: a Swift package has no document types to launch one with. | Check it once in your own app. |
+| A model a view holds in a local variable or gets from a function | `ergon add` cannot name the view. | Add `.ergonLive(model)` yourself. |
 | A hook that returns a struct | The object pin can only check that there is one, not which. | Return a class instance when identity matters. |
 
 ## The types, if you write a tool by hand

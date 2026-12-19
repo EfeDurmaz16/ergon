@@ -371,6 +371,15 @@ struct AccessModelTests {
                 try PaneSnapshot.png(view, height: 1100)?.write(to: URL(filePath: folder).appending(path: "access-light-tr.png"))
             }
             try PaneSnapshot.png(view, appearance: .darkAqua, height: 960)?.write(to: URL(filePath: folder).appending(path: "access-dark.png"))
+            // The longest texts at once: a config that cannot be read, the note after Copy Setup,
+            // Turkish, increased contrast.
+            try sandbox.write("{", .claudeDesktop)
+            model.refresh()
+            model.copiedSetup(.claudeDesktop)
+            try ErgonLocalization.$scoped.withValue("tr") {
+                try PaneSnapshot.png(view, appearance: .accessibilityHighContrastAqua, height: 1240)?.write(
+                    to: URL(filePath: folder).appending(path: "access-contrast-tr.png"))
+            }
             model.setEnabled(false)
             try PaneSnapshot.png(ErgonAccessView(model: model, live: false))?.write(
                 to: URL(filePath: folder).appending(path: "access-off.png"))
@@ -385,5 +394,30 @@ struct AccessModelTests {
         let interrupted = AccessModel.explained(.interrupted, app: "Timesheet")
         #expect(interrupted == "You approved it, and Timesheet quit before it finished. Check in Timesheet whether the change was made. It will not run again on its own.")
         #expect(AccessModel.explained(.notRun, app: "Timesheet")?.hasSuffix("Nothing changed.") == true)
+    }
+
+    /// Copying puts nothing on screen by itself, so the pane says it happened and what to do with it.
+    @available(macOS 14, *)
+    @Test func copyingTheSetupTextSaysWhereItGoes() throws {
+        let sandbox = try Sandbox(installed: [.codex, .claudeCode])
+        defer { sandbox.cleanUp() }
+        let model = model(sandbox)
+        model.copiedSetup(.codex)
+        #expect(model.note == "Copied. Paste it into ~/.codex/config.toml, then restart Codex.")
+        model.copiedSetup(.claudeCode)
+        #expect(model.note == "Copied. Run it in Terminal, then restart Claude Code.")
+    }
+
+    /// A request nobody answered is its own row: not a denial by the user, and not a failure.
+    @Test func aRequestNobodyAnsweredIsShownAsExpiredNotDenied() throws {
+        func receipt(_ outcome: String) throws -> Receipt {
+            let json = #"{"id":"\#(UUID().uuidString)","timestamp":"2026-12-19T10:00:00Z","intent":"","toolName":"logWork","argumentsJSON":"{}","decision":"denied","outcome":\#(outcome),"latencyMS":0,"prevHash":""}"#
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return Receipt(body: try decoder.decode(Receipt.Body.self, from: Data(json.utf8)))
+        }
+        let receipts = [try receipt(#"{"failure":{"_0":"ergon:expired"}}"#), try receipt(#"{"denied":{}}"#)]
+        #expect(ActivityLog.summarize(receipts).map(\.result) == [.expired, .denied])
+        #expect(AccessModel.explained(.expired, app: "Timesheet") == "Nobody answered in time. Nothing ran.")
     }
 }
