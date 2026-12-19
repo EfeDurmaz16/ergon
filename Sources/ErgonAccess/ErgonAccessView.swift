@@ -20,7 +20,8 @@ import SwiftUI
 /// next to the receipt log and every Ergon server for the app checks them on each request, so
 /// turning something off also stops a client that is already connected.
 ///
-/// It needs macOS 14 and no model. A sandboxed app cannot read or edit the client configs; the
+/// It needs macOS 14 and no model. In an app that also runs on macOS 13, use `ErgonAccessPane`,
+/// which shows this view on macOS 14 and a short note below it. A sandboxed app cannot read or edit the client configs; the
 /// pane then offers the setup text to copy instead.
 @available(macOS 14, *)
 public struct ErgonAccessView: View {

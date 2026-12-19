@@ -35,7 +35,7 @@ public final class PendingWrites {
 /// Stable codes for a failed `tools/call`, sent as `_meta["dev.ergon/error"].code` next to
 /// `isError: true`. The text in `content` is for people and models and may change; the code is
 /// for client code and will not. A tool's own ``ToolRefusal`` can add codes beyond these.
-public enum ToolErrorCode: String, Sendable, CaseIterable {
+enum ToolErrorCode: String, Sendable, CaseIterable {
     /// The app is closed, and this call needs it open.
     case appNotRunning = "app_not_running"
     /// The arguments do not match the schema, or the tool's own check refused them.
@@ -124,7 +124,7 @@ public final class MCPServer {
     /// True while a write from any peer waits for its decision or runs.
     package private(set) var writing = false
     /// The writes waiting behind the one being decided. See ``PendingWrites``.
-    public let pendingWrites = PendingWrites()
+    let pendingWrites = PendingWrites()
     /// How many writes may wait. One more is refused with `write_pending`.
     public var maximumWaitingWrites = 8
     private enum Turn { case go, deniedWithAll, left }
@@ -482,14 +482,14 @@ public final class MCPServer {
     public nonisolated static let correlationField = "dev.ergon/correlationId"
     /// `_meta` key of a paged collection result: `total`, `offset`, `returned` and, when more
     /// remain, `nextOffset`. See ``ResultPage``.
-    public nonisolated static let pageField = "dev.ergon/page"
+    nonisolated static let pageField = "dev.ergon/page"
     /// `_meta` key of a failed call's ``ToolErrorCode``.
-    public nonisolated static let errorField = "dev.ergon/error"
+    nonisolated static let errorField = "dev.ergon/error"
     /// `_meta` key on a listed write: how it is approved and when a repeat counts as a duplicate.
-    public nonisolated static let writeField = "dev.ergon/write"
+    nonisolated static let writeField = "dev.ergon/write"
     /// `_meta` key on a listed tool that only the running app serves: `true`. With the app closed
     /// a call to it fails with `app_not_running`. See ``DynamicTool/runningAppOnly()``.
-    public nonisolated static let needsAppField = "dev.ergon/needsApp"
+    nonisolated static let needsAppField = "dev.ergon/needsApp"
 
     /// Seconds this call has to wait, or nil when it may go ahead, in which case it is counted
     /// against the peer and against the app's total.

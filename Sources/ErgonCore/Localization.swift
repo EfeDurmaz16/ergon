@@ -22,7 +22,7 @@ public enum ErgonLocalization {
 
     /// The language for the current task, above `language`. For tests and snapshots that render
     /// more than one language in one process.
-    @TaskLocal public static var scoped: String?
+    @TaskLocal package static var scoped: String?
 
     /// The language in use now.
     public static var current: String {

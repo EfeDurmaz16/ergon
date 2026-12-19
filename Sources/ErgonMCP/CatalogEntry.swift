@@ -24,7 +24,7 @@ public struct CatalogEntry: Codable, Equatable, Sendable {
     }
 
     /// The format number this version writes. An entry with another number is skipped.
-    public static let currentFormat = 1
+    package static let currentFormat = 1
 
     /// The format number of this entry.
     public var format: Int

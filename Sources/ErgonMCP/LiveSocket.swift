@@ -83,7 +83,7 @@ public enum LiveSocket {
     }
 
     /// The effective user id of the process on the other end.
-    public static func peerUID(_ fd: Int32) -> uid_t? {
+    static func peerUID(_ fd: Int32) -> uid_t? {
         var uid = uid_t()
         var gid = gid_t()
         return getpeereid(fd, &uid, &gid) == 0 ? uid : nil
@@ -231,7 +231,7 @@ public final class LiveSocketServer {
     /// The path of the socket file.
     public let path: String
     /// True after the server was stopped. A stopped server does not start again.
-    public private(set) var isStopped = false
+    private(set) var isStopped = false
 
     package let server: MCPServer
     private let listener: Int32
@@ -239,7 +239,7 @@ public final class LiveSocketServer {
     private let acceptPeer: @Sendable (uid_t) -> Bool
     private var connections: [ObjectIdentifier: LiveConnection] = [:]
     /// Clients served at once. One more is told why it was refused, then closed.
-    public var maximumClients = 8
+    var maximumClients = 8
 
     init(server: MCPServer, path: String, acceptPeer: @escaping @Sendable (uid_t) -> Bool) throws {
         self.server = server
@@ -293,9 +293,9 @@ public final class LiveSocketServer {
     }
 
     /// True while at least one client is connected.
-    public var hasClient: Bool { !connections.isEmpty }
+    var hasClient: Bool { !connections.isEmpty }
     /// How many clients are connected now.
-    public var clientCount: Int { connections.count }
+    var clientCount: Int { connections.count }
 
     /// Serial queues get threads of their own, apart from the shared pool.
     private let refusals = (0..<4).map { DispatchQueue(label: "dev.ergon.live-socket.refuse-\($0)") }

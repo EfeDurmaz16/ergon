@@ -138,6 +138,7 @@ struct AccessModelTests {
             ], receiptsURL: directory.appending(path: "receipts.jsonl"), content: .full)
     }
 
+    @available(macOS 14, *)
     private func model(_ sandbox: Sandbox, catalog: URL? = nil) -> AccessModel {
         AccessModel(
             appName: "Timesheet",
@@ -145,6 +146,7 @@ struct AccessModelTests {
             directory: sandbox.receipts, store: sandbox.store, catalogDirectory: catalog)
     }
 
+    @available(macOS 14, *)
     @Test func theSwitchesAreWhatAServerReads() throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -172,6 +174,7 @@ struct AccessModelTests {
         #expect(model.problem == nil)
     }
 
+    @available(macOS 14, *)
     @Test func thePaneAndTheServerLookInTheSameFolder() throws {
         let override = FileManager.default.temporaryDirectory.appending(path: "ergon-access-dir-\(UUID())")
         defer { try? FileManager.default.removeItem(at: override) }
@@ -186,6 +189,7 @@ struct AccessModelTests {
         #expect(AccessSettings.directory(for: "x", environment: ["ERGON_RECEIPTS_DIR": "/tmp/r"]).path == "/tmp/r")
     }
 
+    @available(macOS 14, *)
     @Test func activityShowsWhatHappenedNewestFirstWithoutThePendingMarker() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -213,6 +217,7 @@ struct AccessModelTests {
         #expect(model.activity.count == 4 && model.activity.contains { $0.result == .interrupted && $0.isWrite })
     }
 
+    @available(macOS 14, *)
     @Test func addingAClientReportsTheBackupAndAFailureReportsWhy() throws {
         let sandbox = try Sandbox(installed: [.cursor, .claudeDesktop])
         defer { sandbox.cleanUp() }
@@ -233,6 +238,7 @@ struct AccessModelTests {
         #expect(model.clients.last?.status == .notAdded && model.problem == nil)
     }
 
+    @available(macOS 14, *)
     @Test func aPaneNobodyEverConnectedToSaysHowToStartUntilSomethingConnects() async throws {
         let sandbox = try Sandbox(installed: [.cursor])
         defer { sandbox.cleanUp() }
@@ -254,6 +260,7 @@ struct AccessModelTests {
         #expect(!model.neverConnected)
     }
 
+    @available(macOS 14, *)
     @Test func eachAIAppGetsItsOwnHistoryWithCountsAndTheLatestFirst() {
         func item(_ second: Int, _ result: ActivityItem.Result, _ client: String?) -> ActivityItem {
             ActivityItem(
@@ -276,6 +283,7 @@ struct AccessModelTests {
         #expect(AccessModel.spoken(items[1]) == "Log Work, read")
     }
 
+    @available(macOS 14, *)
     @Test func aLogOrSettingsFileThatCannotBeReadIsSaidNotHidden() async throws {
         let sandbox = try Sandbox()
         defer { sandbox.cleanUp() }
@@ -304,6 +312,7 @@ struct AccessModelTests {
         #expect(!model.settingsUnreadable && model.isEnabled)
     }
 
+    @available(macOS 14, *)
     @Test func toolNamesReadAsWords() {
         #expect(AccessModel.title("logWork") == "Log Work")
         #expect(AccessModel.title("invoiceTotal2024") == "Invoice Total2024")
@@ -314,6 +323,7 @@ struct AccessModelTests {
     #if os(macOS)
     /// Lays the pane out with real data and draws it off screen. Set ERGON_ACCESS_SNAPSHOT to a
     /// folder to keep the images, for the docs.
+    @available(macOS 14, *)
     @Test func thePaneDrawsOffScreenWithEveryKindOfRow() async throws {
         let sandbox = try Sandbox(installed: [.codex, .claudeDesktop, .claudeCode])
         defer { sandbox.cleanUp() }

@@ -36,7 +36,7 @@ public enum ResultPage {
     }
 
     /// Collects the ``Info`` of the call running in this task.
-    public final class Recorder: Sendable {
+    package final class Recorder: Sendable {
         private let state = OSAllocatedUnfairLock<Info?>(initialState: nil)
         /// An empty recorder.
         public init() {}
@@ -46,7 +46,7 @@ public enum ResultPage {
     }
 
     /// Set by the server around one call. A tool run without it still pages, and says nothing.
-    @TaskLocal public static var recorder: Recorder?
+    @TaskLocal package static var recorder: Recorder?
 
     /// The items from `offset`, at most `limit` of them. `limit` defaults to ``defaultLimit``
     /// and is never more than ``maxLimit``; a negative `offset` counts as 0.
