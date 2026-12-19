@@ -701,6 +701,36 @@ struct XcodeProjectTests {
         #expect(workspace.xcodeBinary(manifest) == binary)
     }
 
+    @Test func removeAllReadsOnlyInsideTheProject() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        let text = try #require(fixture.read("ergon.json"))
+        for path in ["../../../..", "/etc", "Plain/../../x", "~/Library"] {
+            let edited = text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"\(path)\"")
+            #expect(edited != text)
+            try fixture.write("ergon.json", edited)
+            #expect(throws: AddError.self, "\(path)") { try workspace.planRemoveAll(force: true) }
+        }
+        // A folder inside the project that is a link to one outside it.
+        let outside = FileManager.default.temporaryDirectory.appendingPathComponent("ergon-outside-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createSymbolicLink(atPath: fixture.root.appendingPathComponent("Linked").path, withDestinationPath: outside.path)
+        try fixture.write("ergon.json", text.replacingOccurrences(of: "\"path\" : \"Plain\"", with: "\"path\" : \"Linked\""))
+        #expect { try workspace.planRemoveAll(force: true) } throws: { ($0 as? AddError)?.description.contains("leads outside") == true }
+        try fixture.write("ergon.json", text)
+        #expect(try workspace.planRemoveAll(force: true).changes.isEmpty == false)
+    }
+
+    @Test func temporaryFoldersGoAtTheEnd() throws {
+        let folder = try TemporaryFolders.make("ergon-test")
+        #expect(FileManager.default.fileExists(atPath: folder) && TemporaryFolders.registered.contains(folder))
+        TemporaryFolders.remove(folder)
+        #expect(!FileManager.default.fileExists(atPath: folder) && !TemporaryFolders.registered.contains(folder))
+    }
+
     @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
         let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
         let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",

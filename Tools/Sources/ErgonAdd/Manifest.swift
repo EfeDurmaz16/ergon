@@ -260,6 +260,12 @@ public struct ErgonManifest: Codable, Sendable, Equatable {
                 throw AddError("ergon.json's target \(key) is \(value.debugDescription). It must be one name, with no / and not . or ..; run ergon add again to record it.")
             }
         }
+        // Generated files are written into target.path, and remove --all reads every file there.
+        let components = manifest.target.path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !manifest.target.path.hasPrefix("/"), !manifest.target.path.hasPrefix("~"), !components.contains(".."),
+              !manifest.target.path.contains("\u{0}") else {
+            throw AddError("ergon.json's target path is \(manifest.target.path.debugDescription). It must be a folder inside the project, relative to it, with no ..; run ergon add again to record it.")
+        }
         // One rule, never a hand-picked value: older files gain the field, edited ones are reset.
         manifest.clientName = clientConfigName(manifest.app)
         return manifest

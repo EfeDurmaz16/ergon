@@ -60,6 +60,10 @@ extension Workspace {
         }
         // Hooks, checks and marker comments are the developer's own code.
         let folder = root + "/" + manifest.target.path
+        // A link can still lead out: only a folder whose real path is inside the project is read.
+        guard Self.isInside(folder, root: root) else {
+            throw AddError("ergon.json's target path \(manifest.target.path) leads outside \(root), so remove --all does not read it.")
+        }
         let generated = [Self.actionsFile, Self.entryFile]
         let files = (FileManager.default.enumerator(atPath: folder)?.compactMap { $0 as? String } ?? [])
             .filter { $0.hasSuffix(".swift") && !generated.contains(($0 as NSString).lastPathComponent) }.sorted()
@@ -77,5 +81,27 @@ extension Workspace {
             leftovers.append("`// @ErgonAction` comments are yours and stay (they are only comments): " + marked.joined(separator: ", "))
         }
         return RemovalPlan(manifest: manifest, changes: changes, packageRestored: restored, leftovers: leftovers)
+    }
+}
+
+extension Workspace {
+    /// `path` exists and its real path is `root`'s real path or inside it. A path that does not
+    /// exist yet is judged by its nearest existing parent.
+    static func isInside(_ path: String, root: String) -> Bool {
+        func real(_ path: String) -> String? {
+            var current = path
+            while !current.isEmpty, current != "/" {
+                if let resolved = realpath(current, nil) {
+                    defer { free(resolved) }
+                    let rest = String(path.dropFirst(current.count))
+                    return String(cString: resolved) + rest
+                }
+                current = (current as NSString).deletingLastPathComponent
+            }
+            return nil
+        }
+        // Not standardizingPath: it drops /private from /private/var, which realpath gives.
+        guard let inner = real(path), let outer = real(root), !inner.split(separator: "/").contains("..") else { return false }
+        return inner == outer || inner.hasPrefix(outer.hasSuffix("/") ? outer : outer + "/")
     }
 }
