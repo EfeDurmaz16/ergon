@@ -4,7 +4,8 @@ import Foundation
 
 /// `ergon build`: runs the build line `ergon add` prints, so `call` and `verify` find the app.
 func runBuild(_ arguments: [String]) {
-    let options = parse(arguments, flags: ["--print", "--clean", "--no-preflight", "--no-baseline", "--trust-plugins", "--trust-macros"],
+    let options = parse(arguments, flags: ["--print", "--clean", "--no-preflight", "--no-baseline", "--trust-plugins", "--trust-macros",
+                                           "--accept-arguments"],
                         values: ["--project", "--stub"])
     guard options.positional.isEmpty else { fail("ergon build takes no tool name\n\n" + usageForThisCommand(), code: 64) }
     do {
@@ -18,7 +19,7 @@ func runBuild(_ arguments: [String]) {
         let stubs = (options.values["--stub"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         exit(buildApp(workspace, manifest, printOnly: options.flags.contains("--print"), stubs: stubs,
                       preflight: !options.flags.contains("--no-preflight"), baseline: !options.flags.contains("--no-baseline"),
-                      trust: trustFlags(options.flags)))
+                      trust: trustFlags(options.flags), acceptArguments: options.flags.contains("--accept-arguments")))
     } catch let error as AddError {
         fail(error.description)
     } catch {
@@ -34,7 +35,8 @@ func runBuild(_ arguments: [String]) {
 /// stand-in replaces for this build only; and when the build fails, a copy of the project without
 /// Ergon's changes is built once (`baseline`) to say whether the failure is the project's own.
 func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool = false,
-              stubs: [String] = [], preflight: Bool = true, baseline: Bool = true, trust: [String] = []) -> Int32 {
+              stubs: [String] = [], preflight: Bool = true, baseline: Bool = true, trust: [String] = [],
+              acceptArguments: Bool = false) -> Int32 {
     // What runs is an argument list, never a shell line: `command` is only shown.
     let command: String
     let argv: [String]
@@ -44,6 +46,7 @@ func buildApp(_ workspace: Workspace, _ manifest: ErgonManifest, printOnly: Bool
         command = "swift build --package-path " + ReportRenderer.shellQuoted(workspace.root)
     } else if workspace.xcodeBuild(manifest) != nil {
         if let refusal = Workspace.xcodeTrustRefusal(manifest) { fail(refusal) }
+        if !printOnly { approveArguments(workspace, manifest, accept: acceptArguments) }
         for entry in Workspace.xcodeTrustFlags where trust.contains(entry.flag) {
             note("This build skips this Mac's trust check for \(entry.what) (\(entry.flag), from \(entry.option)). Only pass it for code you trust.")
         }
@@ -132,6 +135,28 @@ private func buildWithoutErgon(_ workspace: Workspace, arguments: [String], envi
         try? manager.copyItem(atPath: log, toPath: saved)
         note("Without Ergon's changes the project fails to build too, so the failure is in the project or in this Mac's setup (Xcode version, tools, dependencies), not in what ergon added. That build's log: \(saved). The copy held only \(workspace.root); a project that reaches outside that folder can fail in the copy for that reason alone.")
     }
+}
+
+/// Shows the arguments in ergon.json that pick a compiler, linker, toolchain, settings file or
+/// output folder, and asks once for each new set. With `accept`, or once approved, it goes on;
+/// with no one to ask (CI, no terminal) it stops with the fix rather than wait.
+private func approveArguments(_ workspace: Workspace, _ manifest: ErgonManifest, accept: Bool) {
+    let pending = workspace.xcodeArgumentsToApprove(manifest)
+    guard !pending.isEmpty else { return }
+    let list = pending.map { "  " + $0 }.joined(separator: "\n")
+    if accept {
+        note("Building with these arguments from ergon.json (--accept-arguments):\n" + list)
+    } else {
+        let environment = ProcessInfo.processInfo.environment
+        guard isatty(STDIN_FILENO) != 0, environment["CI"] == nil else {
+            fail("ergon.json's \"xcodebuildArguments\" choose what runs or where the build writes:\n\(list)\nNo one is here to approve them, so nothing was built. Check them, then run ergon build --accept-arguments (in CI: add --accept-arguments to the build step).")
+        }
+        print("ergon.json's \"xcodebuildArguments\" choose what runs or where the build writes:\n\(list)\nBuild with them? They are asked again when they change. [y/N] ", terminator: "")
+        fflush(stdout)
+        let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        guard answer == "y" || answer == "yes" else { fail("Nothing was built.") }
+    }
+    do { try workspace.approveXcodeArguments(manifest) } catch { note("The approval could not be kept (\(error)); the next build asks again.") }
 }
 
 /// The xcodebuild trust flags that `--trust-plugins` and `--trust-macros` in `flags` stand for.

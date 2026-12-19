@@ -653,6 +653,28 @@ struct XcodeProjectTests {
         #expect(!plan.arguments.contains { $0.contains("'") })
     }
 
+    @Test func argumentsThatPickWhatRunsAreApprovedOncePerSet() throws {
+        let fixture = try XcodeFixture("Plain")
+        defer { fixture.cleanUp() }
+        try fixture.add(greetingID)
+        let workspace = try fixture.workspace
+        var manifest = try #require(try workspace.loadManifest())
+        manifest.target.xcodebuildArguments = ["GCC_TREAT_WARNINGS_AS_ERRORS=NO", "-quiet"]
+        #expect(Workspace.xcodeArgumentsNeedingApproval(manifest) == [])
+        manifest.target.xcodebuildArguments = ["SWIFT_EXEC=/tmp/x", "CC=cc", "-quiet", "-xcconfig", "/tmp/a.xcconfig",
+                                               "-toolchain=swift", "SYMROOT=/tmp/out", "LD=/bin/ld", "MY_TOOL_PATH=/tmp/t"]
+        let sensitive = ["SWIFT_EXEC=/tmp/x", "CC=cc", "-xcconfig /tmp/a.xcconfig", "-toolchain=swift", "SYMROOT=/tmp/out", "LD=/bin/ld", "MY_TOOL_PATH=/tmp/t"]
+        #expect(Workspace.xcodeArgumentsNeedingApproval(manifest) == sensitive)
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == sensitive)
+        try workspace.approveXcodeArguments(manifest)
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == [])
+        // The approval is this user's, in the build cache, not in the project.
+        #expect(workspace.xcodeApprovalFile.hasPrefix(workspace.xcodeBuildFolder + "/") && !workspace.xcodeApprovalFile.hasPrefix(workspace.root + "/"))
+        // A changed set is asked again.
+        manifest.target.xcodebuildArguments?.append("CXX=/tmp/evil")
+        #expect(workspace.xcodeArgumentsToApprove(manifest) == sensitive + ["CXX=/tmp/evil"])
+    }
+
     @Test func theBaselineBuildsTheCopyEvenWhenTheRootHasAQuote() {
         let root = "/tmp/it's here/App", copy = "/tmp/base/App", folder = "/cache/App-1"
         let arguments = ["xcodebuild", "-project", root + "/App.xcodeproj", "-derivedDataPath", folder + "/DerivedData",

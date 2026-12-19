@@ -84,7 +84,8 @@ usage:
             closed (listed as a write, refused); no write is run. --no-write skips the step.
             --example first writes Pantry, a small Mac app with two reads and one marked write, into
             ./Pantry (or --project), then goes on from there. For trying ergon with no project.
-            --trust-plugins and --trust-macros pass on to the build, as for ergon build.
+            --trust-plugins, --trust-macros and --accept-arguments pass on to the build, as for
+            ergon build.
   scan      Read Swift sources (files only: nothing is compiled, run, or uploaded) and list functions,
             methods, computed properties, and App Intents that could become MCP tools.
             By default it shows the 20 most likely to be useful tools, best first, each with
@@ -155,7 +156,11 @@ usage:
             Ergon's changes is built once to say whether the failure is the project's own;
             --no-baseline skips that. --trust-plugins and --trust-macros add
             -skipPackagePluginValidation and -skipMacroValidation to this build only, for package
-            plugins and macros you trust; ergon.json cannot carry them.
+            plugins and macros you trust; ergon.json cannot carry them. Arguments in ergon.json that
+            pick a compiler, linker, toolchain, settings file or output folder (SWIFT_EXEC=, CC=,
+            LD=, -xcconfig, -toolchain, SYMROOT= and the like) are shown and asked about once for
+            each new set; with no terminal or in CI the build stops instead, unless
+            --accept-arguments accepts them.
   call      Run one read through the built app's `mcp` over stdio and print its structuredContent,
             with the `ergon add ... --expect` command that records it as the example.
   verify    Call each tool through a real Codex client (an isolated `codex app-server`) and compare
