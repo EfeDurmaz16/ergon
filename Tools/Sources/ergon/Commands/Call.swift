@@ -13,13 +13,20 @@ func runCall(_ arguments: [String]) async {
         let manifest = try workspace.loadManifest()
         let callArguments = try parseJSON(options.values["--arguments"] ?? "{}", "--arguments")
         let binary = appBinary(options, workspace, manifest)
+        VerifyTemp.removeOnInterrupt()
         // --live: the read runs in the open app on its real data, under the rules of `ergon verify --live`.
         let live = options.flags.contains("--live")
         var liveCheck: (@Sendable () -> Bool)?
         if live {
             LiveGate.require([tool], workspace: workspace, manifest: manifest, binary: binary,
                              findings: LiveGate.findings(workspace, manifest), again: "ergon call --live \(tool)")
-            if let app = manifest?.app { liveCheck = { LiveApp.isListening(app: app, binary: binary) } }
+            if let app = manifest?.app {
+                liveCheck = { LiveApp.isListening(app: app, binary: binary) && LiveApp.otherBuild(app: app, binary: binary) == nil }
+            }
+        } else if manifest?.actions.contains(where: { $0.name == tool && $0.effect == .read }) == true,
+                  let refusal = LiveGate.refused([tool], findings: LiveGate.findings(workspace, manifest) ?? []).first {
+            // The same refusal as a live call: a read that now looks like a write is not run on anyone's word.
+            fail(refusal.replacingOccurrences(of: "not run in the open app: ", with: "not run: ") + "\nNothing was called.")
         }
         let result = try await callDirect(command: [binary, "mcp"], tool: tool, arguments: callArguments, live: live, liveCheck: liveCheck)
         if let failure = result.failure {
@@ -35,7 +42,7 @@ func runCall(_ arguments: [String]) async {
         for warning in result.warnings { FileHandle.standardError.write(Data("warning: \(warning)\n".utf8)) }
         if live {
             FileHandle.standardError.write(Data(("Live: answered by the running \(manifest?.app ?? "app") with its real data"
-                + (manifest.flatMap { LiveApp.owner(app: $0.app, binary: binary) }.map { " (\($0))" } ?? "")
+                + " (" + (manifest.flatMap { LiveApp.owner(app: $0.app, binary: binary) } ?? LiveApp.unknownOwner) + ")"
                 + ". The app recorded the call in its receipts.\n").utf8))
         }
         if let action = manifest?.actions.first(where: { $0.name == tool }) {

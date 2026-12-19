@@ -304,4 +304,18 @@ struct FailureTextTests {
         #expect(directCall(c, correlation: id)["_meta"] == .object(["dev.ergon/correlationId": .string(id)]))
         #expect(directCall(c, correlation: nil)["_meta"] == nil)
     }
+
+    /// Found in review: Ctrl-C left the check's temporary home behind.
+    @Test func anInterruptedCheckRemovesItsTemporaryHome() throws {
+        let home = try IsolatedHome.create()
+        let path = home.root.path(percentEncoded: false)
+        #expect(VerifyTemp.pending.contains(path) && FileManager.default.fileExists(atPath: path))
+        // Only this test's folder: other tests' checks are running beside it.
+        VerifyTemp.removeAll(only: [path])
+        #expect(!FileManager.default.fileExists(atPath: path) && !VerifyTemp.pending.contains(path))
+        // A check that ends normally takes its folder off the list.
+        let second = try IsolatedHome.create()
+        try second.remove()
+        #expect(!VerifyTemp.pending.contains(second.root.path(percentEncoded: false)))
+    }
 }

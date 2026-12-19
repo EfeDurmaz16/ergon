@@ -58,6 +58,21 @@ struct DoctorXcodeTests {
         #expect(result["app"]?.detail == binary)
         #expect(result["mcp_check"]?.status == .ok)
 
+        // Where the builds are and how to clear them; an older build left inside the project;
+        // what would stop the build before it starts.
+        let cache = try #require(result["build_cache"])
+        #expect(cache.status == .ok && cache.detail.hasPrefix(workspace.xcodeBuildFolder + ", ") && cache.detail.hasSuffix("; clear with ergon build --clean"))
+        #expect(result["build_cache_in_project"] == nil && result["build_blocked"] == nil)
+        try files.createDirectory(at: root.appending(path: ".build/xcode"), withIntermediateDirectories: true)
+        try "pod 'X'\n".write(to: root.appending(path: "Mac/Podfile"), atomically: true, encoding: .utf8)
+        result = found(ProcessOutput(status: 0, stdout: "shout\tread\n"))
+        #expect(result["build_cache_in_project"]?.status == .warning)
+        #expect(result["build_cache_in_project"]?.fix?.contains(".build/xcode") == true)
+        #expect(result["build_blocked"]?.detail.contains("CocoaPods") == true)
+        #expect(result["build_blocked"]?.fix?.contains("pod install") == true)
+        try files.removeItem(at: root.appending(path: ".build/xcode"))
+        try files.removeItem(at: root.appending(path: "Mac/Podfile"))
+
         // ErgonMCP unlinked by hand.
         let pbxproj = root.appending(path: "Mac/Nested.xcodeproj/project.pbxproj")
         let text = try String(contentsOf: pbxproj, encoding: .utf8)

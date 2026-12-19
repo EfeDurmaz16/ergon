@@ -189,6 +189,7 @@ public enum Doctor {
             findings += checkDependency(workspace, manifest: manifest)
             findings += checkDeployment(workspace, manifest: manifest)
             findings += checkXcode(workspace, manifest: manifest)
+            findings += checkXcodeBuild(workspace, manifest: manifest)
 
             // Built app.
             let xcodeBuild = xcodeBuilt(workspace, manifest: manifest)
