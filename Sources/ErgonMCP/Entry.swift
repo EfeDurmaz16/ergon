@@ -148,9 +148,27 @@ extension MCPServer {
             do {
                 let path = try LiveSocket.path(for: liveSocket)
                 var reason = "\(name) is not running. Open it and try again."
+                var closedBecause: String?
                 do {
-                    let fd = try LiveSocket.connect(to: path)
-                    note("Relaying to the running \(name) app at \(path).")
+                    let fd: Int32
+                    do {
+                        fd = try LiveSocket.connect(to: path)
+                        note("Relaying to the running \(name) app at \(path).")
+                    } catch let missing {
+                        // No app for this executable. Another copy of the app may be open.
+                        let own = LiveSocket.Copy.of(executable: LiveSocket.ownExecutable)
+                        guard let other = LiveSocket.otherCopy(of: liveSocket, besides: path) else { throw missing }
+                        guard let copy = other.copy, own.isTranslocated(copy) else {
+                            let place = other.copy.map { " at \($0.executable)" } ?? ""
+                            closedBecause =
+                                "A different copy of \(name) is running\(place). This entry belongs to \(own.executable), which is not open. "
+                                + "Open that one, or point the client at the copy that is running."
+                            throw missing
+                        }
+                        // Gatekeeper runs an app opened from a download out of a random folder.
+                        fd = try LiveSocket.connect(to: other.socket)
+                        note("Relaying to the running \(name) app, which macOS runs from \(copy.executable). Move \(name) to Applications to stop that.")
+                    }
                     try LiveSocket.relay(socket: fd, input: STDIN_FILENO, output: out.fileDescriptor)
                     exit(0)
                 } catch LiveSocket.Failure.system(_, ECONNREFUSED) {
@@ -162,13 +180,14 @@ extension MCPServer {
                 } catch LiveSocket.Failure.system(_, ENOENT) {
                 } catch LiveSocket.Failure.system(_, ENOTDIR) {
                 }
+                if let closedBecause { reason = closedBecause }
                 switch whenAppIsClosed {
                 case .refuse:
                     unavailable = reason
                     note(reason + " Looked for its live server at \(path). Listing its tools; every call fails until it is reachable.")
                 case .readsOnly:
-                    writesUnavailable = "\(name) is not running. Open \(name) to approve this write."
-                    appClosed = "\(name) is not running, and this tool reads what the running app holds. Open \(name) and try again."
+                    writesUnavailable = closedBecause ?? "\(name) is not running. Open \(name) to approve this write."
+                    appClosed = closedBecause ?? "\(name) is not running, and this tool reads what the running app holds. Open \(name) and try again."
                     note(reason + " Looked for its live server at \(path). Serving reads only from this process. Writes fail until it is open.")
                 }
             } catch {

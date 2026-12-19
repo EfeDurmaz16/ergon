@@ -190,6 +190,7 @@ Not guaranteed: the switches and the pause are files in the user's own folder. T
 | Claim | Test |
 |---|---|
 | A peer with another user id is dropped. The test injects the peer's id; it does not log in a second user. | `LiveSocketTests.peersFromAnotherUserAreDropped` |
+| The socket is named for the app's executable, so another copy of an app with the same name (a debug build, a scratch copy) does not answer for it, and its relay names the copy that is running. | `LiveSocketNameTests.theNameHoldsAKeyOfTheExecutable`, `LiveSocketNameTests.aRunningCopyIsFoundAndSaysWhereItIs`, `LiveFixtureBuildTests.aReadsOnlyAppAnswersFromTheRunningAppOrNotAtAll` |
 | The socket folder must be the user's own, not a link, and closed to others; a name cannot leave it. | `SocketDirectoryTests.aSymlinkedDirectoryIsRefused`, `SocketDirectoryTests.aDirectoryOthersCanEnterIsRefused`, `SocketDirectoryTests.aNameCannotLeaveTheDirectory` |
 | A tool marked as needing the running app never runs in the `mcp` process: not while the app is closed, not under `ERGON_LOCAL=1`, and not from an entry that has no live server. | `RunningAppOnlyTests.aReadThatNeedsTheAppIsRefusedWhileTheAppIsClosedAndNeverRuns`, `LiveFixtureBuildTests.anEntryWithoutALiveServerRefusesAToolThatNeedsTheApp` |
 | Only the tools the developer selected exist, and a read is never a write. | `MCPServerTests.onlyExplicitReadsCanBePublished`, `ActionRuntimeTests.aRunningServerRefusesActionsItDidNotExpose` |

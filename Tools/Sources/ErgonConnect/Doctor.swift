@@ -1,6 +1,7 @@
 import ErgonAdd
 import ErgonCatalog
 import ErgonScan
+import ErgonVerify
 import Foundation
 
 /// One line of `ergon doctor`. `id` is a stable name for the state, so a script, an issue
@@ -306,16 +307,24 @@ public enum Doctor {
                             "\(folder) must be a folder only you can open (mode 700). The app refuses to listen there.",
                             fix: "chmod 700 \(folder)")]
         }
-        let safe = manifest.app.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == ".") }
-        let socket = folder + "/" + (safe.isEmpty ? "app" : String(safe.prefix(40))) + ".sock"
-        if lstat(socket, &info) == 0 {
+        // The socket is named for the app's executable. With the built app known, only that
+        // copy counts; without it, any copy of the app does.
+        var socket: String?
+        if let binary {
+            let own = folder + "/" + LiveSocketName.file(app: manifest.app, binary: binary)
+            if lstat(own, &info) == 0 { socket = own }
+        } else {
+            socket = (try? FileManager.default.contentsOfDirectory(atPath: folder))?.sorted()
+                .first { LiveSocketName.isSocket($0, of: manifest.app) }.map { folder + "/" + $0 }
+        }
+        if let socket {
             // A file with nobody behind it is what an app leaves when it quits without cleaning up.
             guard inputs.socketAccepts(socket) else {
                 return [Finding("socket_stale", .warning, "live app",
                                 "\(socket) is there, but nothing listens on it: \(manifest.app) is not open (it quit without removing the file). Writes are refused.",
                                 fix: "Open \(manifest.app). Reads work while it is closed.")]
             }
-            // An app of the same name from another project listens at the same path.
+            // Another build listening at this project's path.
             let real = { (path: String) in URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
             if let binary, let owner = inputs.socketOwner(socket), real(owner) != real(binary) {
                 return [Finding("live_app_other_build", .warning, "live app",
