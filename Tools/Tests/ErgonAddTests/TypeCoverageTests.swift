@@ -16,7 +16,7 @@ struct TypeCoverageTests {
         library + "Library.total(entries:)", library + "Library.find(project:)", library + "Library.slow(_:)",
         library + "Library.onMain(_:)", library + "Library.small(_:ratio:)", library + "Library.latest(_:)",
         library + "Library.rank(_:)", library + "Library.shape()", library + "Library.frame()",
-        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.label(_:copies:loud:tags:prefix:scale:)", library + "Library.Drawer.depth()", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.quieter(_:floor:)", library + "Library.route()",
+        library + "Library.selection()", library + "Library.bytes()", library + "Library.end(of:)", library + "Library.size(of:)", library + "Library.numbers(upTo:)", library + "Library.firstNames(limit:)", library + "Library.label(_:copies:loud:tags:prefix:scale:)", library + "Library.Drawer.depth()", library + "Library.fail(_:)", intents + "FailingIntent", intents + "FileTask", intents + "JoinTags", library + "Library.turn(_:then:)", library + "Library.route()", library + "Library.quieter(_:floor:)",
         library + "Library.area(of:from:)", library + "Library.widths(of:)", library + "Counter.bump(by:)", library + "Remote.ping()", library + "Board.title()",
         intents + "ReadNote", intents + "MergeNotes", intents + "TaskName", intents + "TouchNote",
     ]

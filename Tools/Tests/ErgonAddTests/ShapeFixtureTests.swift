@@ -49,7 +49,7 @@ private let facadeShapes: [FacadeShape] = [
             ShapeTool(id: "Gauges/GaugesApp.swift#GaugesAnswers.usageNow()", effect: .read),
             ShapeTool(id: "Gauges/GaugesApp.swift#GaugesAnswers.topProcesses()", effect: .read),
             ShapeTool(id: "Gauges/GaugesApp.swift#GaugesAnswers.moduleStates()", effect: .read),
-            ShapeTool(id: "Gauges/GaugesApp.swift#GaugesAnswers.setModule(name:enabled:)", effect: .write),
+            ShapeTool(id: "Gauges/GaugesApp.swift#GaugesAnswers.setModule(module:state:)", effect: .write),
         ],
         launch: ["--load", "37"],
         calls: [
@@ -58,9 +58,9 @@ private let facadeShapes: [FacadeShape] = [
             ShapeCall(tool: "usageNow", contains: ["has not measured this yet"], isError: true),
             ShapeCall(tool: "topProcesses", contains: [#""name":"indexer""#, #""loadPercent":18.5"#]),
             ShapeCall(tool: "moduleStates", contains: [#""enabled":false"#]),
-            ShapeCall(tool: "setModule", arguments: #"{"name":"Memory","enabled":true}"#, contains: [#""name":"Memory""#]),
+            ShapeCall(tool: "setModule", arguments: #"{"module":"Memory","state":true}"#, contains: ["Asked Gauges to handle toggleModule."]),
             ShapeCall(tool: "usageNow", contains: [#""loadPercent":37"#, #""memoryPercent":37.5"#]),
-            ShapeCall(tool: "setModule", arguments: #"{"name":"Disk","enabled":true}"#, contains: ["has no module with that name"], isError: true),
+            ShapeCall(tool: "setModule", arguments: #"{"module":"Disk","state":true}"#, contains: ["has no module with that name"], isError: true),
         ],
         asked: ["setModule", "setModule"]),
     FacadeShape(
@@ -68,34 +68,34 @@ private let facadeShapes: [FacadeShape] = [
         tools: [
             ShapeTool(id: "Sources/Tiler/TilerAnswers.swift#TilerAnswers.placements()", effect: .read),
             ShapeTool(id: "Sources/Tiler/TilerAnswers.swift#TilerAnswers.frontWindow()", effect: .read),
-            ShapeTool(id: "Sources/Tiler/TilerAnswers.swift#TilerAnswers.placeFrontWindow(placement:)", effect: .write, limits: ["placement=leftHalf|rightHalf|fill"]),
+            ShapeTool(id: "Sources/Tiler/TilerAnswers.swift#TilerAnswers.placeFrontWindow(_:)", effect: .write, limits: ["name=leftHalf|rightHalf|fill|restore"]),
             ShapeTool(id: "Sources/Tiler/TilerAnswers.swift#TilerAnswers.restoreFrontWindow()", effect: .write),
         ],
         launch: [],
         calls: [
-            ShapeCall(tool: "placements", contains: [#""name":"leftHalf""#]),
-            ShapeCall(tool: "placeFrontWindow", arguments: #"{"placement":"leftHalf"}"#, contains: ["Asked Tiler to run leftHalf"]),
+            ShapeCall(tool: "placements", contains: [#"["leftHalf","rightHalf","fill","restore"]"#]),
+            ShapeCall(tool: "placeFrontWindow", arguments: #"{"name":"leftHalf"}"#, contains: ["Asked Tiler to run leftHalf"]),
             // The write only posted a notification. The read is how a client sees that it happened.
             ShapeCall(tool: "frontWindow", contains: [#""frame":"0,0,800,1000""#, #""lastPlacement":"leftHalf""#]),
-            ShapeCall(tool: "restoreFrontWindow", contains: ["Asked Tiler to restore"]),
+            ShapeCall(tool: "restoreFrontWindow", contains: ["Asked Tiler to run restore."]),
             ShapeCall(tool: "frontWindow", contains: [#""frame":"100,100,800,600""#, #""lastPlacement":"restore""#]),
             // Not one of the allowed values: refused from the schema, and nobody is asked.
-            ShapeCall(tool: "placeFrontWindow", arguments: #"{"placement":"sideways"}"#, contains: ["placement"], isError: true),
+            ShapeCall(tool: "placeFrontWindow", arguments: #"{"name":"sideways"}"#, contains: ["name"], isError: true),
         ],
         asked: ["placeFrontWindow", "restoreFrontWindow"]),
     FacadeShape(
         name: "Paneld", target: "Paneld",
         tools: [
-            ShapeTool(id: "Sources/PanelCore/PanelAnswers.swift#PanelAnswers.listPanes()", effect: .read),
-            ShapeTool(id: "Sources/PanelCore/PanelAnswers.swift#PanelAnswers.focused()", effect: .read),
-            ShapeTool(id: "Sources/PanelCore/PanelAnswers.swift#PanelAnswers.focusWorkspace(name:)", effect: .write),
-            ShapeTool(id: "Sources/PanelCore/PanelAnswers.swift#PanelAnswers.focusPane(id:)", effect: .write),
+            ShapeTool(id: "Sources/PanelCore/PaneldAnswers.swift#PaneldAnswers.listPanes()", effect: .read),
+            ShapeTool(id: "Sources/PanelCore/PaneldAnswers.swift#PaneldAnswers.focused()", effect: .read),
+            ShapeTool(id: "Sources/PanelCore/PaneldAnswers.swift#PaneldAnswers.focusWorkspace(name:)", effect: .write),
+            ShapeTool(id: "Sources/PanelCore/PaneldAnswers.swift#PaneldAnswers.focusPane(paneId:)", effect: .write),
         ],
         launch: ["--panes", "3"],
         calls: [
             ShapeCall(tool: "listPanes", contains: [#"{"app":"App 3","id":103,"workspace":"1"}"#]),
             ShapeCall(tool: "focused", contains: ["workspace 1 pane none"]),
-            ShapeCall(tool: "focusPane", arguments: #"{"id":102}"#, contains: []),
+            ShapeCall(tool: "focusPane", arguments: #"{"paneId":102}"#, contains: []),
             ShapeCall(tool: "focused", contains: ["workspace 2 pane 102"]),
             ShapeCall(tool: "focusWorkspace", arguments: #"{"name":"9"}"#, contains: ["No workspace named 9."], isError: true),
         ],
@@ -103,20 +103,21 @@ private let facadeShapes: [FacadeShape] = [
     FacadeShape(
         name: "Feeds",
         tools: [
-            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.unreadEntries(limit:)", effect: .read),
-            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.markAsRead(entryID:accountID:)", effect: .write),
-            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.addFeed(address:)", effect: .write),
+            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.unreadEntries(accountID:limit:)", effect: .read),
+            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.markAsRead(accountID:entryIDs:read:)", effect: .write),
+            ShapeTool(id: "Sources/Feeds/FeedsAnswers.swift#FeedsAnswers.addFeed(accountID:address:)", effect: .write),
         ],
         launch: ["--unread", "7"],
         calls: [
             // A second process would have three entries. Seven is the running app.
-            ShapeCall(tool: "unreadEntries", arguments: #"{"limit":1}"#, contains: [#""entryID":"entry-7""#, #""feed":"Example News""#]),
-            ShapeCall(tool: "markAsRead", arguments: #"{"entryID":"entry-7","accountID":"onMyMac"}"#, contains: ["Marked as read."]),
-            ShapeCall(tool: "unreadEntries", arguments: #"{"limit":1}"#, contains: [#""entryID":"entry-6""#]),
-            ShapeCall(tool: "addFeed", arguments: #"{"address":"https://example.org/a.xml"}"#, contains: ["Added example.org."]),
-            ShapeCall(tool: "addFeed", arguments: #"{"address":"https://example.org/page.html"}"#, contains: ["is not a feed."], isError: true),
+            ShapeCall(tool: "unreadEntries", arguments: #"{"accountID":"onMyMac","limit":1}"#, contains: [#""entryID":"entry-7""#, #""feed":"Example News""#]),
+            ShapeCall(tool: "markAsRead", arguments: #"{"accountID":"onMyMac","entryIDs":["entry-7"],"read":true}"#, contains: ["Marked as read."]),
+            ShapeCall(tool: "unreadEntries", arguments: #"{"accountID":"onMyMac","limit":1}"#, contains: [#""entryID":"entry-6""#]),
+            ShapeCall(tool: "addFeed", arguments: #"{"accountID":"onMyMac","address":"https://example.org/a.xml"}"#, contains: ["Added example.org."]),
+            ShapeCall(tool: "addFeed", arguments: #"{"accountID":"onMyMac","address":"https://example.org/page.html"}"#, contains: ["is not a feed."], isError: true),
+            ShapeCall(tool: "addFeed", arguments: #"{"accountID":"nowhere","address":"https://example.org/b.xml"}"#, contains: ["has no such account"], isError: true),
         ],
-        asked: ["markAsRead", "addFeed", "addFeed"]),
+        asked: ["markAsRead", "addFeed", "addFeed", "addFeed"]),
 ]
 
 /// The running fixture app and the `mcp` relay that talks to it.

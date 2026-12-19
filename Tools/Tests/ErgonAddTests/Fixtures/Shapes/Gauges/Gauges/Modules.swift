@@ -86,6 +86,11 @@ class Module {
     }
 
     func disable() { enabled = false }
+
+    /// What the switch in Settings calls. The app delegate observes it and turns the module on or off.
+    func userToggled(_ state: Bool) {
+        NotificationCenter.default.post(name: .toggleModule, object: nil, userInfo: ["module": name, "state": state])
+    }
 }
 
 final class Load: Module {
